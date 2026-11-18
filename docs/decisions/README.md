@@ -1,4 +1,4 @@
-# ADR 索引
+﻿# ADR 索引
 
 > 全量索引。架构相关 ADR 同时出现在 `docs/architecture.md` 第 10 节；两处冲突时以本文件为准。
 
@@ -16,6 +16,7 @@
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限（架构第 3 节例外登记） | `ADR-JPEG-PROG.md` |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略（逐行绝对值和最小，单遍） | `ADR-PNG-FILTER.md` |
 | ADR-GIF-QUANT | GIF 编码的 256 色中位切分量化（5-5-5 缓存映射） | `ADR-GIF-QUANT.md` |
+| ADR-TGA-32-33 | TGA 类型 32/33 首版显式拒绝与复活条件 | `ADR-TGA-32-33.md` |
 
 ## 待立项
 
