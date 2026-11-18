@@ -1,0 +1,25 @@
+<!-- 模板：复制自全局 perf-template/dotnet/bench-skeleton，按本项目改名。被测项目引用在 M1 接入时打开。 -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 接入时执行：dotnet add package BenchmarkDotNet；本工程首版用自制 harness，BDN 作为补充 -->
+    <!-- <PackageReference Include="BenchmarkDotNet" Version="SET_BY_DOTNET_ADD_PACKAGE" /> -->
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- M1 起打开：被测库与对照实现 -->
+    <!-- <ProjectReference Include="..\..\src\ImgCs\ImgCs.csproj" /> -->
+    <!-- <PackageReference Include="SixLabors.ImageSharp" Version="SET_ON_ACCESS" /> -->
+    <!-- <PackageReference Include="Sdcb.SimdCodecs" Version="SET_ON_ACCESS" /> -->
+  </ItemGroup>
+
+</Project>

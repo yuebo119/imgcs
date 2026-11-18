@@ -1,0 +1,21 @@
+# 构建产物
+bin/
+obj/
+artifacts/
+
+# IDE
+.vs/
+.idea/
+*.user
+*.suo
+
+# 基准过程产物（结论报告与日志可再生，数据真源 bench/results/ 入库）
+bench/reports/
+bench/logs/
+
+# 下载的大语料（登记见 docs/corpus-registry.md 第三节）
+bench/corpus/
+
+# 本地临时
+tmp/
+*.tmp
