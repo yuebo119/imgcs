@@ -1,4 +1,4 @@
-using ImgCs.Codecs.Jpeg;
+﻿using ImgCs.Codecs.Jpeg;
 using ImgCs.Codecs.Png;
 using ImgCs.Codecs.Qoi;
 using ImgCs.Codecs.Pbm;
@@ -128,6 +128,7 @@ public static class ImageCodec
 
         return format switch
         {
+            ImageFormat.Jpeg => JpegEncoder.GetMaxEncodedSize(width, height),
             ImageFormat.Png => PngCodec.GetMaxEncodedSize(width, height),
             ImageFormat.Qoi => QoiCodec.GetMaxEncodedSize(width, height),
             ImageFormat.Pbm => PbmCodec.GetMaxEncodedSize(width, height),
@@ -159,6 +160,15 @@ public static class ImageCodec
 
         switch (format)
         {
+            case ImageFormat.Jpeg:
+                if (options is not (null or JpegEncodeOptions))
+                {
+                    error = EncodeError.InvalidArgument;
+                    return false;
+                }
+
+                return JpegEncoder.TryEncode(rgba, width, height, sourceStride, (JpegEncodeOptions?)options ?? new JpegEncodeOptions(), destination, out bytesWritten, out error);
+
             case ImageFormat.Png:
                 if (options is not (null or PngEncodeOptions))
                 {

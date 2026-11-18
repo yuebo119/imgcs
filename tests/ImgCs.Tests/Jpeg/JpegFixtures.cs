@@ -45,6 +45,13 @@ internal static class JpegFixtures
         return output.ToArray();
     }
 
+    /// <summary>用对照实现解码任意 JPEG（测试侧公用）。</summary>
+    public static byte[] DecodeWithSdcbPublic(byte[] jpeg)
+    {
+        using var decoded = ImageCodecs.Decode(jpeg, PixelFormat.Rgba32);
+        return decoded.Pixels.ToArray();
+    }
+
     /// <summary>用 ImageSharp 编码指定色彩形态的 JPEG（灰度 / 4:2:2 / 4:4:4 等）。</summary>
     public static byte[] EncodeWithColor(int width, int height, SixLabors.ImageSharp.Formats.Jpeg.JpegEncodingColor color, int quality = 90, ulong seed = 0xC0FFEE)
     {

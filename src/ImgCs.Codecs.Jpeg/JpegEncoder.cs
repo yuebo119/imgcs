@@ -1,0 +1,468 @@
+// JPEG 编码（基线、标准 Huffman 表、4:2:0/4:4:4/灰度）：T.81 Annex K 表 + 整数 FDCT + 两段式输出。
+using ImgCs.Codecs.Jpeg.Kernels;
+
+namespace ImgCs.Codecs.Jpeg;
+
+internal static class JpegEncoder
+{
+    // T.81 Annex K.1 量化表（自然顺序，行优先）
+    private static readonly byte[] LuminanceQuantZigZag =
+    [
+        16, 11, 10, 16, 24, 40, 51, 61,
+        12, 12, 14, 19, 26, 58, 60, 55,
+        14, 13, 16, 24, 40, 57, 69, 56,
+        14, 17, 22, 29, 51, 87, 80, 62,
+        18, 22, 37, 56, 68, 109, 103, 77,
+        24, 35, 55, 64, 81, 104, 113, 92,
+        49, 64, 78, 87, 103, 121, 120, 101,
+        72, 92, 95, 98, 112, 100, 103, 99,
+    ];
+
+    private static readonly byte[] ChrominanceQuantZigZag =
+    [
+        17, 18, 24, 47, 99, 99, 99, 99,
+        18, 21, 26, 66, 99, 99, 99, 99,
+        24, 26, 56, 99, 99, 99, 99, 99,
+        47, 66, 99, 99, 99, 99, 99, 99,
+        99, 99, 99, 99, 99, 99, 99, 99,
+        99, 99, 99, 99, 99, 99, 99, 99,
+        99, 99, 99, 99, 99, 99, 99, 99,
+        99, 99, 99, 99, 99, 99, 99, 99,
+    ];
+
+    public static int GetMaxEncodedSize(int width, int height) => 1024 + (width * height * 6) + height * 8;
+
+    public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, JpegEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    {
+        bytesWritten = 0;
+        error = EncodeError.None;
+
+        if (options.Quality is < 1 or > 100)
+        {
+            error = EncodeError.InvalidArgument;
+            return false;
+        }
+
+        if (options.Sampling is JpegSampling.Ycbcr422)
+        {
+            error = EncodeError.UnsupportedFeature; // 首版编码只做 4:2:0、4:4:4 与灰度
+            return false;
+        }
+
+        var gray = options.Sampling == JpegSampling.Grayscale;
+        var componentCount = gray ? 1 : 3;
+        var hMax = options.Sampling == JpegSampling.Ycbcr444 ? 1 : 2;
+        var vMax = options.Sampling == JpegSampling.Ycbcr444 ? 1 : 2; // 灰度也按 1x1
+        if (gray)
+        {
+            hMax = 1;
+            vMax = 1;
+        }
+
+        var bound = GetMaxEncodedSize(width, height);
+        var buffer = new byte[bound];
+        var position = 0;
+
+        // SOI + APP0（JFIF）
+        WriteMarker(buffer, ref position, 0xD8);
+        WriteMarker(buffer, ref position, 0xE0);
+        WriteUInt16BigEndian(buffer, ref position, 16);
+        buffer[position++] = (byte)'J';
+        buffer[position++] = (byte)'F';
+        buffer[position++] = (byte)'I';
+        buffer[position++] = (byte)'F';
+        buffer[position++] = 0;
+        buffer[position++] = 1;
+        buffer[position++] = 1;
+        buffer[position++] = 0;
+        WriteUInt16BigEndian(buffer, ref position, 72);
+        WriteUInt16BigEndian(buffer, ref position, 72);
+        buffer[position++] = 0;
+        buffer[position++] = 0;
+
+        var luminanceQuant = ToZigZagOrder(ScaleQuantTable(LuminanceQuantZigZag, options.Quality));
+        var chrominanceQuant = ToZigZagOrder(ScaleQuantTable(ChrominanceQuantZigZag, options.Quality));
+
+        // DQT
+        WriteMarker(buffer, ref position, 0xDB);
+        WriteUInt16BigEndian(buffer, ref position, (ushort)(2 + (gray ? 65 : 130)));
+        buffer[position++] = 0x00;
+        foreach (var value in luminanceQuant) buffer[position++] = value;
+        if (!gray)
+        {
+            buffer[position++] = 0x01;
+            foreach (var value in chrominanceQuant) buffer[position++] = value;
+        }
+
+        // SOF0
+        WriteMarker(buffer, ref position, 0xC0);
+        WriteUInt16BigEndian(buffer, ref position, (ushort)(8 + componentCount * 3));
+        buffer[position++] = 8;
+        WriteUInt16BigEndian(buffer, ref position, (ushort)height);
+        WriteUInt16BigEndian(buffer, ref position, (ushort)width);
+        buffer[position++] = (byte)componentCount;
+        for (var c = 0; c < componentCount; c++)
+        {
+            buffer[position++] = (byte)(c + 1);
+            buffer[position++] = (byte)(c == 0 ? hMax << 4 | vMax : 0x11);
+            buffer[position++] = (byte)(c == 0 ? 0 : 1);
+        }
+
+        // DHT（Annex K 标准表）
+        WriteMarker(buffer, ref position, 0xC4);
+        var dhtLength = 2 + 17 + StandardDcLuminanceValues.Length + 17 + StandardAcLuminanceValues.Length;
+        if (!gray) dhtLength += 17 + StandardDcChrominanceValues.Length + 17 + StandardAcChrominanceValues.Length;
+        WriteUInt16BigEndian(buffer, ref position, (ushort)dhtLength);
+        WriteHuffmanTable(buffer, ref position, 0x00, StandardDcLuminanceCounts, StandardDcLuminanceValues);
+        WriteHuffmanTable(buffer, ref position, 0x10, StandardAcLuminanceCounts, StandardAcLuminanceValues);
+        if (!gray)
+        {
+            WriteHuffmanTable(buffer, ref position, 0x01, StandardDcChrominanceCounts, StandardDcChrominanceValues);
+            WriteHuffmanTable(buffer, ref position, 0x11, StandardAcChrominanceCounts, StandardAcChrominanceValues);
+        }
+
+        // SOS
+        WriteMarker(buffer, ref position, 0xDA);
+        WriteUInt16BigEndian(buffer, ref position, (ushort)(6 + componentCount * 2));
+        buffer[position++] = (byte)componentCount;
+        for (var c = 0; c < componentCount; c++)
+        {
+            buffer[position++] = (byte)(c + 1);
+            buffer[position++] = (byte)(c == 0 ? 0x00 : 0x11);
+        }
+
+        buffer[position++] = 0;
+        buffer[position++] = 63;
+        buffer[position++] = 0;
+
+        // 熵编码
+        var bitWriter = new JpegBitWriter(buffer, position);
+        var dcPredictors = new int[componentCount];
+        var luminanceDc = HuffmanEncodeTable.Build(StandardDcLuminanceCounts, StandardDcLuminanceValues);
+        var luminanceAc = HuffmanEncodeTable.Build(StandardAcLuminanceCounts, StandardAcLuminanceValues);
+        var chrominanceDc = gray ? luminanceDc : HuffmanEncodeTable.Build(StandardDcChrominanceCounts, StandardDcChrominanceValues);
+        var chrominanceAc = gray ? luminanceAc : HuffmanEncodeTable.Build(StandardAcChrominanceCounts, StandardAcChrominanceValues);
+
+        var mcuWidth = hMax * 8;
+        var mcuHeight = vMax * 8;
+        var mcuColumns = (width + mcuWidth - 1) / mcuWidth;
+        var mcuRows = (height + mcuHeight - 1) / mcuHeight;
+
+        var yBlock = new int[64];
+        var cbBlock = new int[64];
+        var crBlock = new int[64];
+        var scratch = new int[128];
+
+        for (var mcuRow = 0; mcuRow < mcuRows; mcuRow++)
+        {
+            for (var mcuX = 0; mcuX < mcuColumns; mcuX++)
+            {
+                if (gray)
+                {
+                    EncodeLuminanceBlock(rgba, stride, width, height, mcuX * 8, mcuRow * 8, yBlock, luminanceQuant, scratch);
+                    EncodeBlock(ref bitWriter, yBlock, luminanceDc, luminanceAc, ref dcPredictors[0]);
+                    continue;
+                }
+
+                // 亮度 4 块（4:2:0）或 1 块（4:4:4）
+                for (var by = 0; by < vMax; by++)
+                {
+                    for (var bx = 0; bx < hMax; bx++)
+                    {
+                        EncodeLuminanceBlock(rgba, stride, width, height, mcuX * mcuWidth + bx * 8, mcuRow * mcuHeight + by * 8, yBlock, luminanceQuant, scratch);
+                        EncodeBlock(ref bitWriter, yBlock, luminanceDc, luminanceAc, ref dcPredictors[0]);
+                    }
+                }
+
+                EncodeChromaBlock(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, hMax, vMax, chroma: 0, cbBlock, chrominanceQuant, scratch);
+                EncodeBlock(ref bitWriter, cbBlock, chrominanceDc, chrominanceAc, ref dcPredictors[1]);
+                EncodeChromaBlock(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, hMax, vMax, chroma: 1, crBlock, chrominanceQuant, scratch);
+                EncodeBlock(ref bitWriter, crBlock, chrominanceDc, chrominanceAc, ref dcPredictors[2]);
+            }
+        }
+
+        bitWriter.Flush();
+        position = bitWriter.Position;
+        WriteMarker(buffer, ref position, 0xD9);
+
+        if (destination.Length < position)
+        {
+            bytesWritten = position;
+            error = EncodeError.BufferTooSmall;
+            return false;
+        }
+
+        buffer.AsSpan(0, position).CopyTo(destination);
+        bytesWritten = position;
+        return true;
+    }
+
+    private static void EncodeLuminanceBlock(ReadOnlySpan<byte> rgba, int stride, int width, int height, int x0, int y0, int[] block, byte[] quant, int[] scratch)
+    {
+        for (var y = 0; y < 8; y++)
+        {
+            var sy = Math.Min(height - 1, y0 + y);
+            var row = rgba.Slice(sy * stride, width * 4);
+            for (var x = 0; x < 8; x++)
+            {
+                var sx = Math.Min(width - 1, x0 + x);
+                var offset = sx * 4;
+                // 整数 BT.601：Y = (19595R + 38470G + 7471B + 32768) >> 16
+                var luma = (19595 * row[offset] + 38470 * row[offset + 1] + 7471 * row[offset + 2] + 32768) >> 16;
+                block[y * 8 + x] = luma - 128;
+            }
+        }
+
+        ForwardDct.Transform(block, scratch, quant);
+    }
+
+    private static void EncodeChromaBlock(ReadOnlySpan<byte> rgba, int stride, int width, int height, int mcuX, int mcuY, int hMax, int vMax, int chroma, int[] block, byte[] quant, int[] scratch)
+    {
+        var sampleWidth = 8 * (hMax == 2 ? 1 : 1); // 色度块在本 MCU 内的采样宽高（考虑下采样后）
+        var chromaScaleX = hMax == 2 ? 2 : 1;
+        var chromaScaleY = vMax == 2 ? 2 : 1;
+
+        for (var y = 0; y < 8; y++)
+        {
+            for (var x = 0; x < 8; x++)
+            {
+                // 对降采样后的像素取 2×2（或 1×1）块平均
+                var accum = 0;
+                var samples = 0;
+                for (var dy = 0; dy < chromaScaleY; dy++)
+                {
+                    for (var dx = 0; dx < chromaScaleX; dx++)
+                    {
+                        var sx = Math.Min(width - 1, mcuX + x * chromaScaleX + dx);
+                        var sy = Math.Min(height - 1, mcuY + y * chromaScaleY + dy);
+                        var offset = sy * stride + sx * 4;
+                        var r = rgba[offset];
+                        var g = rgba[offset + 1];
+                        var b = rgba[offset + 2];
+                        accum += chroma == 0
+                            ? (-11056 * r - 21712 * g + 32768 * b + 8421376) >> 16
+                            : (32768 * r - 27440 * g - 5328 * b + 8421376) >> 16;
+                        samples++;
+                    }
+                }
+
+                block[y * 8 + x] = accum / samples - 128;
+            }
+        }
+
+        ForwardDct.Transform(block, scratch, quant);
+        _ = sampleWidth;
+    }
+
+    private static void EncodeBlock(ref JpegBitWriter writer, int[] block, HuffmanEncodeTable dcTable, HuffmanEncodeTable acTable, ref int dcPredictor)
+    {
+        var dc = block[0];
+        var diff = dc - dcPredictor;
+        dcPredictor = dc;
+
+        var dcCategory = Category(diff);
+        dcTable.Write(ref writer, dcCategory);
+        if (dcCategory > 0) writer.WriteBits(EncodeAmplitude(diff, dcCategory), dcCategory);
+
+        var run = 0;
+        for (var zigzag = 1; zigzag < 64; zigzag++)
+        {
+            var value = block[ZigZag.ToNatural[zigzag]];
+            if (value == 0)
+            {
+                run++;
+                continue;
+            }
+
+            while (run > 15)
+            {
+                acTable.Write(ref writer, 0xF0);
+                run -= 16;
+            }
+
+            var size = Category(value);
+            acTable.Write(ref writer, (run << 4) | size);
+            writer.WriteBits(EncodeAmplitude(value, size), size);
+            run = 0;
+        }
+
+        // 只有尾部还有零时才需要 EOB；末系数非零时写 EOB 会污染后续块
+        if (run > 0) acTable.Write(ref writer, 0x00);
+    }
+
+    private static int Category(int value)
+    {
+        var magnitude = Math.Abs(value);
+        var category = 0;
+        while (magnitude > 0)
+        {
+            category++;
+            magnitude >>= 1;
+        }
+
+        return category;
+    }
+
+    private static int EncodeAmplitude(int value, int category) =>
+        value >= 0 ? value : value + (1 << category) - 1;
+
+    /// <summary>自然顺序 → zigzag 顺序（DQT 载荷与量化索引都用 zigzag 序）。</summary>
+    private static byte[] ToZigZagOrder(byte[] natural)
+    {
+        var result = new byte[64];
+        for (var zigzag = 0; zigzag < 64; zigzag++) result[zigzag] = natural[ZigZag.ToNatural[zigzag]];
+        return result;
+    }
+
+    private static byte[] ScaleQuantTable(byte[] table, int quality)
+    {
+        var scale = quality < 50 ? 5000 / quality : 200 - quality * 2;
+        var result = new byte[64];
+        for (var i = 0; i < 64; i++)
+        {
+            var value = (table[i] * scale + 50) / 100;
+            result[i] = (byte)Math.Clamp(value, 1, 255);
+        }
+
+        return result;
+    }
+
+    private static void WriteHuffmanTable(byte[] buffer, ref int position, byte tableClass, byte[] counts, byte[] values)
+    {
+        buffer[position++] = tableClass;
+        foreach (var count in counts) buffer[position++] = count;
+        foreach (var value in values) buffer[position++] = value;
+    }
+
+    private static void WriteMarker(byte[] buffer, ref int position, byte marker)
+    {
+        buffer[position++] = 0xFF;
+        buffer[position++] = marker;
+    }
+
+    private static void WriteUInt16BigEndian(byte[] buffer, ref int position, ushort value)
+    {
+        buffer[position++] = (byte)(value >> 8);
+        buffer[position++] = (byte)value;
+    }
+
+    // T.81 Annex K.3 标准 Huffman 表
+    private static readonly byte[] StandardDcLuminanceCounts = [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
+    private static readonly byte[] StandardDcLuminanceValues = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    private static readonly byte[] StandardAcLuminanceCounts = [0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 0x7D];
+    private static readonly byte[] StandardAcLuminanceValues =
+    [
+        0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07,
+        0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xA1, 0x08, 0x23, 0x42, 0xB1, 0xC1, 0x15, 0x52, 0xD1, 0xF0,
+        0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0A, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x25, 0x26, 0x27, 0x28,
+        0x29, 0x2A, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49,
+        0x4A, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69,
+        0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89,
+        0x8A, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7,
+        0xA8, 0xA9, 0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3, 0xC4, 0xC5,
+        0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA, 0xE1, 0xE2,
+        0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8,
+        0xF9, 0xFA,
+    ];
+
+    private static readonly byte[] StandardDcChrominanceCounts = [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
+    private static readonly byte[] StandardDcChrominanceValues = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    private static readonly byte[] StandardAcChrominanceCounts = [0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 0x77];
+    private static readonly byte[] StandardAcChrominanceValues =
+    [
+        0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71,
+        0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xA1, 0xB1, 0xC1, 0x09, 0x23, 0x33, 0x52, 0xF0,
+        0x15, 0x62, 0x72, 0xD1, 0x0A, 0x16, 0x24, 0x34, 0xE1, 0x25, 0xF1, 0x17, 0x18, 0x19, 0x1A, 0x26,
+        0x27, 0x28, 0x29, 0x2A, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
+        0x49, 0x4A, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68,
+        0x69, 0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
+        0x88, 0x89, 0x8A, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5,
+        0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3,
+        0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA,
+        0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8,
+        0xF9, 0xFA,
+    ];
+}
+
+/// <summary>熵编码位写入：MSB 优先，0xFF 后插入 0x00。</summary>
+internal ref struct JpegBitWriter
+{
+    private readonly byte[] _buffer;
+    private int _position;
+    private int _accumulator;
+    private int _bitCount;
+
+    public JpegBitWriter(byte[] buffer, int position)
+    {
+        _buffer = buffer;
+        _position = position;
+        _accumulator = 0;
+        _bitCount = 0;
+    }
+
+    public readonly int Position => _position;
+
+    public void WriteBits(int value, int count)
+    {
+        for (var i = count - 1; i >= 0; i--)
+        {
+            _accumulator = (_accumulator << 1) | ((value >> i) & 1);
+            _bitCount++;
+            if (_bitCount == 8) FlushByte();
+        }
+    }
+
+    public void Flush()
+    {
+        while (_bitCount > 0) WriteBits(1, 1); // 用 1 填充到字节边界
+    }
+
+    private void FlushByte()
+    {
+        var value = (byte)_accumulator;
+        _buffer[_position++] = value;
+        if (value == 0xFF) _buffer[_position++] = 0x00;
+        _accumulator = 0;
+        _bitCount = 0;
+    }
+}
+
+/// <summary>编码用 Huffman 表：规范码（MSB 优先写出）。</summary>
+internal sealed class HuffmanEncodeTable
+{
+    private readonly int[] _codes = new int[256];
+    private readonly byte[] _lengths = new byte[256];
+
+    private HuffmanEncodeTable()
+    {
+    }
+
+    public static HuffmanEncodeTable Build(byte[] counts, byte[] values)
+    {
+        var table = new HuffmanEncodeTable();
+        var code = 0;
+        var index = 0;
+        for (var length = 1; length <= 16; length++)
+        {
+            for (var i = 0; i < counts[length - 1]; i++)
+            {
+                if (index >= values.Length) break;
+                var symbol = values[index++];
+                table._codes[symbol] = code;
+                table._lengths[symbol] = (byte)length;
+                code++;
+            }
+
+            code <<= 1;
+        }
+
+        return table;
+    }
+
+    public void Write(ref JpegBitWriter writer, int symbol)
+    {
+        var length = _lengths[symbol];
+        if (length == 0) length = 1;
+        writer.WriteBits(_codes[symbol], length);
+    }
+}
