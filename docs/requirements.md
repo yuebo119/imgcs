@@ -105,7 +105,7 @@
 | 编号 | 约束 |
 |---|---|
 | C-06 | 不实现 JPEG XS、JPEG XL、JPEG 2000 Part 2 及以后、JPEG AI |
-| C-07 | 不实现按图像内容生成量化表的方法（Guetzli、Jpegli 自适应死区、内容自适应 QTable） |
+| C-07 | 不实现按图像内容生成量化表的方法（排除清单见 `docs/compliance.md` 第 5 节） |
 | C-08 | 不实现多线程并行的 Huffman 解码与多线程并行 IDCT 的组合（特定司法辖区有在用专利）。「并行」指多线程，该场景已被 C-13 排除；SIMD 内的多符号并行解码不在本约束内，新增此类手法前须按 `docs/compliance.md` 第 5 节复核 |
 | C-09 | 不引入 GPL / AGPL / SSPL 许可的任何代码或测试数据 |
 | C-10 | 语料只用可再分发的公开测试集或自行生成的数据，来源与许可登记在 `docs/compliance.md` |

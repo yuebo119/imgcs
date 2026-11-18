@@ -83,7 +83,7 @@
 | T-M0-13 | 文档与代码一致性修复 | 无 | S | 哨兵容差统一、ADR-006 措辞 | 判据：哨兵容差在 ADR-004、`performance-plan.md`、`microform-checklist.md`、`OracleKit.cs` 四处统一为 2%（当前代码与清单为 3%）；ADR-006 的「M1 起记录 inflate 占比」改为 M2 起（首个含 inflate 的批次）。`perf-budgets.md` 2.1 的口径按 D-02 裁决结果在 T-M0-15 更新，不在本任务内。命令：`grep -rn "3%" docs bench microform-checklist.md` 在哨兵语境下为 0 |
 | T-M0-14 | 验证入口脚本 | T-M0-01、T-M0-02、T-M0-05 至 T-M0-11 | S | `tools/verify.sh` | 判据：一条命令串起 build、test、架构测试、AOT publish、`eps-perf-check --project .`、bench 自检四项；AOT 产物能跑 bench 自检；任一步失败退出码非 0；输出各步耗时。命令：`bash tools/verify.sh` |
 | T-M0-15 | M0 出口验收 | 全部 | S | `bench/reports/m0-exit-<日期>.md` | 判据：八件逐项标注 done 或 dropped（带理由）；`eps-perf-check --project .` 全绿；自检四项绿；build、test 与 AOT publish 全绿；AOT 探针结论已登记；`perf-budgets.md` 2.1 的基准覆盖数已更新；`.ai/state.md` 指向 M1。命令：`bash tools/verify.sh` 加逐项人工核对 |
-| T-M0-16 | AOT 发布链路与对照可用性探针 | T-M0-01 | M | `tools/aot-probe/`、`bench/reports/aot-probe-<日期>.md` | 判据：`dotnet publish -c Release -r win-x64 -p:PublishAot=true` 产出可执行文件并运行成功；逐个引用 ImageSharp、Sdcb.SimdCodecs、libjpeg-turbo 包装、基准项目，记录 AOT 下的编译警告、运行时异常与耗时；结论三选一（全部可用、部分可用并列名单、全部不可用并给替代测量形态提案），写入报告并更新 `perf-budgets.md` 第 4 节与 T-M1-13 的判定形态。命令：`dotnet publish -c Release -r win-x64 -p:PublishAot=true` 加 `bash tools/aot-probe/run.sh` |
+| T-M0-16 | AOT 发布链路与对照可用性探针 | T-M0-01 | M | `tools/aot-probe/`、`bench/reports/aot-probe-<日期>.md` | 判据：`dotnet publish -c Release -r win-x64 -p:PublishAot=true` 产出可执行文件并运行成功；逐个引用 `docs/performance-plan.md` 2.2 节列出的对照实现，记录 AOT 下的编译警告、运行时异常与耗时；结论三选一（全部可用、部分可用并列名单、全部不可用并给替代测量形态提案），写入报告并更新 `perf-budgets.md` 第 4 节与 T-M1-13 的判定形态。命令：`dotnet publish -c Release -r win-x64 -p:PublishAot=true` 加 `bash tools/aot-probe/run.sh` |
 
 ### M0 执行顺序
 
@@ -178,7 +178,7 @@ T-M0-13 在轨道 C 里先做，因为 T-M0-05 依赖统一的容差。
 | D-06 | ARM64 确定性验证环境 | 需裁决 | DoD-10、NFR-06 | 本机无 ARM64 环境 | 先验同平台确定性；ARM64 列为环境依赖，未验证前 NFR-06 标「部分验证」并在收尾报告说明 |
 | D-07 | WebP 有损编码是否实施 | 需裁决 | T-M5-05 | `.ai/state.md` 未决 1 | M4 结束裁决，届时已有 VP8 解码与 VP8L 编码经验可估工作量 |
 | D-08 | 首批性能目标绝对值 | 需裁决 | T-M1-12、T-M2-09 | state 未决 2 | 按首批基线填写，不用推测值 |
-| D-09 | 基准项目 是否自有项目 | 需裁决 | 目标判定口径 | state 未决 3 | 若为外部项目，复核 `docs/performance-plan.md` 第 1 节口径 |
+| D-09 | `docs/performance-plan.md` 2.2 节第四行的对照实现是否自有项目 | 需裁决 | 目标判定口径 | state 未决 3 | 若为外部项目，复核 `docs/performance-plan.md` 第 1 节口径 |
 | D-10 | 本库许可 | 需裁决 | T-M5-06 | state 未决 4 | M5 前定案，未定不发布 |
 | D-11 | 追赶预算 15% 与 8% | 需裁决 | M1、M2 出口 | state 未决 6 | 首批实测后复核 |
 
