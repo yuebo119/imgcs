@@ -1,0 +1,269 @@
+// QOI 编解码（qoi 规范：14 字节头 + 操作码流 + 8 字节结束标记）。
+namespace ImgCs.Codecs.Qoi;
+
+internal static class QoiCodec
+{
+    public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error)
+    {
+        info = default;
+        if (!TryParseHeader(data, out var width, out var height, out var channels, out error)) return false;
+
+        info = new ImageInfo(ImageFormat.Qoi, width, height, 8, hasAlpha: channels == 4, isInterlaced: false);
+        return true;
+    }
+
+    public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
+    {
+        info = default;
+        if (!TryParseHeader(data, out var width, out var height, out var channels, out error)) return false;
+
+        info = new ImageInfo(ImageFormat.Qoi, width, height, 8, hasAlpha: channels == 4, isInterlaced: false);
+
+        var required = (long)stride * (height - 1) + width * 4L;
+        if (stride < width * 4 || destination.Length < required)
+        {
+            error = DecodeError.DestinationTooSmall;
+            return false;
+        }
+
+        var index = new (byte R, byte G, byte B, byte A)[64];
+        byte r = 0, g = 0, b = 0, a = 255;
+        var offset = 14;
+        var pixel = 0L;
+        var total = (long)width * height;
+
+        while (pixel < total)
+        {
+            if (offset >= data.Length) { error = DecodeError.Truncated; return false; }
+            var op = data[offset++];
+
+            if (op == 0xFE) // QOI_OP_RGB
+            {
+                if (offset + 3 > data.Length) { error = DecodeError.Truncated; return false; }
+                r = data[offset];
+                g = data[offset + 1];
+                b = data[offset + 2];
+                offset += 3;
+                index[Hash(r, g, b, a)] = (r, g, b, a);
+                WritePixel(destination, stride, pixel, width, r, g, b, a);
+                pixel++;
+            }
+            else if (op == 0xFF) // QOI_OP_RGBA
+            {
+                if (offset + 4 > data.Length) { error = DecodeError.Truncated; return false; }
+                r = data[offset];
+                g = data[offset + 1];
+                b = data[offset + 2];
+                a = data[offset + 3];
+                offset += 4;
+                index[Hash(r, g, b, a)] = (r, g, b, a);
+                WritePixel(destination, stride, pixel, width, r, g, b, a);
+                pixel++;
+            }
+            else
+            {
+                switch (op & 0xC0)
+                {
+                    case 0x00: // QOI_OP_INDEX
+                        (r, g, b, a) = index[op & 0x3F];
+                        WritePixel(destination, stride, pixel, width, r, g, b, a);
+                        pixel++;
+                        break;
+
+                    case 0x40: // QOI_OP_DIFF
+                        r = (byte)(r + ((op >> 4) & 0x03) - 2);
+                        g = (byte)(g + ((op >> 2) & 0x03) - 2);
+                        b = (byte)(b + (op & 0x03) - 2);
+                        index[Hash(r, g, b, a)] = (r, g, b, a);
+                        WritePixel(destination, stride, pixel, width, r, g, b, a);
+                        pixel++;
+                        break;
+
+                    case 0x80: // QOI_OP_LUMA
+                        if (offset >= data.Length) { error = DecodeError.Truncated; return false; }
+                        var b2 = data[offset++];
+                        var dg = (op & 0x3F) - 32;
+                        r = (byte)(r + dg + ((b2 >> 4) & 0x0F) - 8);
+                        g = (byte)(g + dg);
+                        b = (byte)(b + dg + (b2 & 0x0F) - 8);
+                        index[Hash(r, g, b, a)] = (r, g, b, a);
+                        WritePixel(destination, stride, pixel, width, r, g, b, a);
+                        pixel++;
+                        break;
+
+                    default: // QOI_OP_RUN
+                    {
+                        var run = (op & 0x3F) + 1;
+                        for (var i = 0; i < run && pixel < total; i++)
+                        {
+                            WritePixel(destination, stride, pixel, width, r, g, b, a);
+                            pixel++;
+                        }
+
+                        break;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    public static int GetMaxEncodedSize(int width, int height) => 14 + width * height * 5 + 8;
+
+    public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    {
+        bytesWritten = 0;
+        error = EncodeError.None;
+        var bound = GetMaxEncodedSize(width, height);
+        var channels = 3;
+        for (var i = 3; i < rgba.Length && channels == 3; i += 4)
+        {
+            if (rgba[i] != 255) channels = 4;
+        }
+
+        var rented = ImgCs.Core.Memory.BufferPool.Rent(bound);
+        Span<byte> buffer = rented;
+        var position = 0;
+        buffer[position++] = (byte)'q';
+        buffer[position++] = (byte)'o';
+        buffer[position++] = (byte)'i';
+        buffer[position++] = (byte)'f';
+        WriteInt32BigEndian(buffer, ref position, width);
+        WriteInt32BigEndian(buffer, ref position, height);
+        buffer[position++] = (byte)channels;
+        buffer[position++] = 0; // sRGB
+
+        var index = new (byte R, byte G, byte B, byte A)[64];
+        byte r = 0, g = 0, b = 0, a = 255;
+        var run = 0;
+
+        for (var pixel = 0; pixel < width * height; pixel++)
+        {
+            var offset = pixel * 4;
+            var cr = rgba[offset];
+            var cg = rgba[offset + 1];
+            var cb = rgba[offset + 2];
+            var ca = rgba[offset + 3];
+
+            if (cr == r && cg == g && cb == b && ca == a)
+            {
+                run++;
+                if (run == 62 || pixel == width * height - 1)
+                {
+                    buffer[position++] = (byte)(0xC0 | (run - 1));
+                    run = 0;
+                }
+
+                continue;
+            }
+
+            if (run > 0)
+            {
+                buffer[position++] = (byte)(0xC0 | (run - 1));
+                run = 0;
+            }
+
+            var hash = Hash(cr, cg, cb, ca);
+            if (index[hash] == (cr, cg, cb, ca))
+            {
+                buffer[position++] = (byte)(0x00 | hash);
+            }
+            else
+            {
+                index[hash] = (cr, cg, cb, ca);
+                var dr = (sbyte)(cr - r);
+                var dg = (sbyte)(cg - g);
+                var db = (sbyte)(cb - b);
+                if (dr is >= -2 and <= 1 && dg is >= -2 and <= 1 && db is >= -2 and <= 1)
+                {
+                    buffer[position++] = (byte)(0x40 | ((dr + 2) << 4) | ((dg + 2) << 2) | (db + 2));
+                }
+                else if (dg is >= -32 and <= 31 && (dr - dg) is >= -8 and <= 7 && (db - dg) is >= -8 and <= 7)
+                {
+                    buffer[position++] = (byte)(0x80 | (dg + 32));
+                    buffer[position++] = (byte)(((dr - dg + 8) << 4) | (db - dg + 8));
+                }
+                else if (ca == a)
+                {
+                    buffer[position++] = 0xFE;
+                    buffer[position++] = cr;
+                    buffer[position++] = cg;
+                    buffer[position++] = cb;
+                }
+                else
+                {
+                    buffer[position++] = 0xFF;
+                    buffer[position++] = cr;
+                    buffer[position++] = cg;
+                    buffer[position++] = cb;
+                    buffer[position++] = ca;
+                }
+            }
+
+            r = cr;
+            g = cg;
+            b = cb;
+            a = ca;
+        }
+
+        for (var i = 0; i < 8; i++) buffer[position++] = (byte)(i == 7 ? 1 : 0);
+
+        if (destination.Length < position)
+        {
+            bytesWritten = position;
+            error = EncodeError.BufferTooSmall;
+            ImgCs.Core.Memory.BufferPool.Return(rented);
+            return false;
+        }
+
+        buffer.Slice(0, position).CopyTo(destination);
+        bytesWritten = position;
+        ImgCs.Core.Memory.BufferPool.Return(rented);
+        return true;
+    }
+
+    private static bool TryParseHeader(ReadOnlySpan<byte> data, out int width, out int height, out int channels, out DecodeError error)
+    {
+        width = 0;
+        height = 0;
+        channels = 0;
+        error = DecodeError.None;
+
+        if (data.Length < 14 || data[0] != (byte)'q' || data[1] != (byte)'o' || data[2] != (byte)'i' || data[3] != (byte)'f')
+        {
+            error = DecodeError.InvalidSignature;
+            return false;
+        }
+
+        width = data[4] << 24 | data[5] << 16 | data[6] << 8 | data[7];
+        height = data[8] << 24 | data[9] << 16 | data[10] << 8 | data[11];
+        channels = data[12];
+        var colorSpace = data[13];
+
+        if (width <= 0 || height <= 0) { error = DecodeError.InvalidData; return false; }
+        if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
+        if (channels is not (3 or 4)) { error = DecodeError.InvalidData; return false; }
+        if (colorSpace > 1) { error = DecodeError.UnsupportedFeature; return false; }
+        return true;
+    }
+
+    private static int Hash(byte r, byte g, byte b, byte a) => (r * 3 + g * 5 + b * 7 + a * 11) & 0x3F;
+
+    private static void WritePixel(Span<byte> destination, int stride, long pixel, int width, byte r, byte g, byte b, byte a)
+    {
+        var offset = (int)(pixel / width) * stride + (int)(pixel % width) * 4;
+        destination[offset] = r;
+        destination[offset + 1] = g;
+        destination[offset + 2] = b;
+        destination[offset + 3] = a;
+    }
+
+    private static void WriteInt32BigEndian(Span<byte> destination, ref int position, int value)
+    {
+        destination[position++] = (byte)(value >> 24);
+        destination[position++] = (byte)(value >> 16);
+        destination[position++] = (byte)(value >> 8);
+        destination[position++] = (byte)value;
+    }
+}

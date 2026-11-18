@@ -1,0 +1,197 @@
+// BMP 与 TGA 编解码测试：与独立实现（ImageSharp）对拍 + 往返 + 显式拒绝。
+using ImgCs.TestKit;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Bmp;
+using SixLabors.ImageSharp.Formats.Tga;
+using SixLabors.ImageSharp.PixelFormats;
+using Xunit;
+using IbmpBits = SixLabors.ImageSharp.Formats.Bmp.BmpBitsPerPixel;
+using ItgaBits = SixLabors.ImageSharp.Formats.Tga.TgaBitsPerPixel;
+using ItgaCompression = SixLabors.ImageSharp.Formats.Tga.TgaCompression;
+
+namespace ImgCs.Tests;
+
+[Trait("Category", "Bmp")]
+[Trait("Category", "bmp")]
+public class BmpTests
+{
+    [Theory]
+    [InlineData(IbmpBits.Pixel24)]
+    [InlineData(IbmpBits.Pixel32)]
+    public void DecodesReferenceEncodedBmp(IbmpBits bits)
+    {
+        var rgba = MakeOpaqueRgba(24, 18);
+        using var image = Image.LoadPixelData<Rgba32>(rgba, 24, 18);
+        using var stream = new MemoryStream();
+        image.Save(stream, new BmpEncoder { BitsPerPixel = bits });
+        var bmp = stream.ToArray();
+
+        var expected = DecodeWithImageSharp(bmp);
+        var destination = new byte[24 * 18 * 4];
+        Assert.True(ImageCodec.TryDecodeInto(bmp, destination, 24 * 4, out var info, out var error), error.ToString());
+        Assert.Equal(ImageFormat.Bmp, info.Format);
+        Assert.Equal(expected, destination);
+    }
+
+    [Fact]
+    public void DecodesRle8Sample()
+    {
+        // 4×4 8 位 RLE8：调色板两项（黑、白），每行 4 个黑色像素。
+        var pixelData = new List<byte>();
+        for (var row = 0; row < 4; row++) pixelData.AddRange([4, 0, 0, 0]); // run 4×索引0，行结束
+        pixelData.AddRange([0, 1]); // 位图结束
+
+        var paletteOffset = 54;
+        var pixelOffset = paletteOffset + 2 * 4;
+        var fileSize = pixelOffset + pixelData.Count;
+        var bytes = new List<byte>();
+        bytes.AddRange([(byte)'B', (byte)'M']);
+        bytes.AddRange(BitConverter.GetBytes(fileSize));
+        bytes.AddRange(new byte[4]);
+        bytes.AddRange(BitConverter.GetBytes(pixelOffset));
+        bytes.AddRange(BitConverter.GetBytes(40));
+        bytes.AddRange(BitConverter.GetBytes(4));
+        bytes.AddRange(BitConverter.GetBytes(4));
+        bytes.AddRange(BitConverter.GetBytes((short)1));
+        bytes.AddRange(BitConverter.GetBytes((short)8));
+        bytes.AddRange(BitConverter.GetBytes(1)); // BI_RLE8
+        bytes.AddRange(BitConverter.GetBytes(0));
+        bytes.AddRange(new byte[16]);
+        bytes.AddRange([0, 0, 0, 0]);
+        bytes.AddRange([255, 255, 255, 0]);
+        bytes.AddRange(pixelData);
+
+        var destination = new byte[4 * 4 * 4];
+        Assert.True(ImageCodec.TryDecodeInto(bytes.ToArray(), destination, 16, out _, out var error), error.ToString());
+        for (var i = 0; i < 16; i++)
+        {
+            Assert.Equal(0, destination[i * 4]);
+            Assert.Equal(255, destination[i * 4 + 3]);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RoundTrip_OursToImageSharp(bool force32)
+    {
+        var rgba = force32 ? MakeTranslucentRgba(20, 12) : MakeOpaqueRgba(20, 12);
+        var bound = ImageCodec.GetMaxEncodedSize(20, 12, ImageFormat.Bmp, null);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, 20, 12, 80, ImageFormat.Bmp, new BmpEncodeOptions { Force32Bit = force32 }, encoded, out var written, out var error), error.ToString());
+
+        var reference = DecodeWithImageSharp(encoded.AsSpan(0, written).ToArray());
+        Assert.Equal(rgba, reference);
+    }
+
+    [Fact]
+    public void IcoHeader_IsNotDecoded()
+    {
+        // ICO：00 00 01 00，首版不做解码，识别为 Unknown。
+        Assert.Equal(ImageFormat.Unknown, ImageCodec.DetectFormat([0, 0, 1, 0, 1, 0]));
+    }
+
+    private static byte[] DecodeWithImageSharp(byte[] data)
+    {
+        using var image = Image.Load<Rgba32>(data);
+        var pixels = new byte[image.Width * image.Height * 4];
+        image.CopyPixelDataTo(pixels);
+        return pixels;
+    }
+
+    internal static byte[] MakeOpaqueRgba(int width, int height)
+    {
+        var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 21);
+        for (var i = 0; i < width * height; i++) rgba[i * 4 + 3] = 255;
+        return rgba;
+    }
+
+    internal static byte[] MakeTranslucentRgba(int width, int height)
+    {
+        var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 22);
+        for (var i = 0; i < width * height; i++) rgba[i * 4 + 3] = (byte)(128 + (i % 100));
+        return rgba;
+    }
+}
+
+[Trait("Category", "Tga")]
+[Trait("Category", "tga")]
+public class TgaTests
+{
+    [Theory]
+    [InlineData(ItgaBits.Pixel24, ItgaCompression.None)]
+    [InlineData(ItgaBits.Pixel32, ItgaCompression.None)]
+    [InlineData(ItgaBits.Pixel24, ItgaCompression.RunLength)]
+    [InlineData(ItgaBits.Pixel32, ItgaCompression.RunLength)]
+    [InlineData(ItgaBits.Pixel8, ItgaCompression.None)]
+    public void DecodesReferenceEncodedTga(ItgaBits bits, ItgaCompression compression)
+    {
+        var rgba = bits == ItgaBits.Pixel32 ? BmpTests.MakeTranslucentRgba(19, 13) : BmpTests.MakeOpaqueRgba(19, 13);
+        using var image = Image.LoadPixelData<Rgba32>(rgba, 19, 13);
+        using var stream = new MemoryStream();
+        image.Save(stream, new TgaEncoder { BitsPerPixel = bits, Compression = compression });
+        var tga = stream.ToArray();
+
+        var expected = DecodeWithImageSharp(tga);
+        var destination = new byte[19 * 13 * 4];
+        Assert.True(ImageCodec.TryDecodeInto(tga, destination, 19 * 4, out var info, out var error), error.ToString());
+        Assert.Equal(ImageFormat.Tga, info.Format);
+
+        if (bits == ItgaBits.Pixel8)
+        {
+            // 8 位灰度：参考解码可能做灰度展开，逐像素只比灰度通道
+            for (var i = 0; i < 19 * 13; i++) Assert.Equal(expected[i * 4], destination[i * 4]);
+        }
+        else
+        {
+            Assert.Equal(expected, destination);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RoundTrip_OursToImageSharp(bool useRle)
+    {
+        var rgba = BmpTests.MakeOpaqueRgba(21, 11);
+        var bound = ImageCodec.GetMaxEncodedSize(21, 11, ImageFormat.Tga, null);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, 21, 11, 84, ImageFormat.Tga, new TgaEncodeOptions { UseRle = useRle }, encoded, out var written, out var error), error.ToString());
+
+        var reference = DecodeWithImageSharp(encoded.AsSpan(0, written).ToArray());
+        Assert.Equal(rgba, reference);
+    }
+
+    [Fact]
+    public void HuffmanDeltaTypes_AreExplicitlyUnsupported()
+    {
+        var header = new byte[18];
+        header[2] = 32;
+        header[12] = 1;
+        header[14] = 1;
+        header[16] = 24;
+        Assert.False(ImageCodec.TryDecodeInto(header, new byte[4], 4, out _, out var error));
+        Assert.Equal(DecodeError.UnsupportedFeature, error);
+    }
+
+    [Fact]
+    public void TruncatedTga_Fails()
+    {
+        var rgba = BmpTests.MakeOpaqueRgba(16, 16);
+        var bound = ImageCodec.GetMaxEncodedSize(16, 16, ImageFormat.Tga, null);
+        var encoded = new byte[bound];
+        ImageCodec.TryEncode(rgba, 16, 16, 64, ImageFormat.Tga, null, encoded, out var written, out _);
+
+        var destination = new byte[16 * 16 * 4];
+        Assert.False(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written / 3), destination, 64, out _, out var error));
+        Assert.NotEqual(DecodeError.None, error);
+    }
+
+    private static byte[] DecodeWithImageSharp(byte[] data)
+    {
+        using var image = Image.Load<Rgba32>(data);
+        var pixels = new byte[image.Width * image.Height * 4];
+        image.CopyPixelDataTo(pixels);
+        return pixels;
+    }
+}

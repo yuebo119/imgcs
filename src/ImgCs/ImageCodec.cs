@@ -1,5 +1,9 @@
 using ImgCs.Codecs.Jpeg;
 using ImgCs.Codecs.Png;
+using ImgCs.Codecs.Qoi;
+using ImgCs.Codecs.Pbm;
+using ImgCs.Codecs.Bmp;
+using ImgCs.Codecs.Tga;
 
 namespace ImgCs;
 
@@ -33,6 +37,18 @@ public static class ImageCodec
             case ImageFormat.Png:
                 return PngCodec.TryReadInfo(data, out info, out error);
 
+            case ImageFormat.Qoi:
+                return QoiCodec.TryReadInfo(data, out info, out error);
+
+            case ImageFormat.Pbm:
+                return PbmCodec.TryReadInfo(data, out info, out error);
+
+            case ImageFormat.Bmp:
+                return BmpCodec.TryReadInfo(data, out info, out error);
+
+            case ImageFormat.Tga:
+                return TgaCodec.TryReadInfo(data, out info, out error);
+
             default:
                 info = default;
                 error = format == ImageFormat.Unknown ? DecodeError.InvalidSignature : DecodeError.UnsupportedFeature;
@@ -51,6 +67,18 @@ public static class ImageCodec
 
             case ImageFormat.Png:
                 return PngCodec.TryDecodeInto(data, destination, destinationStride, out info, out error);
+
+            case ImageFormat.Qoi:
+                return QoiCodec.TryDecodeInto(data, destination, destinationStride, out info, out error);
+
+            case ImageFormat.Pbm:
+                return PbmCodec.TryDecodeInto(data, destination, destinationStride, out info, out error);
+
+            case ImageFormat.Bmp:
+                return BmpCodec.TryDecodeInto(data, destination, destinationStride, out info, out error);
+
+            case ImageFormat.Tga:
+                return TgaCodec.TryDecodeInto(data, destination, destinationStride, out info, out error);
 
             default:
                 info = default;
@@ -87,6 +115,10 @@ public static class ImageCodec
         return format switch
         {
             ImageFormat.Png => PngCodec.GetMaxEncodedSize(width, height),
+            ImageFormat.Qoi => QoiCodec.GetMaxEncodedSize(width, height),
+            ImageFormat.Pbm => PbmCodec.GetMaxEncodedSize(width, height),
+            ImageFormat.Bmp => BmpCodec.GetMaxEncodedSize(width, height),
+            ImageFormat.Tga => TgaCodec.GetMaxEncodedSize(width, height),
             _ => 0,
         };
     }
@@ -119,6 +151,42 @@ public static class ImageCodec
                 }
 
                 return PngCodec.TryEncode(rgba, width, height, sourceStride, (PngEncodeOptions?)options ?? new PngEncodeOptions(), destination, out bytesWritten, out error);
+
+            case ImageFormat.Qoi:
+                if (options is not (null or QoiEncodeOptions))
+                {
+                    error = EncodeError.InvalidArgument;
+                    return false;
+                }
+
+                return QoiCodec.TryEncode(rgba, width, height, sourceStride, destination, out bytesWritten, out error);
+
+            case ImageFormat.Pbm:
+                if (options is not (null or PbmEncodeOptions))
+                {
+                    error = EncodeError.InvalidArgument;
+                    return false;
+                }
+
+                return PbmCodec.TryEncode(rgba, width, height, sourceStride, (PbmEncodeOptions?)options ?? new PbmEncodeOptions(), destination, out bytesWritten, out error);
+
+            case ImageFormat.Bmp:
+                if (options is not (null or BmpEncodeOptions))
+                {
+                    error = EncodeError.InvalidArgument;
+                    return false;
+                }
+
+                return BmpCodec.TryEncode(rgba, width, height, sourceStride, (BmpEncodeOptions?)options ?? new BmpEncodeOptions(), destination, out bytesWritten, out error);
+
+            case ImageFormat.Tga:
+                if (options is not (null or TgaEncodeOptions))
+                {
+                    error = EncodeError.InvalidArgument;
+                    return false;
+                }
+
+                return TgaCodec.TryEncode(rgba, width, height, sourceStride, (TgaEncodeOptions?)options ?? new TgaEncodeOptions(), destination, out bytesWritten, out error);
 
             default:
                 error = EncodeError.UnsupportedFormat;
