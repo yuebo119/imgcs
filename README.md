@@ -22,7 +22,8 @@
 | 4 | [docs/performance-plan.md](docs/performance-plan.md) | 性能怎么测、怎么比、什么时候停 |
 | 5 | [docs/compliance.md](docs/compliance.md) | 哪些不能看、哪些不能实现、语料怎么来的 |
 | 6 | [docs/decisions/](docs/decisions/) | 每个架构选择当时的理由与放弃的选项 |
-| 7 | [AGENTS.md](AGENTS.md) | 在本仓库工作时每次会话必须遵守的规则 |
+| 7 | [docs/task-plan.md](docs/task-plan.md) | 执行入口：57 项任务、依赖、验收命令与待裁决项 |
+| 8 | [AGENTS.md](AGENTS.md) | 在本仓库工作时每次会话必须遵守的规则 |
 
 ## 目录约定
 
@@ -42,4 +43,4 @@ imgcs/
 
 ## 起步状态
 
-当前仓库处于立项阶段：需求、范围、架构、性能与合规五份文档已定稿，代码尚未开始。开工第一步是 `docs/performance-plan.md` 的开局五件，不是写业务代码。
+当前仓库处于立项完成、待开工状态：需求、范围、架构、性能与合规五份文档已定稿，任务清单已拆到可执行粒度，代码尚未开始。开工第一步是按 `docs/task-plan.md` 执行 M0（T-M0-01 起），不是写业务代码。
