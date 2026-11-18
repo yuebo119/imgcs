@@ -14,6 +14,7 @@
 | ADR-006 | 首版用 BCL 压缩封装，inflate 段预登记结构下限 | `ADR-006-compression-bound.md` |
 | ADR-007 | 公开 API 契约：静态门面、解码直写、编码两段式、选项继承、错误码集合 | `ADR-007-public-api.md` |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限（架构第 3 节例外登记） | `ADR-JPEG-PROG.md` |
+| ADR-PNG-FILTER | PNG 编码滤波自适应策略（逐行绝对值和最小，单遍） | `ADR-PNG-FILTER.md` |
 
 ## 待立项
 
@@ -21,5 +22,4 @@
 
 | 编号 | 决策 | 承诺出处 | 截止 |
 |---|---|---|---|
-| ADR-PNG-FILTER | PNG 编码的滤波自适应策略 | `docs/format-scope.md` 2.2 | M2 前 |
 | ADR-GIF-QUANT | GIF 编码的 256 色调色板量化算法 | `docs/format-scope.md` 2.2 | M4 前 |

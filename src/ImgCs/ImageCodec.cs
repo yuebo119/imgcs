@@ -1,4 +1,5 @@
 using ImgCs.Codecs.Jpeg;
+using ImgCs.Codecs.Png;
 
 namespace ImgCs;
 
@@ -29,6 +30,9 @@ public static class ImageCodec
             case ImageFormat.Jpeg:
                 return JpegCodec.TryReadInfo(data, out info, out error);
 
+            case ImageFormat.Png:
+                return PngCodec.TryReadInfo(data, out info, out error);
+
             default:
                 info = default;
                 error = format == ImageFormat.Unknown ? DecodeError.InvalidSignature : DecodeError.UnsupportedFeature;
@@ -44,6 +48,9 @@ public static class ImageCodec
         {
             case ImageFormat.Jpeg:
                 return JpegCodec.TryDecodeInto(data, destination, destinationStride, out info, out error);
+
+            case ImageFormat.Png:
+                return PngCodec.TryDecodeInto(data, destination, destinationStride, out info, out error);
 
             default:
                 info = default;
@@ -76,22 +83,47 @@ public static class ImageCodec
     {
         _ = options;
         if (!ImageLimits.IsValid(width, height) || !IsEncodeSupported(format)) return 0;
-        return 0; // 各格式编码器接入时提供实际上界
+
+        return format switch
+        {
+            ImageFormat.Png => PngCodec.GetMaxEncodedSize(width, height),
+            _ => 0,
+        };
     }
 
     /// <summary>编码到调用方缓冲；目标不足时返回 false + BufferTooSmall，并写所需字节数（FR-E-04）。</summary>
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ImageFormat format, EncodeOptions? options, Span<byte> destination, out int bytesWritten, out EncodeError error)
     {
-        _ = rgba;
-        _ = width;
-        _ = height;
-        _ = sourceStride;
-        _ = options;
-        _ = destination;
         bytesWritten = 0;
-        error = EncodeError.UnsupportedFormat;
-        _ = format;
-        return false;
+        error = EncodeError.None;
+
+        if (width <= 0 || height <= 0 || sourceStride < width * 4)
+        {
+            error = EncodeError.InvalidArgument;
+            return false;
+        }
+
+        if (!ImageLimits.IsValid(width, height))
+        {
+            error = EncodeError.DimensionTooLarge;
+            return false;
+        }
+
+        switch (format)
+        {
+            case ImageFormat.Png:
+                if (options is not (null or PngEncodeOptions))
+                {
+                    error = EncodeError.InvalidArgument;
+                    return false;
+                }
+
+                return PngCodec.TryEncode(rgba, width, height, sourceStride, (PngEncodeOptions?)options ?? new PngEncodeOptions(), destination, out bytesWritten, out error);
+
+            default:
+                error = EncodeError.UnsupportedFormat;
+                return false;
+        }
     }
 }
 

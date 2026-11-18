@@ -1,0 +1,132 @@
+using ImgCs.Codecs.Png.Kernels;
+using SixLabors.ImageSharp.Formats.Png;
+using IpColorType = SixLabors.ImageSharp.Formats.Png.PngColorType;
+using Xunit;
+
+namespace ImgCs.Tests;
+
+[Trait("Category", "Png")]
+[Trait("Category", "png")]
+public class PngDecodeTests
+{
+    [Theory]
+    [InlineData(IpColorType.RgbWithAlpha, PngBitDepth.Bit8, PngInterlaceMode.None)]
+    [InlineData(IpColorType.Rgb, PngBitDepth.Bit8, PngInterlaceMode.None)]
+    [InlineData(IpColorType.Grayscale, PngBitDepth.Bit8, PngInterlaceMode.None)]
+    [InlineData(IpColorType.GrayscaleWithAlpha, PngBitDepth.Bit8, PngInterlaceMode.None)]
+    [InlineData(IpColorType.Palette, PngBitDepth.Bit8, PngInterlaceMode.None)]
+    [InlineData(IpColorType.Rgb, PngBitDepth.Bit16, PngInterlaceMode.None)]
+    [InlineData(IpColorType.Grayscale, PngBitDepth.Bit16, PngInterlaceMode.None)]
+    [InlineData(IpColorType.RgbWithAlpha, PngBitDepth.Bit8, PngInterlaceMode.Adam7)]
+    [InlineData(IpColorType.Rgb, PngBitDepth.Bit8, PngInterlaceMode.Adam7)]
+    public void DecodesAllMatrixVariants_MatchingReferenceDecoder(IpColorType colorType, PngBitDepth bitDepth, PngInterlaceMode interlace)
+    {
+        var png = PngFixtures.Encode(32, 24, colorType, bitDepth, interlace);
+        var expected = PngFixtures.DecodeWithImageSharp(png);
+
+        var destination = new byte[32 * 24 * 4];
+        Assert.True(ImageCodec.TryDecodeInto(png, destination, 32 * 4, out var info, out var error), error.ToString());
+
+        Assert.Equal(ImageFormat.Png, info.Format);
+        Assert.Equal(32, info.Width);
+        Assert.Equal(24, info.Height);
+        Assert.Equal(expected, destination);
+    }
+
+    [Theory]
+    [InlineData(PngBitDepth.Bit1)]
+    [InlineData(PngBitDepth.Bit2)]
+    [InlineData(PngBitDepth.Bit4)]
+    public void LowBitDepthGrayscale_NormalizesToEightBit(PngBitDepth bitDepth)
+    {
+        var png = PngFixtures.Encode(16, 16, IpColorType.Grayscale, bitDepth);
+        var expected = PngFixtures.DecodeWithImageSharp(png);
+
+        var destination = new byte[16 * 16 * 4];
+        Assert.True(ImageCodec.TryDecodeInto(png, destination, 16 * 4, out _, out var error), error.ToString());
+        Assert.Equal(expected, destination);
+    }
+
+    [Fact]
+    public void SixteenBitGray_NormalizationMatchesRequirement()
+    {
+        // FR-D-08：(v*255+32767)/65535。构造 16 位灰度 PNG 校验阶梯值。
+        var png = PngFixtures.Encode(8, 8, IpColorType.Grayscale, PngBitDepth.Bit16);
+        var expected = PngFixtures.DecodeWithImageSharp(png);
+        var destination = new byte[8 * 8 * 4];
+        Assert.True(ImageCodec.TryDecodeInto(png, destination, 8 * 4, out _, out var error), error.ToString());
+
+        for (var i = 0; i < 8 * 8; i++)
+        {
+            Assert.Equal(expected[i * 4], destination[i * 4]);
+            Assert.Equal(255, destination[i * 4 + 3]);
+        }
+    }
+
+    [Fact]
+    public void TruncatedInput_FailsWithoutException()
+    {
+        var png = PngFixtures.Encode(32, 24);
+        foreach (var fraction in new[] { 0.1, 0.5, 0.9 })
+        {
+            var cut = (int)(png.Length * fraction);
+            var destination = new byte[32 * 24 * 4];
+            Assert.False(ImageCodec.TryDecodeInto(png.AsSpan(0, cut), destination, 32 * 4, out _, out var error));
+            Assert.NotEqual(DecodeError.None, error);
+        }
+    }
+
+    [Fact]
+    public void CorruptedCrc_Fails()
+    {
+        var png = PngFixtures.Encode(32, 24);
+        // 翻转 IHDR 数据中的一个字节，使 CRC 不符。
+        png[20] ^= 0xFF;
+        var destination = new byte[32 * 24 * 4];
+        Assert.False(ImageCodec.TryDecodeInto(png, destination, 32 * 4, out _, out var error));
+        Assert.NotEqual(DecodeError.None, error);
+    }
+
+    [Fact]
+    public void BadSignature_Fails()
+    {
+        var destination = new byte[64];
+        Assert.False(ImageCodec.TryDecodeInto([1, 2, 3, 4, 5, 6, 7, 8, 9], destination, 8, out _, out var error));
+        Assert.Equal(DecodeError.InvalidSignature, error);
+    }
+
+    [Fact]
+    public void UnfilterThreeTiers_ProduceIdenticalBytes()
+    {
+        var random = new Random(7);
+        var row = new byte[256];
+        var previous = new byte[256];
+        random.NextBytes(row);
+        random.NextBytes(previous);
+
+        foreach (var filter in new byte[] { 0, 1, 2, 3, 4 })
+        {
+            foreach (var bytesPerPixel in new[] { 1, 3, 4 })
+            {
+                var scalar = new byte[256];
+                var v128 = new byte[256];
+                var v256 = new byte[256];
+                Unfilter.Scalar(filter, bytesPerPixel, row, previous, scalar);
+                Unfilter.Vector128(filter, bytesPerPixel, row, previous, v128);
+                Unfilter.Vector256(filter, bytesPerPixel, row, previous, v256);
+                Assert.Equal(scalar, v128);
+                Assert.Equal(scalar, v256);
+            }
+        }
+    }
+
+    [Fact]
+    public void ReadInfo_WorksWithoutFullDecode()
+    {
+        var png = PngFixtures.Encode(48, 20, IpColorType.RgbWithAlpha);
+        Assert.True(ImageCodec.TryReadInfo(png, out var info, out var error), error.ToString());
+        Assert.Equal(48, info.Width);
+        Assert.Equal(20, info.Height);
+        Assert.Equal(ImageFormat.Png, info.Format);
+    }
+}

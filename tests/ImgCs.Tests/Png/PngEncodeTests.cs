@@ -1,0 +1,140 @@
+using ImgCs.TestKit;
+using Xunit;
+
+namespace ImgCs.Tests;
+
+[Trait("Category", "Png")]
+[Trait("Category", "png")]
+public class PngEncodeTests
+{
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(7, 5)]
+    [InlineData(32, 24)]
+    [InlineData(64, 64)]
+    public void RoundTrip_OursToOurs_IsByteExact(int width, int height)
+    {
+        var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 7);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, null, encoded, out var written, out var error), error.ToString());
+
+        var decoded = new byte[width * height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out var info, out var decodeError), decodeError.ToString());
+        Assert.Equal(width, info.Width);
+        Assert.Equal(rgba, decoded);
+    }
+
+    [Fact]
+    public void EncodedPng_IsReadableByReferenceDecoder()
+    {
+        const int width = 33;
+        const int height = 29;
+        var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 11);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, new PngEncodeOptions { ColorType = PngColorType.Rgba }, encoded, out var written, out var error), error.ToString());
+
+        var reference = PngFixtures.DecodeWithImageSharp(encoded.AsSpan(0, written).ToArray());
+        Assert.Equal(rgba, reference);
+    }
+
+    [Fact]
+    public void PaletteEncoding_PreservesTransparency()
+    {
+        const int width = 8;
+        const int height = 8;
+        var rgba = new byte[width * height * 4];
+        for (var i = 0; i < width * height; i++)
+        {
+            var color = i % 4;
+            rgba[i * 4] = (byte)(color * 60);
+            rgba[i * 4 + 1] = (byte)(color * 30);
+            rgba[i * 4 + 2] = (byte)(255 - color * 50);
+            rgba[i * 4 + 3] = color == 3 ? (byte)128 : (byte)255;
+        }
+
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, new PngEncodeOptions { ColorType = PngColorType.Palette }, encoded, out var written, out var error), error.ToString());
+
+        var reference = PngFixtures.DecodeWithImageSharp(encoded.AsSpan(0, written).ToArray());
+        Assert.Equal(rgba, reference);
+    }
+
+    [Fact]
+    public void PaletteWithTooManyColors_ReturnsCannotEncode()
+    {
+        const int width = 64;
+        const int height = 64;
+        var rgba = TestCorpus.Build(TestCorpusProfile.WhiteNoise, width, height, 3);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var encoded = new byte[bound];
+        Assert.False(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, new PngEncodeOptions { ColorType = PngColorType.Palette }, encoded, out _, out var error));
+        Assert.Equal(EncodeError.CannotEncode, error);
+    }
+
+    [Fact]
+    public void BufferTooSmall_ReportsRequiredSize()
+    {
+        const int width = 16;
+        const int height = 16;
+        var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 5);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var tooSmall = new byte[8];
+        Assert.False(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, null, tooSmall, out var required, out var error));
+        Assert.Equal(EncodeError.BufferTooSmall, error);
+        Assert.True(required > tooSmall.Length);
+        Assert.True(required <= bound);
+    }
+
+    [Fact]
+    public void EncodingIsDeterministic()
+    {
+        const int width = 24;
+        const int height = 18;
+        var rgba = TestCorpus.Build(TestCorpusProfile.TextLike, width, height, 9);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var first = new byte[bound];
+        var second = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, null, first, out var firstLength, out _));
+        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, null, second, out var secondLength, out _));
+        Assert.Equal(firstLength, secondLength);
+        Assert.Equal(first.AsSpan(0, firstLength).ToArray(), second.AsSpan(0, secondLength).ToArray());
+    }
+
+    [Fact]
+    public void AutoColorType_ReducesGrayAndOpaqueInputs()
+    {
+        const int width = 8;
+        const int height = 8;
+
+        var gray = new byte[width * height * 4];
+        for (var i = 0; i < width * height; i++)
+        {
+            var v = (byte)(i * 3);
+            gray[i * 4] = v;
+            gray[i * 4 + 1] = v;
+            gray[i * 4 + 2] = v;
+            gray[i * 4 + 3] = 255;
+        }
+
+        Assert.Equal(0, EncodedColorType(gray, width, height));
+
+        var rgb = (byte[])gray.Clone();
+        rgb[0] = 200;
+        Assert.Equal(2, EncodedColorType(rgb, width, height));
+
+        var rgba = (byte[])rgb.Clone();
+        rgba[3] = 128;
+        Assert.Equal(6, EncodedColorType(rgba, width, height));
+    }
+
+    private static int EncodedColorType(byte[] rgba, int width, int height)
+    {
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, null, encoded, out _, out var error), error.ToString());
+        return encoded[25]; // IHDR 色型字节：8 签名 + 4 长度 + 4 类型 + 8 宽高 + 1 位深
+    }
+}
