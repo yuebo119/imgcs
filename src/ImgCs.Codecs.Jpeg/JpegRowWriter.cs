@@ -1,0 +1,113 @@
+// 行写出：分量条带 → 上采样 → 色彩转换 → RGBA8 目标缓冲。基线解码与渐进式解码共用。
+using ImgCs.Codecs.Jpeg.Kernels;
+
+namespace ImgCs.Codecs.Jpeg;
+
+internal sealed class JpegRowWriter
+{
+    private readonly JpegFrame _frame;
+    private readonly ComponentPlane[] _planes;
+    private readonly byte[]? _chromaVerticalA;
+    private readonly byte[]? _chromaVerticalB;
+    private readonly byte[]? _chromaFullA;
+    private readonly byte[]? _chromaFullB;
+
+    public JpegRowWriter(JpegFrame frame, ComponentPlane[] planes)
+    {
+        _frame = frame;
+        _planes = planes;
+
+        if (frame.ComponentCount != 3) return;
+
+        var maxChromaStride = Math.Max(planes[1].StripStride, planes[2].StripStride);
+        _chromaVerticalA = new byte[maxChromaStride];
+        _chromaVerticalB = new byte[maxChromaStride];
+        _chromaFullA = new byte[frame.Width + 16];
+        _chromaFullB = new byte[frame.Width + 16];
+    }
+
+    /// <summary>写出某个 MCU 行覆盖的全部输出行。</summary>
+    public void WriteRows(int mcuRow, Span<byte> destination, int stride)
+    {
+        var rowsPerMcu = _frame.MaxVerticalSampling * 8;
+        var startY = mcuRow * rowsPerMcu;
+
+        for (var row = 0; row < rowsPerMcu; row++)
+        {
+            var y = startY + row;
+            if (y >= _frame.Height) break;
+
+            var destinationRow = destination.Slice(y * stride, _frame.Width * 4);
+            var lumaRow = PlaneRow(_planes[0], mcuRow, row);
+
+            if (_frame.ComponentCount == 1)
+            {
+                ColorConvert.GrayToRgba(lumaRow[.._frame.Width], destinationRow, _frame.Width);
+                continue;
+            }
+
+            var cbRow = ChromaRow(_planes[1], mcuRow, row, _chromaVerticalA!);
+            var crRow = ChromaRow(_planes[2], mcuRow, row, _chromaVerticalB!);
+
+            if (_frame.MaxHorizontalSampling != _planes[1].Component.HorizontalSampling)
+            {
+                Upsample.Horizontal2(cbRow, _chromaFullA!);
+                Upsample.Horizontal2(crRow, _chromaFullB!);
+                cbRow = _chromaFullA!.AsSpan(0, _frame.Width);
+                crRow = _chromaFullB!.AsSpan(0, _frame.Width);
+            }
+
+            ColorConvert.YCbCrToRgba(lumaRow[.._frame.Width], cbRow[.._frame.Width], crRow[.._frame.Width], destinationRow, _frame.Width);
+        }
+    }
+
+    /// <summary>保存本 MCU 行各降采样分量的末行，供下一条的垂直滤波上光晕使用。</summary>
+    public void SaveLastRow(int mcuRow)
+    {
+        for (var c = 0; c < _planes.Length; c++)
+        {
+            var plane = _planes[c];
+            if (_frame.MaxVerticalSampling == plane.Component.VerticalSampling) continue;
+
+            var strip = plane.Slot(mcuRow);
+            var offset = (plane.StripHeight - 1) * plane.StripStride;
+            strip.AsSpan(offset, plane.StripStride).CopyTo(plane.SavedLastRow);
+        }
+    }
+
+    private ReadOnlySpan<byte> PlaneRow(ComponentPlane plane, int mcuRow, int row)
+    {
+        var strip = plane.Slot(mcuRow);
+        var sourceRow = row * plane.Component.VerticalSampling / _frame.MaxVerticalSampling;
+        return strip.AsSpan(sourceRow * plane.StripStride, plane.StripStride);
+    }
+
+    private ReadOnlySpan<byte> ChromaRow(ComponentPlane plane, int mcuRow, int row, byte[] verticalScratch)
+    {
+        var component = plane.Component;
+        var factor = _frame.MaxVerticalSampling / component.VerticalSampling;
+        if (factor == 1)
+        {
+            return PlaneRow(plane, mcuRow, row);
+        }
+
+        var strip = plane.Slot(mcuRow);
+        var nextStrip = plane.Slot(mcuRow + 1);
+        var sourceRow = row * component.VerticalSampling / _frame.MaxVerticalSampling;
+        if (sourceRow >= plane.StripHeight) sourceRow = plane.StripHeight - 1;
+
+        ReadOnlySpan<byte> current = strip.AsSpan(sourceRow * plane.StripStride, plane.StripStride);
+        // 上光晕：条带首行取上一 MCU 行末行；整图首行复制延拓。
+        ReadOnlySpan<byte> above = sourceRow > 0
+            ? strip.AsSpan((sourceRow - 1) * plane.StripStride, plane.StripStride)
+            : (mcuRow > 0 ? plane.SavedLastRow.AsSpan(0, plane.StripStride) : current);
+        // 下光晕：条带末行取下一 MCU 行首行；整图末行复制延拓。
+        ReadOnlySpan<byte> below = sourceRow + 1 < plane.StripHeight
+            ? strip.AsSpan((sourceRow + 1) * plane.StripStride, plane.StripStride)
+            : (mcuRow + 1 < _frame.McuRows ? nextStrip.AsSpan(0, plane.StripStride) : current);
+
+        var even = (row & 1) == 0;
+        Upsample.VerticalRow(above, current, below, even, verticalScratch.AsSpan(0, plane.StripStride));
+        return verticalScratch.AsSpan(0, plane.StripStride);
+    }
+}

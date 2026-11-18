@@ -136,4 +136,23 @@ internal sealed class JpegHuffmanTable
 
     /// <summary>接受任意长度的位串（用于禁止码测试）。</summary>
     public bool IsEmpty => _values.Length == 0;
+
+    /// <summary>导出规范码（诊断用）：(码长, 码字右对齐, 符号) 列表。</summary>
+    public List<(int Length, int Code, int Symbol)> DumpCodes()
+    {
+        var list = new List<(int, int, int)>();
+        for (var length = 1; length <= 16; length++)
+        {
+            var min = _minCode[length];
+            var max = _maxCode[length];
+            if (max < 0) continue;
+            for (var code = min; code <= max; code++)
+            {
+                var index = _valuePointer[length] + (code - min);
+                list.Add((length, code, _values[index]));
+            }
+        }
+
+        return list;
+    }
 }

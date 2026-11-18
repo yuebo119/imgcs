@@ -445,10 +445,25 @@ internal static class JpegParser
                 ComponentIndex = index,
                 DcTableId = (byte)(tables >> 4),
                 AcTableId = (byte)(tables & 0x0F),
+                ComponentQuantTableId = component.QuantTableId,
             };
         }
 
         var tail = 3 + componentCount * 2;
+        scan.RestartInterval = file.RestartInterval;
+        for (var i = 0; i < 4; i++)
+        {
+            scan.DcTables[i] = file.DcTables[i];
+            scan.AcTables[i] = file.AcTables[i];
+            var quant = file.QuantTables[i];
+            if (quant.Defined)
+            {
+                scan.QuantTables[i].Defined = true;
+                scan.QuantTables[i].Precision = quant.Precision;
+                quant.Values.CopyTo(scan.QuantTables[i].Values, 0);
+            }
+        }
+
         scan.SpectralStart = segment[tail];
         scan.SpectralEnd = segment[tail + 1];
         scan.ApproxHigh = segment[tail + 2] >> 4;

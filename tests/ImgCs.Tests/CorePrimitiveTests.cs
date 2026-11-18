@@ -50,6 +50,23 @@ public class BitReaderTests
     }
 
     [Fact]
+    public void PositionTracksUnconsumedDataBytesAcrossStuffing()
+    {
+        var reader = new EntropyBitReader([0x12, 0xFF, 0x00, 0x34]);
+
+        Assert.Equal(0, reader.Position);
+        Assert.True(reader.TryReadBits(8, out var first));
+        Assert.Equal(0x12, first);
+        Assert.Equal(3, reader.Position); // 0xFF 0x00 是填充，下一数据字节在文件偏移 3
+
+        Assert.True(reader.TryReadBits(3, out _));
+        Assert.Equal(3, reader.Position); // 仍在 0x34 内
+
+        Assert.True(reader.TryReadBits(5, out _));
+        Assert.Equal(4, reader.Position); // 缓冲耗尽，指向段尾
+    }
+
+    [Fact]
     public void AlignToByteDiscardsPartialBits()
     {
         var reader = new EntropyBitReader([0b1111_0000, 0b1010_1010]);

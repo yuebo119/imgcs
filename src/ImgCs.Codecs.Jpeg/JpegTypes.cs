@@ -49,6 +49,7 @@ internal struct JpegScanComponent
     public int ComponentIndex;
     public byte DcTableId;
     public byte AcTableId;
+    public byte ComponentQuantTableId;
 }
 
 internal sealed class JpegScan
@@ -63,6 +64,14 @@ internal sealed class JpegScan
     /// <summary>熵编码数据在输入中的起始与结束偏移（不含标记）。</summary>
     public int EntropyStart;
     public int EntropyEnd;
+
+    /// <summary>本扫描生效的表快照：渐进式会在扫描之间重定义 Huffman 表，必须按扫描取快照。</summary>
+    public readonly JpegHuffmanTable?[] DcTables = new JpegHuffmanTable?[4];
+    public readonly JpegHuffmanTable?[] AcTables = new JpegHuffmanTable?[4];
+    public readonly JpegQuantTable[] QuantTables = [new(), new(), new(), new()];
+
+    /// <summary>本扫描生效的重启间隔。</summary>
+    public int RestartInterval;
 }
 
 internal sealed class JpegFile
