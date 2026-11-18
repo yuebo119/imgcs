@@ -1,4 +1,4 @@
-// GIF 编解码测试：参考实现对拍、往返、透明、截断与交错。
+﻿// GIF 编解码测试：参考实现对拍、往返、透明、截断与交错。
 using ImgCs.Codecs.Gif;
 using ImgCs.TestKit;
 using SixLabors.ImageSharp;
@@ -28,6 +28,40 @@ public class GifTests
         Assert.True(ImageCodec.TryDecodeInto(gif, destination, width * 4, out var info, out var error), error.ToString());
         Assert.Equal(ImageFormat.Gif, info.Format);
         Assert.Equal(expected, destination);
+    }
+
+    [Theory]
+    [InlineData(64, 64)]
+    [InlineData(128, 128)]
+    [InlineData(200, 200)]
+    [InlineData(256, 256)]
+    public void DecodesLargerReferenceGif(int width, int height)
+    {
+        var rgba = TestCorpus.Build(TestCorpusProfile.WhiteNoise, width, height, 0xBEEF);
+        using var image = Image.LoadPixelData<Rgba32>(rgba, width, height);
+        using var stream = new MemoryStream();
+        image.Save(stream, new GifEncoder());
+        var gif = stream.ToArray();
+
+        var destination = new byte[width * height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(gif, destination, width * 4, out var info, out var error), error.ToString());
+        Assert.Equal(width, info.Width);
+    }
+
+    [Theory]
+    [InlineData(2, 20000)]
+    [InlineData(8, 20000)]
+    public void LzwRoundTripsOwnEncoder(int minCodeSize, int length)
+    {
+        var random = new Random(11);
+        var indices = new byte[length];
+        var symbols = 1 << minCodeSize;
+        for (var i = 0; i < length; i++) indices[i] = (byte)random.Next(symbols);
+
+        var encoded = LzwEncoder.Encode(indices, minCodeSize);
+        var decoded = new byte[length];
+        Assert.True(LzwDecoder.TryDecode(encoded, minCodeSize, decoded, out var error), error.ToString());
+        Assert.Equal(indices, decoded);
     }
 
     [Fact]

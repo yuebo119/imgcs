@@ -1,4 +1,4 @@
-// GIF 编解码（GIF89a）：LZW、调色板、透明索引；只解首帧（帧处置忽略）。编码用中位切分量化（ADR-GIF-QUANT）。
+﻿// GIF 编解码（GIF89a）：LZW、调色板、透明索引；只解首帧（帧处置忽略）。编码用中位切分量化（ADR-GIF-QUANT）。
 using System.Text;
 using ImgCs.Core.Memory;
 
@@ -492,8 +492,8 @@ internal static class LzwDecoder
                 suffix[nextCode] = firstChar;
                 first[nextCode] = first[previous];
                 nextCode++;
-                // 解码器字典比编码器滞后一个条目，故提前一档切换码长。
-                if (nextCode == (1 << codeSize) - 1 && codeSize < 12) codeSize++;
+                // 与编码端同相：字典条目数到达 2^codeSize 时切换码长（实测对照流按此规则可完整解码）
+                if (nextCode == (1 << codeSize) && codeSize < 12) codeSize++;
             }
 
             previous = code;
@@ -547,7 +547,8 @@ internal static class LzwEncoder
             if (nextCode < 4096)
             {
                 table[key] = nextCode++;
-                if (nextCode == (1 << codeSize) && codeSize < 12) codeSize++;
+                // 编码端字典比解码端多一条，故在 2^codeSize + 1 处切档；解码端在 2^codeSize 处切档
+                if (nextCode == (1 << codeSize) + 1 && codeSize < 12) codeSize++;
             }
             else
             {
