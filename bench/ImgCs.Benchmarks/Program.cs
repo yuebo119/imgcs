@@ -1,5 +1,7 @@
 // 基准入口。首版用自制 harness：多实现对同一语料同轮采集，见 docs/decisions/ADR-004-measurement.md。
-// 自检：--selfcheck <sentinel|timing|corpus|oracle|all>；用例：--case <基准键> [--impl <实现名>]
+// 自检：--selfcheck <sentinel|timing|corpus|oracle|all>；用例：--case <基准键> [--impl <实现名>]；BDN 补充入口：--bdn
+using BenchmarkDotNet.Running;
+
 namespace ImgCs.Benchmarks;
 
 public static class Program
@@ -25,6 +27,13 @@ public static class Program
             }
 
             return RunSelfChecks(args[1]);
+        }
+
+        if (string.Equals(args[0], "--bdn", StringComparison.Ordinal))
+        {
+            // 补充入口：BenchmarkDotNet 程序集扫描，作为自制 harness 的交叉核对手段（ADR-004）。
+            BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args[1..]);
+            return 0;
         }
 
         var options = ParseArgs(args);
@@ -75,6 +84,7 @@ public static class Program
         Console.Error.WriteLine("用法：");
         Console.Error.WriteLine("  --selfcheck <sentinel|timing|corpus|oracle|all>");
         Console.Error.WriteLine("  --case <基准键> [--impl <实现名>] [--warmup N] [--iterations N]");
+        Console.Error.WriteLine("  --bdn [BenchmarkDotNet 过滤参数]");
     }
 
     private static Options? ParseArgs(string[] args)

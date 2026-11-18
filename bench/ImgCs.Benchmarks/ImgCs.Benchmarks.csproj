@@ -17,6 +17,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 自制 harness 为主（ADR-004）；BDN 只作为补充入口（bdn 模式），同时让 EPSL 对账脚本的
+         「基准类覆盖与入口接入」检查有可机械执行的类。 -->
+    <PackageReference Include="BenchmarkDotNet" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- 对照实现：T-M0-16 探针确定版本后打开，锁定后同批不升级 -->
     <!-- <PackageReference Include="SixLabors.ImageSharp" /> -->
     <!-- <PackageReference Include="Sdcb.SimdCodecs" /> -->
