@@ -12,8 +12,8 @@
 | 规模 | S：一次提交可完成；M：两到三次提交；L：须先拆成多个任务再开工，拆分建议写在任务行内 |
 | 完成 | 「完成判据」与「验收命令」同时通过才可标 done；判据必须可机械验证，不接受主观描述 |
 | 提交 | 提交信息带任务编号，如 `feat：JPEG 基线解码（T-M1-07）`；单次提交只做一件事 |
-| 状态 | 任务表末列取值 todo / doing / done / dropped；dropped 必须写理由 |
-| 收尾 | 任务完成后更新状态列与 `.ai/state.md`；里程碑完成后按 `AGENTS.md` 文档同步表核对 |
+| 状态 | 任务表不设状态列，状态以 `.ai/state.md` 与 git 提交为准；dropped 任务在任务行内标注理由 |
+| 收尾 | 任务完成后更新 `.ai/state.md`；里程碑完成后按 `AGENTS.md` 文档同步表核对 |
 
 ## 2. 里程碑总览
 
@@ -24,7 +24,7 @@
 | M2 | PNG 编解码 | 10 | 落后 ≤8%；inflate 段占比登记；ADR-PNG-FILTER 已立项 | `docs/performance-plan.md` 第 8 节、ADR-006 |
 | M3 | P1 批（BMP、TGA、PBM、QOI） | 5 | 四格式阈值 stop；DoD 全过 | `docs/format-scope.md` 第 1 节 |
 | M4 | P2 批（GIF、TIFF） | 7 | 两格式阈值 stop；ADR-GIF-QUANT 已立项 | `docs/format-scope.md` 第 1 节 |
-| M5 | WebP 与收尾 | 6 | 全部阈值 stop；需求文档第 5 节五条；发布前检查六项 | `docs/performance-plan.md` 第 8 节、`docs/requirements.md` 第 5 节 |
+| M5 | WebP 与收尾 | 6 | 除 WebP 有损编码（D-07 不做）外全部阈值 stop；需求文档第 5 节五条；发布前检查六项 | `docs/performance-plan.md` 第 8 节、`docs/requirements.md` 第 5 节 |
 
 合计 58 个任务。M1 出口是 M2 的前置（用 JPEG 验证数据流与内核形态）；M3 与 M4 的编码开发可并行，但基准测量必须同机同批串行，不得跨批比较。
 
@@ -69,8 +69,8 @@
 | 编号 | 任务 | 依赖 | 规模 | 交付物 | 完成判据与验收命令 |
 |---|---|---|---|---|---|
 | T-M0-01 | solution 与构建基线 | 无 | M | `ImgCs.slnx`、`global.json`、`Directory.Build.props`、`Directory.Packages.props`、`.editorconfig`、`src/ImgCs.Abstractions/`、`src/ImgCs.Core/`、`src/ImgCs/` | 判据：`dotnet build -c Release` 0 警告 0 错误；`global.json` 锁 SDK 11.0.100；`Directory.Build.props` 启用 `Nullable=enable`、`TreatWarningsAsErrors=true`、`IsAotCompatible=true`、`PublishAot=true`；`.editorconfig` 含性能分析器规则段（NFR-07）；AOT 分析器 0 警告。命令：`dotnet build -c Release` 与 `dotnet publish -c Release -r win-x64 -p:PublishAot=true` |
-| T-M0-02 | 测试骨架与 TestKit | T-M0-01 | M | `tests/ImgCs.Tests/`、`tests/ImgCs.ArchitectureTests/`、`tests/ImgCs.TestKit/` | 判据：`dotnet test` 全绿且至少 1 个真断言（非空测试）；架构测试断言依赖方向（Codecs 互不引用、Core 不引用 Codecs）；TestKit 提供对拍与语料的公共接口占位。命令：`dotnet test -c Release` |
-| T-M0-03 | 公开 API 契约定案 | T-M0-01 | M | `docs/decisions/ADR-007-public-api.md`、`src/ImgCs.Abstractions/` 类型、各项目 `PublicAPI.Unshipped.txt` | 判据：ADR 回答五问（门面形态、解码签名、编码两段式签名、选项继承、错误码集合）并记录放弃选项；PublicAPI 分析器 0 警告；类型可空标注完整（C-14）。命令：`dotnet build -c Release` |
+| T-M0-02 | 测试骨架与 TestKit | T-M0-01 | M | `tests/ImgCs.Tests/`、`tests/ImgCs.ArchitectureTests/`、`tests/ImgCs.TestKit/` | 判据：测试框架为 xUnit v3 加 Microsoft.Testing.Platform（D-05）；`dotnet test` 全绿且至少 1 个真断言（非空测试）；架构测试断言依赖方向（Codecs 互不引用、Core 不引用 Codecs）；TestKit 提供对拍与语料的公共接口占位。命令：`dotnet test -c Release` |
+| T-M0-03 | 公开 API 契约定案 | T-M0-01 | M | `docs/decisions/ADR-007-public-api.md`、`src/ImgCs.Abstractions/` 类型、各项目 `PublicAPI.Unshipped.txt` | 判据：ADR 回答五问（门面形态、解码签名、编码两段式签名、选项继承、错误码集合）并记录放弃选项；满足 D-04 的性能硬约束（静态门面、解码直写调用方缓冲、编码两段式、热路径无接口分派、选项在入口一次解析为内部只读 struct）；PublicAPI 分析器 0 警告；类型可空标注完整（C-14）。命令：`dotnet build -c Release` |
 | T-M0-04 | 门面与格式识别 | T-M0-03 | M | `src/ImgCs/` 门面、魔数表、9 格式能力声明 | 判据：每格式一个魔数用例通过（FR-A-01）；能力声明与 `format-scope.md` 矩阵逐格一致（测试断言）；TGA 无固定魔数，启发式识别策略在 ADR-007 登记并有误判测试；矩阵外格式返回不支持。命令：`dotnet test --filter Category=FormatDetection` |
 | T-M0-05 | bench 自检一：哨兵注入 10% | T-M0-13 | S | `Program.cs` 的 `--selfcheck sentinel` 模式、假用例 | 判据：人为放慢 10% 后 `Sentinel.Validate` 报红且退出码非 0；不放慢时绿；容差为 2%（ADR-004）。命令：`dotnet run -c Release --project bench/ImgCs.Benchmarks -- --selfcheck sentinel` |
 | T-M0-06 | bench 自检二：计时形态 | 无 | S | `--selfcheck timing`、`CaseRunner` 行为测试 | 判据：预热次数与迭代次数可观察（计数器）；中位数与手工计算一致；`MeasureKernel` 不触发 GC 屏障。命令：`dotnet run -c Release --project bench/ImgCs.Benchmarks -- --selfcheck timing` |
@@ -78,11 +78,11 @@
 | T-M0-08 | bench 自检四：产物哈希与首差 | 无 | S | `--selfcheck oracle` | 判据：已知差异位置返回正确索引；等长相同返回 -1；长度不同返回公共长度；SHA-256 与已知向量一致。命令：`dotnet run -c Release --project bench/ImgCs.Benchmarks -- --selfcheck oracle` |
 | T-M0-09 | 对拍 oracle 两条路径 | T-M0-02 | M | `tests/ImgCs.TestKit/Oracle.cs` | 判据：无损路径（逐字节、首差、SHA-256）与有损路径（PSNR、最大绝对误差）各有可运行用例；用构造数据手算 PSNR 与实现一致（容差 1e-9）；长度不等、全黑图、全白图边界有测试。命令：`dotnet test --filter Category=Oracle` |
 | T-M0-10 | corpus-gen 落地 | T-M0-02 | M | `tools/ImgCs.CorpusGen/`、`bench/corpus/` 输出、清单 JSON | 判据：两次运行产物哈希相同；三个合成语料 SHA-256 登记进 `docs/corpus-registry.md`；生成参数（算法、种子、尺寸）写入清单；复用 TestKit 语料实现，不复制 `CorpusKit` 逻辑。命令：`dotnet run --project tools/ImgCs.CorpusGen` 连跑两次比对哈希 |
-| T-M0-11 | corpus-mutate 落地 | T-M0-10 | M | `tools/ImgCs.CorpusMutate/` | 判据：截断（头、中、尾）与损坏（字节翻转、长度字段越界、魔数破坏）策略可组合；每样本产出 ≥5 变体与清单 JSON；空输入与目录缺失返回非零；样本来源符合 requirements 5.1-3（脚本生成，不手写）。命令：`dotnet run --project tools/ImgCs.CorpusMutate -- <样本目录>` |
+| T-M0-11 | corpus-mutate 落地 | T-M0-10 | M | `tools/ImgCs.CorpusMutate/` | 判据：截断（头、中、尾）与损坏（字节翻转、长度字段越界、魔数破坏）策略可组合；按 D-03 覆盖 6 个可脚本构造的格式，每样本产出 ≥5 变体与清单 JSON；空输入与目录缺失返回非零；样本来源符合 requirements 5.1-3（脚本生成，不手写）。命令：`dotnet run --project tools/ImgCs.CorpusMutate -- <样本目录>` |
 | T-M0-12 | 阈值表覆盖对账 | 无 | S | `perf-thresholds.md` 补行或合并说明 | 判据：对照 `format-scope.md` 2.1 与 2.2 逐格核对，每格有行或在该表表头下方注明合并理由；判定动作列无空值。已知待核缺口：JPEG 解码 extended（SOF1）与重启间隔变体；TIFF 解码 LZW、PackBits、Predictor；TGA 解码 RLE 与非 RLE；PBM 解码 P1 至 P6；JPEG 编码 4:4:4 与 4:2:0 采样率；TGA 编码类型 2 与类型 10。命令：逐格核对后 `grep -c "continue" perf-thresholds.md` 与行数一并记入对账说明 |
 | T-M0-13 | 文档与代码一致性修复 | 无 | S | 哨兵容差统一、ADR-006 措辞 | 判据：哨兵容差在 ADR-004、`performance-plan.md`、`microform-checklist.md`、`OracleKit.cs` 四处统一为 2%（当前代码与清单为 3%）；ADR-006 的「M1 起记录 inflate 占比」改为 M2 起（首个含 inflate 的批次）。`perf-budgets.md` 2.1 的口径按 D-02 裁决结果在 T-M0-15 更新，不在本任务内。命令：`grep -rn "3%" docs bench microform-checklist.md` 在哨兵语境下为 0 |
 | T-M0-14 | 验证入口脚本 | T-M0-01、T-M0-02、T-M0-05 至 T-M0-11 | S | `tools/verify.sh` | 判据：一条命令串起 build、test、架构测试、AOT publish、`eps-perf-check --project .`、bench 自检四项；AOT 产物能跑 bench 自检；任一步失败退出码非 0；输出各步耗时。命令：`bash tools/verify.sh` |
-| T-M0-15 | M0 出口验收 | 全部 | S | `bench/reports/m0-exit-<日期>.md` | 判据：八件逐项标注 done 或 dropped（带理由）；`eps-perf-check --project .` 全绿；自检四项绿；build、test 与 AOT publish 全绿；AOT 探针结论已登记；`perf-budgets.md` 2.1 的基准覆盖数已更新；`.ai/state.md` 指向 M1。命令：`bash tools/verify.sh` 加逐项人工核对 |
+| T-M0-15 | M0 出口验收 | 全部 | S | `bench/reports/m0-exit-<日期>.md` | 判据：八件逐项标注 done 或 dropped（带理由）；`eps-perf-check --project .` 全绿；自检四项绿；build、test 与 AOT publish 全绿；AOT 探针结论已登记；`perf-budgets.md` 2.1 的基准覆盖数与 D-02 口径一致；`.ai/state.md` 指向 M1。命令：`bash tools/verify.sh` 加逐项人工核对 |
 | T-M0-16 | AOT 发布链路与对照可用性探针 | T-M0-01 | M | `tools/aot-probe/`、`bench/reports/aot-probe-<日期>.md` | 判据：`dotnet publish -c Release -r win-x64 -p:PublishAot=true` 产出可执行文件并运行成功；逐个引用 `docs/performance-plan.md` 2.2 节列出的对照实现，记录 AOT 下的编译警告、运行时异常与耗时；结论三选一（全部可用、部分可用并列名单、全部不可用并给替代测量形态提案），写入报告并更新 `perf-budgets.md` 第 4 节与 T-M1-13 的判定形态。命令：`dotnet publish -c Release -r win-x64 -p:PublishAot=true` 加 `bash tools/aot-probe/run.sh` |
 
 ### M0 执行顺序
@@ -163,30 +163,34 @@ T-M0-13 在轨道 C 里先做，因为 T-M0-05 依赖统一的容差。
 | T-M5-02 | WebP 有损解码 | T-M5-01、T-M1-06 | L | `Vp8/` | DoD；帧内预测、反变换、环路滤波；有损 PSNR 判据。拆分建议：容器与帧头、熵解码、预测与反变换、环路滤波 |
 | T-M5-03 | WebP 无损解码 | T-M5-01 | L | `Vp8l/` | DoD；比特流、回溯匹配、颜色缓存。拆分建议：比特流与元数据、回溯匹配、颜色缓存与变换 |
 | T-M5-04 | WebP 无损编码 | T-M5-03 | L | `Vp8l/Encoder` | DoD；两段式；effort 档位按 `format-scope.md` 第 6 节钉死。拆分建议：无回溯基线、回溯搜索、熵编码优化 |
-| T-M5-05 | WebP 有损编码（裁决后） | D-07 裁决 | L | 视裁决 | 裁决记录进 ADR 与 `.ai/state.md`；不做则 `perf-thresholds.md` 该行标 dropped 并写理由 |
+| T-M5-05 | WebP 有损编码 | — | — | 无（不做） | dropped：D-07 裁决首版不做；`perf-thresholds.md` 该行保留 review 并写裁决记录；复活需另立里程碑并重估工作量 |
 | T-M5-06 | 收尾验收 | 全部 | M | `bench/reports/m5-exit-<日期>.md` | requirements 第 5 节五条逐条核对；`docs/compliance.md` 第 7 节六项；阈值 continue 归零或带书面理由与复核时点；AOT 全过；本库许可定案；`THIRD-PARTY-NOTICES.md` 核对完成；README 格式清单与实现一致 |
 
-## 10. 待裁决项
+## 10. 裁决记录
 
-| 编号 | 问题 | 类型 | 影响任务 | 现状 | 建议 |
-|---|---|---|---|---|---|
-| D-01 | 哨兵容差 2% 还是 3% | 任务内决策 | T-M0-05、T-M0-13 | ADR-004 与 performance-plan 写 2%；`OracleKit.cs` 与 microform 第五层写 3% | 统一 2%：ADR 是决策载体，代码与清单跟随 |
-| D-02 | M0 基准覆盖 ≥1 类的口径 | 需裁决 | T-M0-15 | `perf-budgets.md` 2.1 要求 M0 ≥1 类；M0 八件不含格式实现 | 二选一：M0 增加 QOI 解码作为首个真实类（推荐，成本低且打通「基准到对拍到哈希」全链路）；或把下限改为自检类，格式类从 M1 起算 |
-| D-03 | corpus-mutate 每格式样本的时序 | 需裁决 | T-M0-11、T-M0-15 | requirements 5.1-3 要求每格式样本由脚本生成；JPEG、GIF、WebP 的种子样本需要编码器 | M0 覆盖 6 个可脚本构造的格式（QOI、BMP、PBM、TGA、PNG、TIFF）；JPEG、GIF、WebP 随批次补齐；requirements 5.1 同次提交加注时序 |
-| D-04 | 公开 API 形态 | 任务内决策 | T-M0-03 | `docs/architecture.md` 只定分层未定签名 | 任务内出 ADR-007，M0 出口前定案 |
-| D-05 | 测试框架 | 任务内决策 | T-M0-02 | 未定 | 推荐 xUnit v3 加 Microsoft.Testing.Platform；选择记录在 `tests/README.md` |
-| D-06 | ARM64 确定性验证环境 | 需裁决 | DoD-10、NFR-06 | 本机无 ARM64 环境 | 先验同平台确定性；ARM64 列为环境依赖，未验证前 NFR-06 标「部分验证」并在收尾报告说明 |
-| D-07 | WebP 有损编码是否实施 | 需裁决 | T-M5-05 | `.ai/state.md` 未决 1 | M4 结束裁决，届时已有 VP8 解码与 VP8L 编码经验可估工作量 |
-| D-08 | 首批性能目标绝对值 | 需裁决 | T-M1-12、T-M2-09 | state 未决 2 | 按首批基线填写，不用推测值 |
-| D-09 | `docs/performance-plan.md` 2.2 节第四行的对照实现是否自有项目 | 需裁决 | 目标判定口径 | state 未决 3 | 若为外部项目，复核 `docs/performance-plan.md` 第 1 节口径 |
-| D-10 | 本库许可 | 需裁决 | T-M5-06 | state 未决 4 | M5 前定案，未定不发布 |
-| D-11 | 追赶预算 15% 与 8% | 需裁决 | M1、M2 出口 | state 未决 6 | 首批实测后复核 |
+裁决取向：性能路径优先。与性能路径竞争的范围项关闭或延后（D-07），基础设施项只保留能机械验证的最小集（D-02、D-03），测量项取更严格的一侧（D-01）。
+
+| 编号 | 议题 | 裁决 | 依据与影响 | 落点 |
+|---|---|---|---|---|
+| D-01 | 哨兵容差 | 统一 2% | 取更严格的一侧；ADR-004 是决策载体，代码与清单跟随。2% 更早暴露漂移，误报率略升用「两批同向」规则抵消 | T-M0-05、T-M0-13 |
+| D-02 | M0 基准覆盖口径 | `perf-budgets.md` 2.1 的 M0 下限改为「≥1 个基准类，可为自检类」；格式类从 M1 起计数 | M0 是实施前置，提前写格式会把资源从 JPEG 试点挪走；对拍框架已由 T-M0-09 用构造数据验证，不需要真实格式 | `perf-budgets.md` 2.1、T-M0-15 |
+| D-03 | 畸形样本时序 | M0 覆盖 6 个可脚本构造的格式（QOI、BMP、PBM、TGA、PNG、TIFF）；JPEG、GIF、WebP 随对应批次补齐 | 三者的种子样本需要编码器，M0 无编码器；M0 用占位样本验证工具链，样本有效性在批次内验证 | `requirements.md` 5.1-3、T-M0-11 |
+| D-04 | 公开 API 形态 | 静态门面加每格式静态方法；解码直写调用方缓冲；编码两段式；热路径无接口与虚调用；选项在入口一次解析为内部只读 struct | 接口分派与选项对象访问是固定开销，在 64×64 小图上会主导耗时；AOT 下接口调用不内联，与 AOT-first 冲突 | `ADR-007`、T-M0-03 |
+| D-05 | 测试框架 | xUnit v3 加 Microsoft.Testing.Platform | 与 `net11.0` 工具链一致，原生支持 MTP；测试框架不进产品，不影响性能 | T-M0-02 |
+| D-06 | ARM64 确定性 | 同平台确定性先行；ARM64 用独立环境验证，未验证前 NFR-06 标「部分验证」；不阻塞 M0 至 M5 | 首版对 ARM64 只承诺正确性不承诺性能（requirements 第 1 节优先表），x64 是性能判定平台 | DoD-10、`.ai/state.md` |
+| D-07 | WebP 有损编码 | 首版不做 | VP8 编码器工作量接近 JPEG 编码器，做它会摊薄其余格式的收敛投入，并让 M5「全阈值 stop」无法收尾；关闭后资源集中在 8 个格式与 WebP 的两种现有路径 | `format-scope.md` 1、2.2、3，`requirements.md` FR-E-02，`performance-plan.md` 第 9 节，`perf-thresholds.md` |
+| D-08 | 首批目标绝对值 | 等首批基线产出后填写，不用推测值 | 推测值会绑架实施，与 `performance-plan.md` 第 1 节同款纪律 | T-M1-12、T-M2-09 |
+| D-09 | 对照实现是否自有项目 | 纳入目标集的条件改为「本机可复现且版本锁定」；自有项目从目标集移除，只作参考 | 目标是「不慢于同批最快对照」，自有项目不能当对手；不可复现的对照会让比值失去意义 | `performance-plan.md` 第 1 节 |
+| D-10 | 本库许可 | 建议 Apache-2.0（含专利授权条款），最终由项目负责人定；M5 前定案，未定不发布 | 图像编解码是专利敏感领域，专利授权条款对使用者更安全；不阻塞性能路径 | `THIRD-PARTY-NOTICES.md` 第三节、T-M5-06 |
+| D-11 | 追赶预算 | 保持 M1 落后 ≤15%、M2 ≤8%、M3 起 1.00× | 提前加码会推迟试点结论并放大 M1 风险；目标不是首次即达标（`performance-plan.md` 1.1 节） | M1、M2 出口 |
+
+裁决后仅剩一项待确认：D-10 的许可选择（法律决策，不由实施者代定）。其余项已可执行。执行中若出现与裁决冲突的证据，按 `AGENTS.md` 的停止条件显式报告，不静默改判。
 
 ## 11. 进度口径
 
 | 口径 | 定义 | 当前 |
 |---|---|---|
-| 实现进度 | 状态列为 done 的任务数除以 58 | 0 / 58（0%） |
+| 实现进度 | 已按任务完成的提交数（以 git 提交与 `.ai/state.md` 记录为准）除以 58 | 0 / 58（0%） |
 | 验证完成度 | 任务表内「验收命令」可执行且通过的任务数除以 58 | 0 / 58（0%） |
 | 里程碑 | M0 至 M5 逐项闭环，不按百分比折算 | M0 未开始 |
 
