@@ -1,4 +1,4 @@
-// TGA 编解码（Truevision TGA）：类型 1/2/3/9/10/11，灰度/调色板/真彩，RLE；类型 32/33（Huffman/Delta）显式不支持。
+﻿// TGA 编解码（Truevision TGA）：类型 1/2/3/9/10/11，灰度/调色板/真彩，RLE；类型 32/33（Huffman/Delta）显式不支持。
 namespace ImgCs.Codecs.Tga;
 
 internal static class TgaCodec
@@ -29,7 +29,7 @@ internal static class TgaCodec
         return Decode(data, header, destination, stride, out error);
     }
 
-    public static int GetMaxEncodedSize(int width, int height) => 18 + width * height * 4 + height * 4 + 1024;
+    public static int GetMaxEncodedSize(int width, int height) => 18 + width * height * 5 + height * 6 + 1024;
 
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, TgaEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
     {
