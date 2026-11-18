@@ -57,3 +57,4 @@ tmp/
 # .ai/ 有独立 git 库（.ai/.git）
 .ai/
 .serena/
+.cortex/

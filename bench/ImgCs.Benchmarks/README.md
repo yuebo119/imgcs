@@ -1,13 +1,13 @@
 # 基准工程
 
-首版用自制 harness，四实现对同一语料同轮采集（见 `docs/decisions/ADR-004-measurement.md`）。
+首版用自制 harness，多实现对同一语料同轮采集（见 `docs/decisions/ADR-004-measurement.md`）。
 
 ## 组成
 
 | 文件 | 作用 |
 |---|---|
 | `Program.cs` | 入口：解析 `--case` / `--impl` / `--warmup` / `--iterations` |
-| `CaseRunner.cs` | 用例契约、计时（中位数 × N）、GC 屏障 |
+| `CaseRunner.cs` | 两套用例契约（端到端 `IBenchCase`、内核级 `IKernelCase`）与计时器、GC 屏障 |
 | `CorpusKit.cs` | 确定性语料生成（固定种子） |
 | `OracleKit.cs` | 逐字节对拍与哨兵判定 |
 | `ImgCs.Benchmarks.csproj` | 工程文件；被测库与对照实现的引用在 M1 打开 |
@@ -21,6 +21,15 @@
 | 3 | 哨兵项（未改动项同批） | 机器漂移被误读成收益 |
 | 4 | GC 屏障（每用例前 gen2） | 前序残留大对象造成双峰中位数 |
 | 5 | 预热 ≥2 次 | 分层编译未完成时数字无效 |
+
+## 两套用例形态
+
+| 形态 | 用途 | 采集规则 |
+|---|---|---|
+| 端到端 `IBenchCase` | 阈值表判定、产物哈希 | 中位数 × 5，预热 2，每例前 gen2 屏障 |
+| 内核级 `IKernelCase` | 阶段 2 加速比准入（microform-checklist 第三问） | 中位数 × 21，预热 3，不跑 GC 屏障 |
+
+内核级耗时在微秒级，gen2 屏障会主导测量，所以两种形态分开采集，结论不得混用。
 
 ## 状态
 

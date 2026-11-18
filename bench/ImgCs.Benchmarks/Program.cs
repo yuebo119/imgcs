@@ -1,4 +1,4 @@
-// 基准入口。首版用自制 harness：四实现对同一语料同轮采集，见 docs/decisions/ADR-004-measurement.md。
+// 基准入口。首版用自制 harness：多实现对同一语料同轮采集，见 docs/decisions/ADR-004-measurement.md。
 // 用例以解析参数方式调用：--case <基准键> --impl <实现名>
 using System.Diagnostics;
 
