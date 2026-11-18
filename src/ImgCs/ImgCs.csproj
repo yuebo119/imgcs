@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>ImgCs</AssemblyName>
+    <RootNamespace>ImgCs</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ImgCs.Abstractions\ImgCs.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

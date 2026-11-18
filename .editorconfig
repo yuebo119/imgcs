@@ -1,0 +1,65 @@
+# imgcs 代码风格与性能分析器配置
+# 性能规则段（NFR-07）：热路径上的分配、枚举、字符串与委托规则全部升为警告。
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+trim_trailing_whitespace = true
+
+[*.{cs,csproj,props,targets}]
+indent_size = 4
+
+[*.{json,yml,yaml,md}]
+indent_size = 2
+
+[*.cs]
+# ---- 语言形态 ----
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_style_var_for_built_in_types = false:silent
+csharp_style_var_when_type_is_apparent = true:silent
+csharp_prefer_braces = true:silent
+dotnet_style_readonly_field = true:warning
+dotnet_style_require_accessibility_modifiers = for_non_interface_members:warning
+
+# ---- 性能分析器规则段（NFR-07）----
+# 分配与装箱
+dotnet_diagnostic.CA1845.severity = warning
+dotnet_diagnostic.CA1846.severity = warning
+dotnet_diagnostic.CA1847.severity = warning
+dotnet_diagnostic.CA1850.severity = warning
+# 枚举与集合
+dotnet_diagnostic.CA1851.severity = warning
+dotnet_diagnostic.CA1854.severity = warning
+# 具体类型与静态化（热路径去接口/虚调用）
+dotnet_diagnostic.CA1859.severity = warning
+# 常量数组实参（每次调用重新分配）
+dotnet_diagnostic.CA1861.severity = warning
+# Span 形态替代 string/数组中间态
+dotnet_diagnostic.CA1866.severity = warning
+dotnet_diagnostic.CA1867.severity = warning
+dotnet_diagnostic.CA1868.severity = warning
+dotnet_diagnostic.CA1869.severity = silent
+dotnet_diagnostic.CA1870.severity = warning
+dotnet_diagnostic.CA1871.severity = warning
+dotnet_diagnostic.CA1872.severity = warning
+dotnet_diagnostic.CA1873.severity = warning
+dotnet_diagnostic.CA1874.severity = warning
+dotnet_diagnostic.CA1875.severity = warning
+dotnet_diagnostic.CA1876.severity = warning
+# 可空与安全
+dotnet_diagnostic.CA1062.severity = silent
+dotnet_diagnostic.CA2007.severity = silent
+# 命名与文档不做强制
+dotnet_diagnostic.CA1707.severity = silent
+dotnet_diagnostic.CA1034.severity = silent
+
+[tests/**/*.cs]
+# 测试工程允许方法名带下划线、允许未用参数
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1861.severity = silent
+
+[bench/**/*.cs]
+dotnet_diagnostic.CA1861.severity = silent
