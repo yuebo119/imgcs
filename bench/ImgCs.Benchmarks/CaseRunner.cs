@@ -25,9 +25,27 @@ public interface IKernelCase
 /// <summary>端到端计时器：中位数 × N，预热若干次。每用例前强制 gen2 回收。</summary>
 public static class CaseRunner
 {
+    /// <summary>最近一次端到端测量实际执行的预热次数（T-M0-06 判据：次数可观察）。</summary>
+    public static int LastWarmupCount { get; private set; }
+
+    /// <summary>最近一次端到端测量实际采样的迭代次数。</summary>
+    public static int LastIterationCount { get; private set; }
+
+    /// <summary>最近一次内核测量的预热次数。</summary>
+    public static int LastKernelWarmupCount { get; private set; }
+
+    /// <summary>最近一次内核测量的迭代次数。</summary>
+    public static int LastKernelIterationCount { get; private set; }
+
     public static (double MedianMs, byte[] Product) Measure(IBenchCase benchCase, int warmup = 2, int iterations = 5)
     {
-        for (var i = 0; i < warmup; i++) benchCase.Run();
+        LastWarmupCount = 0;
+        LastIterationCount = 0;
+        for (var i = 0; i < warmup; i++)
+        {
+            benchCase.Run();
+            LastWarmupCount++;
+        }
 
         var samples = new double[iterations];
         byte[] product = [];
@@ -38,10 +56,10 @@ public static class CaseRunner
             product = benchCase.Run();
             watch.Stop();
             samples[i] = watch.Elapsed.TotalMilliseconds;
+            LastIterationCount++;
         }
 
-        Array.Sort(samples);
-        return (samples[samples.Length / 2], product);
+        return (MedianOf(samples), product);
     }
 
     /// <summary>
@@ -50,7 +68,13 @@ public static class CaseRunner
     /// </summary>
     public static double MeasureKernel(IKernelCase kernelCase, int warmup = 3, int iterations = 21)
     {
-        for (var i = 0; i < warmup; i++) kernelCase.Run();
+        LastKernelWarmupCount = 0;
+        LastKernelIterationCount = 0;
+        for (var i = 0; i < warmup; i++)
+        {
+            kernelCase.Run();
+            LastKernelWarmupCount++;
+        }
 
         var samples = new double[iterations];
         for (var i = 0; i < iterations; i++)
@@ -59,18 +83,39 @@ public static class CaseRunner
             kernelCase.Run();
             watch.Stop();
             samples[i] = watch.Elapsed.TotalMilliseconds;
+            LastKernelIterationCount++;
         }
 
-        Array.Sort(samples);
-        return samples[samples.Length / 2];
+        return MedianOf(samples);
+    }
+
+    /// <summary>
+    /// 中位数：排序后取中间项；偶数个样本取中间两项的平均值。
+    /// 抽成独立方法以便用构造数据手算核对（T-M0-06）。
+    /// </summary>
+    public static double MedianOf(double[] samples)
+    {
+        ArgumentNullException.ThrowIfNull(samples);
+        if (samples.Length == 0) throw new ArgumentException("样本不能为空", nameof(samples));
+
+        var sorted = (double[])samples.Clone();
+        Array.Sort(sorted);
+        var middle = sorted.Length / 2;
+        return sorted.Length % 2 == 1
+            ? sorted[middle]
+            : (sorted[middle - 1] + sorted[middle]) / 2.0;
     }
 }
 
 /// <summary>每用例前强制 gen2 回收，消除前序用例的大对象残留。仅端到端用例使用。</summary>
 public static class GcBarrier
 {
+    /// <summary>累计执行次数；T-M0-06 用它证明内核级测量不触发 GC 屏障。</summary>
+    public static int RunCount { get; private set; }
+
     public static void Run()
     {
+        RunCount++;
         GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
         GC.WaitForPendingFinalizers();
         GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);

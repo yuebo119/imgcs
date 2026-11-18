@@ -1,23 +1,80 @@
 // 基准入口。首版用自制 harness：多实现对同一语料同轮采集，见 docs/decisions/ADR-004-measurement.md。
-// 用例以解析参数方式调用：--case <基准键> --impl <实现名>
-using System.Diagnostics;
-
+// 自检：--selfcheck <sentinel|timing|corpus|oracle|all>；用例：--case <基准键> [--impl <实现名>]
 namespace ImgCs.Benchmarks;
 
 public static class Program
 {
+    private const int ExitUsage = 2;
+    private const int ExitSelfCheckFailed = 1;
+    private const int ExitCaseNotRegistered = 3;
+
     public static int Main(string[] args)
     {
+        if (args.Length == 0)
+        {
+            Usage();
+            return ExitUsage;
+        }
+
+        if (string.Equals(args[0], "--selfcheck", StringComparison.Ordinal))
+        {
+            if (args.Length < 2)
+            {
+                Usage();
+                return ExitUsage;
+            }
+
+            return RunSelfChecks(args[1]);
+        }
+
         var options = ParseArgs(args);
         if (options is null)
         {
-            Console.Error.WriteLine("用法：--case <基准键> [--impl <实现名>] [--warmup N] [--iterations N]");
-            return 2;
+            Usage();
+            return ExitUsage;
         }
 
-        Console.WriteLine($"case={options.Case} impl={options.Impl ?? "all"}");
-        Console.WriteLine("状态：骨架就位，用例在 M1 接入被测库与对照实现后填充。");
-        return 0;
+        Console.WriteLine($"case={options.Case} impl={options.Impl ?? "all"} warmup={options.Warmup} iterations={options.Iterations}");
+        Console.WriteLine("状态：用例注册表在 M1 接入首个格式后填充；当前没有任何已注册用例。");
+        return ExitCaseNotRegistered;
+    }
+
+    private static int RunSelfChecks(string name)
+    {
+        if (string.Equals(name, "all", StringComparison.Ordinal))
+        {
+            var failed = 0;
+            foreach (var check in SelfChecks.Names)
+            {
+                if (!SelfChecks.TryRun(check, out var report, out var passed))
+                {
+                    Console.Error.WriteLine(report);
+                    return ExitUsage;
+                }
+
+                Console.WriteLine(report);
+                if (!passed) failed++;
+            }
+
+            Console.WriteLine(failed == 0 ? "自检四项全部通过" : $"自检失败 {failed} 项");
+            return failed == 0 ? 0 : ExitSelfCheckFailed;
+        }
+
+        if (!SelfChecks.TryRun(name, out var single, out var ok))
+        {
+            Console.Error.WriteLine(single);
+            return ExitUsage;
+        }
+
+        Console.WriteLine(single);
+        return ok ? 0 : ExitSelfCheckFailed;
+    }
+
+    private static void Usage()
+    {
+        Console.Error.WriteLine("用法：");
+        Console.Error.WriteLine("  --selfcheck <sentinel|timing|corpus|oracle|all>");
+        Console.Error.WriteLine("  --case <基准键> [--impl <实现名>] [--warmup N] [--iterations N]");
     }
 
     private static Options? ParseArgs(string[] args)

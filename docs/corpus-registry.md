@@ -5,13 +5,18 @@
 
 ## 一、自行生成
 
-| 名称 | 生成器 | 参数 | 用途 |
-|---|---|---|---|
-| `gen-white-noise` | `tools/corpus-gen`（待建） | SplitMix64，种子 0xC0FFEE，尺寸 1920×1080 | 吞吐与稳定性主测 |
-| `gen-gradient` | 同上 | 连续梯度加稀疏扰动，种子固定 | 高空间冗余路径 |
-| `gen-ui-low` | 同上 | 大面积同色加小色块边界 | 低熵路径 |
+生成器单一实现：`tests/ImgCs.TestKit/TestCorpus.cs`（`tools/ImgCs.CorpusGen` 与 `bench/ImgCs.Benchmarks` 共用，不复制逻辑）。
+算法：SplitMix64；种子：`0xC0FFEE`；尺寸：1920×1080；像素形态：RGBA8。以下 SHA-256 由 `dotnet run -c Release --project bench/ImgCs.Benchmarks -- --selfcheck corpus` 输出，同种子可复现。
 
-生成器建成后补齐：算法版本、种子、尺寸、SHA-256。
+| 名称 | 形态 | SHA-256 | 用途 |
+|---|---|---|---|
+| `WhiteNoise` | 均匀白噪声 | `B9624C071BE2BAD10201261E02607825BCDF04B2C54745BD592120939DF339BD` | 最难压缩，熵编码路径上限 |
+| `Gradient` | 连续梯度加种子相位扰动 | `1E685B73C3E3CF47840AACA9F9AE3E607307407BA34F9E6B45D8B5F77D5A921C` | 高空间冗余，向量化路径 |
+| `UiLowEntropy` | 大面积同色加稀疏噪声块 | `A99C55602C6C74770AE647BB07DA0AEFB4A9F9C082D88C576126C631C35AEA1B` | 低熵路径，固定开销敏感 |
+| `PhotoLike` | 低频大色块加行首噪声 | `14369E29AEB2622745923556AD30A1059EBABF995BE93A2CDD52AE3D3442722B` | 近似照片分布 |
+| `TextLike` | 白底高频短笔画 | `17CA4B0048EF170F57B3CB509223CBE6E439291E159E1B2305BAE1A219478D1D` | 文档扫描型高频路径 |
+
+五个 profile 对应 `docs/performance-plan.md` 2.1 的五类语料。`bench` 每个基准键跑这五类，判定取最差语料。
 
 ## 二、外部语料
 

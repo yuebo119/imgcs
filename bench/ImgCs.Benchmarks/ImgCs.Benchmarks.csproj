@@ -1,4 +1,4 @@
-<!-- 模板：复制自全局 perf-template/dotnet/bench-skeleton，按本项目改名。被测项目引用在 M1 接入时打开。 -->
+<!-- 基准工程：自制 harness（ADR-004）。被测库与语料实现由 ProjectReference 接入，对照实现在 T-M0-16 后按锁定版本打开。 -->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
@@ -11,15 +11,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- 接入时执行：dotnet add package BenchmarkDotNet；本工程首版用自制 harness，BDN 作为补充 -->
-    <!-- <PackageReference Include="BenchmarkDotNet" Version="SET_BY_DOTNET_ADD_PACKAGE" /> -->
+    <ProjectReference Include="..\..\src\ImgCs\ImgCs.csproj" />
+    <!-- 语料与对拍实现的单一事实源在 TestKit：bench 与 tools/corpus-gen 都复用它，不复制逻辑 -->
+    <ProjectReference Include="..\..\tests\ImgCs.TestKit\ImgCs.TestKit.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- M1 起打开：被测库与对照实现 -->
-    <!-- <ProjectReference Include="..\..\src\ImgCs\ImgCs.csproj" /> -->
-    <!-- <PackageReference Include="SixLabors.ImageSharp" Version="SET_ON_ACCESS" /> -->
-    <!-- <PackageReference Include="Sdcb.SimdCodecs" Version="SET_ON_ACCESS" /> -->
+    <!-- 对照实现：T-M0-16 探针确定版本后打开，锁定后同批不升级 -->
+    <!-- <PackageReference Include="SixLabors.ImageSharp" /> -->
+    <!-- <PackageReference Include="Sdcb.SimdCodecs" /> -->
   </ItemGroup>
 
 </Project>

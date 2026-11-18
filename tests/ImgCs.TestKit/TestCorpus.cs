@@ -10,6 +10,7 @@ public enum TestCorpusProfile
     Gradient,
     UiLowEntropy,
     PhotoLike,
+    TextLike,
 }
 
 /// <summary>固定种子的确定性 RGBA8 语料生成器。</summary>
@@ -27,11 +28,13 @@ public static class TestCorpus
                 break;
 
             case TestCorpusProfile.Gradient:
+                // 连续梯度加稀疏扰动：相位取自种子，保证换种子产物变化（语料登记口径）。
+                var phase = (int)(rng.Next() % 97);
                 for (var i = 0; i < bytes.Length; i += 4)
                 {
                     var pixel = i / 4;
-                    bytes[i] = (byte)(pixel % 256);
-                    bytes[i + 1] = (byte)((pixel / 3) % 256);
+                    bytes[i] = (byte)((pixel + phase) % 256);
+                    bytes[i + 1] = (byte)((pixel / 3 + phase) % 256);
                     bytes[i + 2] = 128;
                     bytes[i + 3] = 255;
                 }
@@ -65,6 +68,33 @@ public static class TestCorpus
                         bytes[i + 2] = (byte)((blockValue + 17) % 256);
                         bytes[i + 3] = 255;
                         if ((col & 15) == 0) bytes[i] = rng.NextByte();
+                    }
+                }
+                break;
+
+            case TestCorpusProfile.TextLike:
+                // 白底黑字块：大面积平坦背景加高频短笔画，逼近文档扫描的分布。
+                for (var i = 0; i < bytes.Length; i += 4)
+                {
+                    bytes[i] = 250;
+                    bytes[i + 1] = 250;
+                    bytes[i + 2] = 248;
+                    bytes[i + 3] = 255;
+                }
+                for (var row = 0; row < height; row++)
+                {
+                    var lineTop = (row % 24) < 3;
+                    var columnStart = (row / 24) * 7;
+                    var glyphShift = (int)(rng.Next() % 6);
+                    for (var col = 0; col < width; col++)
+                    {
+                        var inGlyphRow = ((row % 24) is >= 4 and <= 19);
+                        var stroke = ((col + columnStart + glyphShift) % 6) < 2;
+                        if (!(inGlyphRow && stroke && lineTop == false)) continue;
+                        var i = (row * width + col) * 4;
+                        bytes[i] = 20;
+                        bytes[i + 1] = 20;
+                        bytes[i + 2] = 24;
                     }
                 }
                 break;
