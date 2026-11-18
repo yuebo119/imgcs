@@ -36,6 +36,11 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(args[0], "--kernel", StringComparison.Ordinal))
+        {
+            return RunKernel(args.Length > 1 ? args[1] : "idct");
+        }
+
         var options = ParseArgs(args);
         if (options is null)
         {
@@ -79,12 +84,30 @@ public static class Program
         return ok ? 0 : ExitSelfCheckFailed;
     }
 
+    private static int RunKernel(string kernel)
+    {
+        if (!string.Equals(kernel, "idct", StringComparison.Ordinal))
+        {
+            Console.Error.WriteLine($"未知的内核沙盒：{kernel}（可选：idct）");
+            return ExitUsage;
+        }
+
+        var scalar = CaseRunner.MeasureKernel(new IdctBatchScalarKernel(), warmup: 3, iterations: 21);
+        var vector256 = CaseRunner.MeasureKernel(new IdctBatchVector256Kernel(), warmup: 3, iterations: 21);
+        var vector128 = CaseRunner.MeasureKernel(new IdctBatchVector128Kernel(), warmup: 3, iterations: 21);
+        var speedup = scalar / vector256;
+        Console.WriteLine($"jpeg.idct.batch scalar={scalar:F4} ms vector128={vector128:F4} ms vector256={vector256:F4} ms speedup={speedup:F2}x");
+        Console.WriteLine(speedup >= 1.3 ? "阶段 2 准入：达标（≥1.3×）" : "阶段 2 准入：未达标（<1.3×）");
+        return speedup >= 1.3 ? 0 : 1;
+    }
+
     private static void Usage()
     {
         Console.Error.WriteLine("用法：");
         Console.Error.WriteLine("  --selfcheck <sentinel|timing|corpus|oracle|all>");
         Console.Error.WriteLine("  --case <基准键> [--impl <实现名>] [--warmup N] [--iterations N]");
         Console.Error.WriteLine("  --bdn [BenchmarkDotNet 过滤参数]");
+        Console.Error.WriteLine("  --kernel idct");
     }
 
     private static Options? ParseArgs(string[] args)
