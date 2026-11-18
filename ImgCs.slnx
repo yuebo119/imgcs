@@ -20,6 +20,7 @@
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/ImgCs.CorpusGen/ImgCs.CorpusGen.csproj" />
+    <Project Path="tools/ImgCs.CorpusMutate/ImgCs.CorpusMutate.csproj" />
   </Folder>
   <Folder Name="/bench/">
     <Project Path="bench/ImgCs.Benchmarks/ImgCs.Benchmarks.csproj" />

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>ImgCs.CorpusMutate</AssemblyName>
+    <RootNamespace>ImgCs.CorpusMutate</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ImgCs\ImgCs.csproj" />
+    <ProjectReference Include="..\..\tests\ImgCs.TestKit\ImgCs.TestKit.csproj" />
+  </ItemGroup>
+
+</Project>
