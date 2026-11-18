@@ -45,6 +45,16 @@ internal static class JpegFixtures
         return output.ToArray();
     }
 
+    /// <summary>用 ImageSharp 编码指定色彩形态的 JPEG（灰度 / 4:2:2 / 4:4:4 等）。</summary>
+    public static byte[] EncodeWithColor(int width, int height, SixLabors.ImageSharp.Formats.Jpeg.JpegEncodingColor color, int quality = 90, ulong seed = 0xC0FFEE)
+    {
+        var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, seed);
+        using var image = Image.LoadPixelData<Rgba32>(rgba, width, height);
+        using var stream = new MemoryStream();
+        image.Save(stream, new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = quality, ColorType = color });
+        return stream.ToArray();
+    }
+
     private static byte[] EncodePng(byte[] rgba, int width, int height)
     {
         using var image = Image.LoadPixelData<Rgba32>(rgba, width, height);

@@ -4,3 +4,8 @@ const ImgCs.ImageCodec.SupportedFormatCount = 9 -> int
 static ImgCs.ImageCodec.DetectFormat(System.ReadOnlySpan<byte> data) -> ImgCs.ImageFormat
 static ImgCs.ImageCodec.IsDecodeSupported(ImgCs.ImageFormat format) -> bool
 static ImgCs.ImageCodec.IsEncodeSupported(ImgCs.ImageFormat format) -> bool
+static ImgCs.ImageCodec.GetMaxEncodedSize(int width, int height, ImgCs.ImageFormat format, ImgCs.EncodeOptions? options) -> int
+static ImgCs.ImageCodec.TryDecode(System.ReadOnlySpan<byte> data, out byte[]! rgba, out ImgCs.ImageInfo info, out ImgCs.DecodeError error) -> bool
+static ImgCs.ImageCodec.TryDecodeInto(System.ReadOnlySpan<byte> data, System.Span<byte> destination, int destinationStride, out ImgCs.ImageInfo info, out ImgCs.DecodeError error) -> bool
+static ImgCs.ImageCodec.TryEncode(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ImgCs.ImageFormat format, ImgCs.EncodeOptions? options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
+static ImgCs.ImageCodec.TryReadInfo(System.ReadOnlySpan<byte> data, out ImgCs.ImageInfo info, out ImgCs.DecodeError error) -> bool

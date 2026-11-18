@@ -1,3 +1,4 @@
+using ImgCs.TestKit;
 // 基准入口。首版用自制 harness：多实现对同一语料同轮采集，见 docs/decisions/ADR-004-measurement.md。
 // 自检：--selfcheck <sentinel|timing|corpus|oracle|all>；用例：--case <基准键> [--impl <实现名>]；BDN 补充入口：--bdn
 using BenchmarkDotNet.Running;
@@ -39,6 +40,16 @@ public static class Program
         if (string.Equals(args[0], "--kernel", StringComparison.Ordinal))
         {
             return RunKernel(args.Length > 1 ? args[1] : "idct");
+        }
+
+        if (string.Equals(args[0], "--fuzz", StringComparison.Ordinal))
+        {
+            return RunFuzz(args);
+        }
+
+        if (string.Equals(args[0], "--suite", StringComparison.Ordinal))
+        {
+            return RunSuite(args.Length > 1 ? args[1] : "jpeg");
         }
 
         var options = ParseArgs(args);
@@ -101,6 +112,131 @@ public static class Program
         return speedup >= 1.3 ? 0 : 1;
     }
 
+    /// <summary>模糊测试（T-M1-11）：对合法样本做随机字节变异，统计迭代数、错误路径与异常。</summary>
+    private static int RunFuzz(string[] args)
+    {
+        if (args.Length < 2 || !string.Equals(args[1], "jpeg", StringComparison.Ordinal))
+        {
+            Console.Error.WriteLine("用法：--fuzz jpeg <分钟>");
+            return ExitUsage;
+        }
+
+        var minutes = args.Length > 2 && double.TryParse(args[2], out var parsed) ? parsed : 1.0;
+        var seed = FuzzSeedJpeg.Build(64, 64);
+        var deadline = DateTime.UtcNow.AddMinutes(minutes);
+        var random = new Random(1234567);
+        var destination = new byte[64 * 64 * 4];
+        var errors = new Dictionary<string, long>(StringComparer.Ordinal);
+        long iterations = 0;
+        long crashes = 0;
+        var started = DateTime.UtcNow;
+
+        while (DateTime.UtcNow < deadline)
+        {
+            var data = (byte[])seed.Clone();
+            var mutations = 1 + random.Next(8);
+            for (var i = 0; i < mutations; i++)
+            {
+                data[random.Next(data.Length)] ^= (byte)(1 << random.Next(8));
+            }
+
+            try
+            {
+                var ok = ImgCs.ImageCodec.TryDecodeInto(data, destination, 64 * 4, out _, out var error);
+                var key = ok ? "success" : error.ToString();
+                errors[key] = errors.GetValueOrDefault(key) + 1;
+            }
+            catch (Exception exception)
+            {
+                crashes++;
+                if (crashes == 1)
+                {
+                    Directory.CreateDirectory("tmp");
+                    File.WriteAllBytes("tmp/fuzz-failure.bin", data);
+                    Console.Error.WriteLine($"首个崩溃样本已保存：tmp/fuzz-failure.bin（{exception.GetType().Name}: {exception.Message}）");
+                    Console.Error.WriteLine(exception.StackTrace);
+                }
+            }
+
+            iterations++;
+        }
+
+        var elapsed = DateTime.UtcNow - started;
+        Console.WriteLine($"fuzz jpeg 迭代={iterations} 时长={elapsed.TotalMinutes:F1} 分钟 路径={string.Join(",", errors.Select(p => $"{p.Key}:{p.Value}"))} 未处理异常={crashes}");
+        return crashes == 0 ? 0 : 1;
+    }
+
+    /// <summary>JPEG 基准套件：同一字节三方解码，逐键记录中位数与产物哈希（T-M1-12）。</summary>
+    private static int RunSuite(string suite)
+    {
+        if (!string.Equals(suite, "jpeg", StringComparison.Ordinal))
+        {
+            Console.Error.WriteLine($"未知套件：{suite}（可用：jpeg）");
+            return ExitUsage;
+        }
+
+        var sizes = new (int Width, int Height)[] { (64, 64), (256, 256), (1920, 1080) };
+        var profiles = new[]
+        {
+            TestCorpusProfile.WhiteNoise, TestCorpusProfile.Gradient, TestCorpusProfile.UiLowEntropy,
+            TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike,
+        };
+
+        var results = new List<SuiteResult>();
+        foreach (var (width, height) in sizes)
+        {
+            foreach (var profile in profiles)
+            {
+                var jpeg = JpegBenchCorpus.EncodeJpeg(profile, width, height);
+                var key = $"jpeg-baseline-{profile}@{width}x{height}";
+
+                var ours = CaseRunner.Measure(new JpegDecodeCase($"{key}/ours", jpeg, ours: true));
+                var sdcb = CaseRunner.Measure(new JpegDecodeCase($"{key}/sdcb", jpeg, ours: false));
+                var imageSharp = CaseRunner.Measure(new ImageSharpDecodeCase($"{key}/imagesharp", jpeg));
+
+                var fastest = Math.Min(sdcb.MedianMs, imageSharp.MedianMs);
+                var ratio = ours.MedianMs / fastest;
+                results.Add(new SuiteResult(key, width, height, profile.ToString(), ours.MedianMs, sdcb.MedianMs, imageSharp.MedianMs, ratio, OracleKit.Sha256Hex(ours.Product)));
+                Console.WriteLine($"{key,-42} ours={ours.MedianMs,8:F2}ms sdcb={sdcb.MedianMs,8:F2}ms imagesharp={imageSharp.MedianMs,8:F2}ms ratio={ratio:F3} hash={OracleKit.Sha256Hex(ours.Product)[..8]}");
+            }
+        }
+
+        WriteSuiteResults(results);
+        var worst = results.Max(r => r.Ratio);
+        Console.WriteLine($"最差键比值 {worst:F3}；结果写入 bench/results/latest-jpeg.json");
+        return 0;
+    }
+
+    private static void WriteSuiteResults(List<SuiteResult> results)
+    {
+        Directory.CreateDirectory("bench/results");
+        using var stream = File.Create("bench/results/latest-jpeg.json");
+        using var json = new System.Text.Json.Utf8JsonWriter(stream, new System.Text.Json.JsonWriterOptions { Indented = true });
+        json.WriteStartObject();
+        json.WriteString("timestamp", DateTime.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        json.WriteString("form", "Release JIT（AOT 链接受环境限制，见 perf-budgets 4.1）");
+        json.WriteStartArray("results");
+        foreach (var result in results)
+        {
+            json.WriteStartObject();
+            json.WriteString("key", result.Key);
+            json.WriteNumber("width", result.Width);
+            json.WriteNumber("height", result.Height);
+            json.WriteString("profile", result.Profile);
+            json.WriteNumber("oursMs", Math.Round(result.OursMs, 4));
+            json.WriteNumber("sdcbMs", Math.Round(result.SdcbMs, 4));
+            json.WriteNumber("imageSharpMs", Math.Round(result.ImageSharpMs, 4));
+            json.WriteNumber("ratio", Math.Round(result.Ratio, 4));
+            json.WriteString("productHash", result.ProductHash);
+            json.WriteEndObject();
+        }
+
+        json.WriteEndArray();
+        json.WriteEndObject();
+    }
+
+    private sealed record SuiteResult(string Key, int Width, int Height, string Profile, double OursMs, double SdcbMs, double ImageSharpMs, double Ratio, string ProductHash);
+
     private static void Usage()
     {
         Console.Error.WriteLine("用法：");
@@ -108,6 +244,8 @@ public static class Program
         Console.Error.WriteLine("  --case <基准键> [--impl <实现名>] [--warmup N] [--iterations N]");
         Console.Error.WriteLine("  --bdn [BenchmarkDotNet 过滤参数]");
         Console.Error.WriteLine("  --kernel idct");
+        Console.Error.WriteLine("  --fuzz jpeg <分钟>");
+        Console.Error.WriteLine("  --suite jpeg");
     }
 
     private static Options? ParseArgs(string[] args)

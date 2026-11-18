@@ -251,9 +251,14 @@ internal static class JpegBaselineDecoder
         {
             var component = frame.Components[c];
             var plane = planes[c];
-            var dcTable = scan.DcTables[component.DcTableId]!;
-            var acTable = scan.AcTables[component.AcTableId]!;
+            var dcTable = scan.DcTables[component.DcTableId];
+            var acTable = scan.AcTables[component.AcTableId];
             var quant = scan.QuantTables[component.QuantTableId];
+            if (dcTable is null || acTable is null || !quant.Defined)
+            {
+                error = DecodeError.InvalidData;
+                return false;
+            }
 
             for (var by = 0; by < component.VerticalSampling; by++)
             {

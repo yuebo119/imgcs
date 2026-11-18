@@ -206,9 +206,9 @@ internal static class ColorConvert
             var blue = cb[i] - 128;
             var red = cr[i] - 128;
 
-            var r = luma + ((CrToR * red + Half) >> 16);
-            var g = luma - ((CbToG * blue + CrToG * red + Half) >> 16);
-            var b = luma + ((CbToB * blue + Half) >> 16);
+            var r = luma + RoundShift16(CrToR * red);
+            var g = luma - RoundShift16(CbToG * blue + CrToG * red);
+            var b = luma + RoundShift16(CbToB * blue);
 
             var offset = i * 4;
             destination[offset] = Clamp(r);
@@ -232,12 +232,12 @@ internal static class ColorConvert
             var cbv = Vector256.Subtract(Load8(cb, i), Vector256.Create(128));
             var crv = Vector256.Subtract(Load8(cr, i), Vector256.Create(128));
 
-            var r = Vector256.Add(yv, Shift16(Vector256.Add(Vector256.Multiply(crv, Vector256.Create(CrToR)), Vector256.Create(Half))));
+            var r = Vector256.Add(yv, RoundShift16Vector(Vector256.Multiply(crv, Vector256.Create(CrToR))));
             var gDelta = Vector256.Add(
                 Vector256.Multiply(cbv, Vector256.Create(CbToG)),
                 Vector256.Multiply(crv, Vector256.Create(CrToG)));
-            var g = Vector256.Subtract(yv, Shift16(Vector256.Add(gDelta, Vector256.Create(Half))));
-            var b = Vector256.Add(yv, Shift16(Vector256.Add(Vector256.Multiply(cbv, Vector256.Create(CbToB)), Vector256.Create(Half))));
+            var g = Vector256.Subtract(yv, RoundShift16Vector(gDelta));
+            var b = Vector256.Add(yv, RoundShift16Vector(Vector256.Multiply(cbv, Vector256.Create(CbToB))));
 
             ClampVector(r).CopyTo(rLanes);
             ClampVector(g).CopyTo(gLanes);
@@ -273,12 +273,12 @@ internal static class ColorConvert
             var cbv = Vector128.Subtract(Load4(cb, i), Vector128.Create(128));
             var crv = Vector128.Subtract(Load4(cr, i), Vector128.Create(128));
 
-            var r = Vector128.Add(yv, Shift16x128(Vector128.Add(Vector128.Multiply(crv, Vector128.Create(CrToR)), Vector128.Create(Half))));
+            var r = Vector128.Add(yv, RoundShift16Vector128(Vector128.Multiply(crv, Vector128.Create(CrToR))));
             var gDelta = Vector128.Add(
                 Vector128.Multiply(cbv, Vector128.Create(CbToG)),
                 Vector128.Multiply(crv, Vector128.Create(CrToG)));
-            var g = Vector128.Subtract(yv, Shift16x128(Vector128.Add(gDelta, Vector128.Create(Half))));
-            var b = Vector128.Add(yv, Shift16x128(Vector128.Add(Vector128.Multiply(cbv, Vector128.Create(CbToB)), Vector128.Create(Half))));
+            var g = Vector128.Subtract(yv, RoundShift16Vector128(gDelta));
+            var b = Vector128.Add(yv, RoundShift16Vector128(Vector128.Multiply(cbv, Vector128.Create(CbToB))));
 
             ClampVector128(r).CopyTo(rLanes);
             ClampVector128(g).CopyTo(gLanes);
@@ -316,9 +316,24 @@ internal static class ColorConvert
 
     private static byte Clamp(int value) => (byte)(value < 0 ? 0 : value > 255 ? 255 : value);
 
-    private static Vector256<int> Shift16(Vector256<int> value) => Vector256.ShiftRightArithmetic(value, 16);
+    /// <summary>对称舍入右移 16 位（与参考实现的中性舍入一致）。</summary>
+    private static int RoundShift16(int value) => value >= 0 ? (value + Half) >> 16 : -((-value + Half) >> 16);
 
-    private static Vector128<int> Shift16x128(Vector128<int> value) => Vector128.ShiftRightArithmetic(value, 16);
+    private static Vector256<int> RoundShift16Vector(Vector256<int> value)
+    {
+        var sign = Vector256.ShiftRightArithmetic(value, 31);
+        var magnitude = Vector256.Subtract(Vector256.Xor(value, sign), sign);
+        var rounded = Vector256.ShiftRightLogical(Vector256.Add(magnitude, Vector256.Create(Half)), 16);
+        return Vector256.Subtract(Vector256.Xor(rounded, sign), sign);
+    }
+
+    private static Vector128<int> RoundShift16Vector128(Vector128<int> value)
+    {
+        var sign = Vector128.ShiftRightArithmetic(value, 31);
+        var magnitude = Vector128.Subtract(Vector128.Xor(value, sign), sign);
+        var rounded = Vector128.ShiftRightLogical(Vector128.Add(magnitude, Vector128.Create(Half)), 16);
+        return Vector128.Subtract(Vector128.Xor(rounded, sign), sign);
+    }
 
     private static Vector256<int> ClampVector(Vector256<int> value) =>
         Vector256.Min(Vector256.Max(value, Vector256<int>.Zero), Vector256.Create(255));

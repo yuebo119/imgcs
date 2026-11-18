@@ -1,3 +1,5 @@
+using ImgCs.Codecs.Jpeg;
+
 namespace ImgCs;
 
 /// <summary>
@@ -17,6 +19,80 @@ public static class ImageCodec
 
     /// <summary>该格式是否提供编码方向。</summary>
     public static bool IsEncodeSupported(ImageFormat format) => CapabilityMatrix.IsEncodeSupported(format);
+
+    /// <summary>读取图像头信息而不完整解码（FR-D-03）。</summary>
+    public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error)
+    {
+        var format = FormatDetector.Detect(data);
+        switch (format)
+        {
+            case ImageFormat.Jpeg:
+                return JpegCodec.TryReadInfo(data, out info, out error);
+
+            default:
+                info = default;
+                error = format == ImageFormat.Unknown ? DecodeError.InvalidSignature : DecodeError.UnsupportedFeature;
+                return false;
+        }
+    }
+
+    /// <summary>解码到调用方缓冲（RGBA8，行步长为字节）。目标不足返回 DestinationTooSmall（FR-D-02）。</summary>
+    public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error)
+    {
+        var format = FormatDetector.Detect(data);
+        switch (format)
+        {
+            case ImageFormat.Jpeg:
+                return JpegCodec.TryDecodeInto(data, destination, destinationStride, out info, out error);
+
+            default:
+                info = default;
+                error = format == ImageFormat.Unknown ? DecodeError.InvalidSignature : DecodeError.UnsupportedFeature;
+                return false;
+        }
+    }
+
+    /// <summary>解码为新建的 RGBA8 缓冲。</summary>
+    public static bool TryDecode(ReadOnlySpan<byte> data, out byte[] rgba, out ImageInfo info, out DecodeError error)
+    {
+        rgba = [];
+        if (!TryReadInfo(data, out info, out error)) return false;
+
+        var required = info.RgbaByteCount;
+        if (required > int.MaxValue)
+        {
+            error = DecodeError.DimensionTooLarge;
+            return false;
+        }
+
+        var buffer = new byte[required];
+        if (!TryDecodeInto(data, buffer, info.Width * 4, out info, out error)) return false;
+        rgba = buffer;
+        return true;
+    }
+
+    /// <summary>编码所需的最大字节上界；格式未实现编码方向时返回 0。</summary>
+    public static int GetMaxEncodedSize(int width, int height, ImageFormat format, EncodeOptions? options)
+    {
+        _ = options;
+        if (!ImageLimits.IsValid(width, height) || !IsEncodeSupported(format)) return 0;
+        return 0; // 各格式编码器接入时提供实际上界
+    }
+
+    /// <summary>编码到调用方缓冲；目标不足时返回 false + BufferTooSmall，并写所需字节数（FR-E-04）。</summary>
+    public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ImageFormat format, EncodeOptions? options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    {
+        _ = rgba;
+        _ = width;
+        _ = height;
+        _ = sourceStride;
+        _ = options;
+        _ = destination;
+        bytesWritten = 0;
+        error = EncodeError.UnsupportedFormat;
+        _ = format;
+        return false;
+    }
 }
 
 /// <summary>

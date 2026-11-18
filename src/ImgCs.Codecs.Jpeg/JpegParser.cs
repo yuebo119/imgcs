@@ -426,20 +426,31 @@ internal static class JpegParser
             Components = new JpegScanComponent[componentCount],
         };
 
+        Span<bool> seen = stackalloc bool[4];
         for (var i = 0; i < componentCount; i++)
         {
             var componentId = segment[3 + i * 2];
             var tables = segment[4 + i * 2];
             var index = FindComponent(file.Frame, componentId);
-            if (index < 0)
+            if (index < 0 || seen[index])
             {
-                error = DecodeError.InvalidData;
+                error = DecodeError.InvalidData; // 未知或重复的分量编号
                 return false;
             }
 
+            seen[index] = true;
+
             var component = file.Frame.Components[index];
-            component.DcTableId = (byte)(tables >> 4);
-            component.AcTableId = (byte)(tables & 0x0F);
+            var dcSelector = tables >> 4;
+            var acSelector = tables & 0x0F;
+            if (dcSelector > 3 || acSelector > 3)
+            {
+                error = DecodeError.InvalidData; // 表编号只能是 0 至 3
+                return false;
+            }
+
+            component.DcTableId = (byte)dcSelector;
+            component.AcTableId = (byte)acSelector;
             scan.Components[i] = new JpegScanComponent
             {
                 ComponentIndex = index,

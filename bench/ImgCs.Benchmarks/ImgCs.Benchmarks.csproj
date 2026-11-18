@@ -23,9 +23,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- 对照实现：T-M0-16 探针确定版本后打开，锁定后同批不升级 -->
-    <!-- <PackageReference Include="SixLabors.ImageSharp" /> -->
-    <!-- <PackageReference Include="Sdcb.SimdCodecs" /> -->
+    <!-- 对照实现：T-M0-16 探针锁定版本，同批不升级（ADR-004） -->
+    <PackageReference Include="SixLabors.ImageSharp" />
+    <PackageReference Include="Sdcb.SimdCodecs" />
   </ItemGroup>
 
 </Project>

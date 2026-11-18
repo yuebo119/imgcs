@@ -57,12 +57,15 @@ public class BitReaderTests
         Assert.Equal(0, reader.Position);
         Assert.True(reader.TryReadBits(8, out var first));
         Assert.Equal(0x12, first);
-        Assert.Equal(3, reader.Position); // 0xFF 0x00 是填充，下一数据字节在文件偏移 3
+        Assert.Equal(1, reader.Position); // 下一数据字节是 0xFF（其后的 0x00 是填充）
 
         Assert.True(reader.TryReadBits(3, out _));
-        Assert.Equal(3, reader.Position); // 仍在 0x34 内
+        Assert.Equal(1, reader.Position); // 仍在 0xFF 字节内
 
         Assert.True(reader.TryReadBits(5, out _));
+        Assert.Equal(3, reader.Position); // 填充 0x00 之后，下一数据字节在文件偏移 3
+
+        Assert.True(reader.TryReadBits(8, out _));
         Assert.Equal(4, reader.Position); // 缓冲耗尽，指向段尾
     }
 
