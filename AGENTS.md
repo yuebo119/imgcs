@@ -34,6 +34,7 @@
 - 逐项验收线：`perf-thresholds.md`（判定动作四态：continue / stop / structure-limit / review）
 - 预算与门禁：`perf-budgets.md`
 - 开局五件：`bench/ImgCs.Benchmarks/`、`perf-thresholds.md`、`microform-checklist.md`、`perf-falsified-index.json`、试点单元
+- 设计硬约束：AOT-first（NFR-04 与 C-12）、单线程（C-13）、画质不降（2.5）；触及这三条的改动先读 `docs/requirements.md` 对应节，性能判定形态见 `docs/performance-plan.md` 第 3 节
 - 对账：`node ~/.zcode/scripts/eps-perf-check.mjs --project .`
 
 深挖只按触发条件启动：门禁红、量级越界、新增格式、阈值烧穿、阶段边界、项目完成。其余场合不跑全量扫描。
