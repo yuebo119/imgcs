@@ -19,3 +19,6 @@ bench/corpus/
 # 本地临时
 tmp/
 *.tmp
+
+# AI 状态目录（独立 git 库，见 .ai/.git）
+.ai/
