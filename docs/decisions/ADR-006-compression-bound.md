@@ -38,4 +38,4 @@ PNG 解码与 TIFF Deflate 解码的热点都在 inflate。NFR-08 限定只用 B
 
 ## 检查方式
 
-M1 起每批基准记录 inflate 段占比；占比与端到端落后同时越线时触发复评。
+M2 起（首个含 inflate 的批次）每批基准记录 inflate 段占比；占比与端到端落后同时越线时触发复评。

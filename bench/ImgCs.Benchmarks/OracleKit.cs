@@ -28,14 +28,14 @@ public static class Sentinel
 {
     /// <summary>
     /// 哨兵判定。任一条不满足即判整批无效：
-    /// 1. 哨兵项漂移不超过容差（默认 3%）；
+    /// 1. 哨兵项漂移不超过容差（默认 2%，ADR-004 决策 3 与 D-01）；
     /// 2. 哨兵项产物哈希与基线一致；
     /// 3. 哨兵项不得缺失。
     /// </summary>
     public static IReadOnlyList<string> Validate(
         IReadOnlyList<PerfSample> baseline,
         IReadOnlyList<PerfSample> current,
-        double tolerance = 0.03)
+        double tolerance = 0.02)
     {
         var problems = new List<string>();
         foreach (var expected in baseline)
