@@ -4,6 +4,8 @@ using ImgCs.Codecs.Qoi;
 using ImgCs.Codecs.Pbm;
 using ImgCs.Codecs.Bmp;
 using ImgCs.Codecs.Tga;
+using ImgCs.Codecs.Gif;
+using ImgCs.Codecs.Tiff;
 
 namespace ImgCs;
 
@@ -49,6 +51,12 @@ public static class ImageCodec
             case ImageFormat.Tga:
                 return TgaCodec.TryReadInfo(data, out info, out error);
 
+            case ImageFormat.Gif:
+                return GifCodec.TryReadInfo(data, out info, out error);
+
+            case ImageFormat.Tiff:
+                return TiffCodec.TryReadInfo(data, out info, out error);
+
             default:
                 info = default;
                 error = format == ImageFormat.Unknown ? DecodeError.InvalidSignature : DecodeError.UnsupportedFeature;
@@ -79,6 +87,12 @@ public static class ImageCodec
 
             case ImageFormat.Tga:
                 return TgaCodec.TryDecodeInto(data, destination, destinationStride, out info, out error);
+
+            case ImageFormat.Gif:
+                return GifCodec.TryDecodeInto(data, destination, destinationStride, out info, out error);
+
+            case ImageFormat.Tiff:
+                return TiffCodec.TryDecodeInto(data, destination, destinationStride, out info, out error);
 
             default:
                 info = default;
@@ -119,6 +133,8 @@ public static class ImageCodec
             ImageFormat.Pbm => PbmCodec.GetMaxEncodedSize(width, height),
             ImageFormat.Bmp => BmpCodec.GetMaxEncodedSize(width, height),
             ImageFormat.Tga => TgaCodec.GetMaxEncodedSize(width, height),
+            ImageFormat.Gif => GifCodec.GetMaxEncodedSize(width, height),
+            ImageFormat.Tiff => TiffCodec.GetMaxEncodedSize(width, height),
             _ => 0,
         };
     }
@@ -187,6 +203,24 @@ public static class ImageCodec
                 }
 
                 return TgaCodec.TryEncode(rgba, width, height, sourceStride, (TgaEncodeOptions?)options ?? new TgaEncodeOptions(), destination, out bytesWritten, out error);
+
+            case ImageFormat.Gif:
+                if (options is not (null or GifEncodeOptions))
+                {
+                    error = EncodeError.InvalidArgument;
+                    return false;
+                }
+
+                return GifCodec.TryEncode(rgba, width, height, sourceStride, (GifEncodeOptions?)options ?? new GifEncodeOptions(), destination, out bytesWritten, out error);
+
+            case ImageFormat.Tiff:
+                if (options is not (null or TiffEncodeOptions))
+                {
+                    error = EncodeError.InvalidArgument;
+                    return false;
+                }
+
+                return TiffCodec.TryEncode(rgba, width, height, sourceStride, (TiffEncodeOptions?)options ?? new TiffEncodeOptions(), destination, out bytesWritten, out error);
 
             default:
                 error = EncodeError.UnsupportedFormat;

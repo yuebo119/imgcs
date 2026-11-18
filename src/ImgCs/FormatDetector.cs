@@ -14,7 +14,8 @@ internal static class FormatDetector
         if (data.Length >= 6 && (data[..6].SequenceEqual(Gif87a) || data[..6].SequenceEqual(Gif89a))) return ImageFormat.Gif;
         if (data.Length >= 12 && data[..4].SequenceEqual(RiffMagic) && data.Slice(8, 4).SequenceEqual(WebpMagic)) return ImageFormat.Webp;
         if (data.Length >= 4 && data[..4].SequenceEqual(QoiMagic)) return ImageFormat.Qoi;
-        if (data.Length >= 4 && (data[..4].SequenceEqual(TiffLittleEndian) || data[..4].SequenceEqual(TiffBigEndian))) return ImageFormat.Tiff;
+        if (data.Length >= 4 && (data[..4].SequenceEqual(TiffLittleEndian) || data[..4].SequenceEqual(TiffBigEndian) ||
+            data[..4].SequenceEqual(BigTiffLittleEndian) || data[..4].SequenceEqual(BigTiffBigEndian))) return ImageFormat.Tiff;
         if (LooksLikeNetpbm(data)) return ImageFormat.Pbm;
         if (LooksLikeBmp(data)) return ImageFormat.Bmp;
         if (LooksLikeTga(data)) return ImageFormat.Tga;
@@ -29,6 +30,8 @@ internal static class FormatDetector
     private static readonly byte[] QoiMagic = "qoif"u8.ToArray();
     private static readonly byte[] TiffLittleEndian = [0x49, 0x49, 0x2A, 0x00];
     private static readonly byte[] TiffBigEndian = [0x4D, 0x4D, 0x00, 0x2A];
+    private static readonly byte[] BigTiffLittleEndian = [0x49, 0x49, 0x2B, 0x00];
+    private static readonly byte[] BigTiffBigEndian = [0x4D, 0x4D, 0x00, 0x2B];
 
     /// <summary>
     /// Netpbm：'P' + 1..6，随后必须是空白或注释符。只认头两字节会与文本文件冲突。

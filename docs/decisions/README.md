@@ -15,6 +15,7 @@
 | ADR-007 | 公开 API 契约：静态门面、解码直写、编码两段式、选项继承、错误码集合 | `ADR-007-public-api.md` |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限（架构第 3 节例外登记） | `ADR-JPEG-PROG.md` |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略（逐行绝对值和最小，单遍） | `ADR-PNG-FILTER.md` |
+| ADR-GIF-QUANT | GIF 编码的 256 色中位切分量化（5-5-5 缓存映射） | `ADR-GIF-QUANT.md` |
 
 ## 待立项
 
@@ -22,4 +23,3 @@
 
 | 编号 | 决策 | 承诺出处 | 截止 |
 |---|---|---|---|
-| ADR-GIF-QUANT | GIF 编码的 256 色调色板量化算法 | `docs/format-scope.md` 2.2 | M4 前 |

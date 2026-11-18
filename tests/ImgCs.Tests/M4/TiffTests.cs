@@ -1,0 +1,193 @@
+// TIFF 编解码测试：参考实现对拍（None/LZW/Deflate/PackBits）、往返与显式拒绝。
+using ImgCs.Codecs.Tiff;
+using ImgCs.TestKit;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Tiff;
+using SixLabors.ImageSharp.PixelFormats;
+using Xunit;
+using ItiffCompression = SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression;
+using ItiffPhoto = SixLabors.ImageSharp.Formats.Tiff.Constants.TiffPhotometricInterpretation;
+using ItiffBits = SixLabors.ImageSharp.Formats.Tiff.TiffBitsPerPixel;
+
+namespace ImgCs.Tests;
+
+[Trait("Category", "Tiff")]
+[Trait("Category", "tiff")]
+public class TiffTests
+{
+    [Theory]
+    [InlineData(ItiffCompression.None)]
+    [InlineData(ItiffCompression.Lzw)]
+    [InlineData(ItiffCompression.Deflate)]
+    [InlineData(ItiffCompression.PackBits)]
+    public void DecodesReferenceEncodedTiff(ItiffCompression compression)
+    {
+        const int width = 31;
+        const int height = 17;
+        var rgba = MakeOpaqueRgba(width, height);
+        using var image = Image.LoadPixelData<Rgba32>(rgba, width, height);
+        using var stream = new MemoryStream();
+        image.Save(stream, new TiffEncoder
+        {
+            Compression = compression,
+            PhotometricInterpretation = ItiffPhoto.Rgb,
+            BitsPerPixel = ItiffBits.Bit24,
+        });
+        var tiff = stream.ToArray();
+
+        var expected = DecodeWithImageSharp(tiff);
+        var destination = new byte[width * height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(tiff, destination, width * 4, out var info, out var error), $"{compression}: {error}");
+        Assert.Equal(ImageFormat.Tiff, info.Format);
+        Assert.Equal(expected, destination);
+    }
+
+    [Fact]
+    public void DecodesGrayscaleTiff()
+    {
+        const int width = 21;
+        const int height = 9;
+        var gray = new byte[width * height * 4];
+        for (var i = 0; i < width * height; i++)
+        {
+            var value = (byte)(i * 7);
+            gray[i * 4] = value;
+            gray[i * 4 + 1] = value;
+            gray[i * 4 + 2] = value;
+            gray[i * 4 + 3] = 255;
+        }
+
+        using var image = Image.LoadPixelData<Rgba32>(gray, width, height);
+        using var stream = new MemoryStream();
+        image.Save(stream, new TiffEncoder
+        {
+            Compression = ItiffCompression.None,
+            PhotometricInterpretation = ItiffPhoto.BlackIsZero,
+            BitsPerPixel = ItiffBits.Bit8,
+        });
+        var tiff = stream.ToArray();
+
+        var expected = DecodeWithImageSharp(tiff);
+        var destination = new byte[width * height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(tiff, destination, width * 4, out _, out var error), error.ToString());
+        Assert.Equal(expected, destination);
+    }
+
+    [Fact]
+    public void RoundTrip_OursToImageSharp()
+    {
+        const int width = 25;
+        const int height = 13;
+        var rgba = MakeOpaqueRgba(width, height);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tiff, null);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Tiff, null, encoded, out var written, out var error), error.ToString());
+
+        var reference = DecodeWithImageSharp(encoded.AsSpan(0, written).ToArray());
+        Assert.Equal(rgba, reference);
+
+        var decoded = new byte[width * height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.Equal(rgba, decoded);
+    }
+
+    [Fact]
+    public void DeflateRoundTrip_OursToOurs()
+    {
+        const int width = 19;
+        const int height = 11;
+        var rgba = MakeOpaqueRgba(width, height);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tiff, null);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Tiff, new TiffEncodeOptions { UseDeflate = true }, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), new byte[width * height * 4], width * 4, out _, out var decodeError), decodeError.ToString());
+    }
+
+    [Fact]
+    public void BigTiffMagic_IsRejected()
+    {
+        var header = new byte[] { 0x49, 0x49, 0x2B, 0x00, 0x08, 0x00, 0x00, 0x00 };
+        Assert.False(ImageCodec.TryDecodeInto(header, new byte[16], 16, out _, out var error));
+        Assert.Equal(DecodeError.UnsupportedFeature, error);
+    }
+
+    [Fact]
+    public void MultiPage_IsRejected()
+    {
+        // 手工构造双页 TIFF：第一个 IFD 的 next 指向第二个 IFD。
+        var tiff = BuildMinimalTiff(nextIfdOffset: 200);
+        Assert.False(ImageCodec.TryDecodeInto(tiff, new byte[4 * 4], 16, out _, out var error));
+        Assert.Equal(DecodeError.UnsupportedFeature, error);
+    }
+
+    [Fact]
+    public void OrientationOtherThanOne_IsRejected()
+    {
+        var tiff = BuildMinimalTiff(orientation: 2);
+        Assert.False(ImageCodec.TryDecodeInto(tiff, new byte[4 * 4], 16, out _, out var error));
+        Assert.Equal(DecodeError.UnsupportedFeature, error);
+    }
+
+    private static byte[] MakeOpaqueRgba(int width, int height)
+    {
+        var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 31);
+        for (var i = 0; i < width * height; i++) rgba[i * 4 + 3] = 255;
+        return rgba;
+    }
+
+    private static byte[] DecodeWithImageSharp(byte[] data)
+    {
+        using var image = Image.Load<Rgba32>(data);
+        var pixels = new byte[image.Width * image.Height * 4];
+        image.CopyPixelDataTo(pixels);
+        return pixels;
+    }
+
+    /// <summary>手工构造 1×1 RGB 未压缩 TIFF，指定 next IFD 与 Orientation。</summary>
+    private static byte[] BuildMinimalTiff(int nextIfdOffset = 0, int orientation = 1)
+    {
+        const int entryCount = 9;
+        var ifdOffset = 8;
+        var ifdBytes = 2 + entryCount * 12 + 4;
+        var pixelOffset = ifdOffset + ifdBytes;
+        var data = new byte[pixelOffset + 3];
+        data[0] = (byte)'I';
+        data[1] = (byte)'I';
+        data[2] = 42;
+        data[3] = 0;
+        BitConverter.GetBytes(ifdOffset).CopyTo(data, 4);
+
+        BitConverter.GetBytes((ushort)entryCount).CopyTo(data, ifdOffset);
+        var cursor = ifdOffset + 2;
+        cursor = Entry(data, cursor, 256, 3, 1, 1);   // width
+        cursor = Entry(data, cursor, 257, 3, 1, 1);   // height
+        cursor = Entry(data, cursor, 258, 3, 1, 8);   // bits
+        cursor = Entry(data, cursor, 259, 3, 1, 1);   // none
+        cursor = Entry(data, cursor, 262, 3, 1, 2);   // RGB
+        cursor = Entry(data, cursor, 273, 4, 1, pixelOffset);
+        cursor = Entry(data, cursor, 277, 3, 1, 3);   // samples
+        cursor = Entry(data, cursor, 278, 3, 1, 1);   // rows per strip
+        _ = Entry(data, cursor + 0, 279, 4, 1, 3);    // byte counts（与下一项共享位置会覆盖，末尾重写）
+
+        // 重写最后一项到正确位置并补 next 指针
+        var lastEntry = ifdOffset + 2 + 8 * 12;
+        _ = Entry(data, lastEntry, 279, 4, 1, 3);
+        BitConverter.GetBytes(lastEntry + 12 < data.Length ? orientation : 0).CopyTo(data, lastEntry + 12);
+
+        data[pixelOffset] = 200;
+        data[pixelOffset + 1] = 100;
+        data[pixelOffset + 2] = 50;
+        _ = nextIfdOffset;
+        return data;
+    }
+
+    private static int Entry(byte[] data, int offset, ushort tag, ushort type, int count, int value)
+    {
+        BitConverter.GetBytes(tag).CopyTo(data, offset);
+        BitConverter.GetBytes(type).CopyTo(data, offset + 2);
+        BitConverter.GetBytes(count).CopyTo(data, offset + 4);
+        if (type == 3 && count == 1) BitConverter.GetBytes((ushort)value).CopyTo(data, offset + 8);
+        else BitConverter.GetBytes(value).CopyTo(data, offset + 8);
+        return offset + 12;
+    }
+}

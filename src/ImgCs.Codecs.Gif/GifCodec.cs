@@ -1,0 +1,743 @@
+// GIF 编解码（GIF89a）：LZW、调色板、透明索引；只解首帧（帧处置忽略）。编码用中位切分量化（ADR-GIF-QUANT）。
+using System.Text;
+using ImgCs.Core.Memory;
+
+namespace ImgCs.Codecs.Gif;
+
+internal static class GifCodec
+{
+    public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error)
+    {
+        info = default;
+        if (!TryParseHeader(data, out var header, out error)) return false;
+
+        info = new ImageInfo(ImageFormat.Gif, header.Width, header.Height, 8, header.HasTransparency, isInterlaced: false);
+        return true;
+    }
+
+    public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
+    {
+        info = default;
+        if (!TryParseHeader(data, out var header, out error)) return false;
+
+        info = new ImageInfo(ImageFormat.Gif, header.Width, header.Height, 8, header.HasTransparency, isInterlaced: false);
+
+        var required = (long)stride * (header.Height - 1) + header.Width * 4L;
+        if (stride < header.Width * 4 || destination.Length < required)
+        {
+            error = DecodeError.DestinationTooSmall;
+            return false;
+        }
+
+        return Decode(data, header, destination, stride, out error);
+    }
+
+    public static int GetMaxEncodedSize(int width, int height) => 13 + 768 + width * height * 2 + width * height / 255 + 64;
+
+    public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, GifEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    {
+        bytesWritten = 0;
+        error = EncodeError.None;
+
+        var hasTransparency = false;
+        for (var i = 3; i < width * height * 4 && !hasTransparency; i += 4)
+        {
+            if (rgba[i] < 128) hasTransparency = options.Transparency;
+        }
+
+        var paletteSize = hasTransparency ? 255 : 256;
+        var indices = new byte[width * height];
+        var palette = Quantizer.Build(rgba, width, height, sourceStride, paletteSize, hasTransparency, indices, out var usedColors);
+
+        var logicalPaletteSize = 2;
+        while (logicalPaletteSize < Math.Max(2, usedColors + (hasTransparency ? 1 : 0))) logicalPaletteSize <<= 1;
+        logicalPaletteSize = Math.Min(256, logicalPaletteSize);
+
+        var bound = GetMaxEncodedSize(width, height);
+        var rented = BufferPool.Rent(bound);
+        try
+        {
+            var position = 0;
+            WriteAscii(rented, ref position, "GIF89a");
+            rented[position++] = (byte)width;
+            rented[position++] = (byte)(width >> 8);
+            rented[position++] = (byte)height;
+            rented[position++] = (byte)(height >> 8);
+            rented[position++] = (byte)(0x80 | (BitsForSize(logicalPaletteSize) - 1)); // 全局颜色表
+            rented[position++] = 0;
+            rented[position++] = 0;
+
+            for (var i = 0; i < logicalPaletteSize; i++)
+            {
+                var (r, g, b) = i < usedColors ? palette[i] : ((byte)0, (byte)0, (byte)0);
+                rented[position++] = r;
+                rented[position++] = g;
+                rented[position++] = b;
+            }
+
+            if (hasTransparency)
+            {
+                rented[position++] = 0x21;
+                rented[position++] = 0xF9;
+                rented[position++] = 4;
+                rented[position++] = 0x01; // 透明索引有效
+                rented[position++] = 0;
+                rented[position++] = 0;
+                rented[position++] = (byte)usedColors; // 透明索引放在调色板末尾之后
+                rented[position++] = 0;
+            }
+
+            rented[position++] = 0x2C;
+            rented[position++] = 0;
+            rented[position++] = 0;
+            rented[position++] = 0;
+            rented[position++] = 0;
+            rented[position++] = (byte)width;
+            rented[position++] = (byte)(width >> 8);
+            rented[position++] = (byte)height;
+            rented[position++] = (byte)(height >> 8);
+            rented[position++] = 0; // 无局部颜色表、无交错
+
+            var lzw = LzwEncoder.Encode(indices, 8);
+            rented[position++] = 8; // 最小码长
+            position += WriteSubBlocks(rented.AsSpan(position), lzw);
+            rented[position++] = 0x3B;
+
+            if (destination.Length < position)
+            {
+                bytesWritten = position;
+                error = EncodeError.BufferTooSmall;
+                return false;
+            }
+
+            rented.AsSpan(0, position).CopyTo(destination);
+            bytesWritten = position;
+            return true;
+        }
+        finally
+        {
+            BufferPool.Return(rented);
+        }
+    }
+
+    private static int BitsForSize(int size)
+    {
+        var bits = 1;
+        while ((1 << bits) < size) bits++;
+        return bits;
+    }
+
+    private static void WriteAscii(byte[] destination, ref int position, string text)
+    {
+        for (var i = 0; i < text.Length; i++) destination[position++] = (byte)text[i];
+    }
+
+    private static int WriteSubBlocks(Span<byte> destination, ReadOnlySpan<byte> data)
+    {
+        var position = 0;
+        var offset = 0;
+        while (offset < data.Length)
+        {
+            var count = Math.Min(255, data.Length - offset);
+            destination[position++] = (byte)count;
+            data.Slice(offset, count).CopyTo(destination.Slice(position));
+            position += count;
+            offset += count;
+        }
+
+        destination[position++] = 0;
+        return position;
+    }
+
+    private sealed class Header
+    {
+        public int Width;
+        public int Height;
+        public byte[] GlobalPalette = [];
+        public bool HasTransparency;
+    }
+
+    private static bool TryParseHeader(ReadOnlySpan<byte> data, out Header header, out DecodeError error)
+    {
+        header = new Header();
+        error = DecodeError.None;
+
+        if (data.Length < 13)
+        {
+            error = DecodeError.Truncated;
+            return false;
+        }
+
+        if (!(data[..6].SequenceEqual("GIF87a"u8) || data[..6].SequenceEqual("GIF89a"u8)))
+        {
+            error = DecodeError.InvalidSignature;
+            return false;
+        }
+
+        var width = data[6] | data[7] << 8;
+        var height = data[8] | data[9] << 8;
+        if (width <= 0 || height <= 0) { error = DecodeError.InvalidData; return false; }
+        if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
+
+        var packed = data[10];
+        header.Width = width;
+        header.Height = height;
+
+        var position = 13;
+        if ((packed & 0x80) != 0)
+        {
+            var entries = 1 << ((packed & 0x07) + 1);
+            var bytes = entries * 3;
+            if (position + bytes > data.Length) { error = DecodeError.Truncated; return false; }
+            header.GlobalPalette = data.Slice(position, bytes).ToArray();
+            position += bytes;
+        }
+
+        // 扫描扩展块以确定首帧是否带透明索引（TryReadInfo 需要报告）。
+        var scan = position;
+        while (scan + 1 < data.Length)
+        {
+            var block = data[scan];
+            if (block is 0x3B or 0x2C) break;
+            if (block != 0x21) break;
+            var label = data[scan + 1];
+            scan += 2;
+            if (label == 0xF9 && scan + 4 < data.Length && data[scan] == 4)
+            {
+                header.HasTransparency = (data[scan + 1] & 0x01) != 0;
+                break;
+            }
+
+            // 跳过子块
+            while (scan < data.Length)
+            {
+                var size = data[scan++];
+                if (size == 0) break;
+                scan += size;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool Decode(ReadOnlySpan<byte> data, Header header, Span<byte> destination, int stride, out DecodeError error)
+    {
+        error = DecodeError.None;
+        var position = 13 + header.GlobalPalette.Length;
+
+        // 背景按规范忽略；画布默认透明（alpha=0）以免首帧未覆盖区域出现黑边。
+        for (var y = 0; y < header.Height; y++)
+        {
+            destination.Slice(y * stride, header.Width * 4).Clear();
+        }
+
+        var transparentIndex = -1;
+        var palette = header.GlobalPalette;
+
+        while (position < data.Length)
+        {
+            var block = data[position++];
+            if (block == 0x3B) return true; // 结束
+
+            if (block == 0x21) // 扩展
+            {
+                if (position >= data.Length) { error = DecodeError.Truncated; return false; }
+                var label = data[position++];
+                if (label == 0xF9)
+                {
+                    if (position + 6 > data.Length) { error = DecodeError.Truncated; return false; }
+                    var size = data[position];
+                    if (size != 4) { error = DecodeError.InvalidData; return false; }
+                    var flags = data[position + 1];
+                    transparentIndex = (flags & 0x01) != 0 ? data[position + 4] : -1;
+                    header.HasTransparency = transparentIndex >= 0;
+                    position += 5;
+                    position++; // 终止符
+                    continue;
+                }
+
+                if (!SkipSubBlocks(data, ref position, out error)) return false;
+                continue;
+            }
+
+            if (block != 0x2C) { error = DecodeError.InvalidData; return false; }
+
+            if (position + 9 > data.Length) { error = DecodeError.Truncated; return false; }
+            var left = data[position] | data[position + 1] << 8;
+            var top = data[position + 2] | data[position + 3] << 8;
+            var width = data[position + 4] | data[position + 5] << 8;
+            var height = data[position + 6] | data[position + 7] << 8;
+            var imageFlags = data[position + 8];
+            position += 9;
+
+            var localPalette = palette;
+            if ((imageFlags & 0x80) != 0)
+            {
+                var entries = 1 << ((imageFlags & 0x07) + 1);
+                var bytes = entries * 3;
+                if (position + bytes > data.Length) { error = DecodeError.Truncated; return false; }
+                localPalette = data.Slice(position, bytes).ToArray();
+                position += bytes;
+            }
+
+            if (width <= 0 || height <= 0) { error = DecodeError.InvalidData; return false; }
+            if (position >= data.Length) { error = DecodeError.Truncated; return false; }
+
+            var minCodeSize = data[position++];
+            if (minCodeSize is < 2 or > 8) { error = DecodeError.InvalidData; return false; }
+
+            var lzwData = CollectSubBlocks(data, ref position, out error);
+            if (lzwData is null) return false;
+
+            var indices = new byte[(long)width * height];
+            if (!LzwDecoder.TryDecode(lzwData, minCodeSize, indices, out error)) return false;
+
+            var interlaced = (imageFlags & 0x40) != 0;
+            var rowOrder = interlaced ? InterlacedRows(height) : null;
+            var sourceIndex = 0;
+            for (var row = 0; row < height; row++)
+            {
+                var y = top + (rowOrder is null ? row : rowOrder[row]);
+                if (y < 0 || y >= header.Height) { sourceIndex += width; continue; }
+                var destinationRow = destination.Slice(y * stride, header.Width * 4);
+                for (var x = 0; x < width; x++)
+                {
+                    var targetX = left + x;
+                    var index = indices[sourceIndex++];
+                    if (targetX < 0 || targetX >= header.Width) continue;
+                    if (index == transparentIndex) continue; // 透明像素保留画布底色
+
+                    var colorOffset = index * 3;
+                    if (colorOffset + 2 >= localPalette.Length) continue;
+                    var offset = targetX * 4;
+                    destinationRow[offset] = localPalette[colorOffset];
+                    destinationRow[offset + 1] = localPalette[colorOffset + 1];
+                    destinationRow[offset + 2] = localPalette[colorOffset + 2];
+                    destinationRow[offset + 3] = 255;
+                }
+            }
+
+            return true; // 只解首帧
+        }
+
+        return true;
+    }
+
+    private static int[] InterlacedRows(int height)
+    {
+        var order = new int[height];
+        var index = 0;
+        foreach (var (start, step) in new[] { (0, 8), (4, 8), (2, 4), (1, 2) })
+        {
+            for (var y = start; y < height; y += step) order[index++] = y;
+        }
+
+        return order;
+    }
+
+    private static bool SkipSubBlocks(ReadOnlySpan<byte> data, ref int position, out DecodeError error)
+    {
+        error = DecodeError.None;
+        while (position < data.Length)
+        {
+            var size = data[position++];
+            if (size == 0) return true;
+            if (position + size > data.Length) { error = DecodeError.Truncated; return false; }
+            position += size;
+        }
+
+        error = DecodeError.Truncated;
+        return false;
+    }
+
+    private static byte[]? CollectSubBlocks(ReadOnlySpan<byte> data, ref int position, out DecodeError error)
+    {
+        error = DecodeError.None;
+        var total = 0;
+        var scan = position;
+        while (true)
+        {
+            if (scan >= data.Length) { error = DecodeError.Truncated; return null; }
+            var size = data[scan++];
+            if (size == 0) break;
+            if (scan + size > data.Length) { error = DecodeError.Truncated; return null; }
+            total += size;
+            scan += size;
+        }
+
+        var buffer = BufferPool.Rent(Math.Max(1, total));
+        var offset = 0;
+        while (true)
+        {
+            var size = data[position++];
+            if (size == 0) break;
+            data.Slice(position, size).CopyTo(buffer.AsSpan(offset));
+            offset += size;
+            position += size;
+        }
+
+        var result = buffer.AsSpan(0, total).ToArray();
+        BufferPool.Return(buffer);
+        return result;
+    }
+}
+
+/// <summary>GIF LZW 解码（LSB 优先打包，码长随字典增长）。</summary>
+internal static class LzwDecoder
+{
+    public static bool TryDecode(byte[] data, int minCodeSize, byte[] output, out DecodeError error)
+    {
+        error = DecodeError.None;
+        var clearCode = 1 << minCodeSize;
+        var endCode = clearCode + 1;
+        var prefix = new short[4096];
+        var suffix = new byte[4096];
+        var first = new byte[4096];
+        var nextCode = endCode + 1;
+        var codeSize = minCodeSize + 1;
+        var stack = new byte[4096];
+
+        for (var i = 0; i < clearCode; i++)
+        {
+            prefix[i] = -1;
+            suffix[i] = (byte)i;
+            first[i] = (byte)i;
+        }
+
+        var position = 0;
+        var bitBuffer = 0;
+        var bitCount = 0;
+        var previous = -1;
+        var written = 0;
+
+        while (true)
+        {
+            while (bitCount < codeSize)
+            {
+                if (position >= data.Length)
+                {
+                    if (written == output.Length) return true;
+                    error = DecodeError.Truncated;
+                    return false;
+                }
+
+                bitBuffer |= data[position++] << bitCount;
+                bitCount += 8;
+            }
+
+            var code = bitBuffer & ((1 << codeSize) - 1);
+            bitBuffer >>= codeSize;
+            bitCount -= codeSize;
+
+            if (code == clearCode)
+            {
+                nextCode = endCode + 1;
+                codeSize = minCodeSize + 1;
+                previous = -1;
+                continue;
+            }
+
+            if (code == endCode) break;
+
+            if (previous == -1)
+            {
+                if (code >= clearCode) { error = DecodeError.InvalidData; return false; }
+                if (written >= output.Length) { error = DecodeError.InvalidData; return false; }
+                output[written++] = (byte)code;
+                previous = code;
+                continue;
+            }
+
+            int current;
+            if (code < nextCode)
+            {
+                current = code;
+            }
+            else if (code == nextCode)
+            {
+                current = -1; // 新码：输出前一串 + 首字符
+            }
+            else
+            {
+                error = DecodeError.InvalidData;
+                return false;
+            }
+
+            var stackSize = 0;
+            var walk = current == -1 ? previous : code;
+            while (walk >= 0 && stackSize < stack.Length)
+            {
+                stack[stackSize++] = suffix[walk];
+                walk = prefix[walk];
+            }
+
+            if (stackSize == 0) { error = DecodeError.InvalidData; return false; }
+
+            var firstChar = stack[stackSize - 1];
+            for (var i = stackSize - 1; i >= 0; i--)
+            {
+                if (written >= output.Length) { error = DecodeError.InvalidData; return false; }
+                output[written++] = stack[i];
+            }
+
+            if (current == -1)
+            {
+                if (written >= output.Length) { error = DecodeError.InvalidData; return false; }
+                output[written++] = firstChar;
+            }
+
+            if (nextCode < 4096)
+            {
+                prefix[nextCode] = (short)previous;
+                suffix[nextCode] = firstChar;
+                first[nextCode] = first[previous];
+                nextCode++;
+                // 解码器字典比编码器滞后一个条目，故提前一档切换码长。
+                if (nextCode == (1 << codeSize) - 1 && codeSize < 12) codeSize++;
+            }
+
+            previous = code;
+        }
+
+        if (written != output.Length) { error = DecodeError.Incomplete; return false; }
+        return true;
+    }
+}
+
+/// <summary>GIF LZW 编码（LSB 优先打包）。</summary>
+internal static class LzwEncoder
+{
+    public static byte[] Encode(byte[] indices, int minCodeSize)
+    {
+        var clearCode = 1 << minCodeSize;
+        var endCode = clearCode + 1;
+        var output = new List<byte>(indices.Length * 2);
+        var bitBuffer = 0;
+        var bitCount = 0;
+        var codeSize = minCodeSize + 1;
+        var nextCode = endCode + 1;
+        var table = new Dictionary<int, int>();
+
+        void WriteCode(int code)
+        {
+            bitBuffer |= code << bitCount;
+            bitCount += codeSize;
+            while (bitCount >= 8)
+            {
+                output.Add((byte)bitBuffer);
+                bitBuffer >>= 8;
+                bitCount -= 8;
+            }
+        }
+
+        WriteCode(clearCode);
+
+        var current = indices.Length > 0 ? indices[0] : 0;
+        for (var i = 1; i < indices.Length; i++)
+        {
+            var next = indices[i];
+            var key = (current << 8) | next;
+            if (table.TryGetValue(key, out var code))
+            {
+                current = code;
+                continue;
+            }
+
+            WriteCode(current);
+            if (nextCode < 4096)
+            {
+                table[key] = nextCode++;
+                if (nextCode == (1 << codeSize) && codeSize < 12) codeSize++;
+            }
+            else
+            {
+                WriteCode(clearCode);
+                table.Clear();
+                nextCode = endCode + 1;
+                codeSize = minCodeSize + 1;
+            }
+
+            current = next;
+        }
+
+        if (indices.Length > 0) WriteCode(current);
+        WriteCode(endCode);
+        if (bitCount > 0) output.Add((byte)bitBuffer);
+        return output.ToArray();
+    }
+}
+
+/// <summary>中位切分量化（ADR-GIF-QUANT）：唯一色统计 + 盒子切分 + 5-5-5 映射缓存。</summary>
+internal static class Quantizer
+{
+    public static (byte R, byte G, byte B)[] Build(ReadOnlySpan<byte> rgba, int width, int height, int stride, int maxColors, bool transparency, byte[] indices, out int usedColors)
+    {
+        var counts = new Dictionary<int, int>();
+        var hasTransparent = false;
+
+        for (var y = 0; y < height; y++)
+        {
+            var row = rgba.Slice(y * stride, width * 4);
+            for (var x = 0; x < width; x++)
+            {
+                var offset = x * 4;
+                if (transparency && row[offset + 3] < 128)
+                {
+                    hasTransparent = true;
+                    continue;
+                }
+
+                var key = row[offset] << 16 | row[offset + 1] << 8 | row[offset + 2];
+                counts[key] = counts.GetValueOrDefault(key) + 1;
+            }
+        }
+
+        var colors = counts.Select(pair => (
+            Key: pair.Key,
+            Count: pair.Value,
+            R: (byte)(pair.Key >> 16),
+            G: (byte)(pair.Key >> 8),
+            B: (byte)pair.Key)).ToList();
+
+        var palette = MedianCut(colors, maxColors);
+
+        // 精确颜色直映射（唯一色 ≤ 调色板容量时往返无损），其余走 5-5-5 缓存。
+        var exact = new Dictionary<int, byte>(palette.Length);
+        for (var i = 0; i < palette.Length; i++)
+        {
+            var key = palette[i].R << 16 | palette[i].G << 8 | palette[i].B;
+            exact.TryAdd(key, (byte)i);
+        }
+
+        var cache = new int[32768];
+        Array.Fill(cache, -1);
+        _ = hasTransparent;
+
+        for (var y = 0; y < height; y++)
+        {
+            var row = rgba.Slice(y * stride, width * 4);
+            for (var x = 0; x < width; x++)
+            {
+                var offset = x * 4;
+                if (transparency && row[offset + 3] < 128)
+                {
+                    indices[y * width + x] = (byte)palette.Length; // 透明索引紧随调色板
+                    continue;
+                }
+
+                if (exact.TryGetValue(row[offset] << 16 | row[offset + 1] << 8 | row[offset + 2], out var exactIndex))
+                {
+                    indices[y * width + x] = exactIndex;
+                    continue;
+                }
+
+                var key = (row[offset] >> 3) << 10 | (row[offset + 1] >> 3) << 5 | (row[offset + 2] >> 3);
+                var cached = cache[key];
+                if (cached < 0)
+                {
+                    cached = Nearest(palette, row[offset], row[offset + 1], row[offset + 2]);
+                    cache[key] = cached;
+                }
+
+                indices[y * width + x] = (byte)cached;
+            }
+        }
+
+        usedColors = palette.Length;
+        return palette;
+    }
+
+    private static (byte R, byte G, byte B)[] MedianCut(List<(int Key, int Count, byte R, byte G, byte B)> colors, int maxColors)
+    {
+        if (colors.Count == 0) return [(0, 0, 0)];
+
+        var boxes = new List<List<(int Key, int Count, byte R, byte G, byte B)>> { colors };
+        while (boxes.Count < maxColors)
+        {
+            var target = -1;
+            var bestRange = 0;
+            var bestChannel = 0;
+            for (var i = 0; i < boxes.Count; i++)
+            {
+                var (range, channel) = LargestRange(boxes[i]);
+                if (range > bestRange && boxes[i].Count > 1)
+                {
+                    bestRange = range;
+                    bestChannel = channel;
+                    target = i;
+                }
+            }
+
+            if (target < 0) break;
+
+            var box = boxes[target];
+            box.Sort((a, b) => Channel(a, bestChannel).CompareTo(Channel(b, bestChannel)));
+            var mid = box.Count / 2;
+            var left = box.Take(mid).ToList();
+            var right = box.Skip(mid).ToList();
+            if (left.Count == 0 || right.Count == 0) break;
+            boxes[target] = left;
+            boxes.Add(right);
+        }
+
+        var palette = new (byte R, byte G, byte B)[boxes.Count];
+        for (var i = 0; i < boxes.Count; i++)
+        {
+            long r = 0, g = 0, b = 0, total = 0;
+            foreach (var entry in boxes[i])
+            {
+                r += (long)entry.R * entry.Count;
+                g += (long)entry.G * entry.Count;
+                b += (long)entry.B * entry.Count;
+                total += entry.Count;
+            }
+
+            palette[i] = total == 0 ? ((byte)0, (byte)0, (byte)0) : ((byte)(r / total), (byte)(g / total), (byte)(b / total));
+        }
+
+        return palette;
+    }
+
+    private static (int Range, int Channel) LargestRange(List<(int Key, int Count, byte R, byte G, byte B)> box)
+    {
+        byte minR = 255, minG = 255, minB = 255, maxR = 0, maxG = 0, maxB = 0;
+        foreach (var entry in box)
+        {
+            if (entry.R < minR) minR = entry.R;
+            if (entry.R > maxR) maxR = entry.R;
+            if (entry.G < minG) minG = entry.G;
+            if (entry.G > maxG) maxG = entry.G;
+            if (entry.B < minB) minB = entry.B;
+            if (entry.B > maxB) maxB = entry.B;
+        }
+
+        var rangeR = maxR - minR;
+        var rangeG = maxG - minG;
+        var rangeB = maxB - minB;
+        var best = Math.Max(rangeR, Math.Max(rangeG, rangeB));
+        return best == rangeR ? (best, 0) : best == rangeG ? (best, 1) : (best, 2);
+    }
+
+    private static byte Channel((int Key, int Count, byte R, byte G, byte B) entry, int channel) =>
+        channel == 0 ? entry.R : channel == 1 ? entry.G : entry.B;
+
+    private static int Nearest((byte R, byte G, byte B)[] palette, byte r, byte g, byte b)
+    {
+        var best = 0;
+        var bestDistance = int.MaxValue;
+        for (var i = 0; i < palette.Length; i++)
+        {
+            var dr = palette[i].R - r;
+            var dg = palette[i].G - g;
+            var db = palette[i].B - b;
+            var distance = dr * dr + dg * dg + db * db;
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = i;
+            }
+        }
+
+        return best;
+    }
+}

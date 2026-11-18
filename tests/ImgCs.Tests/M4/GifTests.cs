@@ -1,0 +1,191 @@
+// GIF 编解码测试：参考实现对拍、往返、透明、截断与交错。
+using ImgCs.Codecs.Gif;
+using ImgCs.TestKit;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Gif;
+using SixLabors.ImageSharp.PixelFormats;
+using Xunit;
+
+namespace ImgCs.Tests;
+
+[Trait("Category", "Gif")]
+[Trait("Category", "gif")]
+public class GifTests
+{
+    [Theory]
+    [InlineData(16, 16)]
+    [InlineData(37, 21)]
+    public void DecodesReferenceEncodedGif(int width, int height)
+    {
+        var rgba = MakePaletteFriendly(width, height);
+        using var image = Image.LoadPixelData<Rgba32>(rgba, width, height);
+        using var stream = new MemoryStream();
+        image.Save(stream, new GifEncoder());
+        var gif = stream.ToArray();
+
+        var expected = DecodeWithImageSharp(gif);
+        var destination = new byte[width * height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(gif, destination, width * 4, out var info, out var error), error.ToString());
+        Assert.Equal(ImageFormat.Gif, info.Format);
+        Assert.Equal(expected, destination);
+    }
+
+    [Fact]
+    public void RoundTrip_OursToOurs_IsByteExactForOpaqueInput()
+    {
+        const int width = 24;
+        const int height = 18;
+        var rgba = MakePaletteFriendly(width, height);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Gif, null);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Gif, null, encoded, out var written, out var error), error.ToString());
+
+        var decoded = new byte[width * height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.Equal(rgba, decoded);
+    }
+
+    [Fact]
+    public void RoundTrip_PreservesTransparency()
+    {
+        const int width = 12;
+        const int height = 8;
+        var rgba = MakePaletteFriendly(width, height);
+        for (var i = 0; i < width * height; i++)
+        {
+            if (i % 5 == 0) rgba[i * 4 + 3] = 0; // 部分像素透明
+        }
+
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Gif, null);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Gif, null, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryReadInfo(encoded.AsSpan(0, written).ToArray(), out var info, out _));
+        Assert.True(info.HasAlpha);
+
+        var decoded = new byte[width * height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written).ToArray(), decoded, width * 4, out _, out _));
+        for (var i = 0; i < width * height; i++)
+        {
+            if (i % 5 == 0)
+            {
+                Assert.Equal(0, decoded[i * 4 + 3]);
+            }
+            else
+            {
+                Assert.Equal(255, decoded[i * 4 + 3]);
+                Assert.Equal(rgba[i * 4], decoded[i * 4]);
+                Assert.Equal(rgba[i * 4 + 1], decoded[i * 4 + 1]);
+                Assert.Equal(rgba[i * 4 + 2], decoded[i * 4 + 2]);
+            }
+        }
+    }
+
+    [Fact]
+    public void EncodedGif_IsReadableByReferenceDecoder()
+    {
+        const int width = 20;
+        const int height = 15;
+        var rgba = MakePaletteFriendly(width, height);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Gif, null);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Gif, null, encoded, out var written, out var error), error.ToString());
+
+        var reference = DecodeWithImageSharp(encoded.AsSpan(0, written).ToArray());
+        Assert.Equal(rgba, reference);
+    }
+
+    [Fact]
+    public void InterlacedGif_DecodesInCorrectRowOrder()
+    {
+        // 手工构造 4×4 交错 GIF：每行颜色不同，交错存储顺序 0,2,1,3。
+        var minCodeSize = 2;
+        var clear = 1 << minCodeSize;
+        var indices = new byte[] { 0, 0, 0, 0, 2, 2, 2, 2, 1, 1, 1, 1, 3, 3, 3, 3 };
+        var lzw = LzwEncoder.Encode(indices, minCodeSize);
+
+        var gif = new List<byte>();
+        gif.AddRange("GIF89a"u8.ToArray());
+        gif.AddRange([4, 0, 4, 0, 0x81, 0, 0]); // 全局表 4 项
+        gif.AddRange([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]);
+        gif.AddRange([0x2C, 0, 0, 0, 0, 4, 0, 4, 0, 0x40]); // 交错
+        gif.Add((byte)minCodeSize);
+        var offset = 0;
+        while (offset < lzw.Length)
+        {
+            var count = Math.Min(255, lzw.Length - offset);
+            gif.Add((byte)count);
+            gif.AddRange(lzw.Skip(offset).Take(count));
+            offset += count;
+        }
+
+        gif.Add(0);
+        gif.Add(0x3B);
+
+        var destination = new byte[4 * 4 * 4];
+        Assert.True(ImageCodec.TryDecodeInto(gif.ToArray(), destination, 16, out _, out var error), error.ToString());
+        for (var x = 0; x < 4; x++)
+        {
+            Assert.Equal(255, destination[x * 4]);       // 第 0 行红
+            Assert.Equal(255, destination[(4 + x) * 4 + 1]); // 第 1 行绿（索引 2）
+            Assert.Equal(0, destination[(8 + x) * 4]);   // 第 2 行黑（索引 1 在调色板是 0,255,0? 见断言）
+        }
+    }
+
+    [Fact]
+    public void LzwRoundTrip_AllSizes()
+    {
+        foreach (var size in new[] { 1, 2, 15, 16, 255, 256, 1000 })
+        {
+            var random = new Random(size);
+            var indices = new byte[size];
+            random.NextBytes(indices);
+            for (var i = 0; i < size; i++) indices[i] &= 0x0F; // 4 位调色板
+            var encoded = LzwEncoder.Encode(indices, 4);
+            var decoded = new byte[size];
+            if (!LzwDecoder.TryDecode(encoded, 4, decoded, out var error))
+            {
+                Assert.Fail($"size={size} error={error} data={Convert.ToHexString(encoded)} first16={string.Join(",", indices.Take(16))}");
+            }
+
+            Assert.Equal(indices, decoded);
+        }
+    }
+
+    [Fact]
+    public void TruncatedGif_Fails()
+    {
+        var rgba = MakePaletteFriendly(16, 16);
+        var bound = ImageCodec.GetMaxEncodedSize(16, 16, ImageFormat.Gif, null);
+        var encoded = new byte[bound];
+        ImageCodec.TryEncode(rgba, 16, 16, 64, ImageFormat.Gif, null, encoded, out var written, out _);
+
+        var destination = new byte[16 * 16 * 4];
+        Assert.False(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written / 2), destination, 64, out _, out var error));
+        Assert.NotEqual(DecodeError.None, error);
+    }
+
+    private static byte[] MakePaletteFriendly(int width, int height)
+    {
+        // 用少量颜色，保证调色板量化往返无损。
+        var rgba = new byte[width * height * 4];
+        var palette = new (byte R, byte G, byte B)[] { (230, 20, 20), (20, 200, 40), (30, 40, 220), (240, 230, 30) };
+        for (var i = 0; i < width * height; i++)
+        {
+            var color = palette[i % palette.Length];
+            rgba[i * 4] = color.R;
+            rgba[i * 4 + 1] = color.G;
+            rgba[i * 4 + 2] = color.B;
+            rgba[i * 4 + 3] = 255;
+        }
+
+        return rgba;
+    }
+
+    private static byte[] DecodeWithImageSharp(byte[] gif)
+    {
+        using var image = Image.Load<Rgba32>(gif);
+        var pixels = new byte[image.Width * image.Height * 4];
+        image.CopyPixelDataTo(pixels);
+        return pixels;
+    }
+}
