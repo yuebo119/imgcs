@@ -1,4 +1,4 @@
-using ImgCs.TestKit;
+﻿using ImgCs.TestKit;
 // 基准入口。首版用自制 harness：多实现对同一语料同轮采集，见 docs/decisions/ADR-004-measurement.md。
 // 自检：--selfcheck <sentinel|timing|corpus|oracle|all>；用例：--case <基准键> [--impl <实现名>]；BDN 补充入口：--bdn
 using BenchmarkDotNet.Running;
@@ -50,6 +50,13 @@ public static class Program
         if (string.Equals(args[0], "--suite", StringComparison.Ordinal))
         {
             return RunSuite(args.Length > 1 ? args[1] : "jpeg");
+        }
+
+        if (string.Equals(args[0], "--matrix", StringComparison.Ordinal))
+        {
+            var width = args.Length > 1 ? int.Parse(args[1]) : 1920;
+            var height = args.Length > 2 ? int.Parse(args[2]) : 1080;
+            return MatrixRunner.Run(width, height);
         }
 
         var options = ParseArgs(args);
@@ -246,6 +253,7 @@ public static class Program
         Console.Error.WriteLine("  --kernel idct");
         Console.Error.WriteLine("  --fuzz jpeg <分钟>");
         Console.Error.WriteLine("  --suite jpeg");
+        Console.Error.WriteLine("  --matrix [宽 高]");
     }
 
     private static Options? ParseArgs(string[] args)

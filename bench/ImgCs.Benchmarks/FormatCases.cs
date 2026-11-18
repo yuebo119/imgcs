@@ -1,0 +1,175 @@
+﻿// 全格式基准用例：本库与对照实现（黑盒公开 API）同一语料、同轮采集（ADR-004）。
+using ImgCs;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats;
+using SixLabors.ImageSharp.PixelFormats;
+
+namespace ImgCs.Benchmarks;
+
+/// <summary>本库解码用例：直写预分配的调用方缓冲。</summary>
+internal sealed class OurDecodeCase : IBenchCase
+{
+    private readonly byte[] _encoded;
+    private readonly byte[] _destination;
+    private readonly int _stride;
+
+    public OurDecodeCase(string caseName, byte[] encoded, int width, int height)
+    {
+        CaseName = caseName;
+        _encoded = encoded;
+        _stride = width * 4;
+        _destination = new byte[_stride * height];
+    }
+
+    public string CaseName { get; }
+
+    public byte[] Run()
+    {
+        if (!ImageCodec.TryDecodeInto(_encoded, _destination, _stride, out _, out var error))
+        {
+            throw new InvalidOperationException($"decode failed: {error}");
+        }
+
+        return _destination;
+    }
+}
+
+/// <summary>对照解码用例：使用其公开 API 解码到新缓冲。</summary>
+internal sealed class ReferenceDecodeCase : IBenchCase
+{
+    private readonly byte[] _encoded;
+
+    public ReferenceDecodeCase(string caseName, byte[] encoded)
+    {
+        CaseName = caseName;
+        _encoded = encoded;
+    }
+
+    public string CaseName { get; }
+
+    public byte[] Run()
+    {
+        using var image = Image.Load<Rgba32>(new MemoryStream(_encoded));
+        var pixels = new byte[image.Width * image.Height * 4];
+        image.CopyPixelDataTo(pixels);
+        return pixels;
+    }
+}
+
+/// <summary>本库编码用例。</summary>
+internal sealed class OurEncodeCase : IBenchCase
+{
+    private readonly byte[] _rgba;
+    private readonly int _width;
+    private readonly int _height;
+    private readonly ImageFormat _format;
+    private readonly EncodeOptions? _options;
+    private readonly byte[] _destination;
+
+    public OurEncodeCase(string caseName, byte[] rgba, int width, int height, ImageFormat format, EncodeOptions? options)
+    {
+        CaseName = caseName;
+        _rgba = rgba;
+        _width = width;
+        _height = height;
+        _format = format;
+        _options = options;
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, format, options);
+        _destination = new byte[Math.Max(bound, 1024)];
+    }
+
+    public string CaseName { get; }
+
+    private byte[]? _product;
+
+    public byte[] Run()
+    {
+        if (!ImageCodec.TryEncode(_rgba, _width, _height, _width * 4, _format, _options, _destination, out var written, out var error))
+        {
+            if (error == EncodeError.BufferTooSmall)
+            {
+                var bigger = new byte[written + (written / 4) + 1024];
+                if (!ImageCodec.TryEncode(_rgba, _width, _height, _width * 4, _format, _options, bigger, out written, out error))
+                {
+                    throw new InvalidOperationException($"encode failed: {error}");
+                }
+
+                return bigger;
+            }
+
+            throw new InvalidOperationException($"encode failed: {error}");
+        }
+
+        // 产物切片在预热轮建立，后续轮直接复用，避免把拷贝计入计时
+        if (_product is null || _product.Length != written) _product = _destination.AsSpan(0, written).ToArray();
+        return _product;
+    }
+}
+
+/// <summary>对照编码用例。</summary>
+internal sealed class ReferenceEncodeCase : IBenchCase
+{
+    private readonly byte[] _rgba;
+    private readonly int _width;
+    private readonly int _height;
+    private readonly IImageEncoder _encoder;
+
+    public ReferenceEncodeCase(string caseName, byte[] rgba, int width, int height, IImageEncoder encoder)
+    {
+        CaseName = caseName;
+        _rgba = rgba;
+        _width = width;
+        _height = height;
+        _encoder = encoder;
+    }
+
+    public string CaseName { get; }
+
+    public byte[] Run()
+    {
+        using var image = Image.LoadPixelData<Rgba32>(_rgba, _width, _height);
+        using var stream = new MemoryStream();
+        image.Save(stream, _encoder);
+        return stream.ToArray();
+    }
+}
+
+internal static class ReferenceEncoders
+{
+    public static IImageEncoder Jpeg(int quality) => new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = quality };
+
+    public static IImageEncoder Png(bool interlaced) => new SixLabors.ImageSharp.Formats.Png.PngEncoder
+    {
+        InterlaceMethod = interlaced
+            ? SixLabors.ImageSharp.Formats.Png.PngInterlaceMode.Adam7
+            : SixLabors.ImageSharp.Formats.Png.PngInterlaceMode.None,
+    };
+
+    public static IImageEncoder Gif() => new SixLabors.ImageSharp.Formats.Gif.GifEncoder();
+
+    public static IImageEncoder Bmp() => new SixLabors.ImageSharp.Formats.Bmp.BmpEncoder();
+
+    public static IImageEncoder Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression compression) =>
+        new SixLabors.ImageSharp.Formats.Tiff.TiffEncoder { Compression = compression };
+
+    public static IImageEncoder Tga(bool rle) => new SixLabors.ImageSharp.Formats.Tga.TgaEncoder
+    {
+        BitsPerPixel = SixLabors.ImageSharp.Formats.Tga.TgaBitsPerPixel.Pixel24,
+        Compression = rle
+            ? SixLabors.ImageSharp.Formats.Tga.TgaCompression.RunLength
+            : SixLabors.ImageSharp.Formats.Tga.TgaCompression.None,
+    };
+
+    public static IImageEncoder Qoi() => new SixLabors.ImageSharp.Formats.Qoi.QoiEncoder();
+
+    public static IImageEncoder Pbm() => new SixLabors.ImageSharp.Formats.Pbm.PbmEncoder();
+
+    public static IImageEncoder Webp(bool lossless) => new SixLabors.ImageSharp.Formats.Webp.WebpEncoder
+    {
+        FileFormat = lossless
+            ? SixLabors.ImageSharp.Formats.Webp.WebpFileFormatType.Lossless
+            : SixLabors.ImageSharp.Formats.Webp.WebpFileFormatType.Lossy,
+        Quality = 85,
+    };
+
+}
