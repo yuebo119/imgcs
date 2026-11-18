@@ -1,1 +1,6 @@
 #nullable enable
+ImgCs.ImageCodec
+const ImgCs.ImageCodec.SupportedFormatCount = 9 -> int
+static ImgCs.ImageCodec.DetectFormat(System.ReadOnlySpan<byte> data) -> ImgCs.ImageFormat
+static ImgCs.ImageCodec.IsDecodeSupported(ImgCs.ImageFormat format) -> bool
+static ImgCs.ImageCodec.IsEncodeSupported(ImgCs.ImageFormat format) -> bool
