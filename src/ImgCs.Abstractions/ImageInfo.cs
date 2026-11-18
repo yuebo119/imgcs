@@ -1,0 +1,53 @@
+namespace ImgCs;
+
+/// <summary>
+/// 图像头信息。所有字段只描述源数据，不做色彩空间转换。
+/// </summary>
+public readonly struct ImageInfo : IEquatable<ImageInfo>
+{
+    public ImageInfo(ImageFormat format, int width, int height, byte bitsPerChannel = 8, bool hasAlpha = false, bool isInterlaced = false)
+    {
+        Format = format;
+        Width = width;
+        Height = height;
+        BitsPerChannel = bitsPerChannel;
+        HasAlpha = hasAlpha;
+        IsInterlaced = isInterlaced;
+    }
+
+    /// <summary>识别出的格式。</summary>
+    public ImageFormat Format { get; }
+
+    /// <summary>像素宽度，正整数。</summary>
+    public int Width { get; }
+
+    /// <summary>像素高度，正整数。</summary>
+    public int Height { get; }
+
+    /// <summary>源数据每通道位深（1、2、4、8、16）。输出统一为每通道 8 位。</summary>
+    public byte BitsPerChannel { get; }
+
+    /// <summary>源数据是否携带 alpha 通道或透明索引。</summary>
+    public bool HasAlpha { get; }
+
+    /// <summary>是否为隔行/交错扫描（PNG Adam7、JPEG 渐进式按扫描处理，见对应解码器）。</summary>
+    public bool IsInterlaced { get; }
+
+    /// <summary>按 RGBA8 计的像素字节数：<c>Width × Height × 4</c>。</summary>
+    public long RgbaByteCount => (long)Width * Height * 4;
+
+    public bool Equals(ImageInfo other) =>
+        Format == other.Format && Width == other.Width && Height == other.Height &&
+        BitsPerChannel == other.BitsPerChannel && HasAlpha == other.HasAlpha && IsInterlaced == other.IsInterlaced;
+
+    public override bool Equals(object? obj) => obj is ImageInfo other && Equals(other);
+
+    public override int GetHashCode() => HashCode.Combine((byte)Format, Width, Height, BitsPerChannel, HasAlpha, IsInterlaced);
+
+    public static bool operator ==(ImageInfo left, ImageInfo right) => left.Equals(right);
+
+    public static bool operator !=(ImageInfo left, ImageInfo right) => !left.Equals(right);
+
+    public override string ToString() =>
+        $"{Format} {Width}x{Height} depth={BitsPerChannel} alpha={HasAlpha} interlaced={IsInterlaced}";
+}

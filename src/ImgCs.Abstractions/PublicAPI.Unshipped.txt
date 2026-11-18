@@ -1,1 +1,105 @@
 #nullable enable
+ImgCs.BmpEncodeOptions
+ImgCs.BmpEncodeOptions.BmpEncodeOptions() -> void
+ImgCs.BmpEncodeOptions.Force32Bit.get -> bool
+ImgCs.BmpEncodeOptions.Force32Bit.init -> void
+ImgCs.DecodeError
+ImgCs.DecodeError.DestinationTooSmall = 6 -> ImgCs.DecodeError
+ImgCs.DecodeError.DimensionTooLarge = 5 -> ImgCs.DecodeError
+ImgCs.DecodeError.Incomplete = 7 -> ImgCs.DecodeError
+ImgCs.DecodeError.InvalidData = 3 -> ImgCs.DecodeError
+ImgCs.DecodeError.InvalidSignature = 1 -> ImgCs.DecodeError
+ImgCs.DecodeError.None = 0 -> ImgCs.DecodeError
+ImgCs.DecodeError.Truncated = 2 -> ImgCs.DecodeError
+ImgCs.DecodeError.UnsupportedFeature = 4 -> ImgCs.DecodeError
+ImgCs.EncodeError
+ImgCs.EncodeError.BufferTooSmall = 5 -> ImgCs.EncodeError
+ImgCs.EncodeError.CannotEncode = 6 -> ImgCs.EncodeError
+ImgCs.EncodeError.DimensionTooLarge = 4 -> ImgCs.EncodeError
+ImgCs.EncodeError.InvalidArgument = 3 -> ImgCs.EncodeError
+ImgCs.EncodeError.None = 0 -> ImgCs.EncodeError
+ImgCs.EncodeError.UnsupportedFeature = 2 -> ImgCs.EncodeError
+ImgCs.EncodeError.UnsupportedFormat = 1 -> ImgCs.EncodeError
+ImgCs.EncodeOptions
+ImgCs.EncodeOptions.EncodeOptions() -> void
+ImgCs.EncodeOptions.Quality.get -> int
+ImgCs.EncodeOptions.Quality.init -> void
+ImgCs.GifEncodeOptions
+ImgCs.GifEncodeOptions.GifEncodeOptions() -> void
+ImgCs.GifEncodeOptions.Transparency.get -> bool
+ImgCs.GifEncodeOptions.Transparency.init -> void
+ImgCs.ImageFormat
+ImgCs.ImageFormat.Bmp = 4 -> ImgCs.ImageFormat
+ImgCs.ImageFormat.Gif = 3 -> ImgCs.ImageFormat
+ImgCs.ImageFormat.Jpeg = 1 -> ImgCs.ImageFormat
+ImgCs.ImageFormat.Pbm = 9 -> ImgCs.ImageFormat
+ImgCs.ImageFormat.Png = 2 -> ImgCs.ImageFormat
+ImgCs.ImageFormat.Qoi = 7 -> ImgCs.ImageFormat
+ImgCs.ImageFormat.Tga = 8 -> ImgCs.ImageFormat
+ImgCs.ImageFormat.Tiff = 5 -> ImgCs.ImageFormat
+ImgCs.ImageFormat.Unknown = 0 -> ImgCs.ImageFormat
+ImgCs.ImageFormat.Webp = 6 -> ImgCs.ImageFormat
+ImgCs.ImageInfo
+ImgCs.ImageInfo.BitsPerChannel.get -> byte
+ImgCs.ImageInfo.Equals(ImgCs.ImageInfo other) -> bool
+ImgCs.ImageInfo.Format.get -> ImgCs.ImageFormat
+ImgCs.ImageInfo.HasAlpha.get -> bool
+ImgCs.ImageInfo.Height.get -> int
+ImgCs.ImageInfo.ImageInfo() -> void
+ImgCs.ImageInfo.ImageInfo(ImgCs.ImageFormat format, int width, int height, byte bitsPerChannel = 8, bool hasAlpha = false, bool isInterlaced = false) -> void
+ImgCs.ImageInfo.IsInterlaced.get -> bool
+ImgCs.ImageInfo.RgbaByteCount.get -> long
+ImgCs.ImageInfo.Width.get -> int
+ImgCs.ImageLimits
+ImgCs.JpegEncodeOptions
+ImgCs.JpegEncodeOptions.JpegEncodeOptions() -> void
+ImgCs.JpegEncodeOptions.RestartInterval.get -> int
+ImgCs.JpegEncodeOptions.RestartInterval.init -> void
+ImgCs.JpegEncodeOptions.Sampling.get -> ImgCs.JpegSampling
+ImgCs.JpegEncodeOptions.Sampling.init -> void
+ImgCs.JpegSampling
+ImgCs.JpegSampling.Grayscale = 3 -> ImgCs.JpegSampling
+ImgCs.JpegSampling.Ycbcr420 = 0 -> ImgCs.JpegSampling
+ImgCs.JpegSampling.Ycbcr422 = 1 -> ImgCs.JpegSampling
+ImgCs.JpegSampling.Ycbcr444 = 2 -> ImgCs.JpegSampling
+ImgCs.PbmEncodeOptions
+ImgCs.PbmEncodeOptions.Ascii.get -> bool
+ImgCs.PbmEncodeOptions.Ascii.init -> void
+ImgCs.PbmEncodeOptions.PbmEncodeOptions() -> void
+ImgCs.PngColorType
+ImgCs.PngColorType.Auto = 0 -> ImgCs.PngColorType
+ImgCs.PngColorType.GrayAlpha = 4 -> ImgCs.PngColorType
+ImgCs.PngColorType.Grayscale = 1 -> ImgCs.PngColorType
+ImgCs.PngColorType.Palette = 3 -> ImgCs.PngColorType
+ImgCs.PngColorType.Rgb = 2 -> ImgCs.PngColorType
+ImgCs.PngColorType.Rgba = 5 -> ImgCs.PngColorType
+ImgCs.PngEncodeOptions
+ImgCs.PngEncodeOptions.ColorType.get -> ImgCs.PngColorType
+ImgCs.PngEncodeOptions.ColorType.init -> void
+ImgCs.PngEncodeOptions.CompressionLevel.get -> int
+ImgCs.PngEncodeOptions.CompressionLevel.init -> void
+ImgCs.PngEncodeOptions.PngEncodeOptions() -> void
+ImgCs.QoiEncodeOptions
+ImgCs.QoiEncodeOptions.QoiEncodeOptions() -> void
+ImgCs.TgaEncodeOptions
+ImgCs.TgaEncodeOptions.TgaEncodeOptions() -> void
+ImgCs.TgaEncodeOptions.UseRle.get -> bool
+ImgCs.TgaEncodeOptions.UseRle.init -> void
+ImgCs.TiffEncodeOptions
+ImgCs.TiffEncodeOptions.DeflateLevel.get -> int
+ImgCs.TiffEncodeOptions.DeflateLevel.init -> void
+ImgCs.TiffEncodeOptions.TiffEncodeOptions() -> void
+ImgCs.TiffEncodeOptions.UseDeflate.get -> bool
+ImgCs.TiffEncodeOptions.UseDeflate.init -> void
+ImgCs.WebpEncodeOptions
+ImgCs.WebpEncodeOptions.Effort.get -> int
+ImgCs.WebpEncodeOptions.Effort.init -> void
+ImgCs.WebpEncodeOptions.WebpEncodeOptions() -> void
+const ImgCs.ImageLimits.MaxEdge = 65535 -> int
+const ImgCs.ImageLimits.MaxPixels = 100000000 -> long
+override ImgCs.ImageInfo.Equals(object? obj) -> bool
+override ImgCs.ImageInfo.GetHashCode() -> int
+override ImgCs.ImageInfo.ToString() -> string!
+static ImgCs.ImageInfo.operator !=(ImgCs.ImageInfo left, ImgCs.ImageInfo right) -> bool
+static ImgCs.ImageInfo.operator ==(ImgCs.ImageInfo left, ImgCs.ImageInfo right) -> bool
+static ImgCs.ImageLimits.IsValid(int width, int height) -> bool

@@ -12,6 +12,7 @@
 | ADR-004 | 测量形态：多实现对同一语料同轮采集 | `ADR-004-measurement.md` |
 | ADR-005 | 有损变换用整数实现，确定性承诺跨平台逐字节 | `ADR-005-numeric-determinism.md` |
 | ADR-006 | 首版用 BCL 压缩封装，inflate 段预登记结构下限 | `ADR-006-compression-bound.md` |
+| ADR-007 | 公开 API 契约：静态门面、解码直写、编码两段式、选项继承、错误码集合 | `ADR-007-public-api.md` |
 
 ## 待立项
 
