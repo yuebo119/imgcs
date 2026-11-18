@@ -6,6 +6,7 @@ using ImgCs.Codecs.Bmp;
 using ImgCs.Codecs.Tga;
 using ImgCs.Codecs.Gif;
 using ImgCs.Codecs.Tiff;
+using ImgCs.Codecs.Webp;
 
 namespace ImgCs;
 
@@ -57,6 +58,9 @@ public static class ImageCodec
             case ImageFormat.Tiff:
                 return TiffCodec.TryReadInfo(data, out info, out error);
 
+            case ImageFormat.Webp:
+                return WebpCodec.TryReadInfo(data, out info, out error);
+
             default:
                 info = default;
                 error = format == ImageFormat.Unknown ? DecodeError.InvalidSignature : DecodeError.UnsupportedFeature;
@@ -93,6 +97,9 @@ public static class ImageCodec
 
             case ImageFormat.Tiff:
                 return TiffCodec.TryDecodeInto(data, destination, destinationStride, out info, out error);
+
+            case ImageFormat.Webp:
+                return WebpCodec.TryDecodeInto(data, destination, destinationStride, out info, out error);
 
             default:
                 info = default;
@@ -136,6 +143,7 @@ public static class ImageCodec
             ImageFormat.Tga => TgaCodec.GetMaxEncodedSize(width, height),
             ImageFormat.Gif => GifCodec.GetMaxEncodedSize(width, height),
             ImageFormat.Tiff => TiffCodec.GetMaxEncodedSize(width, height),
+            ImageFormat.Webp => WebpCodec.GetMaxEncodedSize(width, height),
             _ => 0,
         };
     }
@@ -231,6 +239,15 @@ public static class ImageCodec
                 }
 
                 return TiffCodec.TryEncode(rgba, width, height, sourceStride, (TiffEncodeOptions?)options ?? new TiffEncodeOptions(), destination, out bytesWritten, out error);
+
+            case ImageFormat.Webp:
+                if (options is not (null or WebpEncodeOptions))
+                {
+                    error = EncodeError.InvalidArgument;
+                    return false;
+                }
+
+                return WebpCodec.TryEncode(rgba, width, height, sourceStride, (WebpEncodeOptions?)options ?? new WebpEncodeOptions(), destination, out bytesWritten, out error);
 
             default:
                 error = EncodeError.UnsupportedFormat;

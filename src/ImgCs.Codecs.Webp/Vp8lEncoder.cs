@@ -1,0 +1,366 @@
+// WebP 无损编码（VP8L）：首版不做变换、不用颜色缓存与回溯，单前缀组、字面量编码。
+// 依据 VP8L 规范：LSB 位流、规范前缀码、普通/简单码长编码。
+using System.Buffers;
+using ImgCs.Core.Memory;
+
+namespace ImgCs.Codecs.Webp;
+
+internal static class Vp8lEncoder
+{
+    internal static List<string>? Log;
+
+    public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    {
+        bytesWritten = 0;
+        error = EncodeError.None;
+
+        if (width is < 1 or > 16384 || height is < 1 or > 16384)
+        {
+            error = EncodeError.DimensionTooLarge;
+            return false;
+        }
+
+        var pixels = new uint[width * height];
+        var alphaUsed = false;
+        for (var y = 0; y < height; y++)
+        {
+            var row = rgba.Slice(y * stride, width * 4);
+            for (var x = 0; x < width; x++)
+            {
+                var offset = x * 4;
+                var argb = (uint)(row[offset + 3] << 24 | row[offset] << 16 | row[offset + 1] << 8 | row[offset + 2]);
+                pixels[y * width + x] = argb;
+                if (row[offset + 3] != 255) alphaUsed = true;
+            }
+        }
+
+        // 五个字母表的频次：G（含长度与缓存）、R、B、A、距离
+        var greenFreq = new int[256 + 24];
+        var redFreq = new int[256];
+        var blueFreq = new int[256];
+        var alphaFreq = new int[256];
+        foreach (var pixel in pixels)
+        {
+            greenFreq[(int)((pixel >> 8) & 0xFF)]++;
+            redFreq[(int)((pixel >> 16) & 0xFF)]++;
+            blueFreq[(int)(pixel & 0xFF)]++;
+            alphaFreq[(int)(pixel >> 24)]++;
+        }
+
+        var greenCode = CodeTable.Build(greenFreq);
+        var redCode = CodeTable.Build(redFreq);
+        var blueCode = CodeTable.Build(blueFreq);
+        var alphaCode = CodeTable.Build(alphaFreq);
+        var distanceCode = CodeTable.BuildEmpty(40);
+
+        var writer = new BitWriter(BufferPool.Rent(width * height * 6 + 1024));
+        try
+        {
+            writer.WriteBits(0x2F, 8);
+            writer.WriteBits(width - 1, 14);
+            writer.WriteBits(height - 1, 14);
+            writer.WriteBits(alphaUsed ? 1 : 0, 1);
+            writer.WriteBits(0, 3);
+
+            writer.WriteBits(0, 1); // 无变换
+
+            writer.WriteBits(0, 1); // 无颜色缓存
+            writer.WriteBits(0, 1); // 单前缀组
+
+            WriteCode(writer, greenCode, 256 + 24);
+            WriteCode(writer, redCode, 256);
+            WriteCode(writer, blueCode, 256);
+            WriteCode(writer, alphaCode, 256);
+            WriteCode(writer, distanceCode, 40);
+
+            foreach (var pixel in pixels)
+            {
+                greenCode.Write(writer, (int)((pixel >> 8) & 0xFF));
+                redCode.Write(writer, (int)((pixel >> 16) & 0xFF));
+                blueCode.Write(writer, (int)(pixel & 0xFF));
+                alphaCode.Write(writer, (int)(pixel >> 24));
+            }
+
+            writer.Flush();
+            var length = writer.Length;
+            if (destination.Length < length)
+            {
+                bytesWritten = length;
+                error = EncodeError.BufferTooSmall;
+                return false;
+            }
+
+            writer.Buffer.AsSpan(0, length).CopyTo(destination);
+            bytesWritten = length;
+            return true;
+        }
+        finally
+        {
+            BufferPool.Return(writer.Buffer);
+        }
+    }
+
+    private static void WriteCode(BitWriter writer, CodeTable table, int alphabetSize)
+    {
+        var lengths = table.Lengths;
+        var nonzero = 0;
+        var first = -1;
+        var second = -1;
+        for (var i = 0; i < alphabetSize; i++)
+        {
+            if (lengths[i] == 0) continue;
+            nonzero++;
+            if (first < 0) first = i;
+            else if (second < 0) second = i;
+        }
+
+        if (nonzero <= 2)
+        {
+            // 简单码
+            writer.WriteBits(1, 1);
+            writer.WriteBits(nonzero <= 1 ? 0 : 1, 1);
+            var symbol = Math.Max(0, first);
+            var use8 = symbol > 1 ? 1 : 0;
+            writer.WriteBits(use8, 1);
+            writer.WriteBits(symbol, 1 + 7 * use8);
+            if (nonzero == 2)
+            {
+                writer.WriteBits(second < 0 ? 0 : second, 8);
+            }
+
+            return;
+        }
+
+        // 普通码：先对码长序列做游程编码
+        writer.WriteBits(0, 1);
+        var rle = RleCodeLengths(lengths, alphabetSize);
+        var clFreq = new int[19];
+        foreach (var symbol in rle) clFreq[symbol.Symbol]++;
+        var clTable = CodeTable.Build(clFreq);
+
+        writer.WriteBits(19 - 4, 4);
+        ReadOnlySpan<int> order = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+        for (var i = 0; i < 19; i++) writer.WriteBits(clTable.Lengths[order[i]], 3);
+
+        writer.WriteBits(0, 1); // max_symbol = 字母表大小
+
+        foreach (var (symbol, extraBits, extraValue) in rle)
+        {
+            clTable.Write(writer, symbol);
+            if (extraBits > 0) writer.WriteBits(extraValue, extraBits);
+        }
+    }
+
+    private static List<(int Symbol, int ExtraBits, int ExtraValue)> RleCodeLengths(byte[] lengths, int alphabetSize)
+    {
+        var result = new List<(int, int, int)>();
+        var index = 0;
+        var previousNonZero = 8;
+        while (index < alphabetSize)
+        {
+            var value = lengths[index];
+            var run = 1;
+            while (index + run < alphabetSize && lengths[index + run] == value) run++;
+
+            if (value == 0)
+            {
+                var remaining = run;
+                while (remaining >= 11)
+                {
+                    var count = Math.Min(138, remaining);
+                    result.Add((18, 7, count - 11));
+                    remaining -= count;
+                }
+
+                while (remaining >= 3)
+                {
+                    var count = Math.Min(10, remaining);
+                    result.Add((17, 3, count - 3));
+                    remaining -= count;
+                }
+
+                for (var i = 0; i < remaining; i++) result.Add((0, 0, 0));
+            }
+            else
+            {
+                // 首个非零值直接发出，后续相同值用 16 号重复
+                result.Add((value, 0, 0));
+                previousNonZero = value;
+                var remaining = run - 1;
+                while (remaining >= 3)
+                {
+                    var count = Math.Min(6, remaining);
+                    result.Add((16, 2, count - 3));
+                    remaining -= count;
+                }
+
+                for (var i = 0; i < remaining; i++) result.Add((previousNonZero, 0, 0));
+            }
+
+            index += run;
+        }
+
+        return result;
+    }
+
+    internal sealed class CodeTable
+    {
+        private readonly int[] _codes;
+        private readonly byte[] _lengths;
+        private readonly int _alphabetSize;
+        private readonly bool _single;
+
+        private CodeTable(int[] codes, byte[] lengths, int alphabetSize, int singleSymbol = -1)
+        {
+            _codes = codes;
+            _lengths = lengths;
+            _alphabetSize = alphabetSize;
+            _single = singleSymbol >= 0;
+        }
+
+        public byte[] Lengths => _lengths;
+
+        public static CodeTable BuildEmpty(int alphabetSize) => new(new int[alphabetSize], new byte[alphabetSize], alphabetSize);
+
+        public static CodeTable Build(int[] frequencies)
+        {
+            var alphabetSize = frequencies.Length;
+            var lengths = new byte[alphabetSize];
+            var symbols = new List<int>();
+            for (var i = 0; i < alphabetSize; i++)
+            {
+                if (frequencies[i] > 0) symbols.Add(i);
+            }
+
+            if (symbols.Count == 0)
+            {
+                lengths[0] = 1;
+                return new CodeTable([0], lengths, alphabetSize, singleSymbol: 0);
+            }
+
+            if (symbols.Count == 1)
+            {
+                lengths[symbols[0]] = 1;
+                return new CodeTable([0], lengths, alphabetSize, singleSymbol: symbols[0]);
+            }
+
+            // 简单 Huffman：反复合并最小频次；超 15 层时对频次做平滑后重试
+            while (true)
+            {
+                var built = BuildLengths(frequencies, symbols, out lengths);
+                if (built) break;
+                for (var i = 0; i < alphabetSize; i++) if (frequencies[i] > 0) frequencies[i] = (frequencies[i] + 1) / 2;
+            }
+
+            // 规范码分配（RFC 1951 式）：按长度递增，同长度按符号升序
+            var codes = new int[alphabetSize];
+            var ordered = symbols.OrderBy(s => lengths[s]).ThenBy(s => s).ToArray();
+            var code = 0;
+            var index = 0;
+            var previousLength = 0;
+            for (var length = 1; length <= 15 && index < ordered.Length; length++)
+            {
+                code <<= length - previousLength;
+                previousLength = length;
+                while (index < ordered.Length && lengths[ordered[index]] == length)
+                {
+                    codes[ordered[index]] = code++;
+                    index++;
+                }
+            }
+
+            return new CodeTable(codes, lengths, alphabetSize);
+        }
+
+        private static bool BuildLengths(int[] frequencies, List<int> symbols, out byte[] lengths)
+        {
+            lengths = new byte[frequencies.Length];
+            var nodes = new List<(long Weight, int Left, int Right, int Symbol)>();
+            var queue = new PriorityQueue<int, long>();
+
+            foreach (var symbol in symbols)
+            {
+                nodes.Add((frequencies[symbol], -1, -1, symbol));
+                queue.Enqueue(nodes.Count - 1, frequencies[symbol]);
+            }
+
+            while (queue.Count > 1)
+            {
+                var left = queue.Dequeue();
+                var right = queue.Dequeue();
+                var weight = nodes[left].Weight + nodes[right].Weight;
+                nodes.Add((weight, left, right, -1));
+                queue.Enqueue(nodes.Count - 1, weight);
+            }
+
+            var root = queue.Dequeue();
+            var depths = new int[nodes.Count];
+            var stack = new Stack<(int Node, int Depth)>();
+            stack.Push((root, 0));
+            var maxDepth = 0;
+            while (stack.Count > 0)
+            {
+                var (node, depth) = stack.Pop();
+                depths[node] = depth;
+                if (nodes[node].Symbol >= 0)
+                {
+                    if (depth == 0) depth = 1;
+                    if (depth > maxDepth) maxDepth = depth;
+                    lengths[nodes[node].Symbol] = (byte)depth;
+                    continue;
+                }
+
+                stack.Push((nodes[node].Left, depth + 1));
+                stack.Push((nodes[node].Right, depth + 1));
+            }
+
+            return maxDepth <= 15;
+        }
+
+        public void Write(BitWriter writer, int symbol)
+        {
+            if (_single)
+            {
+                return; // 单叶子树不消费位
+            }
+
+            if (symbol < 0 || symbol >= _alphabetSize) return;
+            var length = _lengths[symbol];
+            if (length == 0) return;
+            var code = _codes[symbol];
+            if (Log is not null && Log.Count < 12) Log.Add($"write sym={symbol} len={length} code={code}");
+            for (var i = length - 1; i >= 0; i--) writer.WriteBits((code >> i) & 1, 1);
+        }
+    }
+
+    internal sealed class BitWriter
+    {
+        private int _bitPosition;
+
+        public BitWriter(byte[] buffer)
+        {
+            Buffer = buffer;
+        }
+
+        public byte[] Buffer { get; }
+
+        public int Length => (_bitPosition + 7) / 8;
+
+        public void WriteBits(int value, int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var bit = (value >> i) & 1;
+                var byteIndex = _bitPosition >> 3;
+                var bitIndex = _bitPosition & 7;
+                if (bitIndex == 0) Buffer[byteIndex] = 0;
+                Buffer[byteIndex] |= (byte)(bit << bitIndex);
+                _bitPosition++;
+            }
+        }
+
+        public void Flush()
+        {
+        }
+    }
+}
