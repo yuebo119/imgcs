@@ -1,0 +1,183 @@
+using ImgCs.Core;
+using ImgCs.Core.Huffman;
+using ImgCs.Core.Memory;
+using Xunit;
+
+namespace ImgCs.Tests;
+
+[Trait("Category", "Core")]
+public class BitReaderTests
+{
+    [Fact]
+    public void ReadsBitsMostSignificantFirst()
+    {
+        var reader = new EntropyBitReader([0b1010_1100]);
+        Assert.True(reader.TryReadBits(3, out var first));
+        Assert.Equal(0b101, first);
+        Assert.True(reader.TryReadBits(5, out var second));
+        Assert.Equal(0b0_1100, second);
+    }
+
+    [Fact]
+    public void SkipsByteStuffingAfterFF()
+    {
+        // 0xFF 0x00 是字节填充，解码出 0xFF 数据。
+        var reader = new EntropyBitReader([0xFF, 0x00, 0x80]);
+        Assert.True(reader.TryReadBits(8, out var first));
+        Assert.Equal(0xFF, first);
+        Assert.True(reader.TryReadBits(1, out var second));
+        Assert.Equal(1, second);
+    }
+
+    [Fact]
+    public void StopsAtMarkerBoundary()
+    {
+        // 0xFF 0xD9 是 EOI 标记，位读取器必须拒绝继续提供位。
+        var reader = new EntropyBitReader([0x12, 0xFF, 0xD9]);
+        Assert.True(reader.TryReadBits(8, out var value));
+        Assert.Equal(0x12, value);
+        Assert.False(reader.TryReadBits(8, out _));
+        Assert.True(reader.HitMarker);
+        Assert.Equal(1, reader.MarkerOffset);
+    }
+
+    [Fact]
+    public void TruncatedDataReturnsFalse()
+    {
+        var reader = new EntropyBitReader([0x01]);
+        Assert.True(reader.TryReadBits(8, out _));
+        Assert.False(reader.TryReadBits(1, out _));
+    }
+
+    [Fact]
+    public void AlignToByteDiscardsPartialBits()
+    {
+        var reader = new EntropyBitReader([0b1111_0000, 0b1010_1010]);
+        Assert.True(reader.TryReadBits(3, out _));
+        reader.AlignToByte();
+        Assert.True(reader.TryReadBits(8, out var value));
+        Assert.Equal(0b1010_1010, value);
+    }
+}
+
+[Trait("Category", "Core")]
+public class HuffmanTests
+{
+    private static JpegHuffmanTable BuildSimpleTable()
+    {
+        // 码长 1/2/3 各一个码：0 → 'A'，10 → 'B'，110 → 'C'
+        byte[] counts = [1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        byte[] values = [0x41, 0x42, 0x43];
+        return JpegHuffmanTable.TryCreate(counts, values)!;
+    }
+
+    [Fact]
+    public void DecodesCanonicalCodes()
+    {
+        var table = BuildSimpleTable();
+        var reader = new EntropyBitReader([0b0101_1000]);
+
+        Assert.True(table.TryDecode(ref reader, out var a));
+        Assert.Equal(0x41, a);
+        Assert.True(table.TryDecode(ref reader, out var b));
+        Assert.Equal(0x42, b);
+        Assert.True(table.TryDecode(ref reader, out var c));
+        Assert.Equal(0x43, c);
+    }
+
+    [Fact]
+    public void RejectsAllOnesCode()
+    {
+        // 单一 1 位码 '0' 合法；'1' 是保留的禁止码。
+        byte[] counts = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        var table = JpegHuffmanTable.TryCreate(counts, [0x10])!;
+        var reader = new EntropyBitReader([0b1000_0000]);
+
+        Assert.False(table.TryDecode(ref reader, out _));
+    }
+
+    [Fact]
+    public void InvalidTableCounts_ReturnNull()
+    {
+        byte[] counts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        Assert.Null(JpegHuffmanTable.TryCreate(counts, []));
+
+        byte[] tooMany = [255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        Assert.Null(JpegHuffmanTable.TryCreate(tooMany, new byte[256]));
+    }
+}
+
+[Trait("Category", "Core")]
+public class BufferPoolTests
+{
+    [Fact]
+    public void Rent_ReturnsBufferAtLeastRequestedSize()
+    {
+        var buffer = BufferPool.Rent(1000);
+        try
+        {
+            Assert.True(buffer.Length >= 1000);
+        }
+        finally
+        {
+            BufferPool.Return(buffer);
+        }
+    }
+
+    [Fact]
+    public void Rent_Small_ReusesReturnedBuffer()
+    {
+        var first = BufferPool.Rent(4096);
+        BufferPool.Return(first);
+        var second = BufferPool.Rent(4096);
+        try
+        {
+            Assert.Same(first, second);
+        }
+        finally
+        {
+            BufferPool.Return(second);
+        }
+    }
+
+    [Fact]
+    public void Rent_AboveArrayPoolLimit_UsesTierBuffer()
+    {
+        var buffer = BufferPool.Rent((2 << 20) + 1); // 2 MB + 1
+        try
+        {
+            Assert.Equal(4 << 20, buffer.Length);
+        }
+        finally
+        {
+            BufferPool.Return(buffer);
+        }
+    }
+
+    [Fact]
+    public void Rent_AboveTopTier_AllocatesExactLengthAndCountsOverflow()
+    {
+        var before = BufferPool.OverflowRentals;
+        var buffer = BufferPool.Rent(40 << 20);
+        try
+        {
+            Assert.Equal(40 << 20, buffer.Length);
+            Assert.True(BufferPool.OverflowRentals > before);
+        }
+        finally
+        {
+            BufferPool.Return(buffer);
+        }
+    }
+
+    [Fact]
+    public void RentReturn_LeavesNoOutstandingRentals()
+    {
+        var before = BufferPool.OutstandingRentals;
+        var small = BufferPool.Rent(1024);
+        var tier = BufferPool.Rent(8 << 20);
+        BufferPool.Return(small);
+        BufferPool.Return(tier);
+        Assert.Equal(before, BufferPool.OutstandingRentals);
+    }
+}
