@@ -1,0 +1,103 @@
+using System.Text.RegularExpressions;
+using Xunit;
+
+namespace ImgCs.ArchitectureTests;
+
+/// <summary>
+/// 依赖方向断言（ADR-001）：Codecs 互不引用、Core 只引用 Abstractions、门面只向下引用。
+/// 判据取自各工程声明的 ProjectReference 图，与工程文件单一事实源一致；
+/// 运行时程序集引用在空项目上会被编译器丢弃，不能作为边界判据。
+/// </summary>
+public class DependencyDirectionTests
+{
+    private static readonly string[] CodecAssemblies =
+    [
+        "ImgCs.Codecs.Jpeg",
+        "ImgCs.Codecs.Png",
+        "ImgCs.Codecs.Gif",
+        "ImgCs.Codecs.Bmp",
+        "ImgCs.Codecs.Tiff",
+        "ImgCs.Codecs.Webp",
+        "ImgCs.Codecs.Qoi",
+        "ImgCs.Codecs.Tga",
+        "ImgCs.Codecs.Pbm",
+    ];
+
+    [Fact]
+    public void Core_ReferencesOnlyAbstractions()
+    {
+        var refs = ProjectReferences("src/ImgCs.Core/ImgCs.Core.csproj");
+        Assert.Equal("ImgCs.Abstractions", refs.Single());
+    }
+
+    [Fact]
+    public void Core_ReferencesNoCodecs()
+    {
+        var refs = ProjectReferences("src/ImgCs.Core/ImgCs.Core.csproj");
+        AssertNoForbiddenRefs(refs, CodecAssemblies);
+    }
+
+    [Fact]
+    public void EachCodec_ReferencesCoreAndAbstractionsOnly()
+    {
+        foreach (var codec in CodecAssemblies)
+        {
+            var refs = ProjectReferences($"src/{codec}/{codec}.csproj");
+            Assert.Contains("ImgCs.Core", refs);
+            Assert.Contains("ImgCs.Abstractions", refs);
+            AssertNoForbiddenRefs(refs, CodecAssemblies.Where(other => other != codec));
+        }
+    }
+
+    [Fact]
+    public void Facade_ReferencesCodecsAndCoreOnly()
+    {
+        var refs = ProjectReferences("src/ImgCs/ImgCs.csproj");
+        Assert.Contains("ImgCs.Core", refs);
+        Assert.Contains("ImgCs.Abstractions", refs);
+        foreach (var codec in CodecAssemblies)
+        {
+            Assert.Contains(codec, refs);
+        }
+
+        AssertNoForbiddenRefs(refs, ["ImgCs.TestKit", "ImgCs.Tests", "ImgCs.ArchitectureTests"]);
+    }
+
+    private static string[] ProjectReferences(string projectPath)
+    {
+        var full = Path.Combine(RepoRoot, projectPath);
+        Assert.True(File.Exists(full), $"找不到工程文件：{full}");
+        var content = File.ReadAllText(full);
+
+        // 取 ProjectReference 的 Include 属性，去掉可能的前导反斜杠与目录，得到程序集名。
+        var refs = Regex.Matches(content, @"ProjectReference\s+Include=""(?<path>[^""]+?\.csproj)""")
+            .Select(m => Path.GetFileNameWithoutExtension(m.Groups["path"].Value))
+            .Distinct()
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.All(refs, name => Assert.True(name.StartsWith("ImgCs"), $"未知的项目引用：{name}"));
+        return refs;
+    }
+
+    private static void AssertNoForbiddenRefs(IEnumerable<string> refs, IEnumerable<string> forbidden)
+    {
+        var hits = refs.Intersect(forbidden).ToArray();
+        Assert.True(hits.Length == 0, $"不允许出现的引用：{string.Join(", ", hits)}");
+    }
+
+    private static string RepoRoot
+    {
+        get
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "ImgCs.slnx")))
+            {
+                dir = dir.Parent;
+            }
+
+            Assert.NotNull(dir);
+            return dir.FullName;
+        }
+    }
+}

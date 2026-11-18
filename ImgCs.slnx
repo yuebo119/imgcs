@@ -3,6 +3,20 @@
     <Project Path="src/ImgCs.Abstractions/ImgCs.Abstractions.csproj" />
     <Project Path="src/ImgCs.Core/ImgCs.Core.csproj" />
     <Project Path="src/ImgCs/ImgCs.csproj" />
+    <Project Path="src/ImgCs.Codecs.Jpeg/ImgCs.Codecs.Jpeg.csproj" />
+    <Project Path="src/ImgCs.Codecs.Png/ImgCs.Codecs.Png.csproj" />
+    <Project Path="src/ImgCs.Codecs.Gif/ImgCs.Codecs.Gif.csproj" />
+    <Project Path="src/ImgCs.Codecs.Bmp/ImgCs.Codecs.Bmp.csproj" />
+    <Project Path="src/ImgCs.Codecs.Tiff/ImgCs.Codecs.Tiff.csproj" />
+    <Project Path="src/ImgCs.Codecs.Webp/ImgCs.Codecs.Webp.csproj" />
+    <Project Path="src/ImgCs.Codecs.Qoi/ImgCs.Codecs.Qoi.csproj" />
+    <Project Path="src/ImgCs.Codecs.Tga/ImgCs.Codecs.Tga.csproj" />
+    <Project Path="src/ImgCs.Codecs.Pbm/ImgCs.Codecs.Pbm.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ImgCs.TestKit/ImgCs.TestKit.csproj" />
+    <Project Path="tests/ImgCs.Tests/ImgCs.Tests.csproj" />
+    <Project Path="tests/ImgCs.ArchitectureTests/ImgCs.ArchitectureTests.csproj" />
   </Folder>
   <Folder Name="/bench/">
     <Project Path="bench/ImgCs.Benchmarks/ImgCs.Benchmarks.csproj" />

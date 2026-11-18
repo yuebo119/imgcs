@@ -7,6 +7,16 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ImgCs.Abstractions\ImgCs.Abstractions.csproj" />
+    <ProjectReference Include="..\ImgCs.Core\ImgCs.Core.csproj" />
+    <ProjectReference Include="..\ImgCs.Codecs.Jpeg\ImgCs.Codecs.Jpeg.csproj" />
+    <ProjectReference Include="..\ImgCs.Codecs.Png\ImgCs.Codecs.Png.csproj" />
+    <ProjectReference Include="..\ImgCs.Codecs.Gif\ImgCs.Codecs.Gif.csproj" />
+    <ProjectReference Include="..\ImgCs.Codecs.Bmp\ImgCs.Codecs.Bmp.csproj" />
+    <ProjectReference Include="..\ImgCs.Codecs.Tiff\ImgCs.Codecs.Tiff.csproj" />
+    <ProjectReference Include="..\ImgCs.Codecs.Webp\ImgCs.Codecs.Webp.csproj" />
+    <ProjectReference Include="..\ImgCs.Codecs.Qoi\ImgCs.Codecs.Qoi.csproj" />
+    <ProjectReference Include="..\ImgCs.Codecs.Tga\ImgCs.Codecs.Tga.csproj" />
+    <ProjectReference Include="..\ImgCs.Codecs.Pbm\ImgCs.Codecs.Pbm.csproj" />
   </ItemGroup>
 
 </Project>

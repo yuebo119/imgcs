@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>ImgCs.Tests</AssemblyName>
+    <RootNamespace>ImgCs.Tests</RootNamespace>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ImgCs\ImgCs.csproj" />
+    <ProjectReference Include="..\ImgCs.TestKit\ImgCs.TestKit.csproj" />
+  </ItemGroup>
+
+</Project>

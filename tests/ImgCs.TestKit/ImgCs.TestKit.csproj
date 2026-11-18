@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>ImgCs.TestKit</AssemblyName>
+    <RootNamespace>ImgCs.TestKit</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ImgCs\ImgCs.csproj" />
+  </ItemGroup>
+
+</Project>

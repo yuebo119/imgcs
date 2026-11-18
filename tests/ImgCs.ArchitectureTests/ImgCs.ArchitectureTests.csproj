@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>ImgCs.ArchitectureTests</AssemblyName>
+    <RootNamespace>ImgCs.ArchitectureTests</RootNamespace>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ImgCs\ImgCs.csproj" />
+    <ProjectReference Include="..\..\src\ImgCs.Abstractions\ImgCs.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\ImgCs.Core\ImgCs.Core.csproj" />
+    <ProjectReference Include="..\..\src\ImgCs.Codecs.Jpeg\ImgCs.Codecs.Jpeg.csproj" />
+    <ProjectReference Include="..\..\src\ImgCs.Codecs.Png\ImgCs.Codecs.Png.csproj" />
+    <ProjectReference Include="..\..\src\ImgCs.Codecs.Gif\ImgCs.Codecs.Gif.csproj" />
+    <ProjectReference Include="..\..\src\ImgCs.Codecs.Bmp\ImgCs.Codecs.Bmp.csproj" />
+    <ProjectReference Include="..\..\src\ImgCs.Codecs.Tiff\ImgCs.Codecs.Tiff.csproj" />
+    <ProjectReference Include="..\..\src\ImgCs.Codecs.Webp\ImgCs.Codecs.Webp.csproj" />
+    <ProjectReference Include="..\..\src\ImgCs.Codecs.Qoi\ImgCs.Codecs.Qoi.csproj" />
+    <ProjectReference Include="..\..\src\ImgCs.Codecs.Tga\ImgCs.Codecs.Tga.csproj" />
+    <ProjectReference Include="..\..\src\ImgCs.Codecs.Pbm\ImgCs.Codecs.Pbm.csproj" />
+  </ItemGroup>
+
+</Project>
