@@ -246,23 +246,25 @@ internal static class TgaCodec
         var totalPixels = (long)header.Width * header.Height;
 
         // 常见形态：24/32 位真彩、非 RLE、左上原点——按行直接展开，避免逐像素分派
-        if (!rle && header.ImageType == 2 && !rightToLeft && topToBottom && header.BitsPerPixel is 24 or 32)
+        if (!rle && header.ImageType == 2 && header.BitsPerPixel is 24 or 32)
         {
             if (position + totalPixels * pixelBytes > data.Length) { error = DecodeError.Truncated; return false; }
             var source = data.Slice((int)position);
             for (var y = 0; y < header.Height; y++)
             {
-                var target = destination.Slice(y * stride, header.Width * 4);
+                var targetRow = topToBottom ? y : header.Height - 1 - y;
+                var target = destination.Slice(targetRow * stride, header.Width * 4);
                 var sourceOffset = y * header.Width * pixelBytes;
                 var targetOffset = 0;
                 if (pixelBytes == 3)
                 {
                     for (var x = 0; x < header.Width; x++)
                     {
-                        target[targetOffset] = source[sourceOffset + 2];
-                        target[targetOffset + 1] = source[sourceOffset + 1];
-                        target[targetOffset + 2] = source[sourceOffset];
-                        target[targetOffset + 3] = 255;
+                        var targetIndex = rightToLeft ? (header.Width - 1 - x) * 4 : targetOffset;
+                        target[targetIndex] = source[sourceOffset + 2];
+                        target[targetIndex + 1] = source[sourceOffset + 1];
+                        target[targetIndex + 2] = source[sourceOffset];
+                        target[targetIndex + 3] = 255;
                         sourceOffset += 3;
                         targetOffset += 4;
                     }
@@ -271,10 +273,11 @@ internal static class TgaCodec
                 {
                     for (var x = 0; x < header.Width; x++)
                     {
-                        target[targetOffset] = source[sourceOffset + 2];
-                        target[targetOffset + 1] = source[sourceOffset + 1];
-                        target[targetOffset + 2] = source[sourceOffset];
-                        target[targetOffset + 3] = source[sourceOffset + 3];
+                        var targetIndex = rightToLeft ? (header.Width - 1 - x) * 4 : targetOffset;
+                        target[targetIndex] = source[sourceOffset + 2];
+                        target[targetIndex + 1] = source[sourceOffset + 1];
+                        target[targetIndex + 2] = source[sourceOffset];
+                        target[targetIndex + 3] = source[sourceOffset + 3];
                         sourceOffset += 4;
                         targetOffset += 4;
                     }

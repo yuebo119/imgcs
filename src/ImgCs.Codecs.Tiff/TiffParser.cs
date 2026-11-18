@@ -1,4 +1,4 @@
-// TIFF IFD 解析（TIFF 6.0）：标签读取、类型处理、多页/BigTIFF/Orientation 拒绝。
+﻿// TIFF IFD 解析（TIFF 6.0）：标签读取、类型处理、多页/BigTIFF/Orientation 拒绝。
 namespace ImgCs.Codecs.Tiff;
 
 internal sealed class TiffFile
@@ -117,8 +117,14 @@ internal static class TiffParser
 
         if (tags.TryGetValue(322, out var tileWidthEntry))
         {
+            if (!tags.TryGetValue(323, out var tileLengthEntry))
+            {
+                error = DecodeError.InvalidData;
+                return false;
+            }
+
             file.TileWidth = GetIntValue(data, tileWidthEntry, little);
-            file.TileLength = GetIntValue(data, tags[323], little);
+            file.TileLength = GetIntValue(data, tileLengthEntry, little);
             file.TileOffsets = GetIntArray(data, tags, 324, little);
             file.TileByteCounts = GetIntArray(data, tags, 325, little);
             if (file.TileWidth <= 0 || file.TileLength <= 0 || file.TileOffsets.Length == 0 || file.TileOffsets.Length != file.TileByteCounts.Length)

@@ -12,25 +12,25 @@
 
 | 基准键 | 操作 | 当前实测 | 最快对照 | 目标口径 | 目标耗时 | 判定动作 | 复核触发 |
 |---|---|---|---|---|---|---|---|
-| JPEG-baseline@1920x1080 | dec | 33.56 ms（五语料最差） | ImageSharp 8.49 ms | 实测 3.95×（未达标） | 【待裁决】 | continue | 对手升级 / 新语料 |
-| JPEG-progressive@1920x1080 | dec | 45.98 ms（五语料最差） | Sdcb 7.93 ms | 实测 5.80×（未达标） | 【待裁决】 | continue | 扫描重排变更 |
-| JPEG-baseline@256x256 | dec | 5.86 ms（五语料最差） | ImageSharp 1.28 ms | 实测 4.57×（未达标） | 【待裁决】 | continue | 固定开销段优化后 |
-| PNG-noninterlaced@1920x1080 | dec | 118.52 ms（五语料最差） | ImageSharp 11.43 ms | 实测 10.37×（未达标） | 【待裁决】 | continue | 对手升级 / inflate 复评 |
-| PNG-adam7@1920x1080 | dec | 117.90 ms（五语料最差） | ImageSharp 8.42 ms | 实测 14.01×（未达标） | 【待裁决】 | continue | 交错路径变更 |
-| PNG-noninterlaced@256x256 | dec | 12.69 ms（五语料最差） | ImageSharp 1.61 ms | 实测 7.86×（未达标） | 【待裁决】 | continue | 固定开销段优化后 |
-| GIF@1920x1080 | dec | 8.15 ms（五语料最差） | ImageSharp 7.52 ms | 实测 1.08×（未达标） | 【待裁决】 | continue | 调色板路径变更 |
-| BMP@1920x1080 | dec | 3.25 ms（五语料最差） | ImageSharp 1.02 ms | 实测 3.20×（未达标） | 【待裁决】 | continue | 向量宽度变更 |
-| TIFF-strips@1920x1080 | dec | 19.51 ms（五语料最差） | ImageSharp 1.35 ms | 实测 14.46×（未达标） | 【待裁决】 | continue | 条带调度变更 |
+| JPEG-baseline@1920x1080 | dec | 32.71 ms（五语料最差） | ImageSharp 6.05 ms | 实测 5.40×（未达标） | 【待裁决】 | continue | 对手升级 / 新语料 |
+| JPEG-progressive@1920x1080 | dec | 44.27 ms（五语料最差） | Sdcb 7.52 ms | 实测 5.89×（未达标） | 【待裁决】 | continue | 扫描重排变更 |
+| JPEG-baseline@256x256 | dec | 6.54 ms（五语料最差） | ImageSharp 1.45 ms | 实测 4.52×（未达标） | 【待裁决】 | continue | 固定开销段优化后 |
+| PNG-noninterlaced@1920x1080 | dec | 75.79 ms（五语料最差） | ImageSharp 10.78 ms | 实测 7.03×（未达标） | 【待裁决】 | continue | 对手升级 / inflate 复评 |
+| PNG-adam7@1920x1080 | dec | 91.01 ms（五语料最差） | ImageSharp 7.64 ms | 实测 11.91×（未达标） | 【待裁决】 | continue | 交错路径变更 |
+| PNG-noninterlaced@256x256 | dec | 8.86 ms（五语料最差） | ImageSharp 1.54 ms | 实测 5.75×（未达标） | 【待裁决】 | continue | 固定开销段优化后 |
+| GIF@1920x1080 | dec | 7.90 ms（五语料最差） | ImageSharp 7.21 ms | 实测 1.10×（未达标） | 【待裁决】 | continue | 调色板路径变更 |
+| BMP@1920x1080 | dec | 2.21 ms（五语料最差） | ImageSharp 0.97 ms | 实测 2.28×（未达标） | 【待裁决】 | continue | 向量宽度变更 |
+| TIFF-strips@1920x1080 | dec | 7.88 ms（五语料最差） | ImageSharp 1.19 ms | 实测 6.64×（未达标） | 【待裁决】 | continue | 条带调度变更 |
 | TIFF-tiled@1920x1080 | dec | 【待基线】 | 【待测】 | ≤ 1.00× | 【待填】 | continue | 平铺块路径变更 |
-| TIFF-deflate@1920x1080 | dec | 6.82 ms（五语料最差） | ImageSharp 1.60 ms | 实测 4.26×（未达标） | 【待裁决】 | continue | BCL inflate 换代 |
-| TIFF-lzw@1920x1080 | dec | 18.94 ms（五语料最差） | ImageSharp 10.51 ms | 实测 1.80×（未达标） | 【待裁决】 | continue | LZW 字典形态变更 |
+| TIFF-deflate@1920x1080 | dec | 3.39 ms（五语料最差） | ImageSharp 1.51 ms | 实测 2.25×（未达标） | 【待裁决】 | continue | BCL inflate 换代 |
+| TIFF-lzw@1920x1080 | dec | 13.89 ms（五语料最差） | ImageSharp 9.26 ms | 实测 1.50×（未达标） | 【待裁决】 | continue | LZW 字典形态变更 |
 | TIFF-packbits@1920x1080 | dec | 【待基线】 | 【待测】 | ≤ 1.00× | 【待填】 | continue | 行程解码形态变更 |
-| WebP-lossless@1920x1080 | dec | 109.87 ms（五语料最差） | ImageSharp 38.33 ms | 实测 2.87×（未达标） | 【待裁决】 | continue | 比特流形态变更 |
-| WebP-lossy@1920x1080 | dec | 43.61 ms（五语料最差） | ImageSharp 13.40 ms | 实测 3.25×（未达标） | 【待裁决】 | continue | 熵解码形态变更 |
-| QOI@1920x1080 | dec | 6.13 ms（五语料最差） | ImageSharp 2.75 ms | 实测 2.22×（未达标） | 【待裁决】 | continue | 操作码分派变更 |
-| TGA@1920x1080 | dec | 8.68 ms（五语料最差） | ImageSharp 0.89 ms | 实测 9.72×（未达标） | 【待裁决】 | continue | RLE 路径变更 |
-| TGA-rle@1920x1080 | dec | 9.19 ms（五语料最差） | ImageSharp 11.00 ms | 实测 0.83×（达标） | 【待裁决】 | continue | 行程解码形态变更 |
-| PBM@1920x1080 | dec | 18.46 ms（五语料最差） | ImageSharp 20.60 ms | 实测 0.90×（达标） | 【待裁决】 | continue | 位展开路径变更 |
+| WebP-lossless@1920x1080 | dec | 106.48 ms（五语料最差） | ImageSharp 48.71 ms | 实测 2.19×（未达标） | 【待裁决】 | continue | 比特流形态变更 |
+| WebP-lossy@1920x1080 | dec | 47.84 ms（五语料最差） | ImageSharp 13.01 ms | 实测 3.68×（未达标） | 【待裁决】 | continue | 熵解码形态变更 |
+| QOI@1920x1080 | dec | 5.99 ms（五语料最差） | ImageSharp 2.67 ms | 实测 2.24×（未达标） | 【待裁决】 | continue | 操作码分派变更 |
+| TGA@1920x1080 | dec | 8.04 ms（五语料最差） | ImageSharp 0.85 ms | 实测 9.46×（未达标） | 【待裁决】 | continue | RLE 路径变更 |
+| TGA-rle@1920x1080 | dec | 8.40 ms（五语料最差） | ImageSharp 11.71 ms | 实测 0.72×（达标） | 【待裁决】 | continue | 行程解码形态变更 |
+| PBM@1920x1080 | dec | 17.82 ms（五语料最差） | ImageSharp 19.39 ms | 实测 0.92×（达标） | 【待裁决】 | continue | 位展开路径变更 |
 | PBM-ascii@1920x1080 | dec | 【待基线】 | 【待测】 | ≤ 1.00× | 【待填】 | continue | 记号解析形态变更 |
 | JPEG-baseline@64x64 | dec | 【待基线】 | 【待测】 | ≤ 1.00× | 【待填】 | continue | 门面开销变更 |
 | PNG-noninterlaced@64x64 | dec | 【待基线】 | 【待测】 | ≤ 1.00× | 【待填】 | continue | 门面开销变更 |
@@ -44,19 +44,19 @@
 
 | 基准键 | 操作 | 当前实测 | 最快对照 | 目标口径 | 目标耗时 | 判定动作 | 复核触发 |
 |---|---|---|---|---|---|---|---|
-| JPEG-baseline@1920x1080 | enc | 51.92 ms（五语料最差） | ImageSharp 6.47 ms | 实测 8.03×（未达标） | 【待裁决】 | continue | 熵编码形态变更 |
-| JPEG-baseline-444@1920x1080 | enc | 97.71 ms（五语料最差） | ImageSharp 9.93 ms | 实测 9.84×（未达标） | 【待裁决】 | continue | 采样规范化变更 |
-| PNG@1920x1080 | enc | 951.87 ms（五语料最差） | ImageSharp 177.33 ms | 实测 5.37×（未达标） | 【待裁决】 | continue | 滤波策略变更 |
-| GIF@1920x1080 | enc | 37.26 ms（五语料最差） | ImageSharp 27.66 ms | 实测 1.35×（未达标） | 【待裁决】 | continue | 量化算法变更 |
-| BMP@1920x1080 | enc | 3.75 ms（五语料最差） | ImageSharp 2.43 ms | 实测 1.54×（未达标） | 【待裁决】 | continue | — |
-| TIFF-none@1920x1080 | enc | 2.72 ms（五语料最差） | ImageSharp 2.65 ms | 实测 1.03×（未达标） | 【待裁决】 | continue | — |
-| TIFF-deflate@1920x1080 | enc | 251.27 ms（五语料最差） | ImageSharp 54.05 ms | 实测 4.65×（未达标） | 【待裁决】 | continue | 压缩档变更 |
-| WebP-lossless@1920x1080 | enc | 35.23 ms（五语料最差） | ImageSharp 65.31 ms | 实测 0.54×（达标） | 【待裁决】 | continue | 回溯搜索变更 |
+| JPEG-baseline@1920x1080 | enc | 49.47 ms（五语料最差） | ImageSharp 6.49 ms | 实测 7.62×（未达标） | 【待裁决】 | continue | 熵编码形态变更 |
+| JPEG-baseline-444@1920x1080 | enc | 105.82 ms（五语料最差） | ImageSharp 15.09 ms | 实测 7.01×（未达标） | 【待裁决】 | continue | 采样规范化变更 |
+| PNG@1920x1080 | enc | 882.77 ms（五语料最差） | ImageSharp 166.33 ms | 实测 5.31×（未达标） | 【待裁决】 | continue | 滤波策略变更 |
+| GIF@1920x1080 | enc | 36.00 ms（五语料最差） | ImageSharp 26.95 ms | 实测 1.34×（未达标） | 【待裁决】 | continue | 量化算法变更 |
+| BMP@1920x1080 | enc | 3.49 ms（五语料最差） | ImageSharp 2.43 ms | 实测 1.44×（未达标） | 【待裁决】 | continue | — |
+| TIFF-none@1920x1080 | enc | 2.62 ms（五语料最差） | ImageSharp 2.67 ms | 实测 0.98×（达标） | 【待裁决】 | continue | — |
+| TIFF-deflate@1920x1080 | enc | 242.73 ms（五语料最差） | ImageSharp 53.01 ms | 实测 4.58×（未达标） | 【待裁决】 | continue | 压缩档变更 |
+| WebP-lossless@1920x1080 | enc | 34.12 ms（五语料最差） | ImageSharp 63.24 ms | 实测 0.54×（达标） | 【待裁决】 | continue | 回溯搜索变更 |
 | WebP-lossy@1920x1080 | enc | — | — | 首版不做（D-07） | — | review | 裁决记录：2026-11-19 决定不做；复活需另立里程碑并重估 |
-| QOI@1920x1080 | enc | 4.88 ms（五语料最差） | ImageSharp 3.86 ms | 实测 1.26×（未达标） | 【待裁决】 | continue | — |
-| TGA@1920x1080 | enc | 4.58 ms（五语料最差） | ImageSharp 4.61 ms | 实测 0.99×（达标） | 【待裁决】 | continue | RLE 判定变更 |
-| TGA-type2@1920x1080 | enc | 3.90 ms（五语料最差） | ImageSharp 2.46 ms | 实测 1.59×（未达标） | 【待裁决】 | continue | 非 RLE 直写变更 |
-| PBM@1920x1080 | enc | 3.40 ms（五语料最差） | ImageSharp 10.26 ms | 实测 0.33×（达标） | 【待裁决】 | continue | — |
+| QOI@1920x1080 | enc | 4.85 ms（五语料最差） | ImageSharp 3.73 ms | 实测 1.30×（未达标） | 【待裁决】 | continue | — |
+| TGA@1920x1080 | enc | 3.23 ms（五语料最差） | ImageSharp 3.37 ms | 实测 0.96×（达标） | 【待裁决】 | continue | RLE 判定变更 |
+| TGA-type2@1920x1080 | enc | 4.69 ms（五语料最差） | ImageSharp 2.25 ms | 实测 2.08×（未达标） | 【待裁决】 | continue | 非 RLE 直写变更 |
+| PBM@1920x1080 | enc | 3.32 ms（五语料最差） | ImageSharp 10.03 ms | 实测 0.33×（达标） | 【待裁决】 | continue | — |
 
 ## 3. 编码双约束判据
 
@@ -103,11 +103,11 @@
 
 ## 8. 首轮基线（2026-11-19）
 
-**采集方式**：`dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix <宽> <高>`；每个键跑五类语料（白噪声、梯度、UI 低熵、照片、文字），同轮交替采集本库与对照，取比值最差的语料写入上表。预热 2、迭代 5、取中位数；每次采样前 gen2 回收。原始数据：`bench/results/matrix-1920x1080-20261119-061844.json`、`matrix-256x256-20261119-061640.json`。
+**采集方式**：`dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix <宽> <高>`；每个键跑五类语料（白噪声、梯度、UI 低熵、照片、文字），同轮交替采集本库与对照，取比值最差的语料写入上表。预热 2、迭代 5、取中位数；每次采样前 gen2 回收。原始数据：`bench/results\matrix-1920x1080-20261119-073915.json`、`bench/results\matrix-256x256-20261119-074023.json`（更早两轮 `...-061844.json`、`...-061640.json` 为优化前基线）。
 
 **对照版本**：ImageSharp 3.1.12、Sdcb.SimdCodecs 2.0.0（`Directory.Packages.props` 锁定）。
 
-**结论**：36 行中 29 行已填实测，**无一行达到 ≤ 1.00× 的目标口径**（唯一低于 1.00 的 WebP-lossless 编码 0.54× 同时违反体积约束，见下）。因此本表不满足第 6 节收尾判据，M1 至 M5 的性能出口判据均未达成，详见 `bench/reports/m5-exit-2026-11-19.md`。
+**结论**：36 行中 29 行有实测。低于 1.00× 的只有 7 行：解码 `TGA-rle@1920x1080` 0.72×、`PBM@1920x1080` 0.91×、`GIF@256x256` 0.37×；编码 `PBM` 0.33×/0.24×、`TGA@1920x1080` 0.96×、`TIFF-none@1920x1080` 0.98×、`WebP-lossless@1920x1080` 0.54×（但体积 723×，见下）。**P0 两格式仍显著落后**：JPEG 解码 5.40×、编码 7.62×；PNG 解码 7.03×、Adam7 12.17×、编码 5.31×。本表不满足第 6 节收尾判据，M1 至 M5 的性能出口判据均未达成，详见 `bench/reports/m5-exit-2026-11-19.md`。
 
 **未测的 7 行与原因**：
 
@@ -119,16 +119,19 @@
 | JPEG-baseline@64x64 dec、PNG-noninterlaced@64x64 dec、QOI@64x64 dec | 门面固定开销键，需 `--case` 级专项微基准，本轮矩阵未覆盖 |
 | WebP-lossy@1920x1080 enc | 首版不做（D-07），保持 `review` |
 
-**体积双约束（第 3 节）现状**：
+**体积双约束（第 3 节）现状**（最差语料，1920×1080）：
 
 | 格式 | 本库产物 | 对照产物 | 比值 | 判定 |
 |---|---|---|---|---|
-| PNG enc（最差语料） | 10,373,621 B | 8,299,611 B | 1.25× | 违反 ≤1.05× |
-| TIFF-deflate enc（最差语料） | 7,779,581 B | 6,232,896 B | 1.25× | 违反 |
-| WebP-lossless enc（最差语料） | 777,636 B | 1,074 B | 723× | 严重违反（编码器缺颜色索引与预测变换的极限场景） |
-| JPEG enc（最差语料） | 464,329 B | 462,037 B | 1.005× | 通过 |
-| GIF / QOI / TGA / PBM | — | — | ≤1.02× | 通过 |
+| WebP-lossless enc | 777,636 B | 1,074 B | 723× | 严重违反（编码器缺颜色索引与预测变换的极限场景） |
 | BMP enc | 8,294,454 B | 6,220,854 B | 1.33× | 违反（本库固定 32 位输出，对照按 24 位输出） |
+| TGA enc（RLE） | 1,109,718 B | 836,343 B | 1.33× | 违反 |
+| TIFF-deflate enc | 7,779,581 B | 6,232,896 B | 1.25× | 违反 |
+| PNG enc | 10,373,621 B | 8,299,611 B | 1.25× | 违反 |
+| JPEG enc | 464,329 B | 462,037 B | 1.005× | 通过 |
+| JPEG-444 enc | 1,028,275 B | 1,010,973 B | 1.017× | 通过 |
+| GIF / QOI / PBM / TGA-type2 / TIFF-none | — | — | ≤1.02× | 通过 |
+
+**优化后的变化（对比 06:18 首轮）**：PNG 解码 118.5→75.8 ms，TIFF 条带 19.5→7.9 ms，TIFF-deflate 6.8→3.4 ms，BMP 解码 3.3→2.2 ms，PNG 编码 951.9→869.7 ms；TGA 解码 8.7→8.0 ms（快路径命中但总耗时仍受其余段支配，待阶段 2 分段）。
 
 **已知性能归因（首轮，未做阶段 2 内核沙盒）**：PNG/TIFF 慢在标量反滤波与 inflate 封装；JPEG 慢在逐块标量与每块 Huffman 查表；TGA 慢在逐像素解码与边界检查；WebP 有损慢在布尔解码与预测的标量实现。上述归因属 [推断]，按 `docs/performance-plan.md` 第 5 节，阶段 2 前不据此改结构。
-
