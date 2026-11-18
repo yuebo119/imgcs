@@ -1,24 +1,59 @@
-# 构建产物
+# ===== 构建产物（可再生） =====
 bin/
 obj/
 artifacts/
+*.binlog
 
-# IDE
-.vs/
-.idea/
-*.user
-*.suo
+# 测试与覆盖率输出（dotnet test / coverlet）
+TestResults/
+coverage*.json
+coverage*.xml
+*.coverage
+*.coveragexml
+
+# NuGet 打包产物
+*.nupkg
+*.snupkg
+
+# ===== 基准与性能工程 =====
+# BenchmarkDotNet 默认输出目录（接入 BDN 后生成，结论摘录进 bench/results/）
+BenchmarkDotNet.Artifacts/
 
 # 基准过程产物（结论报告与日志可再生，数据真源 bench/results/ 入库）
 bench/reports/
 bench/logs/
 
-# 下载的大语料（登记见 docs/corpus-registry.md 第三节）
+# 下载的大语料（登记见 docs/corpus-registry.md 第三节；tests/ 下的小固件图片入库）
 bench/corpus/
 
-# 本地临时
+# 性能采集原始数据（结论进报告，原始文件巨大且可再生）
+*.etl
+*.etl.zip
+*.nettrace
+*.nettrace.zip
+*.gcdump
+*.speedscope.json
+
+# ===== IDE / 编辑器 =====
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.rsuser
+*.DotSettings.user
+
+# ===== 操作系统杂物 =====
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# ===== 本地临时 =====
 tmp/
 *.tmp
+*.log
 
-# AI 状态目录（独立 git 库，见 .ai/.git）
+# ===== AI 工具状态（独立 git 库或本机私有，不入主库） =====
+# .ai/ 有独立 git 库（.ai/.git）
 .ai/
+.serena/
