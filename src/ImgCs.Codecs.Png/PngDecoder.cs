@@ -1,4 +1,4 @@
-// PNG 解码入口（T-M2-02 至 T-M2-06）：段解析 → inflate → 逆滤波 → 位深展开/调色板 → RGBA8 直写目标缓冲。
+﻿// PNG 解码入口（T-M2-02 至 T-M2-06）：段解析 → inflate → 逆滤波 → 位深展开/调色板 → RGBA8 直写目标缓冲。
 using System.IO.Compression;
 using ImgCs.Codecs.Png.Kernels;
 using ImgCs.Core.Memory;
@@ -175,6 +175,70 @@ internal static class PngDecoder
     {
         var destinationRow = destination.Slice(y * stride, file.Width * 4);
         var transparency = file.Transparency;
+
+        // 8 位常见色彩类型且非交错步进：按行展开，避免逐像素分派与逐通道采样
+        if (file.BitDepth == 8 && xStep == 1)
+        {
+            if (file.ColorType == 6)
+            {
+                row[..(passWidth * 4)].CopyTo(destinationRow.Slice(x0 * 4, passWidth * 4));
+                return;
+            }
+
+            if (file.ColorType == 2 && transparency is null)
+            {
+                var target = destinationRow.Slice(x0 * 4, passWidth * 4);
+                var sourceOffset = 0;
+                var targetOffset = 0;
+                for (var i = 0; i < passWidth; i++)
+                {
+                    target[targetOffset] = row[sourceOffset];
+                    target[targetOffset + 1] = row[sourceOffset + 1];
+                    target[targetOffset + 2] = row[sourceOffset + 2];
+                    target[targetOffset + 3] = 255;
+                    sourceOffset += 3;
+                    targetOffset += 4;
+                }
+
+                return;
+            }
+
+            if (file.ColorType == 0 && transparency is null)
+            {
+                var target = destinationRow.Slice(x0 * 4, passWidth * 4);
+                var targetOffset = 0;
+                for (var i = 0; i < passWidth; i++)
+                {
+                    var gray = row[i];
+                    target[targetOffset] = gray;
+                    target[targetOffset + 1] = gray;
+                    target[targetOffset + 2] = gray;
+                    target[targetOffset + 3] = 255;
+                    targetOffset += 4;
+                }
+
+                return;
+            }
+
+            if (file.ColorType == 4)
+            {
+                var target = destinationRow.Slice(x0 * 4, passWidth * 4);
+                var sourceOffset = 0;
+                var targetOffset = 0;
+                for (var i = 0; i < passWidth; i++)
+                {
+                    var gray = row[sourceOffset];
+                    target[targetOffset] = gray;
+                    target[targetOffset + 1] = gray;
+                    target[targetOffset + 2] = gray;
+                    target[targetOffset + 3] = row[sourceOffset + 1];
+                    sourceOffset += 2;
+                    targetOffset += 4;
+                }
+
+                return;
+            }
+        }
 
         for (var i = 0; i < passWidth; i++)
         {

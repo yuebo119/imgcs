@@ -112,6 +112,7 @@ internal sealed partial class Vp8Decoder
     private readonly byte[] _coefficientProbs = new byte[4 * 8 * 3 * 11];
     private readonly sbyte[] _segmentQuantizer = new sbyte[4];
     private readonly sbyte[] _segmentFilter = new sbyte[4];
+    private readonly bool[] _segmentFilterUpdated = new bool[4];
     private readonly byte[] _segmentProbs = [255, 255, 255];
     private readonly int[] _refFrameDeltas = new int[4];
     private readonly int[] _modeDeltas = new int[4];
@@ -210,6 +211,7 @@ internal sealed partial class Vp8Decoder
                     if (header.ReadBit(128) == 0) continue;
                     var value = header.ReadLiteral(6);
                     _segmentFilter[i] = (sbyte)(header.ReadBit(128) != 0 ? -value : value);
+                    _segmentFilterUpdated[i] = true;
                 }
             }
 
