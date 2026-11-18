@@ -1,4 +1,4 @@
-// TIFF 像素解码：条带/平铺解压、Predictor、位深归一化与 RGBA8 写出。
+﻿// TIFF 像素解码：条带/平铺解压、Predictor、位深归一化与 RGBA8 写出。
 using System.IO.Compression;
 using ImgCs.Core.Memory;
 
@@ -158,6 +158,62 @@ internal static class TiffDecoder
         var bytesPerSample = file.BitsPerSample / 8;
         var pixelStride = samples * bytesPerSample;
         var rowBytes = blockWidth * pixelStride;
+
+        // 常见形态走紧凑循环：8 位 RGB/RGBA 与 8 位灰度（不做逐像素分派与重复边界检查）
+        if (bytesPerSample == 1 && !file.AlphaAssociated)
+        {
+            var copyWidth = Math.Min(blockWidth, Math.Max(0, file.Width - blockX));
+            if (file.Photometric == 2 && samples is 3 or 4)
+            {
+                for (var row = 0; row < blockHeight; row++)
+                {
+                    var y = blockY + row;
+                    if (y >= file.Height) break;
+                    var source = buffer.AsSpan(row * rowBytes, copyWidth * pixelStride);
+                    var target = destination.Slice(y * stride + blockX * 4, copyWidth * 4);
+                    var sourceOffset = 0;
+                    var targetOffset = 0;
+                    for (var x = 0; x < copyWidth; x++)
+                    {
+                        target[targetOffset] = source[sourceOffset];
+                        target[targetOffset + 1] = source[sourceOffset + 1];
+                        target[targetOffset + 2] = source[sourceOffset + 2];
+                        target[targetOffset + 3] = samples == 4 ? source[sourceOffset + 3] : (byte)255;
+                        sourceOffset += pixelStride;
+                        targetOffset += 4;
+                    }
+                }
+
+                return;
+            }
+
+            if (file.Photometric is 0 or 1 && samples is 1 or 2)
+            {
+                for (var row = 0; row < blockHeight; row++)
+                {
+                    var y = blockY + row;
+                    if (y >= file.Height) break;
+                    var source = buffer.AsSpan(row * rowBytes, copyWidth * pixelStride);
+                    var target = destination.Slice(y * stride + blockX * 4, copyWidth * 4);
+                    var sourceOffset = 0;
+                    var targetOffset = 0;
+                    var invert = file.Photometric == 0;
+                    for (var x = 0; x < copyWidth; x++)
+                    {
+                        var gray = source[sourceOffset];
+                        if (invert) gray = (byte)(255 - gray);
+                        target[targetOffset] = gray;
+                        target[targetOffset + 1] = gray;
+                        target[targetOffset + 2] = gray;
+                        target[targetOffset + 3] = samples == 2 ? source[sourceOffset + 1] : (byte)255;
+                        sourceOffset += pixelStride;
+                        targetOffset += 4;
+                    }
+                }
+
+                return;
+            }
+        }
 
         for (var row = 0; row < blockHeight; row++)
         {

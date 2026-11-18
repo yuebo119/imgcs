@@ -1,4 +1,4 @@
-// 上采样与色彩转换（T-M1-06）。全部整数实现（ADR-005），三档 SIMD 输出逐字节一致。
+﻿// 上采样与色彩转换（T-M1-06）。全部整数实现（ADR-005），三档 SIMD 输出逐字节一致。
 using System.Runtime.Intrinsics;
 
 namespace ImgCs.Codecs.Jpeg.Kernels;
@@ -316,7 +316,7 @@ internal static class ColorConvert
 
     private static byte Clamp(int value) => (byte)(value < 0 ? 0 : value > 255 ? 255 : value);
 
-    /// <summary>对称舍入右移 16 位（与参考实现的中性舍入一致）。</summary>
+    /// <summary>对称舍入右移 16 位：按绝对值加半后右移，再还原符号。</summary>
     private static int RoundShift16(int value) => value >= 0 ? (value + Half) >> 16 : -((-value + Half) >> 16);
 
     private static Vector256<int> RoundShift16Vector(Vector256<int> value)

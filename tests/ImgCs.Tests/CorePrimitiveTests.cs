@@ -1,4 +1,4 @@
-using ImgCs.Core;
+﻿using ImgCs.Core;
 using ImgCs.Core.Huffman;
 using ImgCs.Core.Memory;
 using Xunit;
@@ -127,7 +127,13 @@ public class HuffmanTests
     }
 }
 
+[CollectionDefinition("BufferPool", DisableParallelization = true)]
+public sealed class BufferPoolCollection
+{
+}
+
 [Trait("Category", "Core")]
+[Collection("BufferPool")]
 public class BufferPoolTests
 {
     [Fact]

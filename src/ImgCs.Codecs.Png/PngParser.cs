@@ -1,4 +1,4 @@
-// PNG 段解析（ISO/IEC 15948）：签名、块表、CRC 校验、IHDR/PLTE/tRNS/IDAT/IEND。
+﻿// PNG 段解析（ISO/IEC 15948）：签名、块表、CRC 校验、IHDR/PLTE/tRNS/IDAT/IEND。
 using ImgCs.Core;
 
 namespace ImgCs.Codecs.Png;
@@ -37,7 +37,14 @@ internal static class PngParser
 
         while (position + 12 <= data.Length)
         {
-            var length = (int)ReadUInt32(data, position);
+            var declaredLength = ReadUInt32(data, position);
+            if (declaredLength > int.MaxValue)
+            {
+                error = DecodeError.InvalidData;
+                return false;
+            }
+
+            var length = (int)declaredLength;
             if (position + 12 + (long)length > data.Length)
             {
                 error = DecodeError.Truncated;

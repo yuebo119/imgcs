@@ -1,4 +1,4 @@
-// BMP 编解码（Microsoft 位图格式）：1/4/8/16/24/32 位，未压缩 / RLE4 / RLE8 / 位域；编码 24/32 位未压缩。
+﻿// BMP 编解码（Microsoft 位图格式）：1/4/8/16/24/32 位，未压缩 / RLE4 / RLE8 / 位域；编码 24/32 位未压缩。
 namespace ImgCs.Codecs.Bmp;
 
 internal static class BmpCodec
@@ -298,6 +298,54 @@ internal static class BmpCodec
         {
             error = DecodeError.Truncated;
             return false;
+        }
+
+        // 常见形态按行展开：24 位与 32 位（未压缩、标准掩码）不走逐像素分派
+        if (bpp == 24)
+        {
+            for (var y = 0; y < height; y++)
+            {
+                var sourceRow = header.TopDown ? y : height - 1 - y;
+                var source = data.Slice(header.PixelOffset + sourceRow * rowBytes);
+                var row = destination.Slice(y * stride, width * 4);
+                var sourceOffset = 0;
+                var targetOffset = 0;
+                for (var x = 0; x < width; x++)
+                {
+                    row[targetOffset] = source[sourceOffset + 2];
+                    row[targetOffset + 1] = source[sourceOffset + 1];
+                    row[targetOffset + 2] = source[sourceOffset];
+                    row[targetOffset + 3] = 255;
+                    sourceOffset += 3;
+                    targetOffset += 4;
+                }
+            }
+
+            return true;
+        }
+
+        if (bpp == 32 && header.Compression == 0 && header.RedMask == 0x00FF0000 && header.GreenMask == 0x0000FF00 && header.BlueMask == 0x000000FF)
+        {
+            for (var y = 0; y < height; y++)
+            {
+                var sourceRow = header.TopDown ? y : height - 1 - y;
+                var source = data.Slice(header.PixelOffset + sourceRow * rowBytes);
+                var row = destination.Slice(y * stride, width * 4);
+                var sourceOffset = 0;
+                var targetOffset = 0;
+                for (var x = 0; x < width; x++)
+                {
+                    row[targetOffset] = source[sourceOffset + 2];
+                    row[targetOffset + 1] = source[sourceOffset + 1];
+                    row[targetOffset + 2] = source[sourceOffset];
+                    var alpha = source[sourceOffset + 3];
+                    row[targetOffset + 3] = alpha == 0 ? (byte)255 : alpha;
+                    sourceOffset += 4;
+                    targetOffset += 4;
+                }
+            }
+
+            return true;
         }
 
         for (var y = 0; y < height; y++)

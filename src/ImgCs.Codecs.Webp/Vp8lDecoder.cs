@@ -1,4 +1,4 @@
-// WebP 无损解码（VP8L 规范）：LSB 位流、规范前缀码、LZ77 + 颜色缓存、四种逆变换。
+﻿// WebP 无损解码（VP8L 规范）：LSB 位流、规范前缀码、LZ77 + 颜色缓存、四种逆变换。
 using System.Buffers;
 
 namespace ImgCs.Codecs.Webp;
@@ -172,7 +172,7 @@ internal static class Vp8lDecoder
         if (Trace) Log.Add($"main decoded ok={ok} w={state.CurrentWidth} h={state.CurrentHeight} transforms={state.Transforms.Count}");
         if (!ok) return false;
 
-        state.ApplyInverseTransforms(main);
+        if (!state.ApplyInverseTransforms(main)) return false;
         pixels = state.Pixels;
         width = state.Width;
         height = state.Height;
@@ -195,7 +195,7 @@ internal static class Vp8lDecoder
         var main = DecodeImage(ref reader, state.CurrentWidth, state.CurrentHeight, allowMeta: true, out var ok);
         if (!ok) return false;
 
-        state.ApplyInverseTransforms(main);
+        if (!state.ApplyInverseTransforms(main)) return false;
         alpha = new byte[width * height];
         for (var i = 0; i < alpha.Length; i++) alpha[i] = (byte)(state.Pixels[i] >> 8);
         return true;
@@ -224,7 +224,7 @@ internal static class Vp8lDecoder
 
         public List<Transform> Transforms { get; } = [];
 
-        public void ApplyInverseTransforms(uint[] transformed)
+        public bool ApplyInverseTransforms(uint[] transformed)
         {
             // 从最后读取的变换开始逆变换；变换在读取时按当时的图像尺寸记录。
             var current = transformed;
@@ -234,6 +234,7 @@ internal static class Vp8lDecoder
             for (var i = Transforms.Count - 1; i >= 0; i--)
             {
                 var transform = Transforms[i];
+                if (!IsConsistent(current, transform, ref currentWidth, currentHeight)) return false;
                 switch (transform.Kind)
                 {
                     case TransformKind.ColorIndexing:
@@ -257,11 +258,23 @@ internal static class Vp8lDecoder
             }
             else
             {
+                if (currentWidth < Width || (long)currentWidth * Height > current.Length) return false;
                 for (var y = 0; y < Height; y++)
                 {
                     Array.Copy(current, y * currentWidth, Pixels, y * Width, Width);
                 }
             }
+
+            return true;
+        }
+
+        /// <summary>校验变换前后的尺寸与缓冲区容量一致；畸形流在此失败而非越界。</summary>
+        private static bool IsConsistent(uint[] pixels, Transform transform, ref int currentWidth, int currentHeight)
+        {
+            var width = transform.Kind == TransformKind.ColorIndexing ? transform.PackedWidth : transform.WidthAtRead;
+            if (width <= 0 || currentHeight <= 0) return false;
+            if ((long)width * currentHeight > pixels.Length) return false;
+            return true;
         }
 
         private static void InverseSubtractGreen(uint[] pixels)

@@ -122,17 +122,34 @@ public static class Program
     /// <summary>模糊测试（T-M1-11）：对合法样本做随机字节变异，统计迭代数、错误路径与异常。</summary>
     private static int RunFuzz(string[] args)
     {
-        if (args.Length < 2 || !string.Equals(args[1], "jpeg", StringComparison.Ordinal))
+        var format = args.Length >= 2 ? args[1].ToLowerInvariant() : "jpeg";
+        if (!FuzzSeeds.Formats.Contains(format, StringComparer.Ordinal))
         {
-            Console.Error.WriteLine("用法：--fuzz jpeg <分钟>");
+            Console.Error.WriteLine($"用法：--fuzz <{string.Join('|', FuzzSeeds.Formats)}> <分钟>");
             return ExitUsage;
         }
 
         var minutes = args.Length > 2 && double.TryParse(args[2], out var parsed) ? parsed : 1.0;
-        var seed = FuzzSeedJpeg.Build(64, 64);
+        byte[] seed;
+        int width;
+        int height;
+        if (format == "jpeg")
+        {
+            seed = FuzzSeedJpeg.Build(64, 64);
+            width = 64;
+            height = 64;
+        }
+        else
+        {
+            var built = FuzzSeeds.Build(format);
+            if (built is null) return ExitUsage;
+            (seed, width, height) = built.Value;
+        }
+
         var deadline = DateTime.UtcNow.AddMinutes(minutes);
         var random = new Random(1234567);
-        var destination = new byte[64 * 64 * 4];
+        var stride = 128 * 4;
+        var destination = new byte[stride * 128];
         var errors = new Dictionary<string, long>(StringComparer.Ordinal);
         long iterations = 0;
         long crashes = 0;
@@ -149,7 +166,7 @@ public static class Program
 
             try
             {
-                var ok = ImgCs.ImageCodec.TryDecodeInto(data, destination, 64 * 4, out _, out var error);
+                var ok = ImgCs.ImageCodec.TryDecodeInto(data, destination, stride, out _, out var error);
                 var key = ok ? "success" : error.ToString();
                 errors[key] = errors.GetValueOrDefault(key) + 1;
             }
@@ -159,8 +176,8 @@ public static class Program
                 if (crashes == 1)
                 {
                     Directory.CreateDirectory("tmp");
-                    File.WriteAllBytes("tmp/fuzz-failure.bin", data);
-                    Console.Error.WriteLine($"首个崩溃样本已保存：tmp/fuzz-failure.bin（{exception.GetType().Name}: {exception.Message}）");
+                    File.WriteAllBytes($"tmp/fuzz-{format}-failure.bin", data);
+                    Console.Error.WriteLine($"首个崩溃样本已保存：tmp/fuzz-{format}-failure.bin（{exception.GetType().Name}: {exception.Message}）");
                     Console.Error.WriteLine(exception.StackTrace);
                 }
             }
@@ -169,11 +186,11 @@ public static class Program
         }
 
         var elapsed = DateTime.UtcNow - started;
-        Console.WriteLine($"fuzz jpeg 迭代={iterations} 时长={elapsed.TotalMinutes:F1} 分钟 路径={string.Join(",", errors.Select(p => $"{p.Key}:{p.Value}"))} 未处理异常={crashes}");
+        Console.WriteLine($"fuzz {format} 种子={width}x{height} 迭代={iterations} 时长={elapsed.TotalMinutes:F1} 分钟 路径={string.Join(",", errors.Select(p => $"{p.Key}:{p.Value}"))} 未处理异常={crashes}");
+        _ = width;
+        _ = height;
         return crashes == 0 ? 0 : 1;
     }
-
-    /// <summary>JPEG 基准套件：同一字节三方解码，逐键记录中位数与产物哈希（T-M1-12）。</summary>
     private static int RunSuite(string suite)
     {
         if (!string.Equals(suite, "jpeg", StringComparison.Ordinal))
@@ -251,7 +268,7 @@ public static class Program
         Console.Error.WriteLine("  --case <基准键> [--impl <实现名>] [--warmup N] [--iterations N]");
         Console.Error.WriteLine("  --bdn [BenchmarkDotNet 过滤参数]");
         Console.Error.WriteLine("  --kernel idct");
-        Console.Error.WriteLine("  --fuzz jpeg <分钟>");
+        Console.Error.WriteLine("  --fuzz <jpeg|png|gif|bmp|tga|tiff|qoi|pbm|webp> <分钟>");
         Console.Error.WriteLine("  --suite jpeg");
         Console.Error.WriteLine("  --matrix [宽 高]");
     }
