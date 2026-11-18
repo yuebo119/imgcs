@@ -1,4 +1,4 @@
-using ImgCs.Codecs.Jpeg;
+﻿using ImgCs.Codecs.Jpeg;
 using ImgCs.Codecs.Jpeg.Kernels;
 using ImgCs.TestKit;
 using Xunit;
@@ -49,16 +49,18 @@ public class JpegDecodeTests
         Assert.True(summary.Psnr >= 38, $"渐进式 PSNR {summary.Psnr:F2} dB 低于 38 dB 下限");
     }
 
-    [Fact(Skip = "已知缺陷：渐进式精修扫描在个别块仍有局部系数错误（最大误差大于 3 LSB）。"
-        + "已定位为 AC 精修扫描的修正位数与参考实现不一致，待按 T.81 G.1.2.3 位序逐块复核后启用；"
-        + "该缺陷记录在 .ai/state.md 未决清单与 .ai/slop-register.md。")]
-    public void Progressive_MatchesLossyCriteria()
+    [Theory]
+    [InlineData(32, 32, 90)]
+    [InlineData(64, 64, 75)]
+    [InlineData(37, 21, 95)]
+    [InlineData(48, 48, 60)]
+    public void Progressive_MatchesLossyCriteria(int width, int height, int quality)
     {
-        var jpeg = JpegFixtures.Encode(32, 32, progressive: true, quality: 90);
+        var jpeg = JpegFixtures.Encode(width, height, progressive: true, quality: quality);
         var (_, actual) = Decode(jpeg);
         var expected = DecodeWithSdcb(jpeg);
         var summary = Oracle.Compare(expected, actual);
-        Assert.True(Oracle.MeetsLossyCriteria(summary), $"渐进式 PSNR {summary.Psnr:F2} dB、最大误差 {summary.MaxAbsoluteError}");
+        Assert.True(Oracle.MeetsLossyCriteria(summary), $"渐进式 {width}x{height} q{quality} PSNR {summary.Psnr:F2} dB、最大误差 {summary.MaxAbsoluteError}");
     }
 
     [Fact]

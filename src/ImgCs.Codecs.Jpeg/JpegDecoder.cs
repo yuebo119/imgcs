@@ -1,4 +1,4 @@
-// JPEG 解码入口（T-M1-07 基线，T-M1-08 渐进式）。解析（JpegParser）→ 熵解码 → 反量化与 IDCT → 上采样与色彩。
+﻿// JPEG 解码入口（T-M1-07 基线，T-M1-08 渐进式）。解析（JpegParser）→ 熵解码 → 反量化与 IDCT → 上采样与色彩。
 using System.Buffers;
 using ImgCs.Codecs.Jpeg.Kernels;
 using ImgCs.Core;
@@ -107,10 +107,6 @@ internal sealed class ComponentPlane : IDisposable
 /// <summary>基线（SOF0）与扩展顺序（SOF1）解码；两者共用本路径，仅段标记与表选择不同。</summary>
 internal static class JpegBaselineDecoder
 {
-    internal static bool CaptureCoefficients;
-    internal static readonly List<int[]> BaselineBlocks = [];
-
-
     public static bool TryDecode(JpegFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error)
     {
         error = DecodeError.None;
@@ -296,7 +292,6 @@ internal static class JpegBaselineDecoder
         }
 
         coefficients[0] = dcPredictor * quant.Values[0];
-        if (CaptureCoefficients) BaselineBlocks.Add(coefficients.ToArray());
 
         for (var k = 1; k < 64;)
         {
@@ -324,7 +319,6 @@ internal static class JpegBaselineDecoder
             k++;
         }
 
-        if (CaptureCoefficients) BaselineBlocks.Add(coefficients.ToArray());
         return true;
     }
 

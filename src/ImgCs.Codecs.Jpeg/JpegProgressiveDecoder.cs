@@ -1,4 +1,4 @@
-// 渐进式 JPEG 解码（T-M1-08）。语义依据 T.81 G.1.2：
+﻿// 渐进式 JPEG 解码（T-M1-08）。语义依据 T.81 G.1.2：
 //   · 逐次逼近：先发高位（Al），精修扫描补 2^Al 位；EOBn 的运行长度含当前块（G.1.2.2 表 G.1）。
 //   · 精修扫描的位序：Huffman 码 → 新系数符号位（1 正、0 负）→ 被跳过的非零历史系数的修正位。
 // 系数缓冲为整图平面（ADR-JPEG-PROG 例外登记），全部扫描完成后逐 MCU 行反量化、IDCT 并写出。
@@ -11,16 +11,6 @@ namespace ImgCs.Codecs.Jpeg;
 
 internal static class JpegProgressiveDecoder
 {
-    internal static bool CaptureCoefficients;
-    internal static int TraceScan = -1;
-    internal static int TraceBlock = -1;
-    internal static readonly List<string> Trace = [];
-    internal static int CurrentScan;
-    internal static bool VariantD;
-
-    internal static int[][]? CapturedPlanes;
-
-
     /// <summary>ADR-JPEG-PROG 登记的系数缓冲上限：256 MB。</summary>
     private const long CoefficientLimitBytes = 256L * 1024 * 1024;
 
@@ -86,19 +76,6 @@ internal static class JpegProgressiveDecoder
             if (frame.McuRows >= 1)
             {
                 writer.WriteRows(frame.McuRows - 1, destination, stride);
-            }
-
-            if (CaptureCoefficients)
-            {
-                CapturedPlanes = new int[coefficients.Length][];
-                for (var c = 0; c < coefficients.Length; c++)
-                {
-                    var count = frame.McuColumns * frame.Components[c].HorizontalSampling *
-                                frame.McuRows * frame.Components[c].VerticalSampling * 64;
-                    var copy = new int[count];
-                    Array.Copy(coefficients[c], copy, count);
-                    CapturedPlanes[c] = copy;
-                }
             }
 
             return true;
@@ -300,6 +277,7 @@ internal static class JpegProgressiveDecoder
         var delta = 1 << approximationLow;
         var k = spectralStart;
         var inheritedRun = eobRun > 0;
+        var eobInThisBlock = false;
 
         if (!inheritedRun)
         {
@@ -320,6 +298,8 @@ internal static class JpegProgressiveDecoder
                             eobRun += extra;
                         }
 
+                        // EOB0 时 eobRun 为 0，但本块剩余非零系数的修正位仍必须读（否则位流失步）
+                        eobInThisBlock = true;
                         break;
                     }
 
@@ -372,7 +352,7 @@ internal static class JpegProgressiveDecoder
             }
         }
 
-        if (eobRun > 0)
+        if (inheritedRun || eobInThisBlock)
         {
             while (k <= spectralEnd)
             {
