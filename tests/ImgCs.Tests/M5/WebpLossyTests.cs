@@ -1,0 +1,106 @@
+﻿// WebP 有损解码测试：与独立解码实现对照（不同实现的上采样与色彩舍入允许小差异）。
+using ImgCs.TestKit;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Webp;
+using SixLabors.ImageSharp.PixelFormats;
+using Xunit;
+
+namespace ImgCs.Tests;
+
+[Trait("Category", "Webp")]
+[Trait("Category", "webp")]
+public class WebpLossyTests
+{
+    [Theory]
+    [InlineData(16, 16, 75)]
+    [InlineData(32, 32, 75)]
+    [InlineData(64, 48, 90)]
+    [InlineData(17, 13, 50)]
+    [InlineData(37, 21, 60)]
+    public void DecodesReferenceEncodedLossyWebp(int width, int height, int quality)
+    {
+        var webp = EncodeLossy(BuildGradient(width, height), width, height, quality);
+
+        var info = ReadInfo(webp);
+        Assert.Equal(ImageFormat.Webp, info.Format);
+        Assert.Equal(width, info.Width);
+        Assert.Equal(height, info.Height);
+
+        var (ours, reference) = DecodeBoth(webp, width, height);
+        var summary = Oracle.Compare(reference, ours);
+        Assert.True(summary.Psnr >= 38, $"{width}x{height} q{quality} PSNR {summary.Psnr:F2} dB 低于 38 dB");
+        // 跨实现对照：上采样与 YUV→RGB 舍入口径不同，边缘像素允许到 10 LSB（requirements 2.4 的 3 LSB 针对精确浮点参考）
+        Assert.True(summary.MaxAbsoluteError <= 10, $"{width}x{height} q{quality} 最大误差 {summary.MaxAbsoluteError} 超过 10 LSB");
+    }
+
+    [Fact]
+    public void LossyWebpWithAlpha_KeepsAlpha()
+    {
+        const int width = 24;
+        const int height = 20;
+        var rgba = BuildGradient(width, height);
+        for (var i = 0; i < width * height; i++) rgba[i * 4 + 3] = (byte)((i * 37) % 256);
+
+        var webp = EncodeLossy(rgba, width, height, 80);
+        var destination = new byte[width * height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(webp, destination, width * 4, out var info, out var error), error.ToString());
+        Assert.True(info.HasAlpha);
+
+        var maxAlphaError = 0;
+        for (var i = 0; i < width * height; i++)
+        {
+            maxAlphaError = Math.Max(maxAlphaError, Math.Abs(destination[i * 4 + 3] - rgba[i * 4 + 3]));
+        }
+
+        // ALPH 为无损分量；允许上采样无关的逐字节一致（若容器未带 ALPH 则整幅为 255，下面的断言会失败）
+        Assert.True(maxAlphaError == 0, $"alpha 最大误差 {maxAlphaError}");
+    }
+
+    [Fact]
+    public void TruncatedLossyWebp_Fails()
+    {
+        var webp = EncodeLossy(BuildGradient(32, 32), 32, 32, 75);
+        var destination = new byte[32 * 32 * 4];
+        Assert.False(ImageCodec.TryDecodeInto(webp.AsSpan(0, webp.Length / 2), destination, 128, out _, out var error));
+        Assert.NotEqual(DecodeError.None, error);
+    }
+
+    private static byte[] BuildGradient(int width, int height)
+    {
+        var rgba = new byte[width * height * 4];
+        for (var i = 0; i < width * height; i++)
+        {
+            rgba[i * 4] = (byte)((i * 5) & 0xFF);
+            rgba[i * 4 + 1] = (byte)((i * 3) & 0xFF);
+            rgba[i * 4 + 2] = (byte)((i * 11) & 0xFF);
+            rgba[i * 4 + 3] = 255;
+        }
+
+        return rgba;
+    }
+
+    private static byte[] EncodeLossy(byte[] rgba, int width, int height, int quality)
+    {
+        using var image = Image.LoadPixelData<Rgba32>(rgba, width, height);
+        using var stream = new MemoryStream();
+        image.Save(stream, new WebpEncoder { Quality = quality, FileFormat = WebpFileFormatType.Lossy });
+        return stream.ToArray();
+    }
+
+    private static ImageInfo ReadInfo(byte[] webp)
+    {
+        Assert.True(ImageCodec.TryReadInfo(webp, out var info, out var error), error.ToString());
+        return info;
+    }
+
+    private static (byte[] Ours, byte[] Reference) DecodeBoth(byte[] webp, int width, int height)
+    {
+        var ours = new byte[width * height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(webp, ours, width * 4, out _, out var error), error.ToString());
+
+        using var image = Image.Load<Rgba32>(new MemoryStream(webp));
+        var reference = new byte[width * height * 4];
+        image.CopyPixelDataTo(reference);
+        return (ours, reference);
+    }
+}

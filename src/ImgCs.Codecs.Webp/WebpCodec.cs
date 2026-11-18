@@ -1,4 +1,6 @@
-// WebP 编解码入口：容器解析 → VP8L 无损（首版）；VP8 有损解码与 VP8L 编码见后续任务。
+// WebP 编解码入口：容器解析 → VP8 有损解码 / VP8L 无损解码，ALPH 透明通道合成；编码输出 VP8L。
+using ImgCs.Codecs.Webp.Vp8;
+
 namespace ImgCs.Codecs.Webp;
 
 internal static class WebpCodec
@@ -19,8 +21,26 @@ internal static class WebpCodec
             return true;
         }
 
-        error = DecodeError.UnsupportedFeature; // VP8 有损解码尚未接入
-        return false;
+        if (file.LossyPayload.Length == 0)
+        {
+            error = DecodeError.InvalidData;
+            return false;
+        }
+
+        if (!Vp8Decoder.TryReadSize(file.LossyPayload.Span, out var lossyWidth, out var lossyHeight))
+        {
+            error = DecodeError.InvalidData;
+            return false;
+        }
+
+        if (!ImageLimits.IsValid(lossyWidth, lossyHeight))
+        {
+            error = DecodeError.DimensionTooLarge;
+            return false;
+        }
+
+        info = new ImageInfo(ImageFormat.Webp, lossyWidth, lossyHeight, 8, file.AlphaPayload.Length > 0, isInterlaced: false);
+        return true;
     }
 
     public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
@@ -28,38 +48,137 @@ internal static class WebpCodec
         info = default;
         if (!WebpContainer.TryParse(data, [], out var file, out error)) return false;
 
-        if (!file.HasLossless)
+        if (file.HasLossless)
         {
-            error = DecodeError.UnsupportedFeature;
-            return false;
+            var payload = file.LosslessPayload.Span;
+            if (!Vp8lDecoder.TryDecode(payload, out var width, out var height, out var pixels))
+            {
+                error = DecodeError.InvalidData;
+                return false;
+            }
+
+            if (!CheckDestination(destination, stride, width, height))
+            {
+                error = DecodeError.DestinationTooSmall;
+                return false;
+            }
+
+            for (var y = 0; y < height; y++)
+            {
+                var row = destination.Slice(y * stride, width * 4);
+                for (var x = 0; x < width; x++)
+                {
+                    var argb = pixels[y * width + x];
+                    row[x * 4] = (byte)(argb >> 16);
+                    row[x * 4 + 1] = (byte)(argb >> 8);
+                    row[x * 4 + 2] = (byte)argb;
+                    row[x * 4 + 3] = (byte)(argb >> 24);
+                }
+            }
+
+            info = new ImageInfo(ImageFormat.Webp, width, height, 8, hasAlpha: true, isInterlaced: false);
+            return true;
         }
 
-        var payload = file.LosslessPayload.Span;
-        if (!Vp8lDecoder.TryDecode(payload, out var width, out var height, out var pixels))
+        if (file.LossyPayload.Length == 0)
         {
             error = DecodeError.InvalidData;
             return false;
         }
 
-        info = new ImageInfo(ImageFormat.Webp, width, height, 8, hasAlpha: true, isInterlaced: false);
-
-        var required = (long)stride * (height - 1) + width * 4L;
-        if (stride < width * 4 || destination.Length < required)
+        if (!Vp8Decoder.TryDecode(file.LossyPayload.Span, destination, stride, out var lossyWidth, out var lossyHeight, out error))
         {
-            error = DecodeError.DestinationTooSmall;
             return false;
         }
+
+        if (file.AlphaPayload.Length > 0)
+        {
+            if (!TryApplyAlpha(file.AlphaPayload.Span, destination, stride, lossyWidth, lossyHeight))
+            {
+                error = DecodeError.InvalidData;
+                return false;
+            }
+        }
+
+        info = new ImageInfo(ImageFormat.Webp, lossyWidth, lossyHeight, 8, file.AlphaPayload.Length > 0, isInterlaced: false);
+        return true;
+    }
+
+    private static bool CheckDestination(Span<byte> destination, int stride, int width, int height)
+    {
+        if (stride < width * 4) return false;
+        var required = (long)stride * (height - 1) + width * 4L;
+        return destination.Length >= required;
+    }
+
+    /// <summary>ALPH 块：1 字节头（压缩方式 2 位、过滤方式 2 位、预处理 2 位）+ 位流。</summary>
+    private static bool TryApplyAlpha(ReadOnlySpan<byte> payload, Span<byte> destination, int stride, int width, int height)
+    {
+        if (payload.Length < 1) return false;
+        var header = payload[0];
+        var compression = header & 3;
+        var filter = (header >> 2) & 3;
+        var bitstream = payload[1..];
+        var pixelCount = width * height;
+
+        byte[] alpha;
+        if (compression == 0)
+        {
+            if (bitstream.Length < pixelCount) return false;
+            alpha = bitstream[..pixelCount].ToArray();
+        }
+        else if (compression == 1)
+        {
+            if (!Vp8lDecoder.TryDecodeAlpha(bitstream, width, height, out alpha)) return false;
+        }
+        else
+        {
+            return false;
+        }
+
+        if (filter != 0 && !UnfilterAlpha(alpha, width, height, filter)) return false;
 
         for (var y = 0; y < height; y++)
         {
             var row = destination.Slice(y * stride, width * 4);
+            for (var x = 0; x < width; x++) row[x * 4 + 3] = alpha[y * width + x];
+        }
+
+        return true;
+    }
+
+    private static bool UnfilterAlpha(byte[] alpha, int width, int height, int filter)
+    {
+        if (filter is < 1 or > 3) return false;
+        for (var y = 0; y < height; y++)
+        {
             for (var x = 0; x < width; x++)
             {
-                var argb = pixels[y * width + x];
-                row[x * 4] = (byte)(argb >> 16);
-                row[x * 4 + 1] = (byte)(argb >> 8);
-                row[x * 4 + 2] = (byte)argb;
-                row[x * 4 + 3] = (byte)(argb >> 24);
+                var index = y * width + x;
+                int predictor;
+                if (x == 0 && y == 0)
+                {
+                    predictor = 0;
+                }
+                else if (x == 0)
+                {
+                    predictor = alpha[index - width];
+                }
+                else if (y == 0)
+                {
+                    predictor = alpha[index - 1];
+                }
+                else
+                {
+                    predictor = filter switch
+                    {
+                        1 => alpha[index - 1],
+                        2 => alpha[index - width],
+                        _ => Math.Clamp(alpha[index - 1] + alpha[index - width] - alpha[index - width - 1], 0, 255),
+                    };
+                }
+
+                alpha[index] = (byte)((predictor + alpha[index]) & 0xFF);
             }
         }
 

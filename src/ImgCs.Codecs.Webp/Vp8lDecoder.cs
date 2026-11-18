@@ -179,6 +179,28 @@ internal static class Vp8lDecoder
         return true;
     }
 
+    /// <summary>
+    /// 解码 ALPH 块里的无损图像流：隐式宽高，无签名与头部（容器规范 Alpha 节）。
+    /// 输出取每个像素的绿色通道作为 alpha 值。
+    /// </summary>
+    public static bool TryDecodeAlpha(ReadOnlySpan<byte> data, int width, int height, out byte[] alpha)
+    {
+        alpha = [];
+        if (!ImageLimits.IsValid(width, height)) return false;
+
+        var reader = new Vp8lBitReader(data);
+        var state = new DecodeState(width, height);
+        if (!ReadTransforms(ref reader, state)) return false;
+
+        var main = DecodeImage(ref reader, state.CurrentWidth, state.CurrentHeight, allowMeta: true, out var ok);
+        if (!ok) return false;
+
+        state.ApplyInverseTransforms(main);
+        alpha = new byte[width * height];
+        for (var i = 0; i < alpha.Length; i++) alpha[i] = (byte)(state.Pixels[i] >> 8);
+        return true;
+    }
+
     private sealed class DecodeState
     {
         public DecodeState(int width, int height)

@@ -1,0 +1,1142 @@
+﻿// VP8 有损解码（RFC 6386）：WebP 静态图恒为关键帧，因此只实现关键帧路径。
+// 覆盖：帧头、分段、滤波参数、令牌分区、帧内预测（16x16 与 4x4）、WHT/DCT 逆变换、
+// 环路滤波（见 Vp8LoopFilter.cs）、YUV420 输出。不做帧间预测、缩放与多帧状态。
+using ImgCs.Core.Memory;
+
+namespace ImgCs.Codecs.Webp.Vp8;
+
+/// <summary>VP8 布尔算术解码器（RFC 6386 第 7 节）。</summary>
+internal sealed class Vp8BoolDecoder
+{
+    private readonly byte[] _data;
+    private readonly int _end;
+    private int _position;
+    private uint _range;
+    private uint _value;
+    private int _bitCount;
+
+    public Vp8BoolDecoder(byte[] data, int offset, int length)
+    {
+        _data = data;
+        _end = Math.Min(data.Length, offset + Math.Max(0, length));
+        _position = offset;
+        _range = 255;
+        _value = (uint)(ReadByte() << 8);
+        _value |= ReadByte();
+    }
+
+    public bool Failed { get; private set; }
+
+
+    private uint ReadByte()
+    {
+        if (_position >= _end)
+        {
+            Failed = true;
+            return 0;
+        }
+
+        return _data[_position++];
+    }
+
+    public int ReadBit(int probability)
+    {
+        var split = 1 + (((_range - 1) * (uint)probability) >> 8);
+        var bigSplit = split << 8;
+        int bit;
+        if (_value >= bigSplit)
+        {
+            bit = 1;
+            _range -= split;
+            _value -= bigSplit;
+        }
+        else
+        {
+            bit = 0;
+            _range = split;
+        }
+
+        while (_range < 128)
+        {
+            _value <<= 1;
+            _range <<= 1;
+            if (++_bitCount == 8)
+            {
+                _bitCount = 0;
+                _value |= ReadByte();
+            }
+        }
+
+        return bit;
+    }
+
+    public int ReadLiteral(int bits)
+    {
+        var value = 0;
+        while (bits-- > 0) value = (value << 1) + ReadBit(128);
+        return value;
+    }
+
+    public int ReadTree(ReadOnlySpan<sbyte> tree, ReadOnlySpan<byte> probabilities)
+    {
+        var index = 0;
+        while (true)
+        {
+            index = tree[index + ReadBit(probabilities[index >> 1])];
+            if (index <= 0) return -index;
+        }
+    }
+}
+
+internal sealed partial class Vp8Decoder
+{
+    private const int MaxDimension = 16383;
+    private const int BModePred = 4;
+
+    private static readonly byte[] Scan = [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15];
+
+    private readonly int _width;
+    private readonly int _height;
+    private readonly int _mbColumns;
+    private readonly int _mbRows;
+    private readonly int _mbCount;
+    private readonly int _yStride;
+    private readonly int _yHeight;
+    private readonly int _uvStride;
+    private readonly int _uvHeight;
+
+    private readonly byte[] _y;
+    private readonly byte[] _u;
+    private readonly byte[] _v;
+
+    private readonly byte[] _coefficientProbs = new byte[4 * 8 * 3 * 11];
+    private readonly sbyte[] _segmentQuantizer = new sbyte[4];
+    private readonly sbyte[] _segmentFilter = new sbyte[4];
+    private readonly byte[] _segmentProbs = [255, 255, 255];
+    private readonly int[] _refFrameDeltas = new int[4];
+    private readonly int[] _modeDeltas = new int[4];
+    private readonly int[] _dequant = new int[6];
+    private readonly int[] _dequantOffsets = new int[4];
+    private readonly int _ydcDelta;
+    private readonly int _y2dcDelta;
+    private readonly int _y2acDelta;
+    private readonly int _uvdcDelta;
+    private readonly int _uvacDelta;
+    private readonly int _baseQuantizer;
+
+    private readonly bool _segmentationEnabled;
+    private readonly bool _updateSegmentationMap;
+    private readonly bool _absoluteSegmentMode;
+    private readonly bool _filterAdjustment;
+    private readonly int _filterLevel;
+    private readonly int _sharpness;
+    private readonly bool _simpleFilter;
+
+    private readonly int _firstPartitionLength;
+    private readonly int _partitionCount;
+    private readonly int[] _partitionOffsets;
+    private readonly int[] _partitionLengths;
+
+    private readonly bool _mbNoSkipCoeff;
+    private readonly int _probSkipFalse;
+
+    private readonly byte[] _mbSegment;
+    private readonly bool[] _mbSkip;
+    private readonly byte[] _mbYMode;
+    private readonly byte[] _mbUvMode;
+    private readonly byte[][] _mbSubModes;
+    private readonly bool[] _mbHasCoefficients;
+
+    private readonly byte[] _aboveYNonZero;
+    private readonly byte[] _aboveUNonZero;
+    private readonly byte[] _aboveVNonZero;
+    private readonly byte[] _aboveY2NonZero;
+    private readonly byte[] _leftYNonZero = new byte[4];
+    private readonly byte[] _leftUNonZero = new byte[2];
+    private readonly byte[] _leftVNonZero = new byte[2];
+    private byte _leftY2NonZero;
+
+    private readonly byte[] _aboveBModes;
+    private readonly byte[] _leftBModes = new byte[4];
+    private readonly byte[] _bmodeProbScratch = new byte[9];
+
+    private readonly int[] _blocks = new int[25 * 16];
+    private readonly int[] _dequantized = new int[16];
+    private readonly int[] _wht = new int[16];
+    private readonly int[] _idctScratch = new int[16];
+    private readonly byte[] _prediction16 = new byte[16 * 16];
+    private readonly byte[] _prediction8 = new byte[8 * 8];
+    private readonly byte[] _prediction4 = new byte[4 * 4];
+    private readonly byte[] _macroblockTopRight = new byte[4];
+
+    private static readonly byte[] EmptyModes = [];
+
+    private readonly Vp8BoolDecoder _headerDecoder;
+
+    private Vp8Decoder(byte[] payload, int offset, int length)
+    {
+        var tag = payload[offset] | (payload[offset + 1] << 8) | (payload[offset + 2] << 16);
+        if ((tag & 1) != 0) throw new InvalidDataException("VP8 interframes not supported");
+        _firstPartitionLength = tag >> 5;
+
+        _width = (payload[offset + 6] | (payload[offset + 7] << 8)) & 0x3FFF;
+        _height = (payload[offset + 8] | (payload[offset + 9] << 8)) & 0x3FFF;
+        if (_width == 0 || _height == 0 || _width > MaxDimension || _height > MaxDimension)
+        {
+            throw new InvalidDataException("VP8 dimensions");
+        }
+
+        var header = new Vp8BoolDecoder(payload, offset + 10, _firstPartitionLength);
+        _headerDecoder = header;
+        header.ReadBit(128); // color_space：WebP 固定 YCbCr
+        header.ReadBit(128); // clamping_type
+
+        _segmentationEnabled = header.ReadBit(128) != 0;
+        if (_segmentationEnabled)
+        {
+            _updateSegmentationMap = header.ReadBit(128) != 0;
+            if (header.ReadBit(128) != 0)
+            {
+                _absoluteSegmentMode = header.ReadBit(128) != 0;
+                for (var i = 0; i < 4; i++)
+                {
+                    if (header.ReadBit(128) == 0) continue;
+                    var value = header.ReadLiteral(7);
+                    _segmentQuantizer[i] = (sbyte)(header.ReadBit(128) != 0 ? -value : value);
+                }
+
+                for (var i = 0; i < 4; i++)
+                {
+                    if (header.ReadBit(128) == 0) continue;
+                    var value = header.ReadLiteral(6);
+                    _segmentFilter[i] = (sbyte)(header.ReadBit(128) != 0 ? -value : value);
+                }
+            }
+
+            if (_updateSegmentationMap)
+            {
+                for (var i = 0; i < 3; i++)
+                {
+                    if (header.ReadBit(128) != 0) _segmentProbs[i] = (byte)header.ReadLiteral(8);
+                }
+            }
+        }
+
+        _simpleFilter = header.ReadBit(128) != 0;
+        _filterLevel = header.ReadLiteral(6);
+        _sharpness = header.ReadLiteral(3);
+
+        _filterAdjustment = header.ReadBit(128) != 0;
+        if (_filterAdjustment && header.ReadBit(128) != 0)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                if (header.ReadBit(128) == 0) continue;
+                var value = header.ReadLiteral(6);
+                _refFrameDeltas[i] = header.ReadBit(128) != 0 ? -value : value;
+            }
+
+            for (var i = 0; i < 4; i++)
+            {
+                if (header.ReadBit(128) == 0) continue;
+                var value = header.ReadLiteral(6);
+                _modeDeltas[i] = header.ReadBit(128) != 0 ? -value : value;
+            }
+        }
+
+        _partitionCount = 1 << header.ReadLiteral(2);
+        _baseQuantizer = header.ReadLiteral(7);
+        _ydcDelta = ReadDelta(header);
+        _y2dcDelta = ReadDelta(header);
+        _y2acDelta = ReadDelta(header);
+        _uvdcDelta = ReadDelta(header);
+        _uvacDelta = ReadDelta(header);
+
+        header.ReadBit(128); // refresh_entropy_probs
+
+        Array.Copy(Vp8Tables.DefaultCoeffProbs, _coefficientProbs, _coefficientProbs.Length);
+        for (var i = 0; i < 4; i++)
+        for (var j = 0; j < 8; j++)
+        for (var k = 0; k < 3; k++)
+        for (var l = 0; l < 11; l++)
+        {
+            var index = ((i * 8 + j) * 3 + k) * 11 + l;
+            if (header.ReadBit(Vp8Tables.CoeffUpdateProbs[index]) != 0)
+            {
+                _coefficientProbs[index] = (byte)header.ReadLiteral(8);
+            }
+        }
+
+        _mbNoSkipCoeff = header.ReadBit(128) != 0;
+        _probSkipFalse = _mbNoSkipCoeff ? header.ReadLiteral(8) : 0;
+        if (header.Failed) throw new InvalidDataException("VP8 header truncated");
+
+        _mbColumns = (_width + 15) >> 4;
+        _mbRows = (_height + 15) >> 4;
+        _mbCount = _mbColumns * _mbRows;
+        _yStride = _mbColumns * 16 + 2;
+        _yHeight = _mbRows * 16;
+        _uvStride = _mbColumns * 8 + 2;
+        _uvHeight = _mbRows * 8;
+
+        _y = BufferPool.Rent((_yHeight + 2) * _yStride);
+        _u = BufferPool.Rent((_uvHeight + 2) * _uvStride);
+        _v = BufferPool.Rent((_uvHeight + 2) * _uvStride);
+        ClearPlanes();
+
+        _mbSegment = new byte[_mbCount];
+        _mbSkip = new bool[_mbCount];
+        _mbYMode = new byte[_mbCount];
+        _mbUvMode = new byte[_mbCount];
+        _mbHasCoefficients = new bool[_mbCount];
+        _mbSubModes = new byte[_mbCount][];
+        _aboveYNonZero = new byte[_mbColumns * 4];
+        _aboveUNonZero = new byte[_mbColumns * 2];
+        _aboveVNonZero = new byte[_mbColumns * 2];
+        _aboveY2NonZero = new byte[_mbColumns];
+        _aboveBModes = new byte[_mbColumns * 4];
+        for (var i = 0; i < _mbCount; i++) _mbSubModes[i] = EmptyModes;
+
+        for (var i = 0; i < 4; i++) _dequantOffsets[i] = i * 8 * 3 * 11;
+
+        var partitionStart = offset + 10 + _firstPartitionLength;
+        _partitionOffsets = new int[_partitionCount];
+        _partitionLengths = new int[_partitionCount];
+        var cursor = partitionStart;
+        var declared = 0;
+        for (var i = 0; i < _partitionCount - 1; i++)
+        {
+            if (cursor + 3 > offset + length) throw new InvalidDataException("VP8 partition table");
+            var size = payload[cursor] | (payload[cursor + 1] << 8) | (payload[cursor + 2] << 16);
+            _partitionLengths[i] = size;
+            declared += size;
+            cursor += 3;
+        }
+
+        _partitionLengths[_partitionCount - 1] = Math.Max(0, offset + length - cursor - declared);
+        for (var i = 0; i < _partitionCount; i++)
+        {
+            _partitionOffsets[i] = cursor;
+            cursor += _partitionLengths[i];
+        }
+    }
+
+    private static int ReadDelta(Vp8BoolDecoder header)
+    {
+        if (header.ReadBit(128) == 0) return 0;
+        var value = header.ReadLiteral(4);
+        return header.ReadBit(128) != 0 ? -value : value;
+    }
+
+    /// <summary>只读未压缩数据块：关键帧标记、同步码与宽高。</summary>
+    public static bool TryReadSize(ReadOnlySpan<byte> data, out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+        if (data.Length < 10) return false;
+        var tag = data[0] | (data[1] << 8) | (data[2] << 16);
+        if ((tag & 1) != 0) return false;
+        if (data[3] != 0x9D || data[4] != 0x01 || data[5] != 0x2A) return false;
+        width = (data[6] | (data[7] << 8)) & 0x3FFF;
+        height = (data[8] | (data[9] << 8)) & 0x3FFF;
+        return width > 0 && height > 0;
+    }
+
+    private void ClearPlanes()
+    {
+        // 上边界行 127，左边界列 129，左上角 127（RFC 6386 12.2 与 12.3）
+        var yLength = (_yHeight + 2) * _yStride;
+        _y.AsSpan(0, yLength).Fill(127);
+        for (var row = 0; row < _yHeight + 2; row++) _y[row * _yStride] = 129;
+        _y[0] = 127;
+
+        var uvLength = (_uvHeight + 2) * _uvStride;
+        _u.AsSpan(0, uvLength).Fill(127);
+        _v.AsSpan(0, uvLength).Fill(127);
+        for (var row = 0; row < _uvHeight + 2; row++)
+        {
+            _u[row * _uvStride] = 129;
+            _v[row * _uvStride] = 129;
+        }
+
+        _u[0] = 127;
+        _v[0] = 127;
+    }
+
+    public static bool TryDecode(ReadOnlySpan<byte> data, Span<byte> rgba, int stride, out int width, out int height, out DecodeError error)
+    {
+        width = 0;
+        height = 0;
+        error = DecodeError.None;
+        if (data.Length < 10)
+        {
+            error = DecodeError.Truncated;
+            return false;
+        }
+
+        var payload = BufferPool.Rent(data.Length);
+        Vp8Decoder? decoder = null;
+        try
+        {
+            data.CopyTo(payload);
+            try
+            {
+                decoder = new Vp8Decoder(payload, 0, data.Length);
+            }
+            catch (InvalidDataException)
+            {
+                error = DecodeError.InvalidData;
+                return false;
+            }
+
+            width = decoder._width;
+            height = decoder._height;
+            if (stride < width * 4) { error = DecodeError.DestinationTooSmall; return false; }
+            var required = (long)stride * (height - 1) + width * 4L;
+            if (rgba.Length < required) { error = DecodeError.DestinationTooSmall; return false; }
+
+            if (!decoder.DecodeFrame(payload)) { error = DecodeError.InvalidData; return false; }
+            decoder.EmitRgba(rgba, stride);
+            return true;
+        }
+        finally
+        {
+            decoder?.Dispose();
+            BufferPool.Return(payload);
+        }
+    }
+
+    private bool DecodeFrame(byte[] payload)
+    {
+        var headers = _headerDecoder;
+        var tokens = new Vp8BoolDecoder[_partitionCount];
+        for (var i = 0; i < _partitionCount; i++)
+        {
+            tokens[i] = new Vp8BoolDecoder(payload, _partitionOffsets[i], _partitionLengths[i]);
+        }
+
+        for (var mbRow = 0; mbRow < _mbRows; mbRow++)
+        {
+            Array.Clear(_leftYNonZero);
+            Array.Clear(_leftUNonZero);
+            Array.Clear(_leftVNonZero);
+            Array.Clear(_leftBModes);
+            _leftY2NonZero = 0;
+            for (var mbColumn = 0; mbColumn < _mbColumns; mbColumn++)
+            {
+                var mbIndex = mbRow * _mbColumns + mbColumn;
+                ReadMacroblockHeader(headers, mbIndex);
+                var tokenDecoder = tokens[mbIndex % _partitionCount];
+                var hasCoefficients = DecodeMacroblockCoefficients(tokenDecoder, mbIndex);
+                _mbHasCoefficients[mbIndex] = hasCoefficients;
+                ReconstructMacroblock(mbRow, mbColumn, mbIndex);
+                if (headers.Failed || tokenDecoder.Failed) return false;
+            }
+        }
+
+
+        return true;
+    }
+
+    private void ReadMacroblockHeader(Vp8BoolDecoder headers, int mbIndex)
+    {
+        var mbColumn = mbIndex % _mbColumns;
+        byte segment = 0;
+        if (_segmentationEnabled && _updateSegmentationMap)
+        {
+            segment = (byte)headers.ReadTree(Vp8Tables.SegmentTree, _segmentProbs);
+        }
+
+        _mbSegment[mbIndex] = segment;
+        _mbSkip[mbIndex] = _mbNoSkipCoeff && headers.ReadBit(_probSkipFalse) != 0;
+
+        var yMode = headers.ReadTree(Vp8Tables.KfYModeTree, Vp8Tables.KfYModeProb);
+        _mbYMode[mbIndex] = (byte)yMode;
+        if (yMode == BModePred)
+        {
+            var modes = new byte[16];
+            for (var i = 0; i < 16; i++)
+            {
+                var above = i >= 4 ? modes[i - 4] : _aboveBModes[mbColumn * 4 + (i & 3)];
+                var left = i % 4 == 0 ? _leftBModes[i >> 2] : modes[i - 1];
+                modes[i] = (byte)headers.ReadTree(Vp8Tables.BModeTree, BModeProbabilities(above, left));
+            }
+
+            _mbSubModes[mbIndex] = modes;
+            _leftBModes[0] = modes[3];
+            _leftBModes[1] = modes[7];
+            _leftBModes[2] = modes[11];
+            _leftBModes[3] = modes[15];
+            for (var i = 0; i < 4; i++) _aboveBModes[mbColumn * 4 + i] = modes[12 + i];
+        }
+        else
+        {
+            var bMode = yMode switch { 0 => 0, 1 => 2, 2 => 3, _ => 1 };
+            for (var i = 0; i < 4; i++)
+            {
+                _leftBModes[i] = (byte)bMode;
+                _aboveBModes[mbColumn * 4 + i] = (byte)bMode;
+            }
+        }
+
+        _mbUvMode[mbIndex] = (byte)headers.ReadTree(Vp8Tables.UvModeTree, Vp8Tables.KfUvModeProb);
+    }
+
+    private ReadOnlySpan<byte> BModeProbabilities(int above, int left)
+    {
+        for (var i = 0; i < 9; i++) _bmodeProbScratch[i] = Vp8Tables.KfBModeProbability(above, left, i);
+        return _bmodeProbScratch;
+    }
+
+    private bool DecodeMacroblockCoefficients(Vp8BoolDecoder tokens, int mbIndex)
+    {
+        Array.Clear(_blocks);
+        if (_mbSkip[mbIndex])
+        {
+            Array.Clear(_leftYNonZero);
+            Array.Clear(_leftUNonZero);
+            Array.Clear(_leftVNonZero);
+            Array.Clear(_aboveYNonZero, 0, _aboveYNonZero.Length);
+            Array.Clear(_aboveUNonZero, 0, _aboveUNonZero.Length);
+            Array.Clear(_aboveVNonZero, 0, _aboveVNonZero.Length);
+            Array.Clear(_aboveY2NonZero, 0, _aboveY2NonZero.Length);
+            _leftY2NonZero = 0;
+            return false;
+        }
+
+        var mbColumn = mbIndex % _mbColumns;
+        var hasY2 = _mbYMode[mbIndex] != BModePred;
+        var any = false;
+
+        if (hasY2)
+        {
+            var context = _leftY2NonZero + _aboveY2NonZero[mbColumn];
+            var nonzero = DecodeBlock(tokens, plane: 1, firstCoefficient: 0, context, _blocks.AsSpan(0, 16));
+            _leftY2NonZero = nonzero ? (byte)1 : (byte)0;
+            _aboveY2NonZero[mbColumn] = nonzero ? (byte)1 : (byte)0;
+            any |= nonzero;
+        }
+
+        for (var by = 0; by < 4; by++)
+        {
+            for (var bx = 0; bx < 4; bx++)
+            {
+                var blockIndex = by * 4 + bx;
+                var plane = hasY2 ? 0 : 3;
+                var first = hasY2 ? 1 : 0;
+                var context = _leftYNonZero[by] + _aboveYNonZero[mbColumn * 4 + bx];
+                var nonzero = DecodeBlock(tokens, plane, first, context, _blocks.AsSpan((1 + blockIndex) * 16, 16));
+                _leftYNonZero[by] = nonzero ? (byte)1 : (byte)0;
+                _aboveYNonZero[mbColumn * 4 + bx] = nonzero ? (byte)1 : (byte)0;
+                any |= nonzero;
+            }
+        }
+
+        for (var chroma = 0; chroma < 2; chroma++)
+        {
+            var left = chroma == 0 ? _leftUNonZero : _leftVNonZero;
+            var above = chroma == 0 ? _aboveUNonZero : _aboveVNonZero;
+            for (var j = 0; j < 4; j++)
+            {
+                var bx = j & 1;
+                var by = j >> 1;
+                var context = left[by] + above[mbColumn * 2 + bx];
+                var nonzero = DecodeBlock(tokens, 2, 0, context, _blocks.AsSpan((17 + chroma * 4 + j) * 16, 16));
+                left[by] = nonzero ? (byte)1 : (byte)0;
+                above[mbColumn * 2 + bx] = nonzero ? (byte)1 : (byte)0;
+                any |= nonzero;
+            }
+        }
+
+        return any;
+    }
+
+    private bool DecodeBlock(Vp8BoolDecoder tokens, int plane, int firstCoefficient, int context, Span<int> destination)
+    {
+        var hasCoefficients = false;
+        var previousWasZero = false;
+        var baseIndex = _dequantOffsets[plane] + context * 11;
+        for (var position = firstCoefficient; position < 16; position++)
+        {
+            var band = Vp8Tables.CoeffBands[position];
+            var probabilities = _coefficientProbs.AsSpan(baseIndex + band * 33, 11);
+            var token = previousWasZero
+                ? ReadTokenWithoutEob(tokens, probabilities)
+                : tokens.ReadTree(Vp8Tables.CoeffTree, probabilities);
+            if (token == 11) break;
+
+            var value = 0;
+            if (token != 0)
+            {
+                hasCoefficients = true;
+                value = token switch
+                {
+                    1 => 1,
+                    2 => 2,
+                    3 => 3,
+                    4 => 4,
+                    5 => 5 + ReadExtra(tokens, Vp8Tables.Pcat1),
+                    6 => 7 + ReadExtra(tokens, Vp8Tables.Pcat2),
+                    7 => 11 + ReadExtra(tokens, Vp8Tables.Pcat3),
+                    8 => 19 + ReadExtra(tokens, Vp8Tables.Pcat4),
+                    9 => 35 + ReadExtra(tokens, Vp8Tables.Pcat5),
+                    _ => 67 + ReadExtra(tokens, Vp8Tables.Pcat6),
+                };
+                if (tokens.ReadBit(128) != 0) value = -value;
+            }
+
+            destination[Scan[position]] = value;
+            context = Math.Min(Math.Abs(value), 2);
+            baseIndex = _dequantOffsets[plane] + context * 11;
+            previousWasZero = value == 0;
+        }
+
+        return hasCoefficients;
+    }
+
+    private static int ReadTokenWithoutEob(Vp8BoolDecoder tokens, ReadOnlySpan<byte> probabilities)
+    {
+        var index = 2;
+        while (true)
+        {
+            index = Vp8Tables.CoeffTree[index + tokens.ReadBit(probabilities[index >> 1])];
+            if (index <= 0) return -index;
+        }
+    }
+
+    private static int ReadExtra(Vp8BoolDecoder tokens, ReadOnlySpan<byte> probabilities)
+    {
+        var value = 0;
+        foreach (var probability in probabilities) value += value + tokens.ReadBit(probability);
+        return value;
+    }
+
+    private void ConfigureDequant(int quantizer)
+    {
+        var yac = Math.Clamp(quantizer, 0, 127);
+        var ydc = Math.Clamp(quantizer + _ydcDelta, 0, 127);
+        var y2dc = Math.Clamp(quantizer + _y2dcDelta, 0, 127);
+        var y2ac = Math.Clamp(quantizer + _y2acDelta, 0, 127);
+        var uvdc = Math.Clamp(quantizer + _uvdcDelta, 0, 127);
+        var uvac = Math.Clamp(quantizer + _uvacDelta, 0, 127);
+
+        _dequant[0] = 2 * Vp8Tables.DcQlookup[y2dc];
+        _dequant[1] = Math.Min(132, Vp8Tables.AcQlookup[y2ac] * 155 / 100);
+        _dequant[2] = Vp8Tables.DcQlookup[ydc];
+        _dequant[3] = Vp8Tables.AcQlookup[yac];
+        _dequant[4] = Math.Min(132, (int)Vp8Tables.DcQlookup[uvdc]);
+        _dequant[5] = Math.Min(132, (int)Vp8Tables.AcQlookup[uvac]);
+    }
+
+    private void ReconstructMacroblock(int mbRow, int mbColumn, int mbIndex)
+    {
+        ConfigureDequant(MacroblockQuantizer(mbIndex));
+        var yMode = _mbYMode[mbIndex];
+        var uvMode = _mbUvMode[mbIndex];
+        var x0 = mbColumn * 16;
+        var y0 = mbRow * 16;
+
+        if (yMode != BModePred)
+        {
+            DequantizeBlock(_blocks.AsSpan(0, 16), _dequant[0], _dequant[1], _dequantized);
+            InverseWht(_dequantized, _wht);
+            Predict16(yMode, x0, y0);
+            for (var by = 0; by < 4; by++)
+            {
+                for (var bx = 0; bx < 4; bx++)
+                {
+                    DequantizeBlock(_blocks.AsSpan((1 + by * 4 + bx) * 16, 16), _dequant[2], _dequant[3], _dequantized);
+                    _dequantized[0] += _wht[by * 4 + bx];
+                    IdctAdd(_dequantized, _prediction16, by * 4 * 16 + bx * 4, 16, _y, _yStride, x0 + bx * 4, y0 + by * 4);
+                }
+            }
+        }
+        else
+        {
+            ComputeMacroblockTopRight(mbColumn, mbRow);
+            var modes = _mbSubModes[mbIndex];
+            for (var i = 0; i < 16; i++)
+            {
+                var bx = i & 3;
+                var by = i >> 2;
+                var px = x0 + bx * 4;
+                var py = y0 + by * 4;
+                Predict4(modes[i], px, py, mbColumn, mbRow);
+                DequantizeBlock(_blocks.AsSpan((1 + i) * 16, 16), _dequant[2], _dequant[3], _dequantized);
+                IdctAdd(_dequantized, _prediction4, 0, 4, _y, _yStride, px, py);
+            }
+        }
+
+        for (var chroma = 0; chroma < 2; chroma++)
+        {
+            var plane = chroma == 0 ? _u : _v;
+            var cx = mbColumn * 8;
+            var cy = mbRow * 8;
+            Predict8(uvMode, cx, cy, chroma);
+            for (var j = 0; j < 4; j++)
+            {
+                var bx = j & 1;
+                var by = j >> 1;
+                DequantizeBlock(_blocks.AsSpan((17 + chroma * 4 + j) * 16, 16), _dequant[4], _dequant[5], _dequantized);
+                IdctAdd(_dequantized, _prediction8, by * 4 * 8 + bx * 4, 8, plane, _uvStride, cx + bx * 4, cy + by * 4);
+            }
+        }
+    }
+
+    private int MacroblockQuantizer(int mbIndex)
+    {
+        if (!_segmentationEnabled) return _baseQuantizer;
+        var delta = _segmentQuantizer[_mbSegment[mbIndex]];
+        var value = _absoluteSegmentMode ? delta : Math.Clamp(_baseQuantizer + delta, 0, 127);
+        return value;
+    }
+
+    private static void DequantizeBlock(ReadOnlySpan<int> coefficients, int dcFactor, int acFactor, Span<int> destination)
+    {
+        destination[0] = coefficients[0] * dcFactor;
+        for (var i = 1; i < 16; i++) destination[i] = coefficients[i] * acFactor;
+    }
+
+    private void Predict16(int mode, int x, int y)
+    {
+        var plane = _y;
+        var stride = _yStride;
+        switch (mode)
+        {
+            case 0:
+            {
+                var sum = 0;
+                if (y > 0)
+                {
+                    for (var i = 0; i < 16; i++) sum += plane[(y) * stride + x + i + 1];
+                }
+
+                if (x > 0)
+                {
+                    for (var i = 0; i < 16; i++) sum += plane[(y + i + 1) * stride + x];
+                }
+
+                int dc;
+                if (y > 0 && x > 0) dc = (sum + 16) >> 5;
+                else if (y > 0) dc = (sum + 8) >> 4;
+                else if (x > 0) dc = (sum + 8) >> 4;
+                else dc = 128;
+                for (var i = 0; i < 256; i++) _prediction16[i] = (byte)dc;
+                break;
+            }
+            case 1:
+            {
+                for (var row = 0; row < 16; row++)
+                {
+                    for (var i = 0; i < 16; i++) _prediction16[row * 16 + i] = plane[y * stride + x + i + 1];
+                }
+
+                break;
+            }
+            case 2:
+            {
+                for (var row = 0; row < 16; row++)
+                {
+                    var value = plane[(y + row + 1) * stride + x];
+                    for (var i = 0; i < 16; i++) _prediction16[row * 16 + i] = value;
+                }
+
+                break;
+            }
+            default:
+            {
+                var topLeft = plane[y * stride + x];
+                for (var row = 0; row < 16; row++)
+                {
+                    var left = plane[(y + row + 1) * stride + x];
+                    for (var i = 0; i < 16; i++)
+                    {
+                        _prediction16[row * 16 + i] = Clamp(left + plane[y * stride + x + i + 1] - topLeft);
+                    }
+                }
+
+                break;
+            }
+        }
+    }
+
+    private void Predict8(int mode, int x, int y, int chroma)
+    {
+        var plane = chroma == 0 ? _u : _v;
+        var stride = _uvStride;
+        switch (mode)
+        {
+            case 0:
+            {
+                var sum = 0;
+                if (y > 0)
+                {
+                    for (var i = 0; i < 8; i++) sum += plane[y * stride + x + i + 1];
+                }
+
+                if (x > 0)
+                {
+                    for (var i = 0; i < 8; i++) sum += plane[(y + i + 1) * stride + x];
+                }
+
+                int dc;
+                if (y > 0 && x > 0) dc = (sum + 8) >> 4;
+                else if (y > 0) dc = (sum + 4) >> 3;
+                else if (x > 0) dc = (sum + 4) >> 3;
+                else dc = 128;
+                for (var i = 0; i < 64; i++) _prediction8[i] = (byte)dc;
+                break;
+            }
+            case 1:
+            {
+                for (var row = 0; row < 8; row++)
+                {
+                    for (var i = 0; i < 8; i++) _prediction8[row * 8 + i] = plane[y * stride + x + i + 1];
+                }
+
+                break;
+            }
+            case 2:
+            {
+                for (var row = 0; row < 8; row++)
+                {
+                    var value = plane[(y + row + 1) * stride + x];
+                    for (var i = 0; i < 8; i++) _prediction8[row * 8 + i] = value;
+                }
+
+                break;
+            }
+            default:
+            {
+                var topLeft = plane[y * stride + x];
+                for (var row = 0; row < 8; row++)
+                {
+                    var left = plane[(y + row + 1) * stride + x];
+                    for (var i = 0; i < 8; i++)
+                    {
+                        _prediction8[row * 8 + i] = Clamp(left + plane[y * stride + x + i + 1] - topLeft);
+                    }
+                }
+
+                break;
+            }
+        }
+    }
+
+    private void ComputeMacroblockTopRight(int mbColumn, int mbRow)
+    {
+        // 右缘子块共用宏块上方的 4 个上右像素（RFC 6386 12.3）
+        for (var i = 0; i < 4; i++)
+        {
+            if (mbRow == 0)
+            {
+                _macroblockTopRight[i] = 127;
+            }
+            else if (mbColumn == _mbColumns - 1)
+            {
+                _macroblockTopRight[i] = _y[(mbRow * 16) * _yStride + mbColumn * 16 + 15 + 1];
+            }
+            else
+            {
+                _macroblockTopRight[i] = _y[(mbRow * 16) * _yStride + mbColumn * 16 + 16 + i + 1];
+            }
+        }
+    }
+
+    private void Predict4(int mode, int x, int y, int mbColumn, int mbRow)
+    {
+        Span<byte> above = stackalloc byte[8];
+        Span<byte> left = stackalloc byte[4];
+        var plane = _y;
+        var stride = _yStride;
+        var topRow = y * stride;
+
+        for (var i = 0; i < 8; i++)
+        {
+            above[i] = (x & 15) == 12 && i >= 4
+                ? _macroblockTopRight[i - 4]
+                : plane[topRow + x + i + 1];
+        }
+
+        for (var i = 0; i < 4; i++) left[i] = plane[(y + i + 1) * stride + x];
+        var topLeft = plane[topRow + x];
+
+        switch (mode)
+        {
+            case 0:
+            {
+                var sum = 4;
+                for (var i = 0; i < 4; i++) sum += above[i] + left[i];
+                var dc = (byte)(sum >> 3);
+                for (var i = 0; i < 16; i++) _prediction4[i] = dc;
+                break;
+            }
+            case 1:
+            {
+                for (var row = 0; row < 4; row++)
+                {
+                    for (var i = 0; i < 4; i++)
+                    {
+                        _prediction4[row * 4 + i] = Clamp(left[row] + above[i] - topLeft);
+                    }
+                }
+
+                break;
+            }
+            case 2:
+            {
+                for (var i = 0; i < 4; i++)
+                {
+                    // A[-1] 取 P，故 i=0 用 (P, A0, A1)
+                    var value = i == 0 ? Avg3(topLeft, above[0], above[1]) : Avg3P(above, i);
+                    _prediction4[i] = value;
+                    _prediction4[4 + i] = value;
+                    _prediction4[8 + i] = value;
+                    _prediction4[12 + i] = value;
+                }
+
+                break;
+            }
+            case 3:
+            {
+                var bottom = Avg3(left[2], left[3], left[3]);
+                for (var i = 0; i < 4; i++) _prediction4[12 + i] = bottom;
+                for (var row = 2; row >= 0; row--)
+                {
+                    // L[-1] 取 P，故 row=0 用 (P, L0, L1)
+                    var value = row == 0 ? Avg3(topLeft, left[0], left[1]) : Avg3P(left, row);
+                    for (var i = 0; i < 4; i++) _prediction4[row * 4 + i] = value;
+                }
+
+                break;
+            }
+            case 4:
+            {
+                _prediction4[0] = Avg3P(above, 1);
+                _prediction4[1] = _prediction4[4] = Avg3P(above, 2);
+                _prediction4[2] = _prediction4[5] = _prediction4[8] = Avg3P(above, 3);
+                _prediction4[3] = _prediction4[6] = _prediction4[9] = _prediction4[12] = Avg3P(above, 4);
+                _prediction4[7] = _prediction4[10] = _prediction4[13] = Avg3P(above, 5);
+                _prediction4[11] = _prediction4[14] = Avg3P(above, 6);
+                _prediction4[15] = Avg3(above[6], above[7], above[7]);
+                break;
+            }
+            case 5:
+            {
+                // B_RD：E[0..3]=L3..L0，E[4]=P，E[5..8]=A0..A3
+                _prediction4[12] = Avg3(left[3], left[2], left[1]);
+                _prediction4[13] = _prediction4[8] = Avg3(left[2], left[1], left[0]);
+                _prediction4[14] = _prediction4[9] = _prediction4[4] = Avg3(left[1], left[0], topLeft);
+                _prediction4[15] = _prediction4[10] = _prediction4[5] = _prediction4[0] = Avg3(left[0], topLeft, above[0]);
+                _prediction4[11] = _prediction4[6] = _prediction4[1] = Avg3(topLeft, above[0], above[1]);
+                _prediction4[7] = _prediction4[2] = Avg3(above[0], above[1], above[2]);
+                _prediction4[3] = Avg3(above[1], above[2], above[3]);
+                break;
+            }
+            case 6:
+            {
+                // B_VR：斜线斜率 ±2，混合 avg3 与 avg2
+                _prediction4[12] = Avg3(left[2], left[1], left[0]);
+                _prediction4[8] = Avg3(left[1], left[0], topLeft);
+                _prediction4[13] = _prediction4[4] = Avg3(left[0], topLeft, above[0]);
+                _prediction4[9] = _prediction4[0] = Avg2(topLeft, above[0]);
+                _prediction4[14] = _prediction4[5] = Avg3(topLeft, above[0], above[1]);
+                _prediction4[10] = _prediction4[1] = Avg2(above[0], above[1]);
+                _prediction4[15] = _prediction4[6] = Avg3(above[0], above[1], above[2]);
+                _prediction4[11] = _prediction4[2] = Avg2(above[1], above[2]);
+                _prediction4[7] = Avg3(above[1], above[2], above[3]);
+                _prediction4[3] = Avg2(above[2], above[3]);
+                break;
+            }
+            case 7:
+            {
+                _prediction4[0] = Avg2(above[0], above[1]);
+                _prediction4[4] = Avg3(above[0], above[1], above[2]);
+                _prediction4[8] = _prediction4[1] = Avg2(above[1], above[2]);
+                _prediction4[5] = _prediction4[12] = Avg3(above[1], above[2], above[3]);
+                _prediction4[9] = _prediction4[2] = Avg2(above[2], above[3]);
+                _prediction4[13] = _prediction4[6] = Avg3(above[2], above[3], above[4]);
+                _prediction4[10] = _prediction4[3] = Avg2(above[3], above[4]);
+                _prediction4[14] = _prediction4[7] = Avg3(above[3], above[4], above[5]);
+                _prediction4[11] = Avg3(above[4], above[5], above[6]);
+                _prediction4[15] = Avg3(above[5], above[6], above[7]);
+                break;
+            }
+            case 8:
+            {
+                // B_HD：斜线斜率 ±1/2
+                _prediction4[12] = Avg2(left[3], left[2]);
+                _prediction4[13] = Avg3(left[3], left[2], left[1]);
+                _prediction4[8] = _prediction4[14] = Avg2(left[2], left[1]);
+                _prediction4[9] = _prediction4[15] = Avg3(left[2], left[1], left[0]);
+                _prediction4[4] = _prediction4[10] = Avg2(left[1], left[0]);
+                _prediction4[5] = _prediction4[11] = Avg3(left[1], left[0], topLeft);
+                _prediction4[0] = _prediction4[6] = Avg2(left[0], topLeft);
+                _prediction4[1] = _prediction4[7] = Avg3(left[0], topLeft, above[0]);
+                _prediction4[2] = Avg3(topLeft, above[0], above[1]);
+                _prediction4[3] = Avg3(above[0], above[1], above[2]);
+                break;
+            }
+            default:
+            {
+                _prediction4[0] = Avg2(left[0], left[1]);
+                _prediction4[1] = Avg3(left[0], left[1], left[2]);
+                _prediction4[4] = _prediction4[2] = Avg2(left[1], left[2]);
+                _prediction4[5] = _prediction4[3] = Avg3(left[1], left[2], left[3]);
+                _prediction4[8] = _prediction4[6] = Avg2(left[2], left[3]);
+                _prediction4[9] = _prediction4[7] = Avg3(left[2], left[3], left[3]);
+                _prediction4[10] = _prediction4[11] = _prediction4[12] = _prediction4[13] = _prediction4[14] = _prediction4[15] = left[3];
+                break;
+            }
+        }
+    }
+
+    private static byte Avg3(byte a, byte b, byte c) => (byte)((a + 2 * b + c + 2) >> 2);
+
+    private static byte Avg3P(ReadOnlySpan<byte> values, int index) => Avg3(values[index - 1], values[index], values[index + 1]);
+
+    private static byte Avg2(byte a, byte b) => (byte)((a + b + 1) >> 1);
+
+    private static byte Clamp(int value) => (byte)(value < 0 ? 0 : value > 255 ? 255 : value);
+
+    private void IdctAdd(ReadOnlySpan<int> coefficients, byte[] prediction, int predictionOffset, int predictionStride, byte[] plane, int stride, int x, int y)
+    {
+        InverseDct(coefficients, _idctScratch);
+        for (var row = 0; row < 4; row++)
+        {
+            for (var column = 0; column < 4; column++)
+            {
+                var value = prediction[predictionOffset + row * predictionStride + column] + _idctScratch[row * 4 + column];
+                plane[(y + row + 1) * stride + x + column + 1] = Clamp(value);
+            }
+        }
+    }
+
+    private static void InverseWht(ReadOnlySpan<int> input, Span<int> output)
+    {
+        // RFC 6386 14.3
+        Span<int> first = stackalloc int[16];
+        for (var i = 0; i < 4; i++)
+        {
+            var a1 = input[i] + input[12 + i];
+            var b1 = input[4 + i] + input[8 + i];
+            var c1 = input[4 + i] - input[8 + i];
+            var d1 = input[i] - input[12 + i];
+            first[i] = a1 + b1;
+            first[4 + i] = c1 + d1;
+            first[8 + i] = a1 - b1;
+            first[12 + i] = d1 - c1;
+        }
+
+        for (var i = 0; i < 4; i++)
+        {
+            var baseIndex = i * 4;
+            var a1 = first[baseIndex] + first[baseIndex + 3];
+            var b1 = first[baseIndex + 1] + first[baseIndex + 2];
+            var c1 = first[baseIndex + 1] - first[baseIndex + 2];
+            var d1 = first[baseIndex] - first[baseIndex + 3];
+            var a2 = a1 + b1;
+            var b2 = c1 + d1;
+            var c2 = a1 - b1;
+            var d2 = d1 - c1;
+            output[baseIndex] = (a2 + 3) >> 3;
+            output[baseIndex + 1] = (b2 + 3) >> 3;
+            output[baseIndex + 2] = (c2 + 3) >> 3;
+            output[baseIndex + 3] = (d2 + 3) >> 3;
+        }
+    }
+
+    private static void InverseDct(ReadOnlySpan<int> input, Span<int> output)
+    {
+        // RFC 6386 14.4：两趟 1-D 变换，第二趟带 +4 与 >>3
+        Span<int> first = stackalloc int[16];
+        for (var i = 0; i < 4; i++)
+        {
+            var a1 = input[i] + input[8 + i];
+            var b1 = input[i] - input[8 + i];
+            var temp1 = (input[4 + i] * 35468) >> 16;
+            var temp2 = input[12 + i] + ((input[12 + i] * 20091) >> 16);
+            var c1 = temp1 - temp2;
+            temp1 = input[4 + i] + ((input[4 + i] * 20091) >> 16);
+            temp2 = (input[12 + i] * 35468) >> 16;
+            var d1 = temp1 + temp2;
+
+            first[i] = a1 + d1;
+            first[12 + i] = a1 - d1;
+            first[4 + i] = b1 + c1;
+            first[8 + i] = b1 - c1;
+        }
+
+        for (var i = 0; i < 4; i++)
+        {
+            var baseIndex = i * 4;
+            var a1 = first[baseIndex] + first[baseIndex + 2];
+            var b1 = first[baseIndex] - first[baseIndex + 2];
+            var temp1 = (first[baseIndex + 1] * 35468) >> 16;
+            var temp2 = first[baseIndex + 3] + ((first[baseIndex + 3] * 20091) >> 16);
+            var c1 = temp1 - temp2;
+            temp1 = first[baseIndex + 1] + ((first[baseIndex + 1] * 20091) >> 16);
+            temp2 = (first[baseIndex + 3] * 35468) >> 16;
+            var d1 = temp1 + temp2;
+            output[baseIndex] = (a1 + d1 + 4) >> 3;
+            output[baseIndex + 3] = (a1 - d1 + 4) >> 3;
+            output[baseIndex + 1] = (b1 + c1 + 4) >> 3;
+            output[baseIndex + 2] = (b1 - c1 + 4) >> 3;
+        }
+    }
+
+    private void EmitRgba(Span<byte> rgba, int stride)
+    {
+        for (var y = 0; y < _height; y++)
+        {
+            var row = rgba.Slice(y * stride, _width * 4);
+            var lumaRow = (y + 1) * _yStride;
+            for (var x = 0; x < _width; x++)
+            {
+                var luma = _y[lumaRow + x + 1];
+                var u = UpsampleChroma(_u, x, y);
+                var v = UpsampleChroma(_v, x, y);
+                var c = luma - 16;
+                var d = u - 128;
+                var e = v - 128;
+                row[x * 4] = Clamp((298 * c + 409 * e + 128) >> 8);
+                row[x * 4 + 1] = Clamp((298 * c - 100 * d - 208 * e + 128) >> 8);
+                row[x * 4 + 2] = Clamp((298 * c + 516 * d + 128) >> 8);
+                row[x * 4 + 3] = 255;
+            }
+        }
+    }
+
+    /// <summary>色度双线性上采样：亮度像素中心映射到色度采样网格后按 1/4 步长插值。</summary>
+    private int UpsampleChroma(byte[] plane, int x, int y)
+    {
+        var width = _mbColumns * 8;
+        var height = _mbRows * 8;
+        var cx = 2 * x - 1; // 以 1/4 采样间距为单位的坐标：(x/2 - 1/4) * 4
+        var cy = 2 * y - 1;
+        var x0 = cx >= 0 ? cx >> 2 : 0;
+        var y0 = cy >= 0 ? cy >> 2 : 0;
+        var fx = cx >= 0 ? cx & 3 : 0;
+        var fy = cy >= 0 ? cy & 3 : 0;
+        var x1 = Math.Min(x0 + 1, width - 1);
+        var y1 = Math.Min(y0 + 1, height - 1);
+        x0 = Math.Min(x0, width - 1);
+        y0 = Math.Min(y0, height - 1);
+
+        var p00 = plane[(y0 + 1) * _uvStride + x0 + 1];
+        var p10 = plane[(y0 + 1) * _uvStride + x1 + 1];
+        var p01 = plane[(y1 + 1) * _uvStride + x0 + 1];
+        var p11 = plane[(y1 + 1) * _uvStride + x1 + 1];
+
+        var top = (p00 * (4 - fx) + p10 * fx + 2) >> 2;
+        var bottom = (p01 * (4 - fx) + p11 * fx + 2) >> 2;
+        return (top * (4 - fy) + bottom * fy + 2) >> 2;
+    }
+
+    private void Dispose()
+    {
+        BufferPool.Return(_y);
+        BufferPool.Return(_u);
+        BufferPool.Return(_v);
+    }
+}
