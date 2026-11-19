@@ -56,7 +56,7 @@
 | BMP@1920x1080 | 2.69 | 0.98 | 4.66 | **0.58×** | stop（单批待确认） | 位深自适应变更 |
 | TIFF-none@1920x1080 | 0.73 | 0.21 | 0.25 | 2.92× | continue（R5） | 直写路径变更 |
 | TIFF-deflate@1920x1080 | 137.46 | 2.14 | 136.37（zlib 漂移批） | 1.01×（漂移未定） | review（R5） | 白噪 zlib 二态固定后 |
-| WebP-lossless@1920x1080 | 70.88 | 0.44 | 535.74（白噪） | **0.13×** | stop（单批待确认；体积见第 3 节） | 回溯搜索变更 |
+| WebP-lossless@1920x1080 | 73.04 | 0.44 | 535.74（白噪） | **0.13×** | stop（单批待确认；体积为 structure-limit，见 R6） | 回溯搜索变更 |
 | WebP-lossy@1920x1080 | — | — | — | 首版不做（D-07） | review | 裁决记录：2026-11-19 决定不做；复活需另立里程碑并重估 |
 | QOI@1920x1080 | 7.32 | 1.24 | 6.40 | 1.14× | continue（R2） | 操作码分派变更 |
 | TGA@1920x1080 | 4.14 | 1.09 | 4.75 | **0.87×** | stop（单批待确认） | RLE 判定变更 |
@@ -206,4 +206,5 @@
 | R3 | PNG-noninterlaced、PNG-adam7 | 2026-11-20 dotnet-trace 实测（WhiteNoise，8 秒）推翻旧归因：**inflate 只占 0.58%**（ZLib.Inflate + ZLibStreamHandle.Inflate），ADR-006 的复评触发条件（inflate 占比 >40%）不成立，inflate 段不重开。真实瓶颈是反滤波 `Unfilter.Scalar` 34.85% 与 `Crc32.Compute` 9.39%；反滤波的四种改法已全部证伪（BL-2/3/5/6），CRC 切片 by-8 未能取得可复现收益（BL-9） | 反滤波出现新的可并行分解方案，或 CRC 改用 PCLMULQDQ 硬件指令时 |
 | R4 | GIF、TIFF-deflate、TGA-rle、GIF enc | 符号级串行回路（LZW / 行程）+ BCL zlib；本轮已把调色板展开压到 1.1–1.3×，剩余为解码回路本身 | 新增段级采样（`--profile`）后 |
 | R5 | TIFF-packbits、TIFF-none、TGA-type2、PBM、TIFF-tiled、TIFF-deflate enc | 直写类键的基线值与本库工作量不等价：TIFF-none enc 基线 0.25 ms 对应「读 RGBA 8.29 MB + 写 6.22 MB」约 58 GB/s 总流量，本机 `Span.Fill` 参照上限 86.6 GB/s 且跨次波动 2.6×；PBM 基线 0.18 ms 对应纯写 8.29 MB 约 46 GB/s。判定需同日同批重测基线 | 基线重采（同机同日同批）后 |
-| R6 | PBM dec、PNG enc、WebP-lossless enc 体积 | **输入流形态错配**：矩阵 `PBM` 键的流是 ImageSharp 默认编码（2026-11-20 实测导出为 P2 ASCII，7.6–8.2 MB），而基线 PBM 为 1 位 P4 流（1.9 KB），两者解码工作量差两个数量级；`PBM-ascii` 键的流同为 P2，基线为 P3。PNG enc 基线为 Fastest 档（基线报告 §0 已注明只作方向参考）。WebP-lossless 体积经空间预测、距离 width 回溯、哈希链任意距离匹配与距离坐标短码（2026-11-20）后按**体积**：UiLowEntropy 1,428,852 对 1,043,822（1.369×，最差）、TextLike 1,616 对 1,074（1.50×）、PhotoLike 308,974 对 298,494（1.035×，已入 1.05× 内）、Gradient 834 对 1,050（0.79×）、WhiteNoise 1.0003×。颜色缓存曾测得无实质改善已回退（BL-10）；剩余两个形态的缺口需多前缀组 | 引入同形态输入流（P4 位图语料、PNG Optimal 档基线）与补全 VP8L 熵编码特性后重判 |
+| R6 | PBM dec、PNG enc | **输入流形态错配**：矩阵 `PBM` 键的流是 ImageSharp 默认编码（2026-11-20 实测导出为 P2 ASCII，7.6–8.2 MB），而基线 PBM 为 1 位 P4 流（1.9 KB），两者解码工作量差两个数量级；`PBM-ascii` 键的流同为 P2，基线为 P3。PNG enc 基线为 Fastest 档（基线报告 §0 已注明只作方向参考） | 引入同形态输入流（P4 位图语料、PNG Optimal 档基线）后重判 |
+| R7 | WebP-lossless enc 体积 | structure-limit。已实现四项特性（空间预测变换、距离 width、哈希链任意距离、距离坐标短码），逐形态：WhiteNoise 1.0003×、Gradient 0.79×、PhotoLike 1.035×（三形态达标）、TextLike 1.50×、UiLowEntropy 1.369×。颜色缓存（BL-10）与多前缀组（BL-11，2×2 分组收益探针 0.0–0.1%）均已证伪。剩余缺口需要参考级编码器的码表迭代优化与多候选 LZ77 匹配，属阶段 4 工程量 | 语料出现强区域异质、或立项阶段 4 编码器重写时 |

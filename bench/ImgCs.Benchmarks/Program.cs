@@ -113,6 +113,47 @@ public static class Program
 
     private static int RunKernel(string kernel)
     {
+        static double EntropyFromHistogram(ReadOnlySpan<int> hist, int total)
+        {
+            var entropy = 0.0;
+            foreach (var count in hist)
+            {
+                if (count == 0) continue;
+                var p = (double)count / total;
+                entropy -= p * Math.Log2(p);
+            }
+
+            return entropy;
+        }
+
+        static double ByteEntropy(ReadOnlySpan<byte> data, int length)
+        {
+            Span<int> hist = stackalloc int[256];
+            for (var i = 0; i < length; i++) hist[data[i]]++;
+            return EntropyFromHistogram(hist, length);
+        }
+
+        static double BlockEntropy(byte[] rgba, int width, int x0, int x1, int y0, int y1)
+        {
+            Span<int> hist = stackalloc int[256];
+            var total = 0;
+            for (var y = y0; y < y1; y++)
+            {
+                var rowBase = y * width * 4;
+                for (var x = x0; x < x1; x++)
+                {
+                    var offset = rowBase + (x * 4);
+                    hist[rgba[offset]]++;
+                    hist[rgba[offset + 1]]++;
+                    hist[rgba[offset + 2]]++;
+                    hist[rgba[offset + 3]]++;
+                    total += 4;
+                }
+            }
+
+            return EntropyFromHistogram(hist, total);
+        }
+
         if (string.Equals(kernel, "png-paeth", StringComparison.Ordinal))
         {
             var branch = CaseRunner.MeasureKernel(new PngPaethBranchKernel(), warmup: 3, iterations: 21);
@@ -204,6 +245,37 @@ public static class Program
             var pass = Math.Min(Math.Min(rgbSpeedup, fromRgbSpeedup), Math.Min(bitSpeedup, graySpeedup)) >= 1.3;
             Console.WriteLine(pass ? "阶段 2 准入：达标（全部 ≥1.3×）" : "阶段 2 准入：未达标（存在 <1.3×）");
             return pass ? 0 : 1;
+        }
+
+        if (string.Equals(kernel, "webp-groups", StringComparison.Ordinal))
+        {
+            // 多前缀组收益探针：对每个形态比较「全局字节熵」与「2×2 分块自治熵」，
+            // 差值即按区域分组建码表的上限收益（不含表开销）
+            const int width = 1920;
+            const int height = 1080;
+            foreach (var profile in new[] { TestCorpusProfile.UiLowEntropy, TestCorpusProfile.TextLike, TestCorpusProfile.PhotoLike })
+            {
+                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                var globalEntropy = ByteEntropy(rgba, rgba.Length);
+                var blockCost = 0.0;
+                for (var by = 0; by < 2; by++)
+                {
+                    for (var bx = 0; bx < 2; bx++)
+                    {
+                        var x0 = bx * (width / 2);
+                        var x1 = bx == 0 ? width / 2 : width;
+                        var y0 = by * (height / 2);
+                        var y1 = by == 0 ? height / 2 : height;
+                        var blockBytes = (long)(x1 - x0) * (y1 - y0) * 4;
+                        blockCost += BlockEntropy(rgba, width, x0, x1, y0, y1) * blockBytes;
+                    }
+                }
+
+                var globalCost = globalEntropy * rgba.Length;
+                Console.WriteLine($"webp-groups {profile}: global={globalCost / 8.0:F0} B blocks={blockCost / 8.0:F0} B gain={(globalCost - blockCost) / globalCost * 100:F1}%");
+            }
+
+            return 0;
         }
 
         if (string.Equals(kernel, "crc32", StringComparison.Ordinal))

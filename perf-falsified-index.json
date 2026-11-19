@@ -197,6 +197,22 @@
       "shareAtRound": "WebP 无损体积最差形态 1.375×（UiLowEntropy 对 ImageSharp）",
       "source": "M5 阶段 3 / 2026-11-20",
       "revival": "改为「编码两次（无缓存/有缓存）取产物较小者」或按实测命中率条件启用时重测"
+    },
+    {
+      "id": "BL-11",
+      "class": "falsified",
+      "module": "webp",
+      "segment": "encode.meta-prefix",
+      "technique": "restructure",
+      "variant": "VP8L 多前缀组（按 2×2 区域分组建独立码表，写 meta 前缀组结构）",
+      "verdict": "negative",
+      "reason": "收益探针（--kernel webp-groups，2×2 分块自治熵对全局熵）：UiLowEntropy 0.0%、TextLike 0.0%、PhotoLike 0.1%，即分组上限收益不足 0.1%，远低于 UiLow 需要的 23% 降幅；且每增加一组要付 280 符号码长表的开销，净收益为负",
+      "type": "形态",
+      "proofType": "n/a",
+      "baselineKey": "WebP-lossless@1920x1080",
+      "shareAtRound": "WebP 无损最差体积形态 UiLowEntropy 1.369×（1,428,852 对 1,043,822 B）",
+      "source": "M5 阶段 3 / 2026-11-20",
+      "revival": "语料出现强区域异质（半幅纯色 + 半幅照片）时重测；或探针改为直接统计指令符号分布而非原图字节熵"
     }
   ]
 }
