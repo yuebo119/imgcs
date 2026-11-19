@@ -1,5 +1,7 @@
 // AOT 发布产物探针（T-M0-16）：被 AOT 链接的程序集必须能在无 JIT 环境跑通本程序。
 // 覆盖 9 格式的编解码往返：无损格式要求逐字节一致，有损与量化格式只要求解码成功且尺寸正确。
+// `--timing` 模式输出各格式在 1920×1080 下的中位耗时，用于对照 AOT 与 JIT 的差距（requirements 5.5）。
+using System.Diagnostics;
 using ImgCs;
 
 namespace ImgCs.AotProbe;
@@ -12,11 +14,67 @@ public static class Program
         ImageFormat.Tga, ImageFormat.Qoi, ImageFormat.Pbm, ImageFormat.Webp,
     ];
 
-    public static int Main()
+    public static int Main(string[] args)
     {
+        if (args.Length > 0 && string.Equals(args[0], "--timing", StringComparison.Ordinal))
+        {
+            return RunTiming(args.Length > 1 ? int.Parse(args[1]) : 1920);
+        }
+
         var failures = RunCases();
         Console.WriteLine(failures == 0 ? "aot-probe: 全部用例通过" : $"aot-probe: 失败 {failures} 项");
         return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>9 格式端到端计时（预热 2 + 采样 5，取中位；单线程，不插 GC 屏障）。
+    /// 与 bench 工程的口径差异：不每迭代 gen2 回收，因此数值比矩阵小，只用于 AOT 与 JIT 的同程序对比。</summary>
+    private static int RunTiming(int width)
+    {
+        var height = width * 9 / 16;
+        var rgba = BuildCorpus(width, height);
+        Console.WriteLine($"timing {width}x{height} warmup=2 samples=5");
+
+        foreach (var format in Formats)
+        {
+            var bound = ImageCodec.GetMaxEncodedSize(width, height, format, null);
+            var encoded = new byte[bound];
+            var written = 0;
+            for (var i = 0; i < 2; i++)
+            {
+                if (!ImageCodec.TryEncode(rgba, width, height, width * 4, format, null, encoded, out written, out var warmupError))
+                {
+                    Console.Error.WriteLine($"{format} 预热编码失败：{warmupError}");
+                    return 1;
+                }
+            }
+
+            var encSamples = new double[5];
+            for (var i = 0; i < 5; i++)
+            {
+                var watch = Stopwatch.StartNew();
+                ImageCodec.TryEncode(rgba, width, height, width * 4, format, null, encoded, out written, out _);
+                watch.Stop();
+                encSamples[i] = watch.Elapsed.TotalMilliseconds;
+            }
+
+            var decoded = new byte[width * height * 4];
+            for (var i = 0; i < 2; i++) ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out _);
+
+            var decSamples = new double[5];
+            for (var i = 0; i < 5; i++)
+            {
+                var watch = Stopwatch.StartNew();
+                ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out _);
+                watch.Stop();
+                decSamples[i] = watch.Elapsed.TotalMilliseconds;
+            }
+
+            Array.Sort(encSamples);
+            Array.Sort(decSamples);
+            Console.WriteLine($"{format}: enc={encSamples[2]:F2} dec={decSamples[2]:F2} ms bytes={written}");
+        }
+
+        return 0;
     }
 
     private static int RunCases()
