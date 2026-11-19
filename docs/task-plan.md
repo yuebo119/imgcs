@@ -17,20 +17,20 @@
 
 ## 2. 里程碑总览
 
-| 里程碑 | 主题 | 任务数 | 出口判据 | 依据 |
-|---|---|---:|---|---|
-| M0 | 开工前置（性能五件 + 正确性三件） | 16 | 自检四项绿；对拍 oracle 两条路径可跑；corpus-gen 与 corpus-mutate 就位；阈值表对账完成；AOT 发布链路与对照可用性探针结论已登记；八件逐项闭环 | `docs/performance-plan.md` 第 4 节、`docs/requirements.md` 5.1、NFR-04 |
-| M1 | JPEG 解码试点 | 14 | 落后同批最快对照 ≤15%；不可迁移结论 ≤2 条；ADR-JPEG-PROG 已立项 | `docs/performance-plan.md` 第 7、8 节 |
-| M2 | PNG 编解码 | 11 | 落后 ≤8%；inflate 段占比登记；ADR-PNG-FILTER 已立项；`perf-budgets.md` 已转防回潮线 | `docs/performance-plan.md` 第 8 节、ADR-006 |
-| M3 | P1 批（BMP、TGA、PBM、QOI） | 5 | 四格式阈值 stop；DoD 全过 | `docs/format-scope.md` 第 1 节 |
-| M4 | P2 批（GIF、TIFF） | 7 | 两格式阈值 stop；ADR-GIF-QUANT 已立项 | `docs/format-scope.md` 第 1 节 |
-| M5 | WebP 与收尾 | 6 | 除 WebP 有损编码（D-07 不做）外全部阈值 stop；需求文档第 5 节五条；发布前检查六项 | `docs/performance-plan.md` 第 8 节、`docs/requirements.md` 第 5 节 |
+| 里程碑 | 主题 | 出口判据 | 依据 |
+|---|---|---|---|
+| M0 | 开工前置（性能五件 + 正确性三件） | 自检四项绿；对拍 oracle 两条路径可跑；corpus-gen 与 corpus-mutate 就位；阈值表对账完成；AOT 发布链路与对照可用性探针结论已登记；八件逐项闭环 | `docs/performance-plan.md` 第 4 节、`docs/requirements.md` 5.1、NFR-04 |
+| M1 | JPEG 解码试点 | 落后同批最快对照 ≤15%；不可迁移结论 ≤2 条；ADR-JPEG-PROG 已立项 | `docs/performance-plan.md` 第 7、8 节 |
+| M2 | PNG 编解码 | 落后 ≤8%；inflate 段占比登记；ADR-PNG-FILTER 已立项；`perf-budgets.md` 已转防回潮线 | `docs/performance-plan.md` 第 8 节、ADR-006 |
+| M3 | P1 批（BMP、TGA、PBM、QOI） | 四格式阈值 stop；DoD 全过 | `docs/format-scope.md` 第 1 节 |
+| M4 | P2 批（GIF、TIFF） | 两格式阈值 stop；ADR-GIF-QUANT 已立项 | `docs/format-scope.md` 第 1 节 |
+| M5 | WebP 与收尾 | 除 WebP 有损编码（D-07 不做）外全部阈值 stop；需求文档第 5 节五条；发布前检查六项 | `docs/performance-plan.md` 第 8 节、`docs/requirements.md` 第 5 节 |
 
-合计 59 个任务（含 1 个 dropped）。M1 出口是 M2 的前置（用 JPEG 验证数据流与内核形态）；M3 与 M4 的编码开发可并行，但基准测量必须同机同批串行，不得跨批比较。
+M1 出口是 M2 的前置（用 JPEG 验证数据流与内核形态）；M3 与 M4 的编码开发可并行，但基准测量必须同机同批串行，不得跨批比较。
 
 ## 3. 格式完成定义（DoD）
 
-每个格式的每个方向（解码、编码）全部满足才算完成，不按单个任务判定。任务表里的「DoD 全过」即指本节 14 项。
+每个格式的每个方向（解码、编码）全部满足才算完成，不按单个任务判定。任务表里的「DoD 全过」即指本节各项。
 
 | # | 项 | 判据 | 承载物 |
 |---|---|---|---|
@@ -199,10 +199,10 @@ T-M0-13 在轨道 C 里先做，因为 T-M0-05 依赖统一的容差。
 
 ## 11. 进度口径
 
-| 口径 | 定义 | 当前 |
+| 口径 | 定义 | 数据源 |
 |---|---|---|
-| 实现进度 | 已按任务完成的提交数（以 git 提交与 `.ai/state.md` 记录为准）除以 58（59 项总数减 1 项 dropped） | 57 / 58（98.3%）；未完成：T-M1-13（AOT 链接被本机工具链阻塞） |
-| 验证完成度 | 验收命令或判据可执行且通过的任务数除以 58；M1 至 M5 统一走 `bash tools/verify.sh --format <格式>`，非格式级任务用行内命令 | 52 / 58（89.7%）；未通过：T-M1-13、T-M1-14、T-M2-10、T-M2-11、T-M3-05、T-M4-07、T-M5-06（均为性能/体积判据或 AOT 阻塞，详见 bench/reports/m5-exit-2026-11-19.md） |
-| 里程碑 | M0 至 M5 逐项闭环，不按百分比折算 | M0 完成；M1 至 M4 功能闭环、性能判据未达标；M5 功能闭环、体积与相似性审查未达标 |
+| 实现进度 | 已按任务完成的提交数除以总任务数（dropped 不计入分母）；以 git 提交与 `.ai/state.md` 记录为准 | `.ai/state.md` 的 phase |
+| 验证完成度 | 验收命令或判据可执行且通过的任务数除以同口径分母；M1 至 M5 统一走 `bash tools/verify.sh --format <格式>`，非格式级任务用行内命令 | 阶段出口报告（`bench/reports/`）与 `.ai/state.md` |
+| 里程碑 | M0 至 M5 逐项闭环，不按百分比折算 | `.ai/state.md` 的 phase 与「未决」 |
 
-两栏分开陈述，不合并。任务数变化时同步本节与第 2 节的总数。
+两栏分开陈述，不合并。时点数值不写死在本文件，以数据源列所指为准。

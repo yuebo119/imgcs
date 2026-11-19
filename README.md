@@ -11,7 +11,7 @@
 | 性能目标 | 每个格式每个操作都有明确的对照实现与验收线 |
 | 实现方式 | 净室：只读公开规范，不打开任何参考实现源码 |
 | 验收方式 | 无损格式逐字节对拍；有损格式按重建精度判据；性能同轮多实现对比 |
-| 当前状态 | 9 格式解码与 8 格式编码功能完成；231 项测试全绿；**性能与体积验收线尚未达成**，见 [bench/reports/m5-exit-2026-11-19.md](bench/reports/m5-exit-2026-11-19.md) |
+| 当前状态 | 以 `.ai/state.md` 的 status 与未决清单为准；任务与裁决状态见 `docs/task-plan.md` |
 
 ## 文档阅读顺序
 
@@ -23,7 +23,7 @@
 | 4 | [docs/performance-plan.md](docs/performance-plan.md) | 性能怎么测、怎么比、什么时候停 |
 | 5 | [docs/compliance.md](docs/compliance.md) | 哪些不能看、哪些不能实现、语料怎么来的 |
 | 6 | [docs/decisions/](docs/decisions/) | 每个架构选择当时的理由与放弃的选项 |
-| 7 | [docs/task-plan.md](docs/task-plan.md) | 执行入口：59 项任务、依赖、验收命令与裁决记录 |
+| 7 | [docs/task-plan.md](docs/task-plan.md) | 执行入口：任务、依赖、验收命令与裁决记录 |
 | 8 | [AGENTS.md](AGENTS.md) | 在本仓库工作时每次会话必须遵守的规则 |
 
 ## 目录约定
@@ -42,6 +42,6 @@ imgcs/
 └── tools/                    # 语料生成、报告渲染等脚本
 ```
 
-## 起步状态
+## 当前进展
 
-当前仓库处于立项完成、待开工状态：需求、范围、架构、性能与合规五份文档已定稿，任务清单已拆到可执行粒度，代码尚未开始。开工第一步是按 `docs/task-plan.md` 执行 M0（T-M0-01 起），不是写业务代码。
+时点状态不写死在本文件，统一以 `.ai/state.md` 的 status 与未决清单为准；任务执行状态与裁决记录见 `docs/task-plan.md`。
