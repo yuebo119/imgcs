@@ -1,4 +1,4 @@
-// WebP 无损编码（VP8L）：首版不做变换、不用颜色缓存与回溯，单前缀组、字面量编码。
+﻿// WebP 无损编码（VP8L）：首版不做变换、不用颜色缓存与回溯，单前缀组、字面量编码。
 // 依据 VP8L 规范：LSB 位流、规范前缀码、普通/简单码长编码。
 using System.Buffers;
 using ImgCs.Core.Memory;
@@ -34,12 +34,60 @@ internal static class Vp8lEncoder
             }
         }
 
+        // 颜色索引变换：≤256 色时编码调色板 + 索引流（低熵图像体积从数百 KB 降到 KB 级）
+        var colorToIndex = new Dictionary<uint, int>();
+        var palette = new List<uint>();
+        foreach (var pixel in pixels)
+        {
+            if (colorToIndex.ContainsKey(pixel)) continue;
+            colorToIndex[pixel] = palette.Count;
+            palette.Add(pixel);
+            if (palette.Count > 256) break;
+        }
+
+        uint[] mainPixels;
+        int mainWidth;
+        List<uint>? paletteDeltas = null;
+        if (palette.Count <= 256)
+        {
+            var tableSize = palette.Count;
+            var widthBits = tableSize <= 2 ? 3 : tableSize <= 4 ? 2 : tableSize <= 16 ? 1 : 0;
+            var bundle = 1 << widthBits;
+            var bitsPerIndex = 8 >> widthBits;
+            mainWidth = (width + bundle - 1) / bundle;
+            mainPixels = new uint[mainWidth * height];
+            for (var y = 0; y < height; y++)
+            {
+                for (var px = 0; px < width; px++)
+                {
+                    var index = colorToIndex[pixels[y * width + px]];
+                    var packedX = px / bundle;
+                    var shift = (px % bundle) * bitsPerIndex;
+                    mainPixels[y * mainWidth + packedX] |= (uint)(index << (8 + shift));
+                }
+            }
+
+            // 调色板子图按增量存储（解码侧做前缀和）
+            paletteDeltas = new List<uint>(tableSize);
+            var previous = 0u;
+            foreach (var color in palette)
+            {
+                paletteDeltas.Add(SubtractPixels(color, previous));
+                previous = color;
+            }
+        }
+        else
+        {
+            mainPixels = pixels;
+            mainWidth = width;
+        }
+
         // 五个字母表的频次：G（含长度与缓存）、R、B、A、距离
         var greenFreq = new int[256 + 24];
         var redFreq = new int[256];
         var blueFreq = new int[256];
         var alphaFreq = new int[256];
-        foreach (var pixel in pixels)
+        foreach (var pixel in mainPixels)
         {
             greenFreq[(int)((pixel >> 8) & 0xFF)]++;
             redFreq[(int)((pixel >> 16) & 0xFF)]++;
@@ -62,7 +110,19 @@ internal static class Vp8lEncoder
             writer.WriteBits(alphaUsed ? 1 : 0, 1);
             writer.WriteBits(0, 3);
 
-            writer.WriteBits(0, 1); // 无变换
+            if (paletteDeltas is not null)
+            {
+                // 颜色索引变换：类型 3（2 位）、表长（8 位）、调色板子图（无头部的完整图像流）
+                writer.WriteBits(1, 1);
+                writer.WriteBits(3, 2);
+                writer.WriteBits(paletteDeltas.Count - 1, 8);
+                WriteSubImage(writer, paletteDeltas);
+                writer.WriteBits(0, 1); // 变换列表终止位（解码器的变换循环在此退出）
+            }
+            else
+            {
+                writer.WriteBits(0, 1); // 无变换
+            }
 
             writer.WriteBits(0, 1); // 无颜色缓存
             writer.WriteBits(0, 1); // 单前缀组
@@ -73,7 +133,7 @@ internal static class Vp8lEncoder
             WriteCode(writer, alphaCode, 256);
             WriteCode(writer, distanceCode, 40);
 
-            foreach (var pixel in pixels)
+            foreach (var pixel in mainPixels)
             {
                 greenCode.Write(writer, (int)((pixel >> 8) & 0xFF));
                 redCode.Write(writer, (int)((pixel >> 16) & 0xFF));
@@ -98,6 +158,55 @@ internal static class Vp8lEncoder
         {
             BufferPool.Return(writer.Buffer);
         }
+    }
+
+    /// <summary>写出无头部子图（调色板）：无缓存、单前缀组、五张码表 + 逐像素字面量。</summary>
+    private static void WriteSubImage(BitWriter writer, List<uint> paletteDeltas)
+    {
+        var tableSize = paletteDeltas.Count;
+        var greenFreq = new int[256 + 24];
+        var redFreq = new int[256];
+        var blueFreq = new int[256];
+        var alphaFreq = new int[256];
+        foreach (var delta in paletteDeltas)
+        {
+            greenFreq[(int)((delta >> 8) & 0xFF)]++;
+            redFreq[(int)((delta >> 16) & 0xFF)]++;
+            blueFreq[(int)(delta & 0xFF)]++;
+            alphaFreq[(int)(delta >> 24)]++;
+        }
+
+        var greenCode = CodeTable.Build(greenFreq);
+        var redCode = CodeTable.Build(redFreq);
+        var blueCode = CodeTable.Build(blueFreq);
+        var alphaCode = CodeTable.Build(alphaFreq);
+        var distanceCode = CodeTable.BuildEmpty(40);
+
+        writer.WriteBits(0, 1); // 无颜色缓存；子图（allowMeta=false）直接读五张码表，不写单组位
+
+        WriteCode(writer, greenCode, 256 + 24);
+        WriteCode(writer, redCode, 256);
+        WriteCode(writer, blueCode, 256);
+        WriteCode(writer, alphaCode, 256);
+        WriteCode(writer, distanceCode, 40);
+
+        foreach (var delta in paletteDeltas)
+        {
+            greenCode.Write(writer, (int)((delta >> 8) & 0xFF));
+            redCode.Write(writer, (int)((delta >> 16) & 0xFF));
+            blueCode.Write(writer, (int)(delta & 0xFF));
+            alphaCode.Write(writer, (int)(delta >> 24));
+        }
+    }
+
+    /// <summary>逐通道模减（解码侧 AddPixels 的逆）：d = a - b（每字节模 256）。</summary>
+    private static uint SubtractPixels(uint a, uint b)
+    {
+        var da = (int)((a >> 24) & 0xFF) - (int)((b >> 24) & 0xFF);
+        var dr = (int)((a >> 16) & 0xFF) - (int)((b >> 16) & 0xFF);
+        var dg = (int)((a >> 8) & 0xFF) - (int)((b >> 8) & 0xFF);
+        var db = (int)(a & 0xFF) - (int)(b & 0xFF);
+        return (uint)(((da & 0xFF) << 24) | ((dr & 0xFF) << 16) | ((dg & 0xFF) << 8) | (db & 0xFF));
     }
 
     private static void WriteCode(BitWriter writer, CodeTable table, int alphabetSize)
