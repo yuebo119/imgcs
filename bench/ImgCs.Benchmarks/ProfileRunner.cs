@@ -37,7 +37,10 @@ internal static class ProfileRunner
         var dumpPath = Environment.GetEnvironmentVariable("PROFILE_DUMP");
         if (!string.IsNullOrEmpty(dumpPath)) File.WriteAllBytes(dumpPath, encoded);
 
+        var encodeMode = args.Length > 4 && string.Equals(args[4], "enc", StringComparison.OrdinalIgnoreCase);
         var destination = new byte[width * height * 4];
+        var bound = encodeMode ? ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Jpeg, null) : 0;
+        var encodedBuffer = encodeMode ? new byte[Math.Max(bound, 1024)] : [];
         var deadline = DateTime.UtcNow.AddSeconds(seconds);
         var withBarrier = Environment.GetEnvironmentVariable("GC_BARRIER") == "1";
         long iterations = 0;
@@ -47,7 +50,15 @@ internal static class ProfileRunner
         {
             if (withBarrier) GcBarrier.Run();
             var single = System.Diagnostics.Stopwatch.StartNew();
-            if (!ImgCs.ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var error))
+            if (encodeMode)
+            {
+                if (!ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Jpeg, null, encodedBuffer, out _, out var encodeError))
+                {
+                    Console.Error.WriteLine($"encode failed: {encodeError}");
+                    return 1;
+                }
+            }
+            else if (!ImgCs.ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var error))
             {
                 Console.Error.WriteLine($"decode failed: {error}");
                 return 1;
@@ -59,7 +70,7 @@ internal static class ProfileRunner
         }
 
         watch.Stop();
-        Console.WriteLine($"profile {format} {width}x{height} corpus={corpus} bytes={encoded.Length} ihdr={(format == "png" && encoded.Length > 26 ? $"bd{encoded[24]}/ct{encoded[25]}" : "-")} barrier={withBarrier} iterations={iterations} elapsed={watch.Elapsed.TotalSeconds:F1}s perIterMs={watch.Elapsed.TotalMilliseconds / iterations:F3} timedMs={timedMs / iterations:F3}");
+        Console.WriteLine($"profile {format}{ (encodeMode ? "-enc" : string.Empty) } {width}x{height} corpus={corpus} bytes={encoded.Length} ihdr={(format == "png" && encoded.Length > 26 ? $"bd{encoded[24]}/ct{encoded[25]}" : "-")} barrier={withBarrier} iterations={iterations} elapsed={watch.Elapsed.TotalSeconds:F1}s perIterMs={watch.Elapsed.TotalMilliseconds / iterations:F3} timedMs={timedMs / iterations:F3}");
         return 0;
     }
 

@@ -41,36 +41,34 @@
 
 | 键 | 锚点 (ms) | 红线 (ms) |
 |---|---:|---:|
-| BMP@1920x1080 dec | 2.21 | 2.4 |
-| BMP@1920x1080 enc | 3.49 | 3.8 |
-| GIF@1920x1080 dec | 7.90 | 8.7 |
-| GIF@1920x1080 enc | 36.00 | 39.6 |
-| JPEG-baseline-444@1920x1080 dec | 43.12 | 47.4 |
-| JPEG-baseline-444@1920x1080 enc | 105.82 | 116.4 |
-| JPEG-baseline@1920x1080 dec | 32.71 | 36.0 |
-| JPEG-baseline@1920x1080 enc | 49.47 | 54.4 |
-| JPEG-progressive@1920x1080 dec | 44.27 | 48.7 |
-| PBM@1920x1080 dec | 17.82 | 19.6 |
-| PBM@1920x1080 enc | 3.32 | 3.6 |
-| PNG-adam7@1920x1080 dec | 91.01 | 100.1 |
-| PNG-noninterlaced@1920x1080 dec | 75.79 | 83.4 |
-| PNG@1920x1080 enc | 882.77 | 971.0 |
-| QOI@1920x1080 dec | 5.99 | 6.6 |
-| QOI@1920x1080 enc | 4.85 | 5.3 |
-| TGA-rle@1920x1080 dec | 8.40 | 9.2 |
-| TGA-type2@1920x1080 enc | 4.69 | 5.2 |
-| TGA@1920x1080 dec | 8.04 | 8.8 |
-| TGA@1920x1080 enc | 3.23 | 3.6 |
-| TIFF-deflate@1920x1080 dec | 3.39 | 3.7 |
-| TIFF-deflate@1920x1080 enc | 242.73 | 267.0 |
-| TIFF-lzw@1920x1080 dec | 13.89 | 15.3 |
-| TIFF-none@1920x1080 enc | 2.62 | 2.9 |
-| TIFF-strips@1920x1080 dec | 7.88 | 8.7 |
-| WebP-lossless@1920x1080 dec | 106.48 | 117.1 |
-| WebP-lossless@1920x1080 enc | 34.12 | 37.5 |
-| WebP-lossy@1920x1080 dec | 47.84 | 52.6 |
-| JPEG-baseline@256x256 dec | 6.54 | 7.2 |
-| PNG-noninterlaced@256x256 dec | 8.86 | 9.7 |
+| BMP@1920x1080 dec | 2.27 | 2.5 |
+| BMP@1920x1080 enc | 3.48 | 3.8 |
+| GIF@1920x1080 dec | 7.81 | 8.6 |
+| GIF@1920x1080 enc | 37.10 | 40.8 |
+| JPEG-baseline-444@1920x1080 dec | 28.79 | 31.7 |
+| JPEG-baseline-444@1920x1080 enc | 72.17 | 79.4 |
+| JPEG-baseline@1920x1080 dec | 25.00 | 27.5 |
+| JPEG-baseline@1920x1080 enc | 32.18 | 35.4 |
+| JPEG-progressive@1920x1080 dec | 30.34 | 33.4 |
+| PBM@1920x1080 dec | 17.97 | 19.8 |
+| PBM@1920x1080 enc | 3.28 | 3.6 |
+| PNG-adam7@1920x1080 dec | 93.97 | 103.4 |
+| PNG-noninterlaced@1920x1080 dec | 79.00 | 86.9 |
+| PNG@1920x1080 enc | 866.94 | 953.6 |
+| QOI@1920x1080 dec | 6.00 | 6.6 |
+| QOI@1920x1080 enc | 4.70 | 5.2 |
+| TGA-rle@1920x1080 dec | 6.62 | 7.3 |
+| TGA-type2@1920x1080 enc | 3.89 | 4.3 |
+| TGA@1920x1080 dec | 2.65 | 2.9 |
+| TGA@1920x1080 enc | 4.48 | 4.9 |
+| TIFF-deflate@1920x1080 dec | 3.48 | 3.8 |
+| TIFF-deflate@1920x1080 enc | 242.63 | 266.9 |
+| TIFF-lzw@1920x1080 dec | 13.76 | 15.1 |
+| TIFF-none@1920x1080 enc | 2.69 | 3.0 |
+| TIFF-strips@1920x1080 dec | 8.02 | 8.8 |
+| WebP-lossless@1920x1080 dec | 133.78 | 147.2 |
+| WebP-lossless@1920x1080 enc | 33.54 | 36.9 |
+| WebP-lossy@1920x1080 dec | 45.13 | 49.6 |
 
 未列入的键（TIFF-tiled、TIFF-packbits、PBM-ascii、64×64 三个门面键、WebP 有损编码）无同形对照或未测，不设红线；测出首轮数据后再补。
 

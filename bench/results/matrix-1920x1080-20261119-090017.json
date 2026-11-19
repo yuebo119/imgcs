@@ -1,0 +1,10 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "keys": [
+    { "key": "JPEG-baseline@1920x1080", "op": "dec", "oursMs": 24.8622, "refMs": 6.0832, "ratio": 4.0870, "reference": "ImageSharp" },
+    { "key": "JPEG-baseline-444@1920x1080", "op": "dec", "oursMs": 28.8613, "refMs": 11.0411, "ratio": 2.6140, "reference": "ImageSharp" },
+    { "key": "JPEG-baseline@1920x1080", "op": "enc", "oursMs": 30.8582, "refMs": 6.2249, "ratio": 4.9572, "oursBytes": 464329, "refBytes": 462037, "reference": "ImageSharp" },
+    { "key": "JPEG-baseline-444@1920x1080", "op": "enc", "oursMs": 57.6020, "refMs": 9.7121, "ratio": 5.9310, "oursBytes": 1052108, "refBytes": 1048878, "reference": "ImageSharp" }
+  ]
+}
