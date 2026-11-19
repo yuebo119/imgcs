@@ -110,9 +110,19 @@ public static class Program
 
     private static int RunKernel(string kernel)
     {
+        if (string.Equals(kernel, "idct-fast", StringComparison.Ordinal))
+        {
+            var fastVector256 = CaseRunner.MeasureKernel(new IdctBatchVector256Kernel(), warmup: 3, iterations: 21);
+            var fast = CaseRunner.MeasureKernel(new IdctFastKernel(), warmup: 3, iterations: 21);
+            var ratio = fastVector256 / fast;
+            Console.WriteLine($"jpeg.idct fast vector256={fastVector256:F4} ms fast={fast:F4} ms speedup={ratio:F2}x");
+            Console.WriteLine(ratio >= 1.3 ? "阶段 2 准入：达标（≥1.3×）" : "阶段 2 准入：未达标（<1.3×）");
+            return ratio >= 1.3 ? 0 : 1;
+        }
+
         if (!string.Equals(kernel, "idct", StringComparison.Ordinal))
         {
-            Console.Error.WriteLine($"未知的内核沙盒：{kernel}（可选：idct）");
+            Console.Error.WriteLine($"未知的内核沙盒：{kernel}（可选：idct、idct-fast）");
             return ExitUsage;
         }
 

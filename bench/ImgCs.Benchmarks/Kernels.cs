@@ -49,6 +49,29 @@ internal sealed class IdctBatchVector256Kernel : IKernelCase
     }
 }
 
+/// <summary>快速整数 IDCT（Loeffler）：8 块标量调用，与矩阵法批量路径对比。</summary>
+internal sealed class IdctFastKernel : IKernelCase
+{
+    private readonly int[] _coefficients = new int[8 * 64];
+    private readonly int[] _scratch = new int[64];
+    private readonly byte[] _destination = new byte[8 * 8 * 8];
+
+    public IdctFastKernel() => IdctBatchScalarKernel.Fill(_coefficients);
+
+    public string KernelName => "jpeg.idct.fast";
+
+    public void Run()
+    {
+        for (var batch = 0; batch < 32; batch++)
+        {
+            for (var block = 0; block < 8; block++)
+            {
+                FastIdct.Transform(_coefficients.AsSpan(block * 64, 64), _scratch, _destination, block * 8, 64);
+            }
+        }
+    }
+}
+
 /// <summary>IDCT 批处理 Vector128 路径：兼容档位的对照。</summary>
 internal sealed class IdctBatchVector128Kernel : IKernelCase
 {

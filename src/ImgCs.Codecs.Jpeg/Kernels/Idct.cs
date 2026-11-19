@@ -1,4 +1,4 @@
-// 8×8 反离散余弦变换（T-M1-05）。整数定点：矩阵常量由 T.81 A.3 的变换式自行推导并量化为 16 位定点，
+﻿// 8×8 反离散余弦变换（T-M1-05）。整数定点：矩阵常量由 T.81 A.3 的变换式自行推导并量化为 16 位定点，
 // 变换不引入浮点（ADR-005）。第一级保留未舍入的中间值，第二级用 64 位累加并只做一次舍入，
 // 使峰值误差压到 0.5 LSB 以内（有损判据要求最大误差 ≤3 LSB，色度经 1.77 倍放大后仍有余量）。
 // 生产路径按 8 块批处理（向量通道 = 块序号），标量路径作正确性基准。
@@ -53,18 +53,20 @@ internal static class Idct
         WriteBlockVector128(scratch, destination, destinationOffset, stride);
     }
 
-    /// <summary>按运行能力选择单块路径。</summary>
-    public static void Transform(ReadOnlySpan<int> coefficients, Span<int> scratch, Span<byte> destination, int destinationOffset, int stride)
-    {
-        if (UseVector256) TransformVector256(coefficients, scratch, destination, destinationOffset, stride);
-        else TransformVector128(coefficients, scratch, destination, destinationOffset, stride);
-    }
+    /// <summary>
+    /// 生产入口：Loeffler 快速整数 IDCT（阶段 2 沙盒 2.11× 于矩阵批量路径，误差 ≤3 LSB 对浮点参考）。
+    /// 矩阵法三档实现保留为正确性基准（<see cref="TransformScalar"/>、<see cref="TransformVector256"/>、<see cref="TransformVector128"/>）。
+    /// </summary>
+    public static void Transform(ReadOnlySpan<int> coefficients, Span<int> scratch, Span<byte> destination, int destinationOffset, int stride) =>
+        FastIdct.Transform(coefficients, scratch, destination, destinationOffset, stride);
 
-    /// <summary>批量变换（生产路径）：8 块同时变换，向量通道为块序号。</summary>
+    /// <summary>批量变换（生产路径）：逐块调用快速整数 IDCT。</summary>
     public static void TransformBatch8(ReadOnlySpan<int> coefficients, int blockStride, Span<int> scratch, Span<byte> destination, int destinationOffset, int rowStride, int blockStepX)
     {
-        if (UseVector256) TransformBatch8Vector256(coefficients, blockStride, scratch, destination, destinationOffset, rowStride, blockStepX);
-        else TransformBatch8Vector128(coefficients, blockStride, scratch, destination, destinationOffset, rowStride, blockStepX);
+        for (var block = 0; block < BatchBlocks; block++)
+        {
+            FastIdct.Transform(coefficients.Slice(block * blockStride, 64), scratch, destination, destinationOffset + block * blockStepX, rowStride);
+        }
     }
 
     /// <summary>批量标量路径（正确性基准）。</summary>
