@@ -308,7 +308,7 @@ internal static class JpegEncoder
         var diff = dc - dcPredictor;
         dcPredictor = dc;
 
-        var dcCategory = Category(diff);
+        var dcCategory = EntropyCategory.Log2(diff);
         dcTable.Write(ref writer, dcCategory);
         if (dcCategory > 0) writer.WriteBits(EncodeAmplitude(diff, dcCategory), dcCategory);
 
@@ -328,7 +328,7 @@ internal static class JpegEncoder
                 run -= 16;
             }
 
-            var size = Category(value);
+            var size = EntropyCategory.Log2(value);
             acTable.Write(ref writer, (run << 4) | size);
             writer.WriteBits(EncodeAmplitude(value, size), size);
             run = 0;
@@ -336,19 +336,6 @@ internal static class JpegEncoder
 
         // 只有尾部还有零时才需要 EOB；末系数非零时写 EOB 会污染后续块
         if (run > 0) acTable.Write(ref writer, 0x00);
-    }
-
-    private static int Category(int value)
-    {
-        var magnitude = Math.Abs(value);
-        var category = 0;
-        while (magnitude > 0)
-        {
-            category++;
-            magnitude >>= 1;
-        }
-
-        return category;
     }
 
     private static int EncodeAmplitude(int value, int category) =>

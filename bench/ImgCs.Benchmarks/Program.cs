@@ -206,6 +206,33 @@ public static class Program
             return pass ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "jpeg-category", StringComparison.Ordinal))
+        {
+            // 典型 JPEG 量化后系数分布：1M 次类别计算
+            const int sampleCount = 4096;
+            var samples = new int[sampleCount];
+            var random = new Random(37);
+            for (var i = 0; i < sampleCount; i++) samples[i] = random.Next(-1023, 1024);
+
+            var categorySum = 0;
+            var loop = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.category.loop", () =>
+            {
+                var sum = 0;
+                for (var i = 0; i < 1_000_000; i++) sum += ImgCs.Codecs.Jpeg.Kernels.EntropyCategory.Loop(samples[i & (sampleCount - 1)]);
+                categorySum = sum;
+            }));
+            var log2 = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.category.log2", () =>
+            {
+                var sum = 0;
+                for (var i = 0; i < 1_000_000; i++) sum += ImgCs.Codecs.Jpeg.Kernels.EntropyCategory.Log2(samples[i & (sampleCount - 1)]);
+                categorySum = sum;
+            }));
+            var categorySpeedup = loop / log2;
+            Console.WriteLine($"jpeg.category loop={loop:F4} ms log2={log2:F4} ms speedup={categorySpeedup:F2}x sum={categorySum}");
+            Console.WriteLine(categorySpeedup >= 1.3 ? "阶段 2 准入：达标（≥1.3×）" : "阶段 2 准入：未达标（<1.3×）");
+            return categorySpeedup >= 1.3 ? 0 : 1;
+        }
+
         if (string.Equals(kernel, "jpeg-chroma", StringComparison.Ordinal))
         {
             // 整帧色度采样（4:2:0）：块覆盖 16×16 像素，Cb 与 Cr 各一遍
