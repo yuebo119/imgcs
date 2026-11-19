@@ -59,14 +59,14 @@ JIT_EXIT=$?
 JIT_RESULT="$(tail -1 "$JIT_LOG")"
 
 echo "== 4) 对照包 AOT 分析器 =="
-dotnet build tools/aot-probe/RefProbe -c Release >"$REF_LOG" 2>&1
+dotnet build bench/ImgCs.RefProbe -c Release >"$REF_LOG" 2>&1
 REF_BUILD_EXIT=$?
 REF_IL_WARNINGS=$(grep -cE "warning (IL[0-9]{4}|CA1422)" "$REF_LOG" 2>/dev/null || true)
 REF_IMAGESHARP=$(grep -E "warning (IL[0-9]{4}|CA1422)" "$REF_LOG" 2>/dev/null | grep -c "SixLabors" || true)
 REF_SDCB=$(grep -E "warning (IL[0-9]{4}|CA1422)" "$REF_LOG" 2>/dev/null | grep -c "Sdcb" || true)
 
 echo "== 5) 对照包 JIT 运行 =="
-dotnet run -c Release --no-build --project tools/aot-probe/RefProbe >"$REF_LOG.run" 2>&1
+dotnet run -c Release --no-build --project bench/ImgCs.RefProbe >"$REF_LOG.run" 2>&1
 REF_RUN_EXIT=$?
 REF_RUN_RESULT="$(tail -2 "$REF_LOG.run" | tr '\n' ' ')"
 
