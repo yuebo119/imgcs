@@ -7,7 +7,7 @@
     "maintenance": "每轮收尾新增条目；条目只增不改，结论翻转时新增一条并给原条目加 supersededBy。"
   },
   "project": "imgcs",
-  "updated": "2026-11-19",
+  "updated": "2026-11-20",
   "modules": [
     "jpeg",
     "png",
@@ -245,6 +245,22 @@
       "shareAtRound": "QoiCodec.TryDecodeInto 占解码主线程 48.83%（dotnet-trace）",
       "source": "M5 阶段 3 / 2026-11-20",
       "revival": "操作码分派改为跳转表或按块批量解码时重测"
+    },
+    {
+      "id": "BL-14",
+      "class": "falsified",
+      "module": "tga",
+      "segment": "decode.rle-short-segment",
+      "technique": "branchless",
+      "variant": "RLE 段内像素数 ≤4 时，用逐 uint 循环内联替代 Span<uint>.Fill 与 PixelOps 调用",
+      "verdict": "negative",
+      "reason": "TextLike（466k 个均值 4.4 px 的重复段）2.919→3.353 ms（0.87×）；逐元素循环的固定开销高于 Fill 的向量化开销。改为「≤4 像素一次 16 字节整块 store、越界部分由后续段回填」后降到 1.871 ms（1.56×），合成变体五语料最小 2.14×",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "TGA-rle@1920x1080",
+      "shareAtRound": "TGA-rle dec 在 05:57 批占该键 20.89 ms 全部",
+      "source": "M5 阶段 3 / 2026-11-20",
+      "revival": "段长分布出现大量 1 px 段（纯字面量流）时重测"
     }
   ]
 }

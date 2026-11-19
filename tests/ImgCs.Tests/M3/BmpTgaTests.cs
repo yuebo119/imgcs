@@ -187,6 +187,89 @@ public class TgaTests
         Assert.NotEqual(DecodeError.None, error);
     }
 
+    /// <summary>RLE 真彩快路径只在左上原点生效；原点标志必须改变行序而不是被忽略。</summary>
+    [Theory]
+    [InlineData((byte)0x20, true)]
+    [InlineData((byte)0x00, false)]
+    public void RleDescriptor_ControlsRowOrder(byte descriptor, bool topDown)
+    {
+        // 4×3、24 位、类型 10：每行一个长度为 4 的重复段，颜色按段序递增
+        var tga = BuildThreeRunTga(descriptor);
+        var destination = new byte[4 * 3 * 4];
+        Assert.True(ImageCodec.TryDecodeInto(tga, destination, 16, out _, out var error), error.ToString());
+
+        for (var row = 0; row < 3; row++)
+        {
+            var sourceRow = topDown ? row : 2 - row;
+            var red = (byte)(10 + sourceRow * 30);
+            for (var col = 0; col < 4; col++)
+            {
+                var offset = (row * 4 + col) * 4;
+                Assert.Equal(red, destination[offset]);
+                Assert.Equal((byte)(red + 10), destination[offset + 1]);
+                Assert.Equal((byte)(red + 20), destination[offset + 2]);
+                Assert.Equal((byte)255, destination[offset + 3]);
+            }
+        }
+
+        static byte[] BuildThreeRunTga(byte descriptor)
+        {
+            var data = new byte[18 + 3 * 4];
+            data[2] = 10;   // 类型 10：真彩 RLE
+            data[12] = 4;   // 宽
+            data[14] = 3;   // 高
+            data[16] = 24;  // 位深
+            data[17] = descriptor;
+            for (var run = 0; run < 3; run++)
+            {
+                var offset = 18 + run * 4;
+                data[offset] = 0x83; // 重复段，长度 4
+                var red = (byte)(10 + run * 30);
+                data[offset + 1] = (byte)(red + 20); // B
+                data[offset + 2] = (byte)(red + 10); // G
+                data[offset + 3] = red;              // R
+            }
+
+            return data;
+        }
+    }
+
+    /// <summary>单个 RLE 段超过行宽时必须拆到下一行，不能越界写或丢像素。</summary>
+    [Fact]
+    public void RleSegment_SpanningRows_IsSplit()
+    {
+        // 4×2、24 位、类型 10：一段长度 6 跨两行，再一段长度 2 补齐第二行
+        var tga = new byte[18 + 4 + 4];
+        tga[2] = 10;
+        tga[12] = 4;
+        tga[14] = 2;
+        tga[16] = 24;
+        tga[17] = 0x20;
+        tga[18] = 0x85;        // 重复段，长度 6
+        tga[19] = 30;          // B
+        tga[20] = 20;          // G
+        tga[21] = 10;          // R
+        tga[22] = 0x81;        // 重复段，长度 2
+        tga[23] = 60;          // B
+        tga[24] = 50;          // G
+        tga[25] = 40;          // R
+
+        var destination = new byte[4 * 2 * 4];
+        Assert.True(ImageCodec.TryDecodeInto(tga, destination, 16, out _, out var error), error.ToString());
+
+        // 第一行：前 4 个像素为第一段
+        for (var col = 0; col < 4; col++)
+        {
+            Assert.Equal((byte)10, destination[col * 4]);
+        }
+
+        // 第二行：前 2 个仍为第一段，后 2 个为第二段
+        Assert.Equal((byte)10, destination[16]);
+        Assert.Equal((byte)10, destination[20]);
+        Assert.Equal((byte)40, destination[24]);
+        Assert.Equal((byte)40, destination[28]);
+    }
+
     private static byte[] DecodeWithImageSharp(byte[] data)
     {
         using var image = Image.Load<Rgba32>(data);

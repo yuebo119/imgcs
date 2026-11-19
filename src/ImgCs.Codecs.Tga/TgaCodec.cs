@@ -1,10 +1,20 @@
 ﻿// TGA 编解码（Truevision TGA）：类型 1/2/3/9/10/11，灰度/调色板/真彩，RLE；类型 32/33（Huffman/Delta）显式不支持。
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using ImgCs.Core.Pixels;
 
 namespace ImgCs.Codecs.Tga;
 
 internal static class TgaCodec
 {
+    /// <summary>24 位 BGR(A) 源到 RGBA 目标的跨 lane 字节置换（一次 8 像素，含 alpha 位留 0）。</summary>
+    private static readonly Vector256<byte> CrossLaneBgraToRgba = Vector256.Create<byte>(
+        [2, 1, 0, 0, 5, 4, 3, 0, 8, 7, 6, 0, 11, 10, 9, 0,
+         14, 13, 12, 0, 17, 16, 15, 0, 20, 19, 18, 0, 23, 22, 21, 0]);
+
+    /// <summary>补 alpha=255 的按位置掩码。</summary>
+    private static readonly Vector256<byte> AlphaBytes256 = Vector256.Create(0xFF000000u).AsByte();
+
     public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error)
     {
         info = default;
@@ -297,6 +307,13 @@ internal static class TgaCodec
             return true;
         }
 
+        // 常见形态：24/32 位真彩、RLE——按段整段写，避免逐像素分派与写出。
+        // 水平翻转会打乱段内像素顺序，仍走通用路径；上下翻转只改目标行号，代价每段一次。
+        if (rle && header.ImageType == 10 && header.BitsPerPixel is 24 or 32 && !rightToLeft)
+        {
+            return DecodeTrueColorRle(data, header, destination, stride, position, topToBottom, out error);
+        }
+
         var pixel = 0L;
         var row = 0;
         var col = 0;
@@ -389,6 +406,108 @@ internal static class TgaCodec
         var b = value & 0x1F;
         var a = (byte)255; // TGA 16 位属性位按不透明处理
         return ((byte)((r * 255 + 15) / 31), (byte)((g * 255 + 15) / 31), (byte)((b * 255 + 15) / 31), a);
+    }
+
+    /// <summary>
+    /// 24/32 位真彩 RLE 快路径：段按行拆开后整段写。
+    /// 重复段用 <c>Span&lt;uint&gt;.Fill</c>，字面量段用 <see cref="PixelOps"/> 的向量转换。
+    /// </summary>
+    private static bool DecodeTrueColorRle(ReadOnlySpan<byte> data, Header header, Span<byte> destination, int stride, int position, bool topToBottom, out DecodeError error)
+    {
+        error = DecodeError.None;
+        var pixelBytes = header.BitsPerPixel == 32 ? 4 : 3;
+        var width = header.Width;
+        var total = width * header.Height;
+        var pixel = 0;
+        var row = 0;
+        var col = 0;
+
+        while (pixel < total)
+        {
+            if (position >= data.Length) { error = DecodeError.Truncated; return false; }
+            var packet = data[position++];
+            var remaining = (packet & 0x7F) + 1;
+
+            if ((packet & 0x80) != 0)
+            {
+                if (position + pixelBytes > data.Length) { error = DecodeError.Truncated; return false; }
+                var alpha = pixelBytes == 4 ? data[position + 3] : (byte)255;
+                // 目标为 RGBA，低字节放 R；源为 BGR(A)，故 R 取自 +2
+                var pattern = (uint)(data[position + 2] | data[position + 1] << 8 | data[position] << 16 | alpha << 24);
+                position += pixelBytes;
+
+                while (remaining > 0 && pixel < total)
+                {
+                    var count = Math.Min(Math.Min(remaining, width - col), total - pixel);
+                    var targetRow = topToBottom ? row : header.Height - 1 - row;
+                    var offset = (targetRow * stride) + (col * 4);
+                    if (count <= 4 && col + 4 <= width && pixel + 4 <= total)
+                    {
+                        // 一次写满 4 像素；count 之后的几个像素属于后续段，会被覆盖
+                        var quad = Vector128.Create(pattern).AsByte();
+                        quad.StoreUnsafe(ref MemoryMarshal.GetReference(destination), (nuint)offset);
+                    }
+                    else
+                    {
+                        MemoryMarshal.Cast<byte, uint>(destination.Slice(offset, count * 4)).Fill(pattern);
+                    }
+                    pixel += count;
+                    remaining -= count;
+                    col += count;
+                    if (col == width) { col = 0; row++; }
+                }
+            }
+            else
+            {
+                // 只读实际可容纳的像素数：末尾不完整段按截断像素静默结束，与通用路径一致
+                var bytes = Math.Min(remaining, total - pixel) * pixelBytes;
+                if (position + bytes > data.Length) { error = DecodeError.Truncated; return false; }
+                var source = data.Slice(position, bytes);
+                position += bytes;
+                var sourceOffset = 0;
+
+                while (remaining > 0 && pixel < total)
+                {
+                    var count = Math.Min(Math.Min(remaining, width - col), total - pixel);
+                    var targetRow = topToBottom ? row : header.Height - 1 - row;
+                    var target = destination.Slice((targetRow * stride) + (col * 4), count * 4);
+                    if (pixelBytes == 3)
+                    {
+                        // 一次 8 像素（24 字节源 → 32 字节目标）；不足 11 像素时该宽度会越界读，走标量尾
+                        var x = 0;
+                        for (; x + 11 <= count; x += 8)
+                        {
+                            var raw = Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(source), (nuint)(sourceOffset + x * 3));
+                            var shuffled = Vector256.Shuffle(raw, CrossLaneBgraToRgba) | AlphaBytes256;
+                            Vector256.StoreUnsafe(shuffled, ref MemoryMarshal.GetReference(target), (nuint)(x * 4));
+                        }
+
+                        for (; x < count; x++)
+                        {
+                            var o = x * 4;
+                            var i = sourceOffset + x * 3;
+                            target[o] = source[i + 2];
+                            target[o + 1] = source[i + 1];
+                            target[o + 2] = source[i];
+                            target[o + 3] = 255;
+                        }
+                    }
+                    else
+                    {
+                        // 源 BGRA 到目标 RGBA 的首末通道交换与 RGBA→BGRA 是同一操作
+                        PixelOps.RgbaToBgra(source.Slice(sourceOffset, count * 4), count * 4, target, count * 4, count, 1);
+                    }
+
+                    sourceOffset += count * pixelBytes;
+                    pixel += count;
+                    remaining -= count;
+                    col += count;
+                    if (col == width) { col = 0; row++; }
+                }
+            }
+        }
+
+        return true;
     }
 
     private static void WritePixelAt(Header header, Span<byte> destination, int stride, int row, int col, (byte R, byte G, byte B, byte A) color, bool rightToLeft, bool topToBottom)

@@ -346,6 +346,110 @@ public static class Program
             return writeSpeedup >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "tga-rle", StringComparison.Ordinal))
+        {
+            // 行程展开：逐像素通用路径（现状）对按段整段写（候选，重复段 Span<uint>.Fill + 字面量段 PixelOps）
+            var profiles = new[]
+            {
+                TestCorpusProfile.WhiteNoise, TestCorpusProfile.Gradient, TestCorpusProfile.UiLowEntropy,
+                TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike,
+            };
+            var width = TgaRleKernel.Width;
+            var height = TgaRleKernel.Height;
+            var stride = width * 4;
+            var minSpeedup = double.MaxValue;
+            foreach (var profile in profiles)
+            {
+                var stream = TgaRleKernel.BuildStream(profile);
+                var referenceStream = TgaRleKernel.BuildReferenceStream(profile);
+                Console.WriteLine($"{profile} 本库流 {TgaRleKernel.Header(stream)}；参考流 {TgaRleKernel.Header(referenceStream)}");
+                Console.WriteLine($"{profile} 参考流形态：{TgaRleKernel.Describe(referenceStream, width, height)}");
+                var reference = new byte[stride * height];
+                var candidate = new byte[stride * height];
+                var production = new byte[stride * height];
+                if (!TgaRleKernel.DecodeScalar(stream, reference, width, height) ||
+                    !TgaRleKernel.DecodeRowBatch(stream, candidate, width, height))
+                {
+                    Console.Error.WriteLine($"{profile}: 解码失败");
+                    return ExitSelfCheckFailed;
+                }
+
+                if (!reference.AsSpan().SequenceEqual(candidate))
+                {
+                    Console.Error.WriteLine($"{profile}: 两版产物不一致");
+                    return ExitSelfCheckFailed;
+                }
+
+                if (!ImgCs.ImageCodec.TryDecodeInto(stream, production, stride, out _, out var decodeError))
+                {
+                    Console.Error.WriteLine($"{profile}: 生产路径解码失败：{decodeError}");
+                    return ExitSelfCheckFailed;
+                }
+
+                if (!reference.AsSpan().SequenceEqual(production))
+                {
+                    Console.Error.WriteLine($"{profile}: 沙盒路径与生产路径产物不一致");
+                    return ExitSelfCheckFailed;
+                }
+
+                var productionMs = CaseRunner.MeasureKernel(new ActionKernelCase("tga.rle.production", () =>
+                    ImgCs.ImageCodec.TryDecodeInto(referenceStream, production, stride, out _, out _)));
+                var (productionEndToEnd, _) = CaseRunner.Measure(new OurDecodeCase("tga-rle", referenceStream, width, height));
+                Console.WriteLine($"tga.rle.{profile} production(参考流)={productionMs:F3} ms 端到端规程={productionEndToEnd:F3} ms");
+                var rleScalar = CaseRunner.MeasureKernel(new TgaRleDecodeCase($"tga.rle.{profile}.scalar", stream, reference, width, height, batched: false));
+                var rleBatched = CaseRunner.MeasureKernel(new TgaRleDecodeCase($"tga.rle.{profile}.rowbatch", stream, candidate, width, height, batched: true));
+                var candidate256 = new byte[stride * height];
+                if (!TgaRleKernel.DecodeRowBatch256(stream, candidate256, width, height) || !reference.AsSpan().SequenceEqual(candidate256))
+                {
+                    Console.Error.WriteLine($"{profile}: Vector256 路径产物不一致");
+                    return ExitSelfCheckFailed;
+                }
+
+                var rleBatched256 = CaseRunner.MeasureKernel(new ActionKernelCase("tga.rle.rowbatch256",
+                    () => TgaRleKernel.DecodeRowBatch256(stream, candidate256, width, height)));
+                var candidateShort = new byte[stride * height];
+                if (!TgaRleKernel.DecodeRowBatchShort(stream, candidateShort, width, height) || !reference.AsSpan().SequenceEqual(candidateShort))
+                {
+                    Console.Error.WriteLine($"{profile}: 短段内联路径产物不一致");
+                    return ExitSelfCheckFailed;
+                }
+
+                var rleShort = CaseRunner.MeasureKernel(new ActionKernelCase("tga.rle.rowbatchshort",
+                    () => TgaRleKernel.DecodeRowBatchShort(stream, candidateShort, width, height)));
+                var candidateStore4 = new byte[stride * height];
+                if (!TgaRleKernel.DecodeRowBatchStore4(stream, candidateStore4, width, height) || !reference.AsSpan().SequenceEqual(candidateStore4))
+                {
+                    Console.Error.WriteLine($"{profile}: 4 像素整块写路径产物不一致");
+                    return ExitSelfCheckFailed;
+                }
+
+                var rleStore4 = CaseRunner.MeasureKernel(new ActionKernelCase("tga.rle.rowbatchstore4",
+                    () => TgaRleKernel.DecodeRowBatchStore4(stream, candidateStore4, width, height)));
+                var candidateCombined = new byte[stride * height];
+                if (!TgaRleKernel.DecodeCombined(stream, candidateCombined, width, height) || !reference.AsSpan().SequenceEqual(candidateCombined))
+                {
+                    Console.Error.WriteLine($"{profile}: 合成路径产物不一致");
+                    return ExitSelfCheckFailed;
+                }
+
+                var rleCombined = CaseRunner.MeasureKernel(new ActionKernelCase("tga.rle.combined",
+                    () => TgaRleKernel.DecodeCombined(stream, candidateCombined, width, height)));
+                var rleSpeedup = rleScalar / rleBatched;
+                var rleSpeedup256 = rleScalar / rleBatched256;
+                var rleSpeedupShort = rleScalar / rleShort;
+                var rleSpeedupStore4 = rleScalar / rleStore4;
+                var rleSpeedupCombined = rleScalar / rleCombined;
+                // 准入按采纳的合成变体计；其余变体只作参照打印
+                minSpeedup = Math.Min(minSpeedup, rleSpeedupCombined);
+                Console.WriteLine($"{profile}: {TgaRleKernel.Describe(stream, width, height)}");
+                Console.WriteLine($"tga.rle.{profile} scalar={rleScalar:F3} rowbatch={rleBatched:F3} ({rleSpeedup:F2}x) v256={rleBatched256:F3} ({rleSpeedup256:F2}x) store4={rleStore4:F3} ({rleSpeedupStore4:F2}x) combined={rleCombined:F3} ({rleSpeedupCombined:F2}x)");
+            }
+
+            Console.WriteLine($"tga-rle 五语料最小加速比 {minSpeedup:F2}x");
+            Console.WriteLine(minSpeedup >= 1.3 ? "阶段 2 准入：达标（≥1.3×）" : "阶段 2 准入：未达标（<1.3×）");
+            return minSpeedup >= 1.3 ? 0 : 1;
+        }
+
         if (string.Equals(kernel, "webp-groups", StringComparison.Ordinal))
         {
             // 多前缀组收益探针：对每个形态比较「全局字节熵」与「2×2 分块自治熵」，
