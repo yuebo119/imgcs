@@ -181,6 +181,22 @@
       "shareAtRound": "Crc32.Compute 占 PNG 解码主线程 9.39%（2026-11-20 dotnet-trace）",
       "source": "M5 阶段 3 / 2026-11-20",
       "revival": "改用 PCLMULQDQ 硬件 CRC 或固定 TieredCompilation 设置为 0 的对照测量时重测"
+    },
+    {
+      "id": "BL-10",
+      "class": "falsified",
+      "module": "webp",
+      "segment": "encode.color-cache",
+      "technique": "restructure",
+      "variant": "VP8L 颜色缓存（cache_bits 4 与 8 两档，缓存命中用 280+index 单符号，回溯段逐像素 InsertCache 同步）",
+      "verdict": "neutral",
+      "reason": "UiLowEntropy 1,435,076 到 1,429,954 B（cacheBits 8）与 1,434,414 B（cacheBits 4），相对无缓存的 1,435,076 无实质改善；palette 路径（TextLike）不受影响。根因是符号空间从 280 扩到 280+2^bits，码长表整体劣化，而命中率不足以抵消",
+      "type": "形态",
+      "proofType": "n/a",
+      "baselineKey": "WebP-lossless@1920x1080",
+      "shareAtRound": "WebP 无损体积最差形态 1.375×（UiLowEntropy 对 ImageSharp）",
+      "source": "M5 阶段 3 / 2026-11-20",
+      "revival": "改为「编码两次（无缓存/有缓存）取产物较小者」或按实测命中率条件启用时重测"
     }
   ]
 }
