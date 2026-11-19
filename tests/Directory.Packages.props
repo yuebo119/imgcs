@@ -1,0 +1,9 @@
+<Project>
+  <!-- CR-07：对照实现包仅测试工程的黑盒对拍引用（产测试流与期望值，调公开 API），版本集中声明在此，不出现在根 CPM。
+       许可与核对状态见 THIRD-PARTY-NOTICES.md 第一节。 -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Packages.props', '$(MSBuildThisFileDirectory)../'))" />
+  <ItemGroup>
+    <PackageVersion Include="SixLabors.ImageSharp" Version="3.1.12" />
+    <PackageVersion Include="Sdcb.SimdCodecs" Version="2.0.0" />
+  </ItemGroup>
+</Project>

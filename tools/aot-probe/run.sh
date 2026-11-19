@@ -108,8 +108,8 @@ fi
     echo
     echo "| 包 | 版本 | 来源 |"
     echo "|---|---|---|"
-    echo "| SixLabors.ImageSharp | 3.1.12 | \`Directory.Packages.props\`（中央版本） |"
-    echo "| Sdcb.SimdCodecs | 2.0.0 | \`Directory.Packages.props\`（中央版本） |"
+    echo "| SixLabors.ImageSharp | 3.1.12 | \`bench/Directory.Packages.props\`（中央版本） |"
+    echo "| Sdcb.SimdCodecs | 2.0.0 | \`bench/Directory.Packages.props\`（中央版本） |"
     echo "| libjpeg-turbo | 未锁定 | 官方发布二进制，M1 引入时登记校验和；仅 JPEG 项使用 |"
     echo "| 基准项目 | 未纳入 | 本机与 nuget.org 均不可获取（按 D-09 排除，只作参考不作目标） |"
     echo

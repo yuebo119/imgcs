@@ -13,7 +13,7 @@
 | CR-04 | 不得把参考实现代码、常量表、注释粘贴进提示词、issue、`src/` 或文档 |
 | CR-05 | 参考实现只作黑盒：调用公开 API，测量耗时，比对产物 |
 | CR-06 | 实现与命名完全自主。注释只引规范章节号，不写"某库的做法" |
-| CR-07 | 文档、注释、提交信息不写对照实现名称。允许出现的位置仅限：`bench/` 工程的包引用与用例标识（代码层面）、`THIRD-PARTY-NOTICES.md` 的许可声明、`docs/format-scope.md` 与 `docs/corpus-registry.md` 的语料来源登记、`docs/compliance.md` 第 5 节的专利排除清单。多对照性能呈现（性能文档与报告中的对照数据列）已于 2026-11-19 按 ADR-008 退役，唯一性能基准为 `bench/baselines/` 基线表 |
+| CR-07 | 文档、注释、提交信息不写对照实现名称。允许出现的位置仅限：对照黑盒基础设施的包引用与用例标识（代码层面），即 bench 树工程（`ImgCs.Benchmarks`、`ImgCs.RefProbe`、`bench/Directory.Packages.props`）、`tests/ImgCs.Tests` 的对拍引用（产测试流与期望值，只调公开 API）及其 `tests/Directory.Packages.props`、`tools/aot-probe/run.sh` 的探针标识；`THIRD-PARTY-NOTICES.md` 的许可声明；`docs/format-scope.md` 与 `docs/corpus-registry.md` 的语料来源登记；`docs/compliance.md` 第 5 节的专利排除清单。多对照性能呈现（性能文档与报告中的对照数据列）已于 2026-11-19 按 ADR-008 退役，唯一性能基准为 `bench/baselines/` 基线表 |
 
 违反任一条的记录进 `docs/compliance-log.md`，并在当轮交付报告中披露。
 
@@ -100,3 +100,4 @@
 | 许可文件完整 | `THIRD-PARTY-NOTICES.md` 覆盖全部对照实现与测试数据 |
 | 专利清单复核 | 第 5 节逐项再过一遍 |
 | 相似性审查 | 变量名、注释、函数顺序、控制流的独立复核 |
+| git 历史名称清理 | 仓库公开分发前裁决：用 filter-repo 把历史 blob 中的基准项目真名替换为代称（2026-11-19 审计：7 个提交涉及，属代称化规则收紧前的合法痕迹；含曾入主库后移出的 `.ai/` 内容），或书面接受历史可见。裁决前不得公开推送 git 历史 |
