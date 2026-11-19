@@ -61,9 +61,19 @@ internal static class SelfChecks
         lines.Add($"哨兵项缺失：{(missingRed ? "红（符合预期）" : "未报红，判定失效")}");
 
         // 真实计时：同一用例放大 1.1 倍工作量，漂移必须越过 2% 容差。
-        var normal = CaseRunner.Measure(new WorkCase("selfcheck-sentinel", 1.0), warmup: 1, iterations: 3);
-        var slower = CaseRunner.Measure(new WorkCase("selfcheck-sentinel", 1.1), warmup: 1, iterations: 3);
-        var realDrift = (slower.MedianMs - normal.MedianMs) / normal.MedianMs;
+        // 单次约 15 ms，先后顺序效应（后测更快）会盖过 10% 工作量差（单轮实测 -14% 到 +12%），
+        // 故 A/B/B/A 交替 4 轮、两侧各取最小值（同批交替 + 多批取最小，ADR-004 与 R1）。
+        double normalBest = double.MaxValue;
+        double slowerBest = double.MaxValue;
+        for (var round = 0; round < 4; round++)
+        {
+            normalBest = Math.Min(normalBest, CaseRunner.Measure(new WorkCase("selfcheck-sentinel", 1.0), warmup: 1, iterations: 3).MedianMs);
+            slowerBest = Math.Min(slowerBest, CaseRunner.Measure(new WorkCase("selfcheck-sentinel", 1.1), warmup: 1, iterations: 3).MedianMs);
+            slowerBest = Math.Min(slowerBest, CaseRunner.Measure(new WorkCase("selfcheck-sentinel", 1.1), warmup: 1, iterations: 3).MedianMs);
+            normalBest = Math.Min(normalBest, CaseRunner.Measure(new WorkCase("selfcheck-sentinel", 1.0), warmup: 1, iterations: 3).MedianMs);
+        }
+
+        var realDrift = (slowerBest - normalBest) / normalBest;
         var realRed = realDrift > 0.02;
         ok &= realRed;
         lines.Add($"真实计时/放大 1.1 倍：漂移 {realDrift:P1}（阈值 2.0%）→ {(realRed ? "红（符合预期）" : "未报红")}");
