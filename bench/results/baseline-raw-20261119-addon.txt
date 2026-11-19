@@ -1,0 +1,29 @@
+# verify: 15 个文件像素 SHA-256 全部一致
+# machine cpu=32 runtime=10.0.15 gc=workstation-nonConcurrent
+# 口径: warm3 + 11 次中位, 每迭代前 gen2 非压实双回收, 单线程, 分配=precise 差（与 imgcs CaseRunner 同构）
+# PNG 编码为本库唯一 Fastest 档（无 Optimal），耗时与体积按 README §4 注意条款作方向参考
+# size|profile|key|op|median_ms|min_ms|alloc_bytes|out_bytes
+# lossy-qi-pick: IS q85=3658760B → baseQi=20（差 246406B）
+1920x1080|WhiteNoise|TIFF-packbits|dec|18.75|6.32|6305760|8294400
+1920x1080|WhiteNoise|PBM-ascii|dec|62.70|62.55|1296|8294400
+1920x1080|Gradient|TIFF-packbits|dec|6.28|6.27|6305464|8294400
+1920x1080|Gradient|PBM-ascii|dec|46.19|46.05|1296|8294400
+1920x1080|UiLowEntropy|TIFF-packbits|dec|5.01|4.85|6305464|8294400
+1920x1080|UiLowEntropy|PBM-ascii|dec|48.96|48.25|1296|8294400
+1920x1080|PhotoLike|TIFF-packbits|dec|6.42|5.92|6305464|8294400
+1920x1080|PhotoLike|PBM-ascii|dec|42.56|41.75|1296|8294400
+1920x1080|TextLike|TIFF-packbits|dec|6.41|6.32|6305464|8294400
+1920x1080|TextLike|PBM-ascii|dec|54.20|53.35|1296|8294400
+# lossy-qi-pick: IS q85=115972B → baseQi=20（差 8526B）
+256x256|WhiteNoise|TIFF-packbits|dec|0.23|0.22|207608|262144
+256x256|WhiteNoise|PBM-ascii|dec|2.04|2.02|1296|262144
+256x256|Gradient|TIFF-packbits|dec|0.23|0.22|207608|262144
+256x256|Gradient|PBM-ascii|dec|1.65|1.58|1296|262144
+256x256|UiLowEntropy|TIFF-packbits|dec|0.19|0.19|207608|262144
+256x256|UiLowEntropy|PBM-ascii|dec|1.62|1.58|1296|262144
+256x256|PhotoLike|TIFF-packbits|dec|0.23|0.23|207608|262144
+256x256|PhotoLike|PBM-ascii|dec|1.50|1.48|1296|262144
+256x256|TextLike|TIFF-packbits|dec|0.23|0.22|207608|262144
+256x256|TextLike|PBM-ascii|dec|1.62|1.58|1296|262144
+# lossy-qi-pick: IS q85=7646B → baseQi=20（差 790B）
+# done
