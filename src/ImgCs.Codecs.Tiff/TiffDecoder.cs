@@ -419,19 +419,20 @@ internal static class PackBitsDecoder
 {
     public static int Decode(ReadOnlySpan<byte> data, byte[] output)
     {
+        var target = output.AsSpan();
         var position = 0;
         var written = 0;
-        while (position < data.Length && written < output.Length)
+        while (position < data.Length && written < target.Length)
         {
             var header = (sbyte)data[position++];
             if (header >= 0)
             {
-                var count = header + 1;
-                for (var i = 0; i < count && position < data.Length && written < output.Length; i++)
-                {
-                    output[written++] = data[position++];
-                }
-
+                // 字面段可整段拷贝（逐字节循环在长字面段上是纯开销）
+                var count = Math.Min(Math.Min(header + 1, data.Length - position), target.Length - written);
+                if (count <= 0) break;
+                data.Slice(position, count).CopyTo(target[written..]);
+                position += count;
+                written += count;
                 continue;
             }
 
@@ -439,7 +440,9 @@ internal static class PackBitsDecoder
             var run = 1 - header;
             if (position >= data.Length) break;
             var value = data[position++];
-            for (var i = 0; i < run && written < output.Length; i++) output[written++] = value;
+            var repeat = Math.Min(run, target.Length - written);
+            if (repeat > 0) target.Slice(written, repeat).Fill(value);
+            written += repeat;
         }
 
         return written;
