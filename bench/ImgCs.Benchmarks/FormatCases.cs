@@ -162,7 +162,11 @@ internal static class ReferenceEncoders
 
     public static IImageEncoder Qoi() => new SixLabors.ImageSharp.Formats.Qoi.QoiEncoder();
 
-    public static IImageEncoder Pbm() => new SixLabors.ImageSharp.Formats.Pbm.PbmEncoder();
+    /// <summary>PBM 二进制形态（P5/P6），用于把 PBM 键的输入流从 ASCII 对齐到「位流直读」大类。</summary>
+    public static IImageEncoder Pbm() => new SixLabors.ImageSharp.Formats.Pbm.PbmEncoder
+    {
+        Encoding = SixLabors.ImageSharp.Formats.Pbm.PbmEncoding.Binary,
+    };
 
     public static IImageEncoder PbmPlain() => new SixLabors.ImageSharp.Formats.Pbm.PbmEncoder
     {

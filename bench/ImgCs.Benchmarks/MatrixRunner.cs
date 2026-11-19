@@ -137,10 +137,10 @@ internal static class MatrixRunner
             // 稳态两遍：首遍让目标缓冲与池完成页映射（gen2 压实会让大数组换页），第二遍取值。
             // 否则同一份流在不同语料上会出现 1.96 与 6.8 ms 的伪影差异（流字节完全相同）。
             ourCase.Run();
-            CaseRunner.Measure(ourCase, warmup: 3, iterations: 11);
-            CaseRunner.Measure(refCase, warmup: 3, iterations: 11);
-            var (ourMedian, _) = CaseRunner.Measure(ourCase, warmup: 3, iterations: 11);
-            var (refMedian, _) = CaseRunner.Measure(refCase, warmup: 3, iterations: 11);
+            CaseRunner.Measure(ourCase);
+            CaseRunner.Measure(refCase);
+            var (ourMedian, _) = CaseRunner.Measure(ourCase);
+            var (refMedian, _) = CaseRunner.Measure(refCase);
             var ratio = ourMedian / refMedian;
             if (Environment.GetEnvironmentVariable("MATRIX_VERBOSE") == "1")
             {
@@ -176,8 +176,8 @@ internal static class MatrixRunner
 
             var ourCase = new OurEncodeCase(name, rgba, width, height, format, options);
             var refCase = new ReferenceEncodeCase(name, rgba, width, height, referenceEncoder());
-            var (ourMedian, ourProduct) = CaseRunner.Measure(ourCase, warmup: 3, iterations: 11);
-            var (refMedian, refProduct) = CaseRunner.Measure(refCase, warmup: 3, iterations: 11);
+            var (ourMedian, ourProduct) = CaseRunner.Measure(ourCase);
+            var (refMedian, refProduct) = CaseRunner.Measure(refCase);
             var ratio = ourMedian / refMedian;
             if (Environment.GetEnvironmentVariable("MATRIX_VERBOSE") == "1")
             {

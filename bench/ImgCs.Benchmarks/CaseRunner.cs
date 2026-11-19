@@ -37,19 +37,37 @@ public static class CaseRunner
     /// <summary>最近一次内核测量的迭代次数。</summary>
     public static int LastKernelIterationCount { get; private set; }
 
-    public static (double MedianMs, byte[] Product) Measure(IBenchCase benchCase, int warmup = 2, int iterations = 5)
+    public static (double MedianMs, byte[] Product) Measure(IBenchCase benchCase, int warmup = 0, int iterations = 0)
     {
         LastWarmupCount = 0;
         LastIterationCount = 0;
-        for (var i = 0; i < warmup; i++)
+
+        // 自适应预热与迭代（ADR-004 修订，2026-11-20）：小图单次可能只有 0.01 ms，
+        // 固定 3+11 次会让被测方法停在 tier0，实测同一解码连续 1925 次 1.039 ms、
+        // 3+21 次 7.275 ms（差 7 倍）。规则：探 3 次估单次耗时，预热累计 ≥50 ms、
+        // 采样累计 ≥250 ms，两者都有次数上下限，显式传入的 warmup/iterations 优先。
+        var probe = System.Diagnostics.Stopwatch.StartNew();
+        var probeCount = warmup > 0 ? Math.Min(warmup, 3) : 3;
+        for (var i = 0; i < probeCount; i++)
         {
             benchCase.Run();
             LastWarmupCount++;
         }
 
-        var samples = new double[iterations];
+        probe.Stop();
+        var perRun = Math.Max(probe.Elapsed.TotalMilliseconds / probeCount, 0.001);
+        var warmupTarget = warmup > 0 ? warmup : (int)Math.Clamp(Math.Ceiling(50.0 / perRun), 3, 60);
+        var iterationTarget = iterations > 0 ? iterations : (int)Math.Clamp(Math.Ceiling(250.0 / perRun), 11, 200);
+
+        for (var i = LastWarmupCount; i < warmupTarget; i++)
+        {
+            benchCase.Run();
+            LastWarmupCount++;
+        }
+
+        var samples = new double[iterationTarget];
         byte[] product = [];
-        for (var i = 0; i < iterations; i++)
+        for (var i = 0; i < iterationTarget; i++)
         {
             GcBarrier.Run();
             var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -66,18 +84,33 @@ public static class CaseRunner
     /// 内核级计时器：不跑 GC 屏障。内核耗时在微秒级，gen2 回收会主导测量，
     /// 因此改用更多迭代次数取中位数，结果只用于加速比准入，不作端到端结论。
     /// </summary>
-    public static double MeasureKernel(IKernelCase kernelCase, int warmup = 3, int iterations = 21)
+    public static double MeasureKernel(IKernelCase kernelCase, int warmup = 0, int iterations = 0)
     {
         LastKernelWarmupCount = 0;
         LastKernelIterationCount = 0;
-        for (var i = 0; i < warmup; i++)
+
+        // 与端到端同一套自适应规则（无 GC 屏障，目标时间减半）
+        var probe = System.Diagnostics.Stopwatch.StartNew();
+        var probeCount = warmup > 0 ? Math.Min(warmup, 3) : 3;
+        for (var i = 0; i < probeCount; i++)
         {
             kernelCase.Run();
             LastKernelWarmupCount++;
         }
 
-        var samples = new double[iterations];
-        for (var i = 0; i < iterations; i++)
+        probe.Stop();
+        var perRun = Math.Max(probe.Elapsed.TotalMilliseconds / probeCount, 0.0001);
+        var warmupTarget = warmup > 0 ? warmup : (int)Math.Clamp(Math.Ceiling(25.0 / perRun), 3, 60);
+        var iterationTarget = iterations > 0 ? iterations : (int)Math.Clamp(Math.Ceiling(125.0 / perRun), 21, 400);
+
+        for (var i = LastKernelWarmupCount; i < warmupTarget; i++)
+        {
+            kernelCase.Run();
+            LastKernelWarmupCount++;
+        }
+
+        var samples = new double[iterationTarget];
+        for (var i = 0; i < iterationTarget; i++)
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
             kernelCase.Run();
