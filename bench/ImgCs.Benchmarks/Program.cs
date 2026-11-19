@@ -247,6 +247,29 @@ public static class Program
             return pass ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "png-unfilter-up", StringComparison.Ordinal))
+        {
+            // 类型 2（Up）反滤波：64 行 × 7680 字节（1920×4）
+            var current = new byte[7680];
+            var previous = new byte[7680];
+            var output = new byte[7680];
+            new Random(59).NextBytes(current);
+            new Random(61).NextBytes(previous);
+
+            var upScalar = CaseRunner.MeasureKernel(new ActionKernelCase("png.unfilter2.scalar", () =>
+            {
+                for (var row = 0; row < 64; row++) ImgCs.Codecs.Png.Kernels.Unfilter.Scalar(2, 4, current, previous, output);
+            }));
+            var upVectorized = CaseRunner.MeasureKernel(new ActionKernelCase("png.unfilter2.vector256", () =>
+            {
+                for (var row = 0; row < 64; row++) ImgCs.Codecs.Png.Kernels.Unfilter.UpVectorized(2, 4, current, previous, output);
+            }));
+            var upSpeedup = upScalar / upVectorized;
+            Console.WriteLine($"png.unfilter2 scalar={upScalar:F4} ms vector256={upVectorized:F4} ms speedup={upSpeedup:F2}x");
+            Console.WriteLine(upSpeedup >= 1.3 ? "阶段 2 准入：达标（≥1.3×）" : "阶段 2 准入：未达标（<1.3×）");
+            return upSpeedup >= 1.3 ? 0 : 1;
+        }
+
         if (string.Equals(kernel, "jpeg-small", StringComparison.Ordinal))
         {
             // 小图固定开销：256×256 的编码/解码在无 GC 屏障下的真实成本（矩阵每迭代前有 gen2 回收）

@@ -148,12 +148,13 @@ internal static class PngDecoder
                         {
                             var target = destination.Slice((pass.Y0 + row * pass.YStep) * stride, passWidth * 4);
                             var previousRow = row == 0 ? zeroRow.AsSpan(0, rowBytes) : previousDirect;
-                            Unfilter.Scalar(filter, bytesPerPixel, current, previousRow, target);
+                            // Vector256 入口对类型 2（Up）走向量化（沙盒 2.31×），其余类型内部退回标量
+                            Unfilter.Vector256(filter, bytesPerPixel, current, previousRow, target);
                             previousDirect = target;
                         }
                         else
                         {
-                            Unfilter.Scalar(filter, bytesPerPixel, current, previous, current);
+                            Unfilter.Vector256(filter, bytesPerPixel, current, previous, current);
                             ExpandRow(file, current, passWidth, pass.X0, pass.XStep, pass.Y0 + row * pass.YStep, destination, stride, bitsPerPixel);
                             previous = current;
                         }

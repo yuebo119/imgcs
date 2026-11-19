@@ -1,4 +1,8 @@
 ﻿// PNG 逆滤波（ISO/IEC 15948 滤波类型 0 至 4）。三档 SIMD 输出逐字节一致。
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using V256 = System.Runtime.Intrinsics.Vector256;
+
 namespace ImgCs.Codecs.Png.Kernels;
 
 internal static class Unfilter
@@ -107,11 +111,39 @@ internal static class Unfilter
         }
     }
 
+    /// <summary>Vector256 档：类型 2 走向量化（沙盒 2.31× 中位），其余类型退回标量。</summary>
     public static void Vector256(byte filter, int bytesPerPixel, ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output) =>
-        Scalar(filter, bytesPerPixel, current, previous, output);
+        UpVectorized(filter, bytesPerPixel, current, previous, output);
 
     public static void Vector128(byte filter, int bytesPerPixel, ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output) =>
         Scalar(filter, bytesPerPixel, current, previous, output);
+
+    /// <summary>候选：类型 2（Up）逐字节无依赖，可整段向量化。其余类型退回标量。</summary>
+    public static void UpVectorized(byte filter, int bytesPerPixel, ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output)
+    {
+        if (filter != 2 || current.Length != previous.Length)
+        {
+            Scalar(filter, bytesPerPixel, current, previous, output);
+            return;
+        }
+
+        var length = current.Length;
+        var i = 0;
+        if (V256.IsHardwareAccelerated)
+        {
+            ref var currentRef = ref MemoryMarshal.GetReference(current);
+            ref var previousRef = ref MemoryMarshal.GetReference(previous);
+            ref var outputRef = ref MemoryMarshal.GetReference(output);
+            for (; i + 32 <= length; i += 32)
+            {
+                var a = V256.LoadUnsafe(ref currentRef, (nuint)i);
+                var b = V256.LoadUnsafe(ref previousRef, (nuint)i);
+                V256.StoreUnsafe(V256.Add(a, b), ref outputRef, (nuint)i);
+            }
+        }
+
+        for (; i < length; i++) output[i] = (byte)(current[i] + previous[i]);
+    }
 
     private static byte Paeth(int a, int b, int c)
     {
