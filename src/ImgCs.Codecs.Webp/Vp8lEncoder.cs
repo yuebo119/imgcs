@@ -48,7 +48,8 @@ internal static class Vp8lEncoder
         uint[] mainPixels;
         int mainWidth;
         List<uint>? paletteDeltas = null;
-        var useSubtractGreen = false;
+        List<uint>? predictorModes = null;
+        const int predictorBits = 4;
         if (palette.Count <= 256)
         {
             var tableSize = palette.Count;
@@ -79,18 +80,8 @@ internal static class Vp8lEncoder
         }
         else
         {
-            // >256 色：应用减绿变换（R-=G、B-=G，逐通道模 256，解码侧逐像素还原）
-            useSubtractGreen = true;
-            mainPixels = new uint[pixels.Length];
-            for (var i = 0; i < pixels.Length; i++)
-            {
-                var pixel = pixels[i];
-                var g = (int)((pixel >> 8) & 0xFF);
-                var r = ((int)((pixel >> 16) & 0xFF) - g) & 0xFF;
-                var b = ((int)(pixel & 0xFF) - g) & 0xFF;
-                mainPixels[i] = (pixel & 0xFF00FF00u) | (uint)(r << 16) | (uint)b;
-            }
-
+            // >256 色：应用空间预测变换（残差 = 原图 − 预测，逐 16×16 块按圆周绝对差选模式）
+            mainPixels = BuildPredictorResidual(pixels, width, height, predictorBits, out predictorModes);
             mainWidth = width;
         }
 
@@ -102,17 +93,32 @@ internal static class Vp8lEncoder
             var current = mainPixels[position];
             var run = 1;
             while (position + run < mainPixels.Length && mainPixels[position + run] == current && run < 4096) run++;
-            if (run >= 2 && position > 0)
+
+            // 距离 1 的回溯复制的是「前一像素」：只有前一像素等于 current 时才能直接回溯，
+            // 否则必须先把首像素写成字面量，再对剩余重复像素回溯（复制刚写出的字面量）。
+            if (run >= 2 && position > 0 && mainPixels[position - 1] == current)
             {
-                // 扫描序前一像素（距离 1）＝距离码 121（>120：dist = code-120）
-                var (lengthCode, lengthExtraBits, lengthExtraValue) = LengthPrefix(run);
-                instructions.Add(1);
-                instructions.Add(lengthCode);
-                instructions.Add(lengthExtraBits);
-                instructions.Add(lengthExtraValue);
+                AppendMatch(instructions, run);
                 position += run;
+                continue;
             }
-            else
+
+            instructions.Add(0);
+            instructions.Add((int)current);
+            instructions.Add(0);
+            instructions.Add(0);
+            position++;
+
+            var remaining = run - 1;
+            while (remaining >= 2)
+            {
+                var chunk = Math.Min(remaining, 4096);
+                AppendMatch(instructions, chunk);
+                position += chunk;
+                remaining -= chunk;
+            }
+
+            if (remaining == 1)
             {
                 instructions.Add(0);
                 instructions.Add((int)current);
@@ -161,7 +167,16 @@ internal static class Vp8lEncoder
             writer.WriteBits(alphaUsed ? 1 : 0, 1);
             writer.WriteBits(0, 3);
 
-            if (paletteDeltas is not null)
+            if (predictorModes is not null)
+            {
+                // 空间预测变换：类型 0（2 位）、块大小 log2 减 2（3 位）、模式子图（无头部完整图像流）
+                writer.WriteBits(1, 1);
+                writer.WriteBits(0, 2);
+                writer.WriteBits(predictorBits - 2, 3);
+                WriteSubImage(writer, predictorModes);
+                writer.WriteBits(0, 1); // 变换列表终止位
+            }
+            else if (paletteDeltas is not null)
             {
                 // 颜色索引变换：类型 3（2 位）、表长（8 位）、调色板子图（无头部的完整图像流）
                 writer.WriteBits(1, 1);
@@ -169,13 +184,6 @@ internal static class Vp8lEncoder
                 writer.WriteBits(paletteDeltas.Count - 1, 8);
                 WriteSubImage(writer, paletteDeltas);
                 writer.WriteBits(0, 1); // 变换列表终止位（解码器的变换循环在此退出）
-            }
-            else if (useSubtractGreen)
-            {
-                // 减绿变换：类型 2，无附加数据
-                writer.WriteBits(1, 1);
-                writer.WriteBits(2, 2);
-                writer.WriteBits(0, 1); // 变换列表终止位
             }
             else
             {
@@ -284,6 +292,80 @@ internal static class Vp8lEncoder
             blueCode.Write(writer, (int)(delta & 0xFF));
             alphaCode.Write(writer, (int)(delta >> 24));
         }
+    }
+
+    /// <summary>逐块选预测模式并产出残差图。成本按圆周绝对差（残差模 256），每块抽样 1/4 像素试候选模式。
+    /// 模式存绿色通道（解码端取 (mode >> 8) &amp; 0xFF）与规范一致。</summary>
+    private static uint[] BuildPredictorResidual(uint[] pixels, int width, int height, int bits, out List<uint> modes)
+    {
+        var blockSize = 1 << bits;
+        var blocksWide = (width + blockSize - 1) >> bits;
+        var blocksHigh = (height + blockSize - 1) >> bits;
+        modes = new List<uint>(blocksWide * blocksHigh);
+        var residual = new uint[pixels.Length];
+        int[] candidates = [1, 2, 7, 11];
+
+        for (var by = 0; by < blocksHigh; by++)
+        {
+            var y0 = by * blockSize;
+            var y1 = Math.Min(height, y0 + blockSize);
+            for (var bx = 0; bx < blocksWide; bx++)
+            {
+                var x0 = bx * blockSize;
+                var x1 = Math.Min(width, x0 + blockSize);
+                var bestMode = 1;
+                var bestCost = long.MaxValue;
+
+                // 抽样步长 2：块内 1/4 像素试候选，选完再全块算残差
+                foreach (var mode in candidates)
+                {
+                    var cost = 0L;
+                    for (var y = y0; y < y1; y += 2)
+                    {
+                        for (var x = x0; x < x1; x += 2)
+                        {
+                            var delta = Vp8lPredict.Subtract(pixels[y * width + x], Vp8lPredict.PredictAt(pixels, width, height, x, y, mode));
+                            cost += WrappedDelta((int)(delta >> 24)) + WrappedDelta((int)((delta >> 16) & 0xFF)) +
+                                    WrappedDelta((int)((delta >> 8) & 0xFF)) + WrappedDelta((int)(delta & 0xFF));
+                        }
+                    }
+
+                    if (cost < bestCost)
+                    {
+                        bestCost = cost;
+                        bestMode = mode;
+                    }
+                }
+
+                modes.Add(0xFF000000u | ((uint)bestMode << 8));
+                for (var y = y0; y < y1; y++)
+                {
+                    for (var x = x0; x < x1; x++)
+                    {
+                        var predicted = Vp8lPredict.PredictAt(pixels, width, height, x, y, bestMode);
+                        residual[y * width + x] = Vp8lPredict.Subtract(pixels[y * width + x], predicted);
+                    }
+                }
+            }
+        }
+
+        return residual;
+    }
+
+    private static int WrappedDelta(int value)
+    {
+        var v = value & 0xFF;
+        return v < 128 ? v : 256 - v;
+    }
+
+    /// <summary>追加一条距离 1 的回溯指令（扫描序前一像素，距离码 121 = 96 + 24 + 1）。</summary>
+    private static void AppendMatch(List<int> instructions, int length)
+    {
+        var (lengthCode, lengthExtraBits, lengthExtraValue) = LengthPrefix(length);
+        instructions.Add(1);
+        instructions.Add(lengthCode);
+        instructions.Add(lengthExtraBits);
+        instructions.Add(lengthExtraValue);
     }
 
     /// <summary>逐通道模减（解码侧 AddPixels 的逆）：d = a - b（每字节模 256）。</summary>

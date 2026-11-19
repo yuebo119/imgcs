@@ -342,82 +342,11 @@ internal static class Vp8lDecoder
                     var index = y * width + x;
                     var block = (y >> sizeBits) * blockWidth + (x >> sizeBits);
                     var mode = block < modes.Length ? (int)((modes[block] >> 8) & 0xFF) : 0;
-
-                    var left = x > 0 ? pixels[index - 1] : 0xFF000000u;
-                    var top = y > 0 ? pixels[index - width] : 0xFF000000u;
-                    var topLeft = y > 0 && x > 0 ? pixels[index - width - 1] : 0xFF000000u;
-                    uint topRight;
-                    if (y == 0) topRight = 0xFF000000u;
-                    else if (x + 1 < width) topRight = pixels[index - width + 1];
-                    else topRight = pixels[y * width]; // 右边界：本行最左像素
-
-                    // 边界覆盖规则
-                    if (x == 0 && y == 0) mode = 0;
-                    else if (y == 0) mode = 1;      // 顶行用 L
-                    else if (x == 0) mode = 2;      // 左列用 T
-
-                    var prediction = Predict(mode, left, top, topRight, topLeft);
-                    pixels[index] = AddPixels(pixels[index], prediction);
+                    var prediction = Vp8lPredict.PredictAt(pixels, width, height, x, y, mode);
+                    pixels[index] = Vp8lPredict.Add(pixels[index], prediction);
                 }
             }
         }
-
-        private static uint Predict(int mode, uint left, uint top, uint topRight, uint topLeft)
-        {
-            switch (mode)
-            {
-                case 0: return 0xFF000000u;
-                case 1: return left;
-                case 2: return top;
-                case 3: return topRight;
-                case 4: return topLeft;
-                case 5: return Average2(Average2(left, topRight), top);
-                case 6: return Average2(left, topLeft);
-                case 7: return Average2(left, top);
-                case 8: return Average2(topLeft, top);
-                case 9: return Average2(top, topRight);
-                case 10: return Average2(Average2(left, topLeft), Average2(top, topRight));
-                case 11: return Select(left, top, topLeft);
-                case 12: return ClampAddSubtractFull(left, top, topLeft);
-                case 13: return ClampAddSubtractHalf(Average2(left, top), topLeft);
-                default: return 0xFF000000u;
-            }
-        }
-
-        private static uint Average2(uint a, uint b)
-        {
-            var alpha = (((a >> 24) & 0xFF) + ((b >> 24) & 0xFF)) >> 1;
-            var red = (((a >> 16) & 0xFF) + ((b >> 16) & 0xFF)) >> 1;
-            var green = (((a >> 8) & 0xFF) + ((b >> 8) & 0xFF)) >> 1;
-            var blue = ((a & 0xFF) + (b & 0xFF)) >> 1;
-            return (uint)(alpha << 24 | red << 16 | green << 8 | blue);
-        }
-
-        private static uint Select(uint left, uint top, uint topLeft)
-        {
-            var pAlpha = (int)(((left >> 24) & 0xFF) + ((top >> 24) & 0xFF) - ((topLeft >> 24) & 0xFF));
-            var pRed = (int)(((left >> 16) & 0xFF) + ((top >> 16) & 0xFF) - ((topLeft >> 16) & 0xFF));
-            var pGreen = (int)(((left >> 8) & 0xFF) + ((top >> 8) & 0xFF) - ((topLeft >> 8) & 0xFF));
-            var pBlue = (int)((left & 0xFF) + (top & 0xFF) - (topLeft & 0xFF));
-
-            var pL = Math.Abs(pAlpha - (int)((left >> 24) & 0xFF)) + Math.Abs(pRed - (int)((left >> 16) & 0xFF)) +
-                     Math.Abs(pGreen - (int)((left >> 8) & 0xFF)) + Math.Abs(pBlue - (int)(left & 0xFF));
-            var pT = Math.Abs(pAlpha - (int)((top >> 24) & 0xFF)) + Math.Abs(pRed - (int)((top >> 16) & 0xFF)) +
-                     Math.Abs(pGreen - (int)((top >> 8) & 0xFF)) + Math.Abs(pBlue - (int)(top & 0xFF));
-            return pL < pT ? left : top;
-        }
-
-        private static uint ClampAddSubtractFull(uint a, uint b, uint c) =>
-            Combine(Clamp(Channel(a, 3) + Channel(b, 3) - Channel(c, 3)),
-                    Clamp(Channel(a, 2) + Channel(b, 2) - Channel(c, 2)),
-                    Clamp(Channel(a, 1) + Channel(b, 1) - Channel(c, 1)),
-                    Clamp(Channel(a, 0) + Channel(b, 0) - Channel(c, 0)));
-
-        private static uint ClampAddSubtractHalf(uint a, uint b) =>
-            Combine(Clamp(Channel(a, 3) + (Channel(a, 3) - Channel(b, 3)) / 2),
-                    Clamp(Channel(a, 2) + (Channel(a, 2) - Channel(b, 2)) / 2),
-                    Clamp(Channel(a, 1) + (Channel(a, 1) - Channel(b, 1)) / 2),
-                    Clamp(Channel(a, 0) + (Channel(a, 0) - Channel(b, 0)) / 2));
 
         private static int Channel(uint pixel, int shift) => (int)((pixel >> (shift * 8)) & 0xFF);
 
