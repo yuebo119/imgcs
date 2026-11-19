@@ -1,4 +1,4 @@
-using ImgCs.Codecs.Jpeg.Kernels;
+﻿using ImgCs.Codecs.Jpeg.Kernels;
 using ImgCs.TestKit;
 using Xunit;
 
@@ -38,6 +38,24 @@ public class IdctTests
         Idct.TransformScalar(coefficients, scratch, output, 0, 8);
 
         for (var i = 0; i < 64; i++) Assert.Equal(0, output[i]);
+    }
+
+    [Fact]
+    public void ForwardDctVector256_MatchesScalar()
+    {
+        var quant = new byte[64];
+        for (var i = 0; i < 64; i++) quant[i] = (byte)(1 + i % 17);
+        var random = new Random(31);
+        for (var trial = 0; trial < 16; trial++)
+        {
+            var block = new int[64];
+            for (var i = 0; i < 64; i++) block[i] = random.Next(-128, 128);
+            var scalar = (int[])block.Clone();
+            var vector = (int[])block.Clone();
+            ForwardDct.TransformScalar(scalar, new int[128], quant);
+            ForwardDct.TransformVector256(vector, new int[128], quant);
+            Assert.Equal(scalar, vector);
+        }
     }
 
     [Fact]

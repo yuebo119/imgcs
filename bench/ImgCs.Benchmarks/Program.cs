@@ -120,9 +120,19 @@ public static class Program
             return ratio >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "fdct", StringComparison.Ordinal))
+        {
+            var fdctScalar = CaseRunner.MeasureKernel(new FdctKernel(), warmup: 3, iterations: 21);
+            var fdctVector = CaseRunner.MeasureKernel(new FdctVector256Kernel(), warmup: 3, iterations: 21);
+            var ratio = fdctScalar / fdctVector;
+            Console.WriteLine($"jpeg.fdct 32 blocks scalar={fdctScalar:F4} ms vector256={fdctVector:F4} ms speedup={ratio:F2}x");
+            Console.WriteLine(ratio >= 1.3 ? "阶段 2 准入：达标（≥1.3×）" : "阶段 2 准入：未达标（<1.3×）");
+            return ratio >= 1.3 ? 0 : 1;
+        }
+
         if (!string.Equals(kernel, "idct", StringComparison.Ordinal))
         {
-            Console.Error.WriteLine($"未知的内核沙盒：{kernel}（可选：idct、idct-fast）");
+            Console.Error.WriteLine($"未知的内核沙盒：{kernel}（可选：idct、idct-fast、fdct）");
             return ExitUsage;
         }
 

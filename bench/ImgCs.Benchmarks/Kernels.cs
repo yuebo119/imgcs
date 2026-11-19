@@ -72,6 +72,58 @@ internal sealed class IdctFastKernel : IKernelCase
     }
 }
 
+/// <summary>FDCT：每轮 32 块（与编码器每 MCU 的亮度块数同量级）。</summary>
+internal sealed class FdctKernel : IKernelCase
+{
+    internal static readonly byte[] Quant =
+    [
+        16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55,
+        14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62,
+        18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92,
+        49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
+    ];
+
+    private readonly int[] _block = new int[64];
+    private readonly int[] _scratch = new int[128];
+
+    public FdctKernel() => Fill(_block);
+
+    public string KernelName => "jpeg.fdct";
+
+    public void Run()
+    {
+        for (var block = 0; block < 32; block++)
+        {
+            ImgCs.Codecs.Jpeg.Kernels.ForwardDct.Transform(_block, _scratch, Quant);
+        }
+    }
+
+    internal static void Fill(int[] block)
+    {
+        var random = new Random(11);
+        for (var i = 0; i < block.Length; i++) block[i] = random.Next(-128, 128);
+    }
+}
+
+/// <summary>FDCT Vector256 路径：与标量同一输入、同一批数。</summary>
+internal sealed class FdctVector256Kernel : IKernelCase
+{
+    private readonly int[] _block = new int[64];
+    private readonly int[] _scratch = new int[128];
+
+    public FdctVector256Kernel() => FdctKernel.Fill(_block);
+
+    public string KernelName => "jpeg.fdct.vector256";
+
+    public void Run()
+    {
+        for (var block = 0; block < 32; block++)
+        {
+            ImgCs.Codecs.Jpeg.Kernels.ForwardDct.TransformVector256(_block, _scratch, FdctKernel.Quant);
+        }
+    }
+}
+
 /// <summary>IDCT 批处理 Vector128 路径：兼容档位的对照。</summary>
 internal sealed class IdctBatchVector128Kernel : IKernelCase
 {
