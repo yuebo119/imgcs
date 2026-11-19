@@ -11,6 +11,9 @@ public static class Program
     private const int ExitSelfCheckFailed = 1;
     private const int ExitCaseNotRegistered = 3;
 
+    /// <summary>内核沙盒的观察点：把累加结果写到这里，防止 JIT 把纯读循环整体消除。</summary>
+    private static int _sink;
+
     public static int Main(string[] args)
     {
         if (args.Length == 0)
@@ -217,9 +220,43 @@ public static class Program
                     total += value;
                 }
 
-                if (total == int.MinValue) throw new InvalidOperationException("不可达");
+                Volatile.Write(ref _sink, total);
             }));
             Console.WriteLine($"jpeg.bits read 1M×9bit {bitsRead:F4} ms");
+            return 0;
+        }
+
+        if (string.Equals(kernel, "jpeg-huffman", StringComparison.Ordinal))
+        {
+            // 覆盖全部 9 位前缀的合法表：长度 8 有 128 码、长度 9 有 128 码（Kraft 和 0.75）
+            var counts = new byte[16];
+            counts[7] = 128;
+            counts[8] = 128;
+            var symbols = new byte[256];
+            for (var i = 0; i < 256; i++) symbols[i] = (byte)i;
+            var table = ImgCs.Core.Huffman.JpegHuffmanTable.TryCreate(counts, symbols);
+            if (table is null)
+            {
+                Console.Error.WriteLine("Huffman 表构造失败");
+                return ExitSelfCheckFailed;
+            }
+
+            var entropy = new byte[1 << 23];
+            Array.Fill(entropy, (byte)0x55);
+            var currentSum = 0;
+            var current = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.huffman.current", () =>
+            {
+                var reader = new ImgCs.Core.EntropyBitReader(entropy);
+                var sum = 0;
+                for (var i = 0; i < 1_000_000; i++)
+                {
+                    if (!table.TryDecode(ref reader, out var symbol)) break;
+                    sum += symbol;
+                }
+
+                currentSum = sum;
+            }));
+            Console.WriteLine($"jpeg.huffman 1M symbols {current:F4} ms sums={currentSum}（当前 9 位双表快表）");
             return 0;
         }
 
