@@ -1,0 +1,7 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "keys": [
+    { "key": "PNG-noninterlaced@1920x1080", "op": "dec", "oursMs": 64.2793, "refMs": 7.6495, "ratio": 8.4031, "reference": "ImageSharp" }
+  ]
+}

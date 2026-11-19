@@ -179,7 +179,7 @@ internal static class MatrixRunner
             var ratio = ourMedian / refMedian;
             if (Environment.GetEnvironmentVariable("MATRIX_VERBOSE") == "1")
             {
-                Console.WriteLine($"  [{name} {profile}] ours={ourMedian:F2} ref={refMedian:F2} ratio={ratio:F2}");
+                Console.WriteLine($"  [{name} {profile}] ours={ourMedian:F2} ref={refMedian:F2} ratio={ratio:F2} oursBytes={ourProduct.Length} refBytes={refProduct.Length}");
             }
             if (ratio > worstRatio)
             {
