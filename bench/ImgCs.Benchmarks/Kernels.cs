@@ -192,3 +192,11 @@ internal sealed class IdctBatchVector128Kernel : IKernelCase
         }
     }
 }
+
+/// <summary>把一次内核调用包装成内核用例，供阶段 2 沙盒快速比对。</summary>
+internal sealed class ActionKernelCase(string name, Action action) : IKernelCase
+{
+    public string KernelName { get; } = name;
+
+    public void Run() => action();
+}

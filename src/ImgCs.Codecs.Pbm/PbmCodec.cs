@@ -1,4 +1,6 @@
 // Netpbm 编解码（P1 至 P6）：位图、灰度、RGB；ASCII 与二进制；16 位按 FR-D-08 归一化。
+using ImgCs.Core.Pixels;
+
 namespace ImgCs.Codecs.Pbm;
 
 internal static class PbmCodec
@@ -66,16 +68,11 @@ internal static class PbmCodec
         bytesWritten = 0;
         error = EncodeError.None;
 
-        var gray = true;
-        for (var y = 0; y < height && gray; y++)
+        var (gray, opaque) = PixelOps.ScanGrayAndAlpha(rgba, sourceStride, width, height);
+        if (!opaque)
         {
-            var row = rgba.Slice(y * sourceStride, width * 4);
-            for (var x = 0; x < width; x++)
-            {
-                if (row[x * 4] != row[x * 4 + 1] || row[x * 4] != row[x * 4 + 2]) gray = false;
-                if (row[x * 4 + 3] != 255) { error = EncodeError.UnsupportedFeature; return false; }
-                if (!gray) break;
-            }
+            error = EncodeError.UnsupportedFeature;
+            return false;
         }
 
         var bound = GetMaxEncodedSize(width, height);
@@ -113,18 +110,15 @@ internal static class PbmCodec
                 magic.CopyTo(rented);
                 position += 2;
                 position += WriteAscii(rented.AsSpan(position), $"\n{width} {height}\n255\n");
-                for (var y = 0; y < height; y++)
+                if (gray)
                 {
-                    var row = rgba.Slice(y * sourceStride, width * 4);
-                    for (var x = 0; x < width; x++)
-                    {
-                        rented[position++] = row[x * 4];
-                        if (!gray)
-                        {
-                            rented[position++] = row[x * 4 + 1];
-                            rented[position++] = row[x * 4 + 2];
-                        }
-                    }
+                    PixelOps.RgbaToGray(rgba, sourceStride, rented.AsSpan(position), width, width, height);
+                    position += width * height;
+                }
+                else
+                {
+                    PixelOps.RgbaToRgb(rgba, sourceStride, rented.AsSpan(position), width * 3, width, height);
+                    position += width * height * 3;
                 }
             }
 
@@ -307,20 +301,7 @@ internal static class PbmCodec
         var rowBytes = (width + 7) / 8;
         if (offset + (long)rowBytes * height > data.Length) { error = DecodeError.Truncated; return false; }
 
-        for (var y = 0; y < height; y++)
-        {
-            var row = destination.Slice(y * stride, width * 4);
-            for (var x = 0; x < width; x++)
-            {
-                var bit = (data[offset + y * rowBytes + (x >> 3)] >> (7 - (x & 7))) & 1;
-                var value = bit == 1 ? (byte)0 : (byte)255;
-                row[x * 4] = value;
-                row[x * 4 + 1] = value;
-                row[x * 4 + 2] = value;
-                row[x * 4 + 3] = 255;
-            }
-        }
-
+        PixelOps.Expand1BitToRgba(data[offset..], rowBytes, destination, stride, width, height);
         return true;
     }
 
@@ -329,6 +310,12 @@ internal static class PbmCodec
         error = DecodeError.None;
         var bytesPerSample = maxValue > 255 ? 2 : 1;
         if (offset + (long)width * height * bytesPerSample > data.Length) { error = DecodeError.Truncated; return false; }
+
+        if (maxValue == 255)
+        {
+            PixelOps.GrayToRgba(data[offset..], width, destination, stride, width, height);
+            return true;
+        }
 
         for (var y = 0; y < height; y++)
         {
@@ -353,6 +340,12 @@ internal static class PbmCodec
         error = DecodeError.None;
         var bytesPerSample = maxValue > 255 ? 2 : 1;
         if (offset + (long)width * height * 3 * bytesPerSample > data.Length) { error = DecodeError.Truncated; return false; }
+
+        if (maxValue == 255)
+        {
+            PixelOps.Rgb24ToRgba(data[offset..], width * 3, destination, stride, width, height, swapRedBlue: false);
+            return true;
+        }
 
         for (var y = 0; y < height; y++)
         {

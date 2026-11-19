@@ -1,6 +1,7 @@
 ﻿// TIFF 像素解码：条带/平铺解压、Predictor、位深归一化与 RGBA8 写出。
 using System.IO.Compression;
 using ImgCs.Core.Memory;
+using ImgCs.Core.Pixels;
 
 namespace ImgCs.Codecs.Tiff;
 
@@ -189,17 +190,7 @@ internal static class TiffDecoder
                         continue;
                     }
 
-                    var sourceOffset = 0;
-                    var targetOffset = 0;
-                    for (var x = 0; x < copyWidth; x++)
-                    {
-                        target[targetOffset] = source[sourceOffset];
-                        target[targetOffset + 1] = source[sourceOffset + 1];
-                        target[targetOffset + 2] = source[sourceOffset + 2];
-                        target[targetOffset + 3] = 255;
-                        sourceOffset += 3;
-                        targetOffset += 4;
-                    }
+                    PixelOps.Rgb24ToRgba(source, copyWidth * 3, target, copyWidth * 4, copyWidth, 1, swapRedBlue: false);
                 }
 
                 return;

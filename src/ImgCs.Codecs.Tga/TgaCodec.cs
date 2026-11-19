@@ -1,4 +1,6 @@
 ﻿// TGA 编解码（Truevision TGA）：类型 1/2/3/9/10/11，灰度/调色板/真彩，RLE；类型 32/33（Huffman/Delta）显式不支持。
+using ImgCs.Core.Pixels;
+
 namespace ImgCs.Codecs.Tga;
 
 internal static class TgaCodec
@@ -36,15 +38,7 @@ internal static class TgaCodec
         bytesWritten = 0;
         error = EncodeError.None;
 
-        var hasAlpha = false;
-        for (var y = 0; y < height && !hasAlpha; y++)
-        {
-            var row = rgba.Slice(y * sourceStride, width * 4);
-            for (var x = 0; x < width; x++)
-            {
-                if (row[x * 4 + 3] != 255) { hasAlpha = true; break; }
-            }
-        }
+        var hasAlpha = PixelOps.HasAlpha(rgba, sourceStride, width, height);
 
         var bpp = hasAlpha ? 32 : 24;
         var headerSize = 18;
@@ -71,6 +65,15 @@ internal static class TgaCodec
         for (var y = 0; y < height; y++)
         {
             var row = rgba.Slice(y * sourceStride, width * 4);
+            if (!options.UseRle && bpp == 24)
+            {
+                var rowBytes = width * 3;
+                if (position + rowBytes > destination.Length) return TooSmall(destination.Length, out bytesWritten, out error);
+                PixelOps.RgbaToBgr(row, width * 4, destination[position..], rowBytes, width, 1);
+                position += rowBytes;
+                continue;
+            }
+
             var x = 0;
             while (x < width)
             {
@@ -256,6 +259,12 @@ internal static class TgaCodec
                 var target = destination.Slice(targetRow * stride, header.Width * 4);
                 var sourceOffset = y * header.Width * pixelBytes;
                 var targetOffset = 0;
+                if (pixelBytes == 3 && !rightToLeft)
+                {
+                    PixelOps.Rgb24ToRgba(source[sourceOffset..], header.Width * 3, target, header.Width * 4, header.Width, 1, swapRedBlue: true);
+                    continue;
+                }
+
                 if (pixelBytes == 3)
                 {
                     for (var x = 0; x < header.Width; x++)

@@ -140,9 +140,63 @@ public static class Program
             return ratio >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "pixelops", StringComparison.Ordinal))
+        {
+            const int width = 1920;
+            const int height = 1080;
+            var random = new Random(11);
+            var rgba = new byte[width * height * 4];
+            random.NextBytes(rgba);
+            for (var i = 3; i < rgba.Length; i += 4) rgba[i] = 255;
+            var rgb = new byte[width * height * 3];
+            var gray = new byte[width * height];
+            var bits = new byte[(width / 8) * height];
+            new Random(13).NextBytes(bits);
+
+            var toRgbScalar = CaseRunner.MeasureKernel(new ActionKernelCase("pixels.rgba-to-rgb.scalar", () => ImgCs.Core.Pixels.PixelOps.RgbaToRgbScalar(rgba, width * 4, rgb, width * 3, width, height, false)));
+            var toRgbSimd = CaseRunner.MeasureKernel(new ActionKernelCase("pixels.rgba-to-rgb.simd", () => ImgCs.Core.Pixels.PixelOps.RgbaToRgbVector128(rgba, width * 4, rgb, width * 3, width, height, false)));
+            var fromRgbScalar = CaseRunner.MeasureKernel(new ActionKernelCase("pixels.rgb-to-rgba.scalar", () => ImgCs.Core.Pixels.PixelOps.Rgb24ToRgbaScalar(rgb, width * 3, rgba, width * 4, width, height, false)));
+            var fromRgbSimd = CaseRunner.MeasureKernel(new ActionKernelCase("pixels.rgb-to-rgba.simd", () => ImgCs.Core.Pixels.PixelOps.Rgb24ToRgbaVector128(rgb, width * 3, rgba, width * 4, width, height, false)));
+            var bitScalar = CaseRunner.MeasureKernel(new ActionKernelCase("pixels.bit-expand.scalar", () => ImgCs.Core.Pixels.PixelOps.Expand1BitToRgbaScalar(bits, width / 8, rgba, width * 4, width, height)));
+            var bitSimd = CaseRunner.MeasureKernel(new ActionKernelCase("pixels.bit-expand.simd", () => ImgCs.Core.Pixels.PixelOps.Expand1BitToRgbaVector128(bits, width / 8, rgba, width * 4, width, height)));
+            var grayScalar = CaseRunner.MeasureKernel(new ActionKernelCase("pixels.gray-to-rgba.scalar", () => ImgCs.Core.Pixels.PixelOps.GrayToRgbaScalar(gray, width, rgba, width * 4, width, height)));
+            var graySimd = CaseRunner.MeasureKernel(new ActionKernelCase("pixels.gray-to-rgba.simd", () => ImgCs.Core.Pixels.PixelOps.GrayToRgbaVector128(gray, width, rgba, width * 4, width, height)));
+
+            // 本机写带宽参照：同一块 8.29 MB 目标的纯填充，用于判断转换内核是否已贴住内存下限
+            var fill = CaseRunner.MeasureKernel(new ActionKernelCase("memory.fill", () => rgba.AsSpan().Fill(0x5A)));
+
+            // 端到端路径成本：同一目标缓冲反复解码 PBM 二进制位图，区分内核耗时与门面/框架开销
+            // 对照 GC 屏障形态，识别矩阵测量里每迭代前 gen2 回收是否引入伪影
+            var header = System.Text.Encoding.ASCII.GetBytes($"P4\n{width} {height}\n");
+            var pbm = new byte[header.Length + (width / 8) * height];
+            header.CopyTo(pbm);
+            var pbmDecode = CaseRunner.MeasureKernel(new ActionKernelCase("decode.pbm", () =>
+                ImgCs.ImageCodec.TryDecodeInto(pbm, rgba, width * 4, out _, out _)));
+            var pbmDecodeGc = CaseRunner.MeasureKernel(new ActionKernelCase("decode.pbm.gc", () =>
+            {
+                GcBarrier.Run();
+                ImgCs.ImageCodec.TryDecodeInto(pbm, rgba, width * 4, out _, out _);
+            }));
+
+            var rgbSpeedup = toRgbScalar / toRgbSimd;
+            var fromRgbSpeedup = fromRgbScalar / fromRgbSimd;
+            var bitSpeedup = bitScalar / bitSimd;
+            var graySpeedup = grayScalar / graySimd;
+            Console.WriteLine($"pixels.rgba-to-rgb scalar={toRgbScalar:F4} ms simd={toRgbSimd:F4} ms speedup={rgbSpeedup:F2}x");
+            Console.WriteLine($"pixels.rgb-to-rgba scalar={fromRgbScalar:F4} ms simd={fromRgbSimd:F4} ms speedup={fromRgbSpeedup:F2}x");
+            Console.WriteLine($"pixels.bit-expand scalar={bitScalar:F4} ms simd={bitSimd:F4} ms speedup={bitSpeedup:F2}x");
+            Console.WriteLine($"pixels.gray-to-rgba scalar={grayScalar:F4} ms simd={graySimd:F4} ms speedup={graySpeedup:F2}x");
+            Console.WriteLine($"memory.fill 8.29MB {fill:F4} ms（{(width * height * 4) / (fill * 1e6):F1} GB/s 写带宽参照）");
+            Console.WriteLine($"decode.pbm 端到端路径 {pbmDecode:F4} ms（内核位展开 {bitSimd:F4} ms，差值为框架开销）");
+            Console.WriteLine($"decode.pbm.gc 每迭代前 gen2 回收形态 {pbmDecodeGc:F4} ms（矩阵测量形态）");
+            var pass = Math.Min(Math.Min(rgbSpeedup, fromRgbSpeedup), Math.Min(bitSpeedup, graySpeedup)) >= 1.3;
+            Console.WriteLine(pass ? "阶段 2 准入：达标（全部 ≥1.3×）" : "阶段 2 准入：未达标（存在 <1.3×）");
+            return pass ? 0 : 1;
+        }
+
         if (!string.Equals(kernel, "idct", StringComparison.Ordinal))
         {
-            Console.Error.WriteLine($"未知的内核沙盒：{kernel}（可选：idct、idct-fast、fdct、png-paeth）");
+            Console.Error.WriteLine($"未知的内核沙盒：{kernel}（可选：idct、idct-fast、fdct、png-paeth、pixelops）");
             return ExitUsage;
         }
 

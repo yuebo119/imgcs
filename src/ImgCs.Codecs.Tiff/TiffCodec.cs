@@ -4,6 +4,7 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
 using ImgCs.Core.Memory;
+using ImgCs.Core.Pixels;
 
 namespace ImgCs.Codecs.Tiff;
 
@@ -49,16 +50,7 @@ internal static class TiffCodec
         byte[]? compressed = null;
         try
         {
-            for (var y = 0; y < height; y++)
-            {
-                var source = rgba.Slice(y * sourceStride, width * 4);
-                for (var x = 0; x < width; x++)
-                {
-                    raw[y * rowBytes + x * 3] = source[x * 4];
-                    raw[y * rowBytes + x * 3 + 1] = source[x * 4 + 1];
-                    raw[y * rowBytes + x * 3 + 2] = source[x * 4 + 2];
-                }
-            }
+            PixelOps.RgbaToRgb(rgba, sourceStride, raw.AsSpan(0, rawBytes), rowBytes, width, height);
 
             ReadOnlySpan<byte> pixelData = raw.AsSpan(0, rawBytes);
             var compression = 1;

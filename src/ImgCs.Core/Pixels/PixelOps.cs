@@ -1,0 +1,436 @@
+// 像素形态转换（RGBA32、RGB24、灰度、1 位位图互换）与 alpha 探测。
+// SIMD 路径按整组处理，行尾与不支持加速的平台走标量；三档输出逐字节一致。
+// Vector256 委托 Vector128：字节级 shuffle 在 AVX2 上只有 128 位通道粒度，跨通道拼装无收益。
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+
+namespace ImgCs.Core.Pixels;
+
+internal static class PixelOps
+{
+    private static readonly bool UseSimd = Vector128.IsHardwareAccelerated;
+
+    private static Vector128<byte> Mask(ReadOnlySpan<byte> bytes) => Vector128.Create<byte>(bytes);
+
+    private static readonly Vector128<byte> AlphaBytes = Mask([0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]);
+
+    /// <summary>每像素保留 G、B 槽（灰度判定用）。</summary>
+    private static readonly Vector128<byte> GrayCompareMask = Mask([0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0]);
+
+    /// <summary>4 像素的 R 通道落在低 4 字节。</summary>
+    private static readonly Vector128<byte> TakeRed = Mask([0, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
+
+    /// <summary>4 字节一组的 R 复制到该像素全部通道（灰度比较用）。</summary>
+    private static readonly Vector128<byte> SpreadRed = Mask([0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12]);
+
+    /// <summary>RGBA→RGB：低 12 字节为 4 像素的 RGB。</summary>
+    private static readonly Vector128<byte> DropAlpha = Mask([0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 0x80, 0x80, 0x80, 0x80]);
+
+    /// <summary>RGBA→BGR：低 12 字节为 4 像素的 BGR。</summary>
+    private static readonly Vector128<byte> DropAlphaSwapped = Mask([2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, 0x80, 0x80, 0x80, 0x80]);
+
+    /// <summary>RGB→RGBA（不换序）：每像素 3 字节加 alpha 槽。</summary>
+    private static readonly Vector128<byte> RgbQuads = Mask([0, 1, 2, 0x80, 3, 4, 5, 0x80, 6, 7, 8, 0x80, 9, 10, 11, 0x80]);
+
+    /// <summary>BGR→RGBA（换序）：TGA 存储序。</summary>
+    private static readonly Vector128<byte> BgrQuads = Mask([2, 1, 0, 0x80, 5, 4, 3, 0x80, 8, 7, 6, 0x80, 11, 10, 9, 0x80]);
+
+    private static readonly Vector128<byte> GrayQuadsA = Mask([0, 0, 0, 0x80, 1, 1, 1, 0x80, 2, 2, 2, 0x80, 3, 3, 3, 0x80]);
+
+    /// <summary>P4 单字节展开表：256 项 × 8 像素 × 4 字节，1 为黑、0 为白。8 KB 常驻 L1，替代逐位 SIMD 展开。</summary>
+    private static readonly byte[] BitExpandTable = BuildBitExpandTable();
+
+    private static byte[] BuildBitExpandTable()
+    {
+        var table = new byte[256 * 32];
+        for (var value = 0; value < 256; value++)
+        {
+            for (var bit = 0; bit < 8; bit++)
+            {
+                var channel = ((value >> (7 - bit)) & 1) == 1 ? (byte)0 : (byte)255;
+                var offset = value * 32 + bit * 4;
+                table[offset] = channel;
+                table[offset + 1] = channel;
+                table[offset + 2] = channel;
+                table[offset + 3] = 255;
+            }
+        }
+
+        return table;
+    }
+
+    /// <summary>任一像素 alpha 不为 255 返回 true。</summary>
+    public static bool HasAlpha(ReadOnlySpan<byte> rgba, int stride, int width, int height) =>
+        UseSimd ? HasAlphaVector128(rgba, stride, width, height) : HasAlphaScalar(rgba, stride, width, height);
+
+    public static bool HasAlphaScalar(ReadOnlySpan<byte> rgba, int stride, int width, int height)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            var row = rgba.Slice(y * stride, width * 4);
+            for (var x = 3; x < row.Length; x += 4)
+            {
+                if (row[x] != 255) return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool HasAlphaVector128(ReadOnlySpan<byte> rgba, int stride, int width, int height)
+    {
+        var rowBytes = width * 4;
+        for (var y = 0; y < height; y++)
+        {
+            var row = rgba.Slice(y * stride, rowBytes);
+            ref var start = ref MemoryMarshal.GetReference(row);
+            var x = 0;
+            for (; x + 16 <= rowBytes; x += 16)
+            {
+                if (!Vector128.EqualsAll(Vector128.LoadUnsafe(ref start, (nuint)x) & AlphaBytes, AlphaBytes)) return true;
+            }
+
+            for (; x < rowBytes; x += 4)
+            {
+                if (row[x + 3] != 255) return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool HasAlphaVector256(ReadOnlySpan<byte> rgba, int stride, int width, int height) =>
+        HasAlphaVector128(rgba, stride, width, height);
+
+    /// <summary>灰度与不透明两项判定，编码侧自适应色彩用。</summary>
+    public static (bool AllGray, bool AllOpaque) ScanGrayAndAlpha(ReadOnlySpan<byte> rgba, int stride, int width, int height) =>
+        UseSimd ? ScanGrayAndAlphaVector128(rgba, stride, width, height) : ScanGrayAndAlphaScalar(rgba, stride, width, height);
+
+    public static (bool AllGray, bool AllOpaque) ScanGrayAndAlphaScalar(ReadOnlySpan<byte> rgba, int stride, int width, int height)
+    {
+        var gray = true;
+        var opaque = true;
+        for (var y = 0; y < height; y++)
+        {
+            var row = rgba.Slice(y * stride, width * 4);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * 4;
+                if (row[p] != row[p + 1] || row[p] != row[p + 2]) gray = false;
+                if (row[p + 3] != 255) opaque = false;
+                if (!gray && !opaque) return (false, false);
+            }
+        }
+
+        return (gray, opaque);
+    }
+
+    public static (bool AllGray, bool AllOpaque) ScanGrayAndAlphaVector128(ReadOnlySpan<byte> rgba, int stride, int width, int height)
+    {
+        var rowBytes = width * 4;
+        var gray = true;
+        var opaque = true;
+        for (var y = 0; y < height && (gray || opaque); y++)
+        {
+            var row = rgba.Slice(y * stride, rowBytes);
+            ref var start = ref MemoryMarshal.GetReference(row);
+            var x = 0;
+            for (; x + 16 <= rowBytes && (gray || opaque); x += 16)
+            {
+                var v = Vector128.LoadUnsafe(ref start, (nuint)x);
+                if (gray && !Vector128.EqualsAll(v & GrayCompareMask, Vector128.Shuffle(v, SpreadRed) & GrayCompareMask)) gray = false;
+                if (opaque && !Vector128.EqualsAll(v & AlphaBytes, AlphaBytes)) opaque = false;
+            }
+
+            for (; x < rowBytes; x += 4)
+            {
+                if (gray && (row[x] != row[x + 1] || row[x] != row[x + 2])) gray = false;
+                if (opaque && row[x + 3] != 255) opaque = false;
+                if (!gray && !opaque) return (false, false);
+            }
+        }
+
+        return (gray, opaque);
+    }
+
+    public static (bool AllGray, bool AllOpaque) ScanGrayAndAlphaVector256(ReadOnlySpan<byte> rgba, int stride, int width, int height) =>
+        ScanGrayAndAlphaVector128(rgba, stride, width, height);
+
+    /// <summary>RGBA 转 RGB24。</summary>
+    public static void RgbaToRgb(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        if (UseSimd) RgbaToRgbVector128(source, sourceStride, destination, destinationStride, width, height, false);
+        else RgbaToRgbScalar(source, sourceStride, destination, destinationStride, width, height, false);
+    }
+
+    /// <summary>RGBA 转 BGR24（TGA 存储序）。</summary>
+    public static void RgbaToBgr(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        if (UseSimd) RgbaToRgbVector128(source, sourceStride, destination, destinationStride, width, height, true);
+        else RgbaToRgbScalar(source, sourceStride, destination, destinationStride, width, height, true);
+    }
+
+    public static void RgbaToRgbScalar(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, bool swapRedBlue)
+    {
+        var first = swapRedBlue ? 2 : 0;
+        var third = swapRedBlue ? 0 : 2;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * 4);
+            var target = destination.Slice(y * destinationStride, width * 3);
+            for (var x = 0; x < width; x++)
+            {
+                target[x * 3] = row[x * 4 + first];
+                target[x * 3 + 1] = row[x * 4 + 1];
+                target[x * 3 + 2] = row[x * 4 + third];
+            }
+        }
+    }
+
+    public static void RgbaToRgbVector128(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, bool swapRedBlue)
+    {
+        var shuffle = swapRedBlue ? DropAlphaSwapped : DropAlpha;
+        var first = swapRedBlue ? 2 : 0;
+        var third = swapRedBlue ? 0 : 2;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * 4);
+            var target = destination.Slice(y * destinationStride, width * 3);
+            ref var srcRef = ref MemoryMarshal.GetReference(row);
+            ref var dstRef = ref MemoryMarshal.GetReference(target);
+            var x = 0;
+
+            // 16 字节写覆盖 12 字节有效数据，行内后续组覆盖残留；只处理到距行尾 ≥8 像素处
+            for (; x + 8 <= width; x += 4)
+            {
+                var rgb = Vector128.Shuffle(Vector128.LoadUnsafe(ref srcRef, (nuint)(x * 4)), shuffle);
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, x * 3), rgb);
+            }
+
+            for (; x < width; x++)
+            {
+                target[x * 3] = row[x * 4 + first];
+                target[x * 3 + 1] = row[x * 4 + 1];
+                target[x * 3 + 2] = row[x * 4 + third];
+            }
+        }
+    }
+
+    public static void RgbaToRgbVector256(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, bool swapRedBlue) =>
+        RgbaToRgbVector128(source, sourceStride, destination, destinationStride, width, height, swapRedBlue);
+
+    /// <summary>RGBA 取 R 通道为 8 位灰度。</summary>
+    public static void RgbaToGray(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        if (UseSimd) RgbaToGrayVector128(source, sourceStride, destination, destinationStride, width, height);
+        else RgbaToGrayScalar(source, sourceStride, destination, destinationStride, width, height);
+    }
+
+    public static void RgbaToGrayScalar(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * 4);
+            var target = destination.Slice(y * destinationStride, width);
+            for (var x = 0; x < width; x++) target[x] = row[x * 4];
+        }
+    }
+
+    public static void RgbaToGrayVector128(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * 4);
+            var target = destination.Slice(y * destinationStride, width);
+            ref var srcRef = ref MemoryMarshal.GetReference(row);
+            ref var dstRef = ref MemoryMarshal.GetReference(target);
+            var x = 0;
+            for (; x + 4 <= width; x += 4)
+            {
+                var red = Vector128.Shuffle(Vector128.LoadUnsafe(ref srcRef, (nuint)(x * 4)), TakeRed);
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, x), red.AsUInt32().ToScalar());
+            }
+
+            for (; x < width; x++) target[x] = row[x * 4];
+        }
+    }
+
+    public static void RgbaToGrayVector256(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height) =>
+        RgbaToGrayVector128(source, sourceStride, destination, destinationStride, width, height);
+
+    /// <summary>8 位灰度展开为 RGBA，alpha 置 255。</summary>
+    public static void GrayToRgba(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        if (UseSimd) GrayToRgbaVector128(source, sourceStride, destination, destinationStride, width, height);
+        else GrayToRgbaScalar(source, sourceStride, destination, destinationStride, width, height);
+    }
+
+    public static void GrayToRgbaScalar(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width);
+            var target = destination.Slice(y * destinationStride, width * 4);
+            for (var x = 0; x < width; x++)
+            {
+                var value = row[x];
+                target[x * 4] = value;
+                target[x * 4 + 1] = value;
+                target[x * 4 + 2] = value;
+                target[x * 4 + 3] = 255;
+            }
+        }
+    }
+
+    public static void GrayToRgbaVector128(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width);
+            var target = destination.Slice(y * destinationStride, width * 4);
+            ref var srcRef = ref MemoryMarshal.GetReference(row);
+            ref var dstRef = ref MemoryMarshal.GetReference(target);
+            var x = 0;
+            for (; x + 4 <= width; x += 4)
+            {
+                var packed = Vector128.CreateScalar(Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref srcRef, x)));
+                Vector128.StoreUnsafe(Vector128.Shuffle(packed.AsByte(), GrayQuadsA) | AlphaBytes, ref dstRef, (nuint)(x * 4));
+            }
+
+            for (; x < width; x++)
+            {
+                var value = row[x];
+                target[x * 4] = value;
+                target[x * 4 + 1] = value;
+                target[x * 4 + 2] = value;
+                target[x * 4 + 3] = 255;
+            }
+        }
+    }
+
+    public static void GrayToRgbaVector256(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height) =>
+        GrayToRgbaVector128(source, sourceStride, destination, destinationStride, width, height);
+
+    /// <summary>24 位像素展开为 RGBA，alpha 置 255；swapRedBlue 交换首末通道。</summary>
+    public static void Rgb24ToRgba(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, bool swapRedBlue)
+    {
+        if (UseSimd) Rgb24ToRgbaVector128(source, sourceStride, destination, destinationStride, width, height, swapRedBlue);
+        else Rgb24ToRgbaScalar(source, sourceStride, destination, destinationStride, width, height, swapRedBlue);
+    }
+
+    public static void Rgb24ToRgbaScalar(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, bool swapRedBlue)
+    {
+        var first = swapRedBlue ? 2 : 0;
+        var third = swapRedBlue ? 0 : 2;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * 3);
+            var target = destination.Slice(y * destinationStride, width * 4);
+            for (var x = 0; x < width; x++)
+            {
+                target[x * 4] = row[x * 3 + first];
+                target[x * 4 + 1] = row[x * 3 + 1];
+                target[x * 4 + 2] = row[x * 3 + third];
+                target[x * 4 + 3] = 255;
+            }
+        }
+    }
+
+    public static void Rgb24ToRgbaVector128(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, bool swapRedBlue)
+    {
+        var shuffle = swapRedBlue ? BgrQuads : RgbQuads;
+        var first = swapRedBlue ? 2 : 0;
+        var third = swapRedBlue ? 0 : 2;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * 3);
+            var target = destination.Slice(y * destinationStride, width * 4);
+            ref var srcRef = ref MemoryMarshal.GetReference(row);
+            ref var dstRef = ref MemoryMarshal.GetReference(target);
+            var x = 0;
+            for (; x + 6 <= width; x += 4)
+            {
+                var four = Vector128.LoadUnsafe(ref srcRef, (nuint)(x * 3));
+                Vector128.StoreUnsafe(Vector128.Shuffle(four, shuffle) | AlphaBytes, ref dstRef, (nuint)(x * 4));
+            }
+
+            for (; x < width; x++)
+            {
+                target[x * 4] = row[x * 3 + first];
+                target[x * 4 + 1] = row[x * 3 + 1];
+                target[x * 4 + 2] = row[x * 3 + third];
+                target[x * 4 + 3] = 255;
+            }
+        }
+    }
+
+    public static void Rgb24ToRgbaVector256(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, bool swapRedBlue) =>
+        Rgb24ToRgbaVector128(source, sourceStride, destination, destinationStride, width, height, swapRedBlue);
+
+    /// <summary>P4 位图（高位先出）展开为 RGBA，1 为黑、0 为白。</summary>
+    public static void Expand1BitToRgba(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        if (UseSimd) Expand1BitToRgbaVector128(source, sourceStride, destination, destinationStride, width, height);
+        else Expand1BitToRgbaScalar(source, sourceStride, destination, destinationStride, width, height);
+    }
+
+    public static void Expand1BitToRgbaScalar(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        var rowBytes = (width + 7) / 8;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, rowBytes);
+            var target = destination.Slice(y * destinationStride, width * 4);
+            for (var x = 0; x < width; x++)
+            {
+                var value = ((row[x >> 3] >> (7 - (x & 7))) & 1) == 1 ? (byte)0 : (byte)255;
+                target[x * 4] = value;
+                target[x * 4 + 1] = value;
+                target[x * 4 + 2] = value;
+                target[x * 4 + 3] = 255;
+            }
+        }
+    }
+
+    public static void Expand1BitToRgbaVector128(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        var rowBytes = (width + 7) / 8;
+        ref var table = ref MemoryMarshal.GetArrayDataReference(BitExpandTable);
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, rowBytes);
+            var target = destination.Slice(y * destinationStride, width * 4);
+            ref var dstRef = ref MemoryMarshal.GetReference(target);
+            var x = 0;
+            if (Vector256.IsHardwareAccelerated)
+            {
+                for (; x + 8 <= width; x += 8)
+                {
+                    Vector256.StoreUnsafe(Vector256.LoadUnsafe(ref table, (nuint)(row[x >> 3] * 32)), ref dstRef, (nuint)(x * 4));
+                }
+            }
+            else
+            {
+                for (; x + 8 <= width; x += 8)
+                {
+                    ref var entry = ref Unsafe.Add(ref table, row[x >> 3] * 32);
+                    Vector128.StoreUnsafe(Vector128.LoadUnsafe(ref entry), ref dstRef, (nuint)(x * 4));
+                    Vector128.StoreUnsafe(Vector128.LoadUnsafe(ref entry, 16), ref dstRef, (nuint)(x * 4 + 16));
+                }
+            }
+
+            for (; x < width; x++)
+            {
+                var value = ((row[x >> 3] >> (7 - (x & 7))) & 1) == 1 ? (byte)0 : (byte)255;
+                target[x * 4] = value;
+                target[x * 4 + 1] = value;
+                target[x * 4 + 2] = value;
+                target[x * 4 + 3] = 255;
+            }
+        }
+    }
+
+    public static void Expand1BitToRgbaVector256(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height) =>
+        Expand1BitToRgbaVector128(source, sourceStride, destination, destinationStride, width, height);
+}

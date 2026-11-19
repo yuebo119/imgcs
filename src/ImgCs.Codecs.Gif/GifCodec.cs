@@ -1,4 +1,6 @@
 ﻿// GIF 编解码（GIF89a）：LZW、调色板、透明索引；只解首帧（帧处置忽略）。编码用中位切分量化（ADR-GIF-QUANT）。
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using ImgCs.Core.Memory;
 
@@ -280,6 +282,8 @@ internal static class GifCodec
                 position += bytes;
             }
 
+            var paletteTable = BuildPaletteTable(localPalette);
+
             if (width <= 0 || height <= 0) { error = DecodeError.InvalidData; return false; }
             if (position >= data.Length) { error = DecodeError.Truncated; return false; }
 
@@ -300,7 +304,22 @@ internal static class GifCodec
                 var y = top + (rowOrder is null ? row : rowOrder[row]);
                 if (y < 0 || y >= header.Height) { sourceIndex += width; continue; }
                 var destinationRow = destination.Slice(y * stride, header.Width * 4);
-                for (var x = 0; x < width; x++)
+                var x = 0;
+
+                // 常见形态（无透明、无偏移、尺寸与画布一致）走调色板查表展开；其余走逐像素
+                if (left == 0 && width == header.Width && transparentIndex < 0)
+                {
+                    ref byte dstRef = ref MemoryMarshal.GetReference(destinationRow);
+                    var tablePixels = MemoryMarshal.Cast<byte, uint>(paletteTable.AsSpan());
+                    for (; x < width; x++)
+                    {
+                        Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, x * 4), tablePixels[indices[sourceIndex++]]);
+                    }
+
+                    continue;
+                }
+
+                for (; x < width; x++)
                 {
                     var targetX = left + x;
                     var index = indices[sourceIndex++];
@@ -321,6 +340,26 @@ internal static class GifCodec
         }
 
         return true;
+    }
+
+    /// <summary>调色板查表：256 项 × 4 字节（RGBA），一次 32 位写替代逐通道取调色板。
+    /// 调色板项不足的索引写全零（与标量路径「跳过该像素保留画布底色」的语义一致，画布底色为透明全零）。</summary>
+    private static byte[] BuildPaletteTable(ReadOnlySpan<byte> palette)
+    {
+        var table = new byte[256 * 4];
+        for (var i = 0; i < 256; i++)
+        {
+            var entry = i * 4;
+            if ((i * 3 + 2) < palette.Length)
+            {
+                table[entry] = palette[i * 3];
+                table[entry + 1] = palette[i * 3 + 1];
+                table[entry + 2] = palette[i * 3 + 2];
+                table[entry + 3] = 255;
+            }
+        }
+
+        return table;
     }
 
     private static int[] InterlacedRows(int height)

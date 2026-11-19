@@ -1,4 +1,6 @@
 ﻿// BMP 编解码（Microsoft 位图格式）：1/4/8/16/24/32 位，未压缩 / RLE4 / RLE8 / 位域；编码 24/32 位未压缩。
+using ImgCs.Core.Pixels;
+
 namespace ImgCs.Codecs.Bmp;
 
 internal static class BmpCodec
@@ -308,17 +310,7 @@ internal static class BmpCodec
                 var sourceRow = header.TopDown ? y : height - 1 - y;
                 var source = data.Slice(header.PixelOffset + sourceRow * rowBytes);
                 var row = destination.Slice(y * stride, width * 4);
-                var sourceOffset = 0;
-                var targetOffset = 0;
-                for (var x = 0; x < width; x++)
-                {
-                    row[targetOffset] = source[sourceOffset + 2];
-                    row[targetOffset + 1] = source[sourceOffset + 1];
-                    row[targetOffset + 2] = source[sourceOffset];
-                    row[targetOffset + 3] = 255;
-                    sourceOffset += 3;
-                    targetOffset += 4;
-                }
+                PixelOps.Rgb24ToRgba(source, width * 3, row, width * 4, width, 1, swapRedBlue: true);
             }
 
             return true;
