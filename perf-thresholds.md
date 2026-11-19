@@ -85,7 +85,7 @@
 | GIF enc | 12,117 | 12,887 | 0.94× |
 | TIFF-none enc | 6,220,940 | 6,229,656 | 0.999× |
 | TIFF-deflate enc | 6,222,846 | 6,232,896 | 0.998× |
-| WebP-lossless enc | 1,436,978 | 1,043,822 | 同形态 1.38×（2026-11-20 空间预测变换后；此前 6,220,938 B） |
+| WebP-lossless enc | 1,435,076（UiLowEntropy） | 1,043,822 | 同形态 1.375×（2026-11-20 距离 width 回溯后；此前 6,220,938 B）。逐形态：WhiteNoise 1.0003×、Gradient 1.61×、TextLike 与 PhotoLike 已低于该值 |
 | QOI enc | 714,284 | 715,355 | 0.999× |
 | TGA/TGA-type2/BMP enc | 1,109,718 / 8,294,418 / 6,220,854 | 836,343 / 6,220,818 / 6,220,854 | TGA RLE 体积为本库 1.33×（基线语料档不同）；BMP/TGA-type2 本库写 32 位、基线 24 位 |
 
@@ -206,4 +206,4 @@
 | R3 | PNG-noninterlaced、PNG-adam7 | 2026-11-20 dotnet-trace 实测（WhiteNoise，8 秒）推翻旧归因：**inflate 只占 0.58%**（ZLib.Inflate + ZLibStreamHandle.Inflate），ADR-006 的复评触发条件（inflate 占比 >40%）不成立，inflate 段不重开。真实瓶颈是反滤波 `Unfilter.Scalar` 34.85% 与 `Crc32.Compute` 9.39%；反滤波的四种改法已全部证伪（BL-2/3/5/6），CRC 切片 by-8 未能取得可复现收益（BL-9） | 反滤波出现新的可并行分解方案，或 CRC 改用 PCLMULQDQ 硬件指令时 |
 | R4 | GIF、TIFF-deflate、TGA-rle、GIF enc | 符号级串行回路（LZW / 行程）+ BCL zlib；本轮已把调色板展开压到 1.1–1.3×，剩余为解码回路本身 | 新增段级采样（`--profile`）后 |
 | R5 | TIFF-packbits、TIFF-none、TGA-type2、PBM、TIFF-tiled、TIFF-deflate enc | 直写类键的基线值与本库工作量不等价：TIFF-none enc 基线 0.25 ms 对应「读 RGBA 8.29 MB + 写 6.22 MB」约 58 GB/s 总流量，本机 `Span.Fill` 参照上限 86.6 GB/s 且跨次波动 2.6×；PBM 基线 0.18 ms 对应纯写 8.29 MB 约 46 GB/s。判定需同日同批重测基线 | 基线重采（同机同日同批）后 |
-| R6 | PBM dec、PNG enc、WebP-lossless enc 体积 | **输入流形态错配**：矩阵 `PBM` 键的流是 ImageSharp 默认编码（2026-11-20 实测导出为 P2 ASCII，7.6–8.2 MB），而基线 PBM 为 1 位 P4 流（1.9 KB），两者解码工作量差两个数量级；`PBM-ascii` 键的流同为 P2，基线为 P3。PNG enc 基线为 Fastest 档（基线报告 §0 已注明只作方向参考）。WebP-lossless 体积自 6,220,938 B 降到 1,436,978 B（空间预测变换，2026-11-20），与同形态 ImageSharp 1,043,822 B 的比值为 1.38×；剩余缺口源于本库只做距离 1 的行程回溯、单前缀组、无颜色缓存 | 引入同形态输入流（P4 位图语料、PNG Optimal 档基线）与补全 VP8L 熵编码特性后重判 |
+| R6 | PBM dec、PNG enc、WebP-lossless enc 体积 | **输入流形态错配**：矩阵 `PBM` 键的流是 ImageSharp 默认编码（2026-11-20 实测导出为 P2 ASCII，7.6–8.2 MB），而基线 PBM 为 1 位 P4 流（1.9 KB），两者解码工作量差两个数量级；`PBM-ascii` 键的流同为 P2，基线为 P3。PNG enc 基线为 Fastest 档（基线报告 §0 已注明只作方向参考）。WebP-lossless 体积经空间预测与距离 width 回溯（2026-11-20）后最差形态 1.375×（UiLowEntropy 1,435,076 对 1,043,822 B）：WhiteNoise 已 1.0003×、Gradient 1.61×；剩余缺口在 UI 低熵形态，缺颜色缓存、多前缀组与非 width 距离匹配 | 引入同形态输入流（P4 位图语料、PNG Optimal 档基线）与补全 VP8L 熵编码特性后重判 |
