@@ -1,4 +1,4 @@
-// 内核级沙盒用例（ADR-004 决策 6）：只用于阶段 2 的加速比准入，不作为端到端结论。
+﻿// 内核级沙盒用例（ADR-004 决策 6）：只用于阶段 2 的加速比准入，不作为端到端结论。
 using ImgCs.Codecs.Jpeg.Kernels;
 
 namespace ImgCs.Benchmarks;

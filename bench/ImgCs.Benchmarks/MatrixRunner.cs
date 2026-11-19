@@ -20,7 +20,7 @@ internal static class MatrixRunner
 
     private sealed record EncodeKey(string Name, ImgCs.ImageFormat Format, ImgCs.EncodeOptions? Options, Func<byte[], int, int, byte[]?> Reference);
 
-    public static int Run(int width, int height)
+    public static int Run(int width, int height, string? filter = null)
     {
         Console.WriteLine($"matrix width={width} height={height} profiles={Profiles.Length} iterations=5 warmup=2");
         var rows = new List<string>();
@@ -67,8 +67,10 @@ internal static class MatrixRunner
         };
 
         var first = true;
+        var verbose = Environment.GetEnvironmentVariable("MATRIX_VERBOSE") == "1";
         foreach (var key in decodeKeys)
         {
+            if (filter is not null && !key.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
             var worst = MeasureDecode(key.Name, key.Encode, width, height);
             if (worst is null)
             {
@@ -86,6 +88,7 @@ internal static class MatrixRunner
 
         foreach (var key in encodeKeys)
         {
+            if (filter is not null && !key.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
             var worst = MeasureEncode(key.Name, key.Format, key.Options, key.Reference, width, height);
             if (worst is null)
             {
@@ -126,6 +129,10 @@ internal static class MatrixRunner
             var (ourMedian, _) = CaseRunner.Measure(ourCase);
             var (refMedian, _) = CaseRunner.Measure(refCase);
             var ratio = ourMedian / refMedian;
+            if (Environment.GetEnvironmentVariable("MATRIX_VERBOSE") == "1")
+            {
+                Console.WriteLine($"  [{name} {profile}] ours={ourMedian:F2} ref={refMedian:F2} ratio={ratio:F2} bytes={encoded.Value.Encoded.Length}");
+            }
             if (ratio > worstRatio)
             {
                 worstRatio = ratio;
@@ -159,6 +166,10 @@ internal static class MatrixRunner
             var (ourMedian, ourProduct) = CaseRunner.Measure(ourCase);
             var (refMedian, refProduct) = CaseRunner.Measure(refCase);
             var ratio = ourMedian / refMedian;
+            if (Environment.GetEnvironmentVariable("MATRIX_VERBOSE") == "1")
+            {
+                Console.WriteLine($"  [{name} {profile}] ours={ourMedian:F2} ref={refMedian:F2} ratio={ratio:F2}");
+            }
             if (ratio > worstRatio)
             {
                 worstRatio = ratio;

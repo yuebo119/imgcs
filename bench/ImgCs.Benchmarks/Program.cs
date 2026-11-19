@@ -52,11 +52,17 @@ public static class Program
             return RunSuite(args.Length > 1 ? args[1] : "jpeg");
         }
 
+        if (string.Equals(args[0], "--profile", StringComparison.Ordinal))
+        {
+            return ProfileRunner.Run(args);
+        }
+
         if (string.Equals(args[0], "--matrix", StringComparison.Ordinal))
         {
             var width = args.Length > 1 ? int.Parse(args[1]) : 1920;
             var height = args.Length > 2 ? int.Parse(args[2]) : 1080;
-            return MatrixRunner.Run(width, height);
+            var filter = args.Length > 3 ? args[3] : null;
+            return MatrixRunner.Run(width, height, filter);
         }
 
         var options = ParseArgs(args);
@@ -271,6 +277,7 @@ public static class Program
         Console.Error.WriteLine("  --fuzz <jpeg|png|gif|bmp|tga|tiff|qoi|pbm|webp> <分钟>");
         Console.Error.WriteLine("  --suite jpeg");
         Console.Error.WriteLine("  --matrix [宽 高]");
+        Console.Error.WriteLine("  --profile <格式> <秒>");
     }
 
     private static Options? ParseArgs(string[] args)

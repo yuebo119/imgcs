@@ -1,4 +1,4 @@
-// 模糊测试种子：用对照实现的公开 API 为每种格式生成一份合法小流。
+﻿// 模糊测试种子：用对照实现的公开 API 为每种格式生成一份合法小流。
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats;
 using SixLabors.ImageSharp.PixelFormats;
@@ -11,6 +11,13 @@ internal static class FuzzSeeds
     public static (byte[] Data, int Width, int Height)? Build(string format, int width = 48, int height = 40)
     {
         var rgba = ImgCs.TestKit.TestCorpus.Build(ImgCs.TestKit.TestCorpusProfile.Gradient, width, height, 0x5EED);
+        var data = Build(format, rgba, width, height);
+        return data is null ? null : (data, width, height);
+    }
+
+    /// <summary>用给定像素编码指定格式（供采样器按语料生成流）。</summary>
+    public static byte[]? Build(string format, byte[] rgba, int width, int height)
+    {
         using var image = Image.LoadPixelData<Rgba32>(rgba, width, height);
         using var stream = new MemoryStream();
         IImageEncoder? encoder = format switch
@@ -31,7 +38,7 @@ internal static class FuzzSeeds
 
         if (encoder is null) return null;
         image.Save(stream, encoder);
-        return (stream.ToArray(), width, height);
+        return stream.ToArray();
     }
 
     public static readonly string[] Formats = ["jpeg", "png", "gif", "bmp", "tga", "tiff", "qoi", "pbm", "webp"];
