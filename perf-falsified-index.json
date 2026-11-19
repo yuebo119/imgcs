@@ -165,6 +165,22 @@
       "shareAtRound": "熵解码约占 JPEG 解码主线程 22%（2026-11-19 采样）",
       "source": "M5 阶段 3 / 2026-11-20",
       "revival": "快表扩到 10 至 11 位或改为多符号批量解码时重测（单次访问节省会被放大）"
+    },
+    {
+      "id": "BL-9",
+      "class": "falsified",
+      "module": "core",
+      "segment": "checksum.crc32",
+      "technique": "restructure",
+      "variant": "CRC32 由逐字节查表改为切片 by-8（8 张表，8 KB，每轮 8 字节异或归并）",
+      "verdict": "neutral",
+      "reason": "首次沙盒 3.85/3.87/4.14×，但把两版并到同一进程重测只得 0.84/0.97/0.99/1.04/1.06×；同一份逐字节实现在不同次运行间从 4.5 ms 波动到 26 ms（8 MB），归因为 JIT 层级与机器状态，不能证明切片法更快",
+      "type": "形态",
+      "proofType": "n/a",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "Crc32.Compute 占 PNG 解码主线程 9.39%（2026-11-20 dotnet-trace）",
+      "source": "M5 阶段 3 / 2026-11-20",
+      "revival": "改用 PCLMULQDQ 硬件 CRC 或固定 TieredCompilation 设置为 0 的对照测量时重测"
     }
   ]
 }

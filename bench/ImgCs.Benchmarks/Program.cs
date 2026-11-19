@@ -206,6 +206,22 @@ public static class Program
             return pass ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "crc32", StringComparison.Ordinal))
+        {
+            // 8 MB 数据：当前生产实现吞吐（剖面显示 Crc32.Compute 占 PNG 解码主线程 9.39%）。
+            // 切片 by-8 曾试 3.85–4.14×，但改回同一进程与逐字节版对比只得 0.84–1.06×，
+            // 差异归因于 JIT/机器状态而非写法，按纪律未采纳（BL-9）。
+            var data = new byte[1 << 23];
+            new Random(41).NextBytes(data);
+            uint crcSink = 0;
+            var current = CaseRunner.MeasureKernel(new ActionKernelCase("crc32.current", () =>
+            {
+                crcSink = ImgCs.Core.Crc32.Compute(data);
+            }));
+            Console.WriteLine($"crc32 8MB {current:F4} ms（{(8.0 * 1024 * 1024) / (current * 1e6):F2} GB/s）result=0x{crcSink:X8}");
+            return 0;
+        }
+
         if (string.Equals(kernel, "jpeg-category", StringComparison.Ordinal))
         {
             // 典型 JPEG 量化后系数分布：1M 次类别计算

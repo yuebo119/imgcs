@@ -187,6 +187,8 @@
 | JPEG 编码 / FDCT | Vector256 对已 SIMD 的标量入口 | 32 块 0.0120 ms 对 0.0122 ms | 1.02× | 已达当前手法上限（`--kernel fdct`） |
 | JPEG 编码 / 幅度类别 | BitOperations.Log2 替代逐位移位 | 1M 次 0.84–0.98 ms 对 3.33–3.79 ms | 3.97×（中位） | 已采纳（`--kernel jpeg-category`）；端到端折算约 2%，低于单批可辨阈 |
 | JPEG 编码 / Huffman 写位 | 表查表 + WriteBits 现状 | — | — | 未找到达门槛候选，按 trace 占比 8.55% 跟踪 |
+| PNG 解码 / inflate 占比实测 | dotnet-trace 8 秒（WhiteNoise） | inflate 0.58%、反滤波 34.85%、CRC 9.39% | — | inflate 不重开（ADR-006 触发条件不成立）；瓶颈改判为反滤波与 CRC |
+| CRC32 / 切片 by-8 | 8 张表、每轮 8 字节 | 同进程重测 0.84–1.06×；单进程首次 3.85–4.14× | 不可复现 | 未达门槛，不采纳（BL-9） |
 | 位读取器 / 偏移队列 | 环形索引替代左移副本 | 1M×9 位 6.15 ms 对 6.00 ms | 无收益 | 已回退（BL-7） |
 | GIF / 调色板展开 | 256 项 × 4 字节查表 + 32 位写 | 端到端 10.44–11.53 ms → 8.79–10.44 ms | 约 1.1–1.3× | 已采纳 |
 | 内存参照 | `Span.Fill` 8.29 MB | 0.096–0.249 ms（三轮） | 86.6–33.4 GB/s | 本机写带宽参照，非优化项 |
@@ -201,7 +203,7 @@
 |---|---|---|---|
 | R1 | 全部行 | 同代码跨批漂移 2.6×（ref 与 ours 同向放大），跨批绝对值不可比。判定只采信同批 ours/ref 比值；「对基线比值」列仅作量级参考 | 测量规程改为「多批取最小 + 固定缓冲驻留」后（需 ADR-004 复议） |
 | R2 | JPEG、PNG、WebP、QOI、BMP 与小尺寸各行 | 热点段已定位（第 8 节采样），继续收窄需重写关键内核（快速整数 IDCT、Huffman 快表、比特流、颜色变换）；按阶段 3 门槛另行立项 | 阶段 3 立项评审时 |
-| R3 | PNG-noninterlaced、PNG-adam7 | inflate 固定在 BCL（ADR-006 三条自实现门槛未同时成立）；本库侧比 ImageSharp 慢 11 倍，差额主要在 inflate 实现 | ADR-006 复评（出现 inflate 占比 >40% 的新测量时） |
+| R3 | PNG-noninterlaced、PNG-adam7 | 2026-11-20 dotnet-trace 实测（WhiteNoise，8 秒）推翻旧归因：**inflate 只占 0.58%**（ZLib.Inflate + ZLibStreamHandle.Inflate），ADR-006 的复评触发条件（inflate 占比 >40%）不成立，inflate 段不重开。真实瓶颈是反滤波 `Unfilter.Scalar` 34.85% 与 `Crc32.Compute` 9.39%；反滤波的四种改法已全部证伪（BL-2/3/5/6），CRC 切片 by-8 未能取得可复现收益（BL-9） | 反滤波出现新的可并行分解方案，或 CRC 改用 PCLMULQDQ 硬件指令时 |
 | R4 | GIF、TIFF-deflate、TGA-rle、GIF enc | 符号级串行回路（LZW / 行程）+ BCL zlib；本轮已把调色板展开压到 1.1–1.3×，剩余为解码回路本身 | 新增段级采样（`--profile`）后 |
 | R5 | TIFF-packbits、TIFF-none、TGA-type2、PBM、TIFF-tiled、TIFF-deflate enc | 直写类键的基线值与本库工作量不等价：TIFF-none enc 基线 0.25 ms 对应「读 RGBA 8.29 MB + 写 6.22 MB」约 58 GB/s 总流量，本机 `Span.Fill` 参照上限 86.6 GB/s 且跨次波动 2.6×；PBM 基线 0.18 ms 对应纯写 8.29 MB 约 46 GB/s。判定需同日同批重测基线 | 基线重采（同机同日同批）后 |
 | R6 | PBM dec、PNG enc、WebP-lossless enc 体积 | **输入流形态错配**：矩阵 `PBM` 键的流是 ImageSharp 默认编码（2026-11-20 实测导出为 P2 ASCII，7.6–8.2 MB），而基线 PBM 为 1 位 P4 流（1.9 KB），两者解码工作量差两个数量级；`PBM-ascii` 键的流同为 P2，基线为 P3。PNG enc 基线为 Fastest 档（基线报告 §0 已注明只作方向参考）。WebP-lossless 体积自 6,220,938 B 降到 1,436,978 B（空间预测变换，2026-11-20），与同形态 ImageSharp 1,043,822 B 的比值为 1.38×；剩余缺口源于本库只做距离 1 的行程回溯、单前缀组、无颜色缓存 | 引入同形态输入流（P4 位图语料、PNG Optimal 档基线）与补全 VP8L 熵编码特性后重判 |
