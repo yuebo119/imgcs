@@ -15,8 +15,8 @@
 | JPEG-baseline@1920x1080 | dec | 32.71 ms（五语料最差） | ImageSharp 6.05 ms | 实测 5.40×（未达标） | 【待裁决】 | continue | 对手升级 / 新语料 |
 | JPEG-progressive@1920x1080 | dec | 44.27 ms（五语料最差） | Sdcb 7.52 ms | 实测 5.89×（未达标） | 【待裁决】 | continue | 扫描重排变更 |
 | JPEG-baseline@256x256 | dec | 6.54 ms（五语料最差） | ImageSharp 1.45 ms | 实测 4.52×（未达标） | 【待裁决】 | continue | 固定开销段优化后 |
-| PNG-noninterlaced@1920x1080 | dec | 75.79 ms（五语料最差） | ImageSharp 10.78 ms | 实测 7.03×（未达标） | 【待裁决】 | continue | 对手升级 / inflate 复评 |
-| PNG-adam7@1920x1080 | dec | 91.01 ms（五语料最差） | ImageSharp 7.64 ms | 实测 11.91×（未达标） | 【待裁决】 | continue | 交错路径变更 |
+| PNG-noninterlaced@1920x1080 | dec | 97.48 ms（五语料最差） | ImageSharp 12.30 ms | 实测 7.93×（未达标） | 【待裁决】 | continue | 对手升级 / inflate 复评 |
+| PNG-adam7@1920x1080 | dec | 92.96 ms（五语料最差） | ImageSharp 7.81 ms | 实测 11.90×（未达标） | 【待裁决】 | continue | 交错路径变更 |
 | PNG-noninterlaced@256x256 | dec | 8.86 ms（五语料最差） | ImageSharp 1.54 ms | 实测 5.75×（未达标） | 【待裁决】 | continue | 固定开销段优化后 |
 | GIF@1920x1080 | dec | 7.90 ms（五语料最差） | ImageSharp 7.21 ms | 实测 1.10×（未达标） | 【待裁决】 | continue | 调色板路径变更 |
 | BMP@1920x1080 | dec | 2.21 ms（五语料最差） | ImageSharp 0.97 ms | 实测 2.28×（未达标） | 【待裁决】 | continue | 向量宽度变更 |
@@ -135,3 +135,19 @@
 **优化后的变化（对比 06:18 首轮）**：PNG 解码 118.5→75.8 ms，TIFF 条带 19.5→7.9 ms，TIFF-deflate 6.8→3.4 ms，BMP 解码 3.3→2.2 ms，PNG 编码 951.9→869.7 ms；TGA 解码 8.7→8.0 ms（快路径命中但总耗时仍受其余段支配，待阶段 2 分段）。
 
 **已知性能归因（首轮，未做阶段 2 内核沙盒）**：PNG/TIFF 慢在标量反滤波与 inflate 封装；JPEG 慢在逐块标量与每块 Huffman 查表；TGA 慢在逐像素解码与边界检查；WebP 有损慢在布尔解码与预测的标量实现。上述归因属 [推断]，按 `docs/performance-plan.md` 第 5 节，阶段 2 前不据此改结构。
+
+## 9. 阶段 2 内核沙盒记录（2026-11-19）
+
+按 `docs/performance-plan.md` 第 5 节，候选改动须有 ≥1.3× 的内核沙盒证据才采纳；未达门槛的尝试登记 `perf-falsified-index.json`，不进入生产代码。
+
+| 段 | 候选 | 内核实测 | 比值 | 结论 |
+|---|---|---|---|---|
+| JPEG / IDCT 写出 | 64 位乘加改 double 乘加 | Vector256 0.446 ms → double 0.403 ms（32 批） | 1.11× | 未达门槛，不采纳（BL-1） |
+| PNG / Paeth | ref/Unsafe 消除逐字节边界检查 | 1.530 ms → 1.275 ms（64 行 × 7680 B） | 1.20× | 未达门槛，不采纳（BL-2） |
+| PNG / Paeth | 通道 4 路展开 | 端到端 81→85–87 ms | 0.95× | falsified（BL-3） |
+| PNG / Paeth | 4 通道打包 Vector128 | 标量 1.833 ms → SIMD 8.599 ms | 0.21× | falsified（BL-5） |
+| PNG / IDAT | 去 ToArray + 反滤波直写目标 | Memmove 采样 17.4%→0.95% | — | 已采纳（BL-4）；Paeth 段同步变慢，端到端在噪声内 |
+
+采样方法：`dotnet-trace collect --providers Microsoft-DotNETCore-SampleProfiler` 配合 `--profile <格式> <秒> <语料>`（只解码目标格式，避免混入其他格式）。JPEG 主线程热点：IDCT 写出 30%、熵+反量化 22%、上采样与色彩 37%。PNG（WhiteNoise，全 Paeth）：反滤波 38.8%、inflate 与 CRC 约 10%、其余为门面与池化。
+
+**结构下限判断 [推断]**：在单线程（C-13）、纯托管、AOT 约束下，JPEG 的 IDCT 写出与 PNG 的 Paeth 都是逐字节/逐系数串行依赖段：AVX2 无 64 位整数乘法、Paeth 打包开销大于收益，现有 SIMD 三档已覆盖可并行部分。继续收窄需要重写快速整数 IDCT（Loeffler 类，运算量约为现矩阵法的 1/17）与参考级 Paeth 实现，属阶段 3 工程量，按 `microform-checklist.md` 另行立项。
