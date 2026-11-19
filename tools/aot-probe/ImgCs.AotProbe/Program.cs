@@ -3,6 +3,7 @@
 // `--timing` 模式输出各格式在 1920×1080 下的中位耗时，用于对照 AOT 与 JIT 的差距（requirements 5.5）。
 using System.Diagnostics;
 using ImgCs;
+using ImgCs.TestKit;
 
 namespace ImgCs.AotProbe;
 
@@ -21,9 +22,95 @@ public static class Program
             return RunTiming(args.Length > 1 ? int.Parse(args[1]) : 1920);
         }
 
+        if (args.Length > 0 && string.Equals(args[0], "--matrix", StringComparison.Ordinal))
+        {
+            return RunMatrix(args.Length > 1 ? int.Parse(args[1]) : 1920);
+        }
+
         var failures = RunCases();
         Console.WriteLine(failures == 0 ? "aot-probe: 全部用例通过" : $"aot-probe: 失败 {failures} 项");
         return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>无 BenchmarkDotNet 依赖的最小矩阵：5 语料 × 本库可自产流的 13 个键 × 编解码，
+    /// 每项预热 1 + 采样 3 取中位。输入流由本库编码器自产（6 个 dec-only 键因本库无对应编码器而未覆盖）。</summary>
+    private static int RunMatrix(int width)
+    {
+        var height = width * 9 / 16;
+        var profiles = new[]
+        {
+            TestCorpusProfile.WhiteNoise, TestCorpusProfile.Gradient, TestCorpusProfile.UiLowEntropy,
+            TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike,
+        };
+        var keys = new (string Name, ImageFormat Format, EncodeOptions? Options)[]
+        {
+            ("JPEG-baseline", ImageFormat.Jpeg, new JpegEncodeOptions { Quality = 85 }),
+            ("JPEG-baseline-444", ImageFormat.Jpeg, new JpegEncodeOptions { Quality = 85, Sampling = JpegSampling.Ycbcr444 }),
+            ("PNG", ImageFormat.Png, null),
+            ("GIF", ImageFormat.Gif, null),
+            ("BMP", ImageFormat.Bmp, null),
+            ("TIFF-none", ImageFormat.Tiff, new TiffEncodeOptions { UseDeflate = false }),
+            ("TIFF-deflate", ImageFormat.Tiff, new TiffEncodeOptions { UseDeflate = true }),
+            ("WebP-lossless", ImageFormat.Webp, new WebpEncodeOptions()),
+            ("QOI", ImageFormat.Qoi, null),
+            ("TGA-rle", ImageFormat.Tga, new TgaEncodeOptions { UseRle = true }),
+            ("TGA-type2", ImageFormat.Tga, new TgaEncodeOptions { UseRle = false }),
+            ("PBM", ImageFormat.Pbm, null),
+            ("PBM-ascii", ImageFormat.Pbm, new PbmEncodeOptions { Ascii = true }),
+        };
+
+        Console.WriteLine($"matrix-aot {width}x{height} keys={keys.Length} profiles={profiles.Length}");
+        foreach (var profile in profiles)
+        {
+            var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+            foreach (var (name, format, options) in keys)
+            {
+                // PBM 无 alpha 通道，编码器对透明输入显式拒绝：语料先不透明化（与 MatrixRunner 口径一致）
+                var source = rgba;
+                if (format == ImageFormat.Pbm)
+                {
+                    var opaque = (byte[])rgba.Clone();
+                    for (var i = 3; i < opaque.Length; i += 4) opaque[i] = 255;
+                    source = opaque;
+                }
+
+                var bound = ImageCodec.GetMaxEncodedSize(width, height, format, options);
+                var encoded = new byte[bound];
+                var written = 0;
+                if (!ImageCodec.TryEncode(source, width, height, width * 4, format, options, encoded, out written, out var encodeError))
+                {
+                    Console.Error.WriteLine($"{profile} {name} 编码失败：{encodeError}");
+                    continue;
+                }
+
+                ImageCodec.TryEncode(source, width, height, width * 4, format, options, encoded, out written, out _);
+                var encSamples = new double[3];
+                for (var i = 0; i < 3; i++)
+                {
+                    var watch = Stopwatch.StartNew();
+                    ImageCodec.TryEncode(source, width, height, width * 4, format, options, encoded, out written, out _);
+                    watch.Stop();
+                    encSamples[i] = watch.Elapsed.TotalMilliseconds;
+                }
+
+                var decoded = new byte[width * height * 4];
+                ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out _);
+                var decSamples = new double[3];
+                for (var i = 0; i < 3; i++)
+                {
+                    var watch = Stopwatch.StartNew();
+                    ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out _);
+                    watch.Stop();
+                    decSamples[i] = watch.Elapsed.TotalMilliseconds;
+                }
+
+                Array.Sort(encSamples);
+                Array.Sort(decSamples);
+                Console.WriteLine($"{profile} {name} enc={encSamples[1]:F2} dec={decSamples[1]:F2} bytes={written}");
+            }
+        }
+
+        return 0;
     }
 
     /// <summary>9 格式端到端计时（预热 2 + 采样 5，取中位；单线程，不插 GC 屏障）。

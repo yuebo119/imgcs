@@ -160,6 +160,29 @@
 | JPEG-progressive dec | 47.45 | 32.59 | 8.74 | 同一解码链 |
 | JPEG-baseline-444 dec | 82.94 | 31.55 | 11.87 | 上采样路径同步受益 |
 
+**AOT 形态最小矩阵（2026-11-20，`tools/aot-probe/ImgCs.AotProbe --matrix 1920`）**
+
+5 语料 × 13 个本库可自产流的键，每项预热 1 + 采样 3 取中位，单线程、不插 GC 屏障；下表为每键五语料最差（ms）。
+输入流由本库编码器自产；6 个 dec-only 键（JPEG-progressive、PNG-adam7、TIFF-lzw、TIFF-packbits、WebP-lossy）因本库无对应编码器未覆盖。
+
+| 键 | AOT enc | AOT dec |
+|---|---:|---:|
+| JPEG-baseline | 98.09 | 88.64 |
+| JPEG-baseline-444 | 191.92 | 145.58 |
+| PNG | 568.00 | 28.77 |
+| GIF | 1424.94 | 22.29 |
+| BMP | 0.71 | 2.39 |
+| TIFF-none | 0.61 | 0.72 |
+| TIFF-deflate | 135.94 | 2.52 |
+| WebP-lossless | 360.57 | 273.47 |
+| QOI | 24.65 | 12.71 |
+| TGA-rle | 12.74 | 21.94 |
+| TGA-type2 | 0.80 | 3.27 |
+| PBM | 2.26 | 0.33 |
+| PBM-ascii | 128.58 | 67.11 |
+
+与 JIT 同程序对照（`--timing`，渐变语料）：AOT 在 GIF enc、WebP-lossless dec、JPEG dec 上明显更慢（分别约 1.7×、1.9×、1.9×），在 BMP、TIFF-none 上明显更快。AOT 与 JIT 各有胜负，故 requirements 5.5 规定以 AOT 为准。
+
 **已知性能归因（2026-11-19 采样，仍有效）**：JPEG 主线程热点为 IDCT 写出 30%、熵+反量化 22%、上采样与色彩 37%；PNG（WhiteNoise，全 Paeth）反滤波 38.8%、inflate 与 CRC 约 10%、其余为门面与池化。
 
 ## 9. 阶段 2 内核沙盒记录（2026-11-19 至 2026-11-20）
@@ -212,4 +235,4 @@
 | R6 | PNG enc | PNG enc 基线为 Fastest 档（基线报告 §0 已注明只作方向参考）。原 PBM 键的输入流形态错配已按 2026-11-20 裁决对齐：矩阵 `PBM` 键改用 `PbmEncoding.Binary`（实测产出 P5 二进制流），与基线 1 位 P4 同属位流直读大类；`PBM-ascii` 键保留 Plain（P2/P3）覆盖 ASCII 口径 | PNG 基线换 Optimal 档后重判 |
 | R7 | WebP-lossless enc 体积 | structure-limit。已实现四项特性（空间预测变换、距离 width、哈希链任意距离、距离坐标短码），逐形态：WhiteNoise 1.0003×、Gradient 0.79×、PhotoLike 1.035×（三形态达标）、TextLike 1.50×、UiLowEntropy 1.369×。颜色缓存（BL-10）与多前缀组（BL-11，2×2 分组收益探针 0.0–0.1%）均已证伪。剩余缺口需要参考级编码器的码表迭代优化与多候选 LZ77 匹配，属阶段 4 工程量 | 语料出现强区域异质、或立项阶段 4 编码器重写时 |
 | R8 | 64×64 与 256×256 各行 | **已修复（2026-11-20）**。`CaseRunner` 改为自适应预热/迭代后，小图不再停在 tier0：256×256 的 JPEG dec 11.31→1.02 ms、PBM dec 3.39→0.01 ms、PNG dec 5.97→0.76 ms。另修正历史记录「64 JPEG enc 34.87×」为 2.65×（ref 侧 0.02→0.27 ms） | 下次规程变更时复核 |
-| R9 | 全部行（AOT 口径） | requirements 5.5 要求「性能判定以 AOT 产物为准」。2026-11-20 首次采集 AOT 与 JIT 的差距（`tools/aot-probe/ImgCs.AotProbe --timing`，同一程序两形态）：多数格式在 ±30% 内，但 PNG enc AOT 慢 50%、TGA dec 慢 2.4×、BMP enc/dec AOT 快 3.5×/7×、JPEG enc AOT 快 26%。本表实测列仍是 JIT 采集：矩阵宿主依赖 BenchmarkDotNet 及其诊断器，IL3000/IL2104/IL3053 无法 AOT | 扩展出无 BenchmarkDotNet 依赖的矩阵宿主后，用 AOT 产物重采全部键 |
+| R9 | 全部行（AOT 口径） | requirements 5.5 要求「性能判定以 AOT 产物为准」。2026-11-20 已建无 BenchmarkDotNet 依赖的最小矩阵宿主（`tools/aot-probe/ImgCs.AotProbe --matrix`，5 语料 × 本库可自产流的 13 键 × 编解码），AOT 产物数据见第 8 节。**AOT 形态下多个键显著慢于 JIT**（GIF enc 1425 对 831、WebP-lossless dec 273 对 142、JPEG dec 89 对 48），说明 AOT 判定不能沿用 JIT 结论。本表的「对基线比值」仍用 JIT 数据：基线为 JIT 形态，两侧须同形态才可比 | 基线侧提供 AOT 形态数据后，比值列改用 AOT；6 个 dec-only 键（JPEG-progressive、PNG-adam7、TIFF-lzw、TIFF-packbits、WebP-lossy）待外部流输入 |
