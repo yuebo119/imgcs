@@ -90,6 +90,7 @@ internal static class Vp8lEncoder
         var position = 0;
         var hashHead = new int[1 << 18]; // 4 像素前缀 → 最近位置，单槽覆盖（LZ4 风格）
         Array.Fill(hashHead, -1);
+        var specialDistances = Vp8lDistance.BuildLookup(mainWidth); // 坐标码倒排表（解码端按同一宽度映射）
         while (position < mainPixels.Length)
         {
             var current = mainPixels[position];
@@ -128,7 +129,7 @@ internal static class Vp8lEncoder
             // 通用距离多付出约 10 位额外位，长度需比 width 匹配长 4 以上才划算
             if (hashMatch >= 3 && hashMatch >= widthMatch + 4)
             {
-                AppendMatchDistance(instructions, hashMatch, hashDistance);
+                AppendMatchDistance(instructions, hashMatch, hashDistance, specialDistances);
                 position += hashMatch;
                 continue;
             }
@@ -444,18 +445,19 @@ internal static class Vp8lEncoder
         instructions.Add(lengthExtraValue);
     }
 
-    /// <summary>追加任意距离的回溯指令（类型 4，占 8 项）：距离用线性码 d+120。</summary>
-    private static void AppendMatchDistance(List<int> instructions, int length, int distance)
+    /// <summary>追加任意距离的回溯指令（类型 4，占 8 项）：近距优先用坐标短码，其余线性码 d+120。</summary>
+    private static void AppendMatchDistance(List<int> instructions, int length, int distance, Dictionary<int, int> specialDistances)
     {
         var (lengthCode, lengthExtraBits, lengthExtraValue) = PrefixValue(length, 24);
-        var (distanceCode, distanceBits, distanceValue) = PrefixValue(distance + 120, 40);
+        var distanceValue = specialDistances.TryGetValue(distance, out var shortCode) ? shortCode : distance + 120;
+        var (distanceCode, distanceBits, distanceValue2) = PrefixValue(distanceValue, 40);
         instructions.Add(4);
         instructions.Add(lengthCode);
         instructions.Add(lengthExtraBits);
         instructions.Add(lengthExtraValue);
         instructions.Add(distanceCode);
         instructions.Add(distanceBits);
-        instructions.Add(distanceValue);
+        instructions.Add(distanceValue2);
         instructions.Add(0);
     }
 
