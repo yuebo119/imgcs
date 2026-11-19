@@ -121,6 +121,31 @@ public class PixelOpsTests
     }
 
     [Fact]
+    public void RgbaToBgra_AllTiersMatch()
+    {
+        foreach (var width in Widths)
+        {
+            const int height = 2;
+            var rgba = new byte[width * height * 4];
+            new Random(13).NextBytes(rgba);
+            var scalar = new byte[width * height * 4];
+            PixelOps.RgbaToBgraScalar(rgba, width * 4, scalar, width * 4, width, height);
+            var v128 = new byte[width * height * 4];
+            PixelOps.RgbaToBgraVector128(rgba, width * 4, v128, width * 4, width, height);
+            var v256 = new byte[width * height * 4];
+            PixelOps.RgbaToBgraVector256(rgba, width * 4, v256, width * 4, width, height);
+            Assert.Equal(scalar, v128);
+            Assert.Equal(scalar, v256);
+            for (var i = 0; i < width * height; i++)
+            {
+                Assert.Equal(rgba[i * 4 + 2], scalar[i * 4]);
+                Assert.Equal(rgba[i * 4], scalar[i * 4 + 2]);
+                Assert.Equal(rgba[i * 4 + 3], scalar[i * 4 + 3]);
+            }
+        }
+    }
+
+    [Fact]
     public void Expand1BitToRgba_AllTiersMatch()
     {
         foreach (var width in Widths)

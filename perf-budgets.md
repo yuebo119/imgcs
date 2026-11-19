@@ -31,9 +31,9 @@
 
 | 项 | 值 |
 |---|---|
-| 基准覆盖 | 1 类 |
+| 基准覆盖 | 10 类 |
 
-阶段下限：M0 结束 ≥ 1 类（可为自检类，格式类从 M1 起计数，D-02），M1 ≥ 3 类，收尾 ≥ 9 类（与格式数一致）。实际值须与 bench 目录类数一致（对账脚本机械核对）。当前 1 类为 `SelfCheckBenchmarks`（自检类，不参与阈值判定）。
+阶段下限：M0 结束 ≥ 1 类（可为自检类，格式类从 M1 起计数，D-02），M1 ≥ 3 类，收尾 ≥ 9 类（与格式数一致）。实际值须与 bench 目录类数一致（对账脚本机械核对）。当前 10 类为 `SelfCheckBenchmarks`（自检类）与 9 个格式类（`JpegBenchmarks`、`PngBenchmarks`、`GifBenchmarks`、`BmpBenchmarks`、`TiffBenchmarks`、`TgaBenchmarks`、`QoiBenchmarks`、`PbmBenchmarks`、`WebpBenchmarks`，2026-11-20 补齐）。格式类只承载「基准类数与格式数一致」的对账；阈值判定仍走 `--matrix` 自制 harness（ADR-004）。BDN 车道（`--bdn`）当前被工具链阻断：BenchmarkDotNet 0.15.8（NuGet 最新）不能识别 `net11.0` 运行时标识，报 `GetRuntimeVersion not implemented for NotRecognized`（2026-11-20 实测，`--bdn --filter "*QoiBenchmarks*" --job Dry`）；BDN 升级可用后重跑并登记。
 
 ## 2.2 防回潮线（2026-11-19 首轮基线锚定）
 
