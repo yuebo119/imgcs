@@ -100,10 +100,13 @@
 | 项 | 结果 |
 |---|---|
 | 产品代码 AOT/裁剪分析器 | 0 警告（`IsAotCompatible=true` 全开） |
-| AOT 发布（win-x64） | 不可用：本机缺少 MSVC 链接器（`vswhere` 找不到 `VC.Tools.x86.x64`），非 admin 无法安装 |
+| AOT 发布（win-x64） | **可用（2026-11-20 解锁）**。本机 VS 18 Enterprise 已装 MSVC 14.44 与 Windows SDK 10.0.26100，但未注册到 vswhere；改用 `-p:IlcUseEnvironmentalTools=true` 并在 bash 内前置 MSVC bin（否则 Git 的 GNU `link` 会遮蔽 MSVC `link.exe`），AOT 发布成功，探针产物 `ImgCs.AotProbe.exe`（1.72 MB native）跑通 9 格式编解码往返 |
+| AOT 产物用例覆盖 | JPEG/PNG/GIF/BMP/TIFF/TGA/QOI/PBM/WebP 九格式：能力表、编码、解码、尺寸校验、无损往返一致性（JPEG 与 GIF 跳过逐字节比对） |
 | 对照包 AOT 分析器 | 已退役对照包曾 0 条 IL/CA1422 告警、JIT 运行通过（对照体系 2026-11-19 退役，ADR-008） |
 | 基准项目（名称按 NR-06 隐去） | 本机与 nuget.org 均不可获取，按 D-09 从目标集排除 |
 | 基线数据 | `bench/baselines/baseline-2026-11-17.md`，静态批跨日期比对（ADR-008 已知代价见该 ADR 第 3 节） |
+| bench 工程的 AOT | **不适用**：BenchmarkDotNet 及其诊断器（System.Management / TraceEvent / Capstone）不满足 AOT 分析器要求（IL3000/IL2104/IL3053），无法 AOT 发布。AOT 功能验证由 `tools/aot-probe` 探针承担；AOT 形态的耗时采集待单独最小宿主 |
+| 复现命令 | `bash tools/aot-probe/run.sh`（需 MSVC 环境，见上）；`bash tools/verify.sh` 的 AOT 步骤会自动检测 `cl` 在 PATH 时加 `IlcUseEnvironmentalTools` |
 
 替代测量形态（AOT 链路不可用期间）：性能采集一律用 Release JIT 固定形态（同批 A/B、哨兵 2%、预热与 GC 屏障按 ADR-004），结论标注「JIT 形态」；AOT 与 JIT 的耗时差无法登记。复活条件：获得 MSVC 工具链后重跑探针，之后按 NFR-04 以 AOT 产物重录基线，JIT 结果只作对照。该限制不阻塞正确性、鲁棒性与功能验收。
 

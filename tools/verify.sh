@@ -79,7 +79,13 @@ AOT_STATE="SKIP"
 if [ $FAST -eq 0 ]; then
     step_start "AOT 发布与探针"
     AOT_LOG="$LOG_DIR/verify-aot-$STAMP.log"
-    dotnet publish tools/aot-probe/ImgCs.AotProbe -c Release -r win-x64 -p:PublishAot=true >"$AOT_LOG" 2>&1
+    # 环境里已有 MSVC 工具（cl 在 PATH）时走环境变量模式，跳过 vswhere 探测：
+    # 本机的 VS 未注册到 vswhere，但 MSVC 与 Windows SDK 齐全。
+    AOT_ENV_ARG=""
+    if command -v cl >/dev/null 2>&1; then
+        AOT_ENV_ARG="-p:IlcUseEnvironmentalTools=true"
+    fi
+    dotnet publish tools/aot-probe/ImgCs.AotProbe -c Release -r win-x64 -p:PublishAot=true $AOT_ENV_ARG >"$AOT_LOG" 2>&1
     AOT_EXIT=$?
     if [ $AOT_EXIT -eq 0 ]; then
         PROBE_EXE="tools/aot-probe/ImgCs.AotProbe/bin/Release/net11.0/win-x64/publish/ImgCs.AotProbe.exe"
@@ -126,21 +132,11 @@ if [ $BUILD_EXIT -eq 0 ]; then
     [ $SC_EXIT -eq 0 ] && step_end OK || step_end FAIL
 fi
 
-# 7) AOT 产物跑 bench 自检（AOT 链路可用时才有意义）
-if [ $FAST -eq 0 ] && [ "$AOT_STATE" = "OK" ]; then
-    step_start "AOT 产物跑 bench 自检"
-    BENCH_AOT_LOG="$LOG_DIR/verify-bench-aot-$STAMP.log"
-    if dotnet publish bench/ImgCs.Benchmarks -c Release -r win-x64 -p:PublishAot=true >"$BENCH_AOT_LOG" 2>&1; then
-        BENCH_EXE="bench/ImgCs.Benchmarks/bin/Release/net11.0/win-x64/publish/ImgCs.Benchmarks.exe"
-        timeout 300 "$BENCH_EXE" --selfcheck all >>"$BENCH_AOT_LOG" 2>&1
-        [ $? -eq 0 ] && step_end OK || step_end FAIL
-    else
-        tail -10 "$BENCH_AOT_LOG"
-        step_end FAIL
-    fi
-elif [ $FAST -eq 0 ]; then
-    echo "== AOT 产物跑 bench 自检 ==（AOT 链路不可用，跳过）"
-fi
+# 7) AOT 产物跑 bench 自检：2026-11-20 处置为不适用
+# bench 工程依赖 BenchmarkDotNet 及其诊断器（System.Management / TraceEvent / Capstone），
+# 这些包不满足 AOT 分析器要求（IL3000/IL2104/IL3053），无法 AOT 发布。
+# AOT 产物的功能验证由第 4 步的探针工程承担：它已覆盖 9 格式（JPEG/PNG/GIF/BMP/TIFF/TGA/QOI/PBM/WebP）
+# 的编码、解码、尺寸校验与无损往返一致性。
 
 echo
 echo "================ 汇总 ================"

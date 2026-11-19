@@ -28,6 +28,13 @@ else
     VC_STATE="不可用（未找到 VC.Tools.x86.x64 组件）"
 fi
 
+# vswhere 未注册但环境中已有 MSVC 工具时，让 ILCompiler 直接用 PATH/INCLUDE/LIB 中的 cl/link
+ILC_ENV_ARG=""
+if [ -z "$VC_PATH" ] && command -v cl >/dev/null 2>&1; then
+    ILC_ENV_ARG="-p:IlcUseEnvironmentalTools=true"
+    VC_STATE="vswhere 未注册，改走环境变量模式（cl 在 PATH 中）"
+fi
+
 echo "== 1) 产品代码 AOT 分析器 =="
 BUILD_LOG="$LOG_DIR/aot-probe-build-$STAMP.log"
 dotnet build src/ImgCs/ImgCs.csproj -c Release >"$BUILD_LOG" 2>&1
@@ -36,7 +43,7 @@ IL_WARNINGS=$(grep -cE "warning (IL[0-9]{4}|CA1422)" "$BUILD_LOG" 2>/dev/null ||
 BUILD_WARNINGS=$(grep -cE ": warning " "$BUILD_LOG" 2>/dev/null || true)
 
 echo "== 2) AOT 发布尝试 =="
-dotnet publish tools/aot-probe/ImgCs.AotProbe -c Release -r win-x64 -p:PublishAot=true >"$PUBLISH_LOG" 2>&1
+dotnet publish tools/aot-probe/ImgCs.AotProbe -c Release -r win-x64 -p:PublishAot=true $ILC_ENV_ARG >"$PUBLISH_LOG" 2>&1
 PUBLISH_EXIT=$?
 MSVC_BLOCKED=0
 if grep -qE "vswhere.exe failed to locate Visual Studio|VC.Tools.x86.x64" "$PUBLISH_LOG"; then
