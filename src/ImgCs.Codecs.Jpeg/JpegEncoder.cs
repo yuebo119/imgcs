@@ -1,4 +1,4 @@
-// JPEG 编码（基线、标准 Huffman 表、4:2:0/4:4:4/灰度）：T.81 Annex K 表 + 整数 FDCT + 两段式输出。
+﻿// JPEG 编码（基线、标准 Huffman 表、4:2:0/4:4:4/灰度）：T.81 Annex K 表 + 整数 FDCT + 两段式输出。
 using ImgCs.Codecs.Jpeg.Kernels;
 
 namespace ImgCs.Codecs.Jpeg;
@@ -199,6 +199,25 @@ internal static class JpegEncoder
 
     private static void EncodeLuminanceBlock(ReadOnlySpan<byte> rgba, int stride, int width, int height, int x0, int y0, int[] block, byte[] quant, int[] scratch)
     {
+        // 块完整落在图内时走无边界检查路径（绝大多数 MCU）
+        if (x0 + 8 <= width && y0 + 8 <= height)
+        {
+            for (var y = 0; y < 8; y++)
+            {
+                var row = rgba.Slice((y0 + y) * stride + x0 * 4, 8 * 4);
+                var target = y * 8;
+                for (var x = 0; x < 8; x++)
+                {
+                    var offset = x * 4;
+                    // 整数 BT.601：Y = (19595R + 38470G + 7471B + 32768) >> 16
+                    block[target + x] = ((19595 * row[offset] + 38470 * row[offset + 1] + 7471 * row[offset + 2] + 32768) >> 16) - 128;
+                }
+            }
+
+            ForwardDct.Transform(block, scratch, quant);
+            return;
+        }
+
         for (var y = 0; y < 8; y++)
         {
             var sy = Math.Min(height - 1, y0 + y);
@@ -207,7 +226,6 @@ internal static class JpegEncoder
             {
                 var sx = Math.Min(width - 1, x0 + x);
                 var offset = sx * 4;
-                // 整数 BT.601：Y = (19595R + 38470G + 7471B + 32768) >> 16
                 var luma = (19595 * row[offset] + 38470 * row[offset + 1] + 7471 * row[offset + 2] + 32768) >> 16;
                 block[y * 8 + x] = luma - 128;
             }
@@ -218,9 +236,42 @@ internal static class JpegEncoder
 
     private static void EncodeChromaBlock(ReadOnlySpan<byte> rgba, int stride, int width, int height, int mcuX, int mcuY, int hMax, int vMax, int chroma, int[] block, byte[] quant, int[] scratch)
     {
-        var sampleWidth = 8 * (hMax == 2 ? 1 : 1); // 色度块在本 MCU 内的采样宽高（考虑下采样后）
         var chromaScaleX = hMax == 2 ? 2 : 1;
         var chromaScaleY = vMax == 2 ? 2 : 1;
+        var samples = chromaScaleX * chromaScaleY;
+
+        // 色度块覆盖区域完整落在图内时走无边界检查路径
+        if (mcuX + 8 * chromaScaleX <= width && mcuY + 8 * chromaScaleY <= height)
+        {
+            for (var y = 0; y < 8; y++)
+            {
+                var target = y * 8;
+                for (var x = 0; x < 8; x++)
+                {
+                    var accum = 0;
+                    var baseX = mcuX + x * chromaScaleX;
+                    for (var dy = 0; dy < chromaScaleY; dy++)
+                    {
+                        var offset = (mcuY + y * chromaScaleY + dy) * stride + baseX * 4;
+                        for (var dx = 0; dx < chromaScaleX; dx++)
+                        {
+                            var r = rgba[offset];
+                            var g = rgba[offset + 1];
+                            var b = rgba[offset + 2];
+                            accum += chroma == 0
+                                ? (-11056 * r - 21712 * g + 32768 * b + 8421376) >> 16
+                                : (32768 * r - 27440 * g - 5328 * b + 8421376) >> 16;
+                            offset += 4;
+                        }
+                    }
+
+                    block[target + x] = accum / samples - 128;
+                }
+            }
+
+            ForwardDct.Transform(block, scratch, quant);
+            return;
+        }
 
         for (var y = 0; y < 8; y++)
         {
@@ -228,7 +279,7 @@ internal static class JpegEncoder
             {
                 // 对降采样后的像素取 2×2（或 1×1）块平均
                 var accum = 0;
-                var samples = 0;
+                var count = 0;
                 for (var dy = 0; dy < chromaScaleY; dy++)
                 {
                     for (var dx = 0; dx < chromaScaleX; dx++)
@@ -242,16 +293,15 @@ internal static class JpegEncoder
                         accum += chroma == 0
                             ? (-11056 * r - 21712 * g + 32768 * b + 8421376) >> 16
                             : (32768 * r - 27440 * g - 5328 * b + 8421376) >> 16;
-                        samples++;
+                        count++;
                     }
                 }
 
-                block[y * 8 + x] = accum / samples - 128;
+                block[y * 8 + x] = accum / count - 128;
             }
         }
 
         ForwardDct.Transform(block, scratch, quant);
-        _ = sampleWidth;
     }
 
     private static void EncodeBlock(ref JpegBitWriter writer, int[] block, HuffmanEncodeTable dcTable, HuffmanEncodeTable acTable, ref int dcPredictor)
