@@ -19,10 +19,10 @@
 | JPEG-baseline@1920x1080 | 26.79 | 3.70 | 10.42（noise-max，近似对齐） | 2.57× | continue（R2） | 熵解码或颜色变换段结构变更 |
 | JPEG-progressive@1920x1080 | 32.59 | 3.73 | 基线无渐进数据 | — | continue（R2） | 扫描重排变更 |
 | JPEG-baseline-444@1920x1080 | 31.55 | 2.66 | 24.29 | 1.30× | continue（R2） | 上采样与色彩段变更 |
-| JPEG-baseline@256x256 | 【未重测】 | 3.98（2026-11-19 批） | 基线无 256 数据 | — | continue（R2） | 小尺寸门面专项后 |
+| JPEG-baseline@256x256 | 【不可判定】 | 3.98（2026-11-19 批） | 基线无 256 数据 | — | review（R8：tier0 效应） | 测量规程复议后 |
 | PNG-noninterlaced@1920x1080 | 99.23 | 11.39 | 22.97 | 4.32× | structure-limit（R3） | ADR-006 inflate 复评 |
 | PNG-adam7@1920x1080 | 96.05 | 10.17 | 23.73 | 4.05× | structure-limit（R3） | ADR-006 inflate 复评 |
-| PNG-noninterlaced@256x256 | 【未重测】 | 7.08（2026-11-19 批） | 基线无 256 数据 | — | continue（R2） | 小尺寸门面专项后 |
+| PNG-noninterlaced@256x256 | 【不可判定】 | 7.08（2026-11-19 批） | 基线无 256 数据 | — | review（R8：tier0 效应） | 测量规程复议后 |
 | GIF@1920x1080 | 10.44 | 0.97 | 2.01 | 5.19× | structure-limit（R4：LZW 29.4% 串行回路） | 字典结构出现可并行分解时 |
 | BMP@1920x1080 | 3.00 | 2.72 | 0.97（24 位档） | 3.09× | continue（R2） | 位展开或门面开销变更 |
 | TIFF-strips@1920x1080 | 0.46 | 0.36 | 0.68 | **0.68×** | stop（单批待确认） | 条带调度变更 |
@@ -37,9 +37,9 @@
 | TGA-rle@1920x1080 | 6.47 | 0.52 | 5.92（最难语料对齐） | 1.09× | continue（R4：行程展开已消除除法，剩余为逐像素写出） | 写出形态变更 |
 | PBM@1920x1080 | 21.02 | 0.91 | 0.18（1 位流） | 117×（口径错配） | review（R6） | 输入流形态统一后重判 |
 | PBM-ascii@1920x1080 | 13.57 | 0.57 | 62.70 | **0.22×** | stop（单批待确认） | 记号解析形态变更 |
-| JPEG-baseline@64x64 | 【未重测】 | 19.95（2026-11-19 批） | 基线无 64 数据 | — | continue（R2） | 小尺寸门面专项后 |
-| PNG-noninterlaced@64x64 | 【未重测】 | 3.78（2026-11-19 批） | 基线无 64 数据 | — | continue（R2） | 小尺寸门面专项后 |
-| QOI@64x64 | 【未重测】 | 2.50（2026-11-19 批） | 基线无 64 数据 | — | continue（R2） | 小尺寸门面专项后 |
+| JPEG-baseline@64x64 | 【不可判定】 | 19.95（2026-11-19 批） | 基线无 64 数据 | — | review（R8：tier0 效应） | 测量规程复议后 |
+| PNG-noninterlaced@64x64 | 【不可判定】 | 3.78（2026-11-19 批） | 基线无 64 数据 | — | review（R8：tier0 效应） | 测量规程复议后 |
+| QOI@64x64 | 【不可判定】 | 2.50（2026-11-19 批） | 基线无 64 数据 | — | review（R8：tier0 效应） | 测量规程复议后 |
 
 ## 2. 编码
 
@@ -119,7 +119,7 @@
 |---|---|---|
 | 2026-11-19 | T-M0-12 与 `format-scope.md` 2.1/2.2 逐格核对；合并理由写入两张表表头下方；新增 6 行（TIFF-lzw、TIFF-packbits、TGA-rle、PBM-ascii、JPEG-baseline-444、TGA-type2） | 行数 36（解码 23，编码 13） |
 | 2026-11-19 | ADR-008 对照体系退役：判定分母改为 `bench/baselines/` 基线中位；原「最快对照」「目标口径」「目标耗时」列删除；无基线数据的键标「基线无 X 数据」只跟踪绝对值 | 有基线可比 22 行；达标 2 行（TIFF-deflate dec 0.20×、WebP-lossless enc 0.96×，均单批待二批）；`review` 1 行；判定动作无空值 |
-| 2026-11-20 | 像素内核与直写路径 SIMD/查表化后重算；新增「同批对 ImageSharp 比值」列作为主判据；解码表补 JPEG-baseline-444 行（矩阵有该键且有基线数据）；新增理由编号 R1–R6；TGA/BMP 编码 32 位直写与 WebP 空间预测落地后更新 | 行数 37（解码 24、编码 13）；`stop（单批待确认）` 9 行；`structure-limit` 2 行；`review` 4 行；`continue` 22 行；判定动作无空值 |
+| 2026-11-20 | 小尺寸（64/256）全矩阵重测；剖面改写 R4（GIF LZW 29.4%）；GIF 转 structure-limit；新增 R8（小尺寸 tier0 效应，5 行转 review） | 行数 37；`stop（单批待确认）` 9 行；`structure-limit` 3 行；`review` 9 行；`continue` 16 行；判定动作无空值 |
 
 ## 8. 多轮变化（本库绝对值）
 
@@ -210,3 +210,4 @@
 | R5 | TIFF-packbits、TIFF-none、TGA-type2、PBM、TIFF-tiled、TIFF-deflate enc | 直写类键的基线值与本库工作量不等价：TIFF-none enc 基线 0.25 ms 对应「读 RGBA 8.29 MB + 写 6.22 MB」约 58 GB/s 总流量，本机 `Span.Fill` 参照上限 86.6 GB/s 且跨次波动 2.6×；PBM 基线 0.18 ms 对应纯写 8.29 MB 约 46 GB/s。判定需同日同批重测基线 | 基线重采（同机同日同批）后 |
 | R6 | PBM dec、PNG enc | **输入流形态错配**：矩阵 `PBM` 键的流是 ImageSharp 默认编码（2026-11-20 实测导出为 P2 ASCII，7.6–8.2 MB），而基线 PBM 为 1 位 P4 流（1.9 KB），两者解码工作量差两个数量级；`PBM-ascii` 键的流同为 P2，基线为 P3。PNG enc 基线为 Fastest 档（基线报告 §0 已注明只作方向参考） | 引入同形态输入流（P4 位图语料、PNG Optimal 档基线）后重判 |
 | R7 | WebP-lossless enc 体积 | structure-limit。已实现四项特性（空间预测变换、距离 width、哈希链任意距离、距离坐标短码），逐形态：WhiteNoise 1.0003×、Gradient 0.79×、PhotoLike 1.035×（三形态达标）、TextLike 1.50×、UiLowEntropy 1.369×。颜色缓存（BL-10）与多前缀组（BL-11，2×2 分组收益探针 0.0–0.1%）均已证伪。剩余缺口需要参考级编码器的码表迭代优化与多候选 LZ77 匹配，属阶段 4 工程量 | 语料出现强区域异质、或立项阶段 4 编码器重写时 |
+| R8 | 64×64 与 256×256 各行 | **测量方法不足以判定**。同一份 256×256 JPEG 流、同一 `TryDecodeInto`：ProfileRunner 连续 1925 次得 1.039 ms，而 `MeasureKernel`（预热 3 + 21 次）得 7.275 ms，相差 7 倍，归因为 JIT 分层尚未升到 tier1。小尺寸的绝对耗时不可作判定依据，比值也受两侧升级进度不同的影响。另：2026-11-19 记的 64 JPEG enc 34.87× 已不成立，2026-11-20 重测为 2.65×（ref 由 0.02 ms 修正为 0.27 ms） | `CaseRunner` 的预热与迭代次数改为按耗时量级自适应后（未决 14 的测量规程复议） |

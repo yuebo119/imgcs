@@ -9,8 +9,8 @@ internal static class ProfileRunner
     {
         var format = args.Length > 1 ? args[1].ToLowerInvariant() : "jpeg";
         var seconds = args.Length > 2 && double.TryParse(args[2], out var parsed) ? parsed : 30;
-        const int width = 1920;
-        const int height = 1080;
+        var width = args.Length > 5 && int.TryParse(args[5], out var parsedWidth) ? parsedWidth : 1920;
+        var height = args.Length > 6 && int.TryParse(args[6], out var parsedHeight) ? parsedHeight : 1080;
         var profileName = args.Length > 3 ? args[3] : "PhotoLike";
         var corpus = Enum.TryParse<TestCorpusProfile>(profileName, ignoreCase: true, out var parsedProfile)
             ? parsedProfile

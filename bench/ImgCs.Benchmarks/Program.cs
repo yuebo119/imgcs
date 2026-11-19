@@ -247,6 +247,37 @@ public static class Program
             return pass ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "jpeg-small", StringComparison.Ordinal))
+        {
+            // 小图固定开销：256×256 的编码/解码在无 GC 屏障下的真实成本（矩阵每迭代前有 gen2 回收）
+            const int width = 256;
+            const int height = 256;
+            var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 0xBEEF);
+            var options = new ImgCs.JpegEncodeOptions { Quality = 85 };
+            var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Jpeg, options);
+            var destination = new byte[Math.Max(bound, 1024)];
+            var decoded = new byte[width * height * 4];
+            if (!ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Jpeg, options, destination, out var written, out var encodeError))
+            {
+                Console.Error.WriteLine($"encode failed: {encodeError}");
+                return ExitSelfCheckFailed;
+            }
+
+            var encodeSmall = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.enc256", () =>
+            {
+                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Jpeg, options, destination, out _, out _);
+            }));
+            Directory.CreateDirectory("tmp");
+            File.WriteAllBytes("tmp/jpeg256-ours.bin", destination.AsSpan(0, written));
+            var decodeSmall = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.dec256", () =>
+            {
+                ImgCs.ImageCodec.TryDecodeInto(destination.AsSpan(0, written), decoded, width * 4, out _, out _);
+            }));
+            Console.WriteLine($"jpeg.enc256 {encodeSmall:F4} ms（产物 {written} B，无 GC 屏障）");
+            Console.WriteLine($"jpeg.dec256 {decodeSmall:F4} ms（无 GC 屏障）");
+            return 0;
+        }
+
         if (string.Equals(kernel, "tga-write", StringComparison.Ordinal))
         {
             // 像素写出寻址：每像素除法（现状）对行列递推
