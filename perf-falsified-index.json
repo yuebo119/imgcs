@@ -213,6 +213,22 @@
       "shareAtRound": "WebP 无损最差体积形态 UiLowEntropy 1.369×（1,428,852 对 1,043,822 B）",
       "source": "M5 阶段 3 / 2026-11-20",
       "revival": "语料出现强区域异质（半幅纯色 + 半幅照片）时重测；或探针改为直接统计指令符号分布而非原图字节熵"
+    },
+    {
+      "id": "BL-12",
+      "class": "falsified",
+      "module": "core",
+      "segment": "decode.loop-span",
+      "technique": "restructure",
+      "variant": "热循环数组索引改局部 Span：GIF LZW（input/pixels/prefix/suffix/stack）、JPEG DecodeBlock（quant.Values/ZigZag.ToNatural）、WebP Vp8lDecoder（pixels 与 PredictAt 入参）",
+      "verdict": "neutral",
+      "reason": "AOT 产物 --matrix 1920 每键五语料最差对比改动前后：GIF enc 1424.94→1423.53、GIF dec 22.29→22.20、JPEG dec 88.64→91.00、WebP-lossless enc 360.57→336.86（另一形态）、WebP dec 273.47→275.69，全部在噪声内。--probe-bounds 测出的 1.88× 边界检查罚分是简单求和循环的现象，真实热循环由依赖链与熵解码支配，边界检查占比小",
+      "type": "形态",
+      "proofType": "n/a",
+      "baselineKey": "WebP-lossless@1920x1080",
+      "shareAtRound": "AOT 下 GIF enc 1.7×、WebP dec 1.9×、JPEG dec 1.9× 于 JIT",
+      "source": "M5 阶段 3 / 2026-11-20",
+      "revival": "出现边界检查占比 >30% 的热循环（纯数据搬运，无依赖链）时重测"
     }
   ]
 }
