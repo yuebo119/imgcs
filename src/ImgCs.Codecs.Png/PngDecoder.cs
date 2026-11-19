@@ -98,7 +98,7 @@ internal static class PngDecoder
             }
 
             raw = BufferPool.Rent((int)rawSize);
-            if (!TryInflate(compressed.AsSpan(0, compressedSize), raw.AsSpan(0, (int)rawSize), out var produced, out error)) return false;
+            if (!TryInflate(compressed, compressedSize, raw, (int)rawSize, out var produced, out error)) return false;
             if (produced < rawSize)
             {
                 error = DecodeError.Truncated;
@@ -106,33 +106,63 @@ internal static class PngDecoder
             }
 
             var offset = 0;
+            var maxRowBytes = 0;
             foreach (var pass in passes)
             {
                 var passWidth = PassSize(file.Width, pass.X0, pass.XStep);
-                var passHeight = PassSize(file.Height, pass.Y0, pass.YStep);
-                if (passWidth == 0 || passHeight == 0) continue;
+                if (passWidth == 0) continue;
+                maxRowBytes = Math.Max(maxRowBytes, (passWidth * bitsPerPixel + 7) / 8);
+            }
 
-                var rowBytes = (passWidth * bitsPerPixel + 7) / 8;
-                var previous = new byte[rowBytes];
-                var current = new byte[rowBytes];
-
-                for (var row = 0; row < passHeight; row++)
+            var zeroRow = BufferPool.Rent(Math.Max(1, maxRowBytes));
+            try
+            {
+                foreach (var pass in passes)
                 {
-                    var filter = raw[offset++];
-                    if (filter > 4)
+                    var passWidth = PassSize(file.Width, pass.X0, pass.XStep);
+                    var passHeight = PassSize(file.Height, pass.Y0, pass.YStep);
+                    if (passWidth == 0 || passHeight == 0) continue;
+
+                    var rowBytes = (passWidth * bitsPerPixel + 7) / 8;
+                    Array.Clear(zeroRow, 0, rowBytes);
+                    var previous = zeroRow.AsSpan(0, rowBytes);
+
+                    // 8 位 RGBA 且非水平交错：反滤波直接写入目标行，省掉整行拷贝与展开
+                    var directToDestination = bitsPerPixel == 32 && pass.XStep == 1 && pass.X0 == 0 && stride >= file.Width * 4;
+                    var previousDirect = Span<byte>.Empty;
+
+                    for (var row = 0; row < passHeight; row++)
                     {
-                        error = DecodeError.InvalidData;
-                        return false;
+                        var filter = raw[offset++];
+                        if (filter > 4)
+                        {
+                            error = DecodeError.InvalidData;
+                            return false;
+                        }
+
+                        // 就地反滤波：解压后的原始行不再被后续读取，上一行仍在 raw 中可直接作为前一行
+                        var current = raw.AsSpan(offset, rowBytes);
+                        offset += rowBytes;
+
+                        if (directToDestination)
+                        {
+                            var target = destination.Slice((pass.Y0 + row * pass.YStep) * stride, passWidth * 4);
+                            var previousRow = row == 0 ? zeroRow.AsSpan(0, rowBytes) : previousDirect;
+                            Unfilter.Scalar(filter, bytesPerPixel, current, previousRow, target);
+                            previousDirect = target;
+                        }
+                        else
+                        {
+                            Unfilter.Scalar(filter, bytesPerPixel, current, previous, current);
+                            ExpandRow(file, current, passWidth, pass.X0, pass.XStep, pass.Y0 + row * pass.YStep, destination, stride, bitsPerPixel);
+                            previous = current;
+                        }
                     }
-
-                    raw.AsSpan(offset, rowBytes).CopyTo(current);
-                    offset += rowBytes;
-
-                    Unfilter.Scalar(filter, bytesPerPixel, current, previous, current);
-                    ExpandRow(file, current, passWidth, pass.X0, pass.XStep, pass.Y0 + row * pass.YStep, destination, stride, bitsPerPixel);
-
-                    (previous, current) = (current, previous);
                 }
+            }
+            finally
+            {
+                BufferPool.Return(zeroRow);
             }
 
             return true;
@@ -144,19 +174,20 @@ internal static class PngDecoder
         }
     }
 
-    private static bool TryInflate(ReadOnlySpan<byte> compressed, Span<byte> destination, out int produced, out DecodeError error)
+    private static bool TryInflate(byte[] compressed, int compressedLength, byte[] destination, int destinationLength, out int produced, out DecodeError error)
     {
         error = DecodeError.None;
         produced = 0;
 
         try
         {
-            using var input = new MemoryStream(compressed.ToArray(), 0, compressed.Length, writable: false);
+            // 直接包住池化数组，避免每次解码复制整段压缩数据
+            using var input = new MemoryStream(compressed, 0, compressedLength, writable: false);
             using var zlib = new ZLibStream(input, CompressionMode.Decompress);
             var total = 0;
-            while (total < destination.Length)
+            while (total < destinationLength)
             {
-                var read = zlib.Read(destination[total..]);
+                var read = zlib.Read(destination.AsSpan(total, destinationLength - total));
                 if (read == 0) break;
                 total += read;
             }
