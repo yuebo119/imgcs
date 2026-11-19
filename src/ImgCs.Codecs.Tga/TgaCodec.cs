@@ -298,6 +298,8 @@ internal static class TgaCodec
         }
 
         var pixel = 0L;
+        var row = 0;
+        var col = 0;
         while (pixel < totalPixels)
         {
             var runLength = 1;
@@ -317,7 +319,12 @@ internal static class TgaCodec
                 position += pixelBytes;
                 for (var i = 0; i < runLength && pixel < totalPixels; i++, pixel++)
                 {
-                    WritePixelAt(header, destination, stride, pixel, rgba, rightToLeft, topToBottom);
+                    WritePixelAt(header, destination, stride, row, col, rgba, rightToLeft, topToBottom);
+                    if (++col == header.Width)
+                    {
+                        col = 0;
+                        row++;
+                    }
                 }
             }
             else
@@ -327,9 +334,13 @@ internal static class TgaCodec
                     if (position + pixelBytes > data.Length) { error = DecodeError.Truncated; return false; }
                     var rgba = ReadPixel(header, data.Slice(position, pixelBytes), colorMap, colorMapEntryBytes);
                     position += pixelBytes;
-                    WritePixelAt(header, destination, stride, pixel, rgba, rightToLeft, topToBottom);
+                    WritePixelAt(header, destination, stride, row, col, rgba, rightToLeft, topToBottom);
+                    if (++col == header.Width)
+                    {
+                        col = 0;
+                        row++;
+                    }
                 }
-
             }
         }
 
@@ -380,12 +391,10 @@ internal static class TgaCodec
         return ((byte)((r * 255 + 15) / 31), (byte)((g * 255 + 15) / 31), (byte)((b * 255 + 15) / 31), a);
     }
 
-    private static void WritePixelAt(Header header, Span<byte> destination, int stride, long pixel, (byte R, byte G, byte B, byte A) color, bool rightToLeft, bool topToBottom)
+    private static void WritePixelAt(Header header, Span<byte> destination, int stride, int row, int col, (byte R, byte G, byte B, byte A) color, bool rightToLeft, bool topToBottom)
     {
-        var x = (int)(pixel % header.Width);
-        var y = (int)(pixel / header.Width);
-        if (rightToLeft) x = header.Width - 1 - x;
-        if (!topToBottom) y = header.Height - 1 - y;
+        var x = rightToLeft ? header.Width - 1 - col : col;
+        var y = topToBottom ? row : header.Height - 1 - row;
 
         var offset = y * stride + x * 4;
         destination[offset] = color.R;

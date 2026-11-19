@@ -247,6 +247,51 @@ public static class Program
             return pass ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "tga-write", StringComparison.Ordinal))
+        {
+            // 像素写出寻址：每像素除法（现状）对行列递推
+            const int width = 1920;
+            const int height = 1080;
+            var stride = width * 4;
+            var target = new byte[stride * height];
+
+            var div = CaseRunner.MeasureKernel(new ActionKernelCase("tga.write.div", () =>
+            {
+                for (var pixel = 0; pixel < width * height; pixel++)
+                {
+                    var row = pixel / width;
+                    var col = pixel % width;
+                    var offset = (row * stride) + (col * 4);
+                    target[offset] = 0xFF;
+                    target[offset + 1] = 0xFF;
+                    target[offset + 2] = 0xFF;
+                    target[offset + 3] = 0xFF;
+                }
+            }));
+            var walk = CaseRunner.MeasureKernel(new ActionKernelCase("tga.write.walk", () =>
+            {
+                var row = 0;
+                var col = 0;
+                for (var pixel = 0; pixel < width * height; pixel++)
+                {
+                    var offset = (row * stride) + (col * 4);
+                    target[offset] = 0xFF;
+                    target[offset + 1] = 0xFF;
+                    target[offset + 2] = 0xFF;
+                    target[offset + 3] = 0xFF;
+                    if (++col == width)
+                    {
+                        col = 0;
+                        row++;
+                    }
+                }
+            }));
+            var writeSpeedup = div / walk;
+            Console.WriteLine($"tga.write div={div:F4} ms walk={walk:F4} ms speedup={writeSpeedup:F2}x");
+            Console.WriteLine(writeSpeedup >= 1.3 ? "阶段 2 准入：达标（≥1.3×）" : "阶段 2 准入：未达标（<1.3×）");
+            return writeSpeedup >= 1.3 ? 0 : 1;
+        }
+
         if (string.Equals(kernel, "webp-groups", StringComparison.Ordinal))
         {
             // 多前缀组收益探针：对每个形态比较「全局字节熵」与「2×2 分块自治熵」，
