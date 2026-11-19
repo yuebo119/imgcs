@@ -33,6 +33,7 @@
 - 计算密集读 `~/.zcode/references/PERF_NATIVE_PLAYBOOK.md`，托管与 IO 读 `PERF_MANAGED_DISCIPLINE.md`
 - 本项目目标与路线：`docs/performance-plan.md`
 - 逐项验收线：`perf-thresholds.md`（判定动作四态：continue / stop / structure-limit / review）
+- 系统组织设计（测试集/采集/数据/判定/门禁五层与数据流）：`docs/perf-test-system.md`
 - 预算与门禁：`perf-budgets.md`
 - 开局五件：`bench/ImgCs.Benchmarks/`、`perf-thresholds.md`、`microform-checklist.md`、`perf-falsified-index.json`、试点单元
 - 设计硬约束：AOT-first（NFR-04 与 C-12）、单线程（C-13）、画质不降（2.5）；触及这三条的改动先读 `docs/requirements.md` 对应节，性能判定形态见 `docs/performance-plan.md` 第 3 节
