@@ -206,6 +206,40 @@ public static class Program
             return pass ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "jpeg-sample", StringComparison.Ordinal))
+        {
+            // 整帧亮度采样：1920×1080 按 8×8 块切分，共 135×240 块
+            const int width = 1920;
+            const int height = 1080;
+            var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 0xBEEF);
+            var block = new int[64];
+
+            var sampleScalar = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.sample.scalar", () =>
+            {
+                for (var by = 0; by < height; by += 8)
+                {
+                    for (var bx = 0; bx < width; bx += 8)
+                    {
+                        ImgCs.Codecs.Jpeg.Kernels.LumaSample.SampleBlock(rgba.AsSpan(by * width * 4 + bx * 4), width * 4, block);
+                    }
+                }
+            }));
+            var sampleSimd = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.sample.vector128", () =>
+            {
+                for (var by = 0; by < height; by += 8)
+                {
+                    for (var bx = 0; bx < width; bx += 8)
+                    {
+                        ImgCs.Codecs.Jpeg.Kernels.LumaSample.SampleBlockVector128(rgba.AsSpan(by * width * 4 + bx * 4), width * 4, block);
+                    }
+                }
+            }));
+            var sampleSpeedup = sampleScalar / sampleSimd;
+            Console.WriteLine($"jpeg.sample scalar={sampleScalar:F4} ms vector128={sampleSimd:F4} ms speedup={sampleSpeedup:F2}x blocks={(width / 8) * (height / 8)}");
+            Console.WriteLine(sampleSpeedup >= 1.3 ? "阶段 2 准入：达标（≥1.3×）" : "阶段 2 准入：未达标（<1.3×）");
+            return sampleSpeedup >= 1.3 ? 0 : 1;
+        }
+
         if (string.Equals(kernel, "jpeg-bits", StringComparison.Ordinal))
         {
             // 8 MB 全零熵数据（无 0xFF 填充），每轮读 9 位：测位读取器与偏移队列吞吐

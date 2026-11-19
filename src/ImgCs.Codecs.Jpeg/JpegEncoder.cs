@@ -202,18 +202,8 @@ internal static class JpegEncoder
         // 块完整落在图内时走无边界检查路径（绝大多数 MCU）
         if (x0 + 8 <= width && y0 + 8 <= height)
         {
-            for (var y = 0; y < 8; y++)
-            {
-                var row = rgba.Slice((y0 + y) * stride + x0 * 4, 8 * 4);
-                var target = y * 8;
-                for (var x = 0; x < 8; x++)
-                {
-                    var offset = x * 4;
-                    // 整数 BT.601：Y = (19595R + 38470G + 7471B + 32768) >> 16
-                    block[target + x] = ((19595 * row[offset] + 38470 * row[offset + 1] + 7471 * row[offset + 2] + 32768) >> 16) - 128;
-                }
-            }
-
+            // 亮度采样已 SIMD 化：沙盒 1.85× 于逐像素标量（--kernel jpeg-sample）
+            LumaSample.SampleBlockAuto(rgba[(y0 * stride + x0 * 4)..], stride, block);
             ForwardDct.Transform(block, scratch, quant);
             return;
         }
