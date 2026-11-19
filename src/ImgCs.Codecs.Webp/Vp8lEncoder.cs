@@ -94,11 +94,30 @@ internal static class Vp8lEncoder
             var run = 1;
             while (position + run < mainPixels.Length && mainPixels[position + run] == current && run < 4096) run++;
 
+            // 上一行同列的回溯（distance = width，距离码 1 = DistanceMap[0] 的 (0,1)）：
+            // 渐变与 UI 类语料跨行高度相似，这一路匹配比距离 1 的行程更省
+            if (position >= width && mainPixels[position - width] == current)
+            {
+                var match = 1;
+                while (position + match < mainPixels.Length && match < 4096 &&
+                       mainPixels[position + match - width] == mainPixels[position + match])
+                {
+                    match++;
+                }
+
+                if (match >= 3 && match >= run)
+                {
+                    AppendMatch(instructions, match, previousRow: true);
+                    position += match;
+                    continue;
+                }
+            }
+
             // 距离 1 的回溯复制的是「前一像素」：只有前一像素等于 current 时才能直接回溯，
             // 否则必须先把首像素写成字面量，再对剩余重复像素回溯（复制刚写出的字面量）。
             if (run >= 2 && position > 0 && mainPixels[position - 1] == current)
             {
-                AppendMatch(instructions, run);
+                AppendMatch(instructions, run, previousRow: false);
                 position += run;
                 continue;
             }
@@ -113,7 +132,7 @@ internal static class Vp8lEncoder
             while (remaining >= 2)
             {
                 var chunk = Math.Min(remaining, 4096);
-                AppendMatch(instructions, chunk);
+                AppendMatch(instructions, chunk, previousRow: false);
                 position += chunk;
                 remaining -= chunk;
             }
@@ -143,6 +162,11 @@ internal static class Vp8lEncoder
                 redFreq[(int)((pixel >> 16) & 0xFF)]++;
                 blueFreq[(int)(pixel & 0xFF)]++;
                 alphaFreq[(int)(pixel >> 24)]++;
+            }
+            else if (instructions[i] == 2)
+            {
+                greenFreq[256 + instructions[i + 1]]++;
+                distanceFreq[0]++; // 距离码 1（prefix 0，无额外位）→ DistanceMap[0] 的 (0,1) → distance = width
             }
             else
             {
@@ -208,6 +232,12 @@ internal static class Vp8lEncoder
                     redCode.Write(writer, (int)((pixel >> 16) & 0xFF));
                     blueCode.Write(writer, (int)(pixel & 0xFF));
                     alphaCode.Write(writer, (int)(pixel >> 24));
+                }
+                else if (instructions[i] == 2)
+                {
+                    greenCode.Write(writer, 256 + instructions[i + 1]);
+                    if (instructions[i + 2] > 0) writer.WriteBits(instructions[i + 3], instructions[i + 2]);
+                    distanceCode.Write(writer, 0); // 距离码 1 → 上一行同列，无额外位
                 }
                 else
                 {
@@ -359,10 +389,11 @@ internal static class Vp8lEncoder
     }
 
     /// <summary>追加一条距离 1 的回溯指令（扫描序前一像素，距离码 121 = 96 + 24 + 1）。</summary>
-    private static void AppendMatch(List<int> instructions, int length)
+    /// <summary>追加回溯指令。previousRow 为真时走距离 width（距离码 1），否则走距离 1（距离码 121）。</summary>
+    private static void AppendMatch(List<int> instructions, int length, bool previousRow)
     {
         var (lengthCode, lengthExtraBits, lengthExtraValue) = LengthPrefix(length);
-        instructions.Add(1);
+        instructions.Add(previousRow ? 2 : 1);
         instructions.Add(lengthCode);
         instructions.Add(lengthExtraBits);
         instructions.Add(lengthExtraValue);
