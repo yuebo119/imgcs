@@ -86,8 +86,10 @@ internal static class Vp8lEncoder
         }
 
         // 距离 1 的行程匹配：先扫一遍产出「字面量/回溯」指令流，再按指令流建频次
-        var instructions = new List<int>(); // 每条 4 项：0=字面量(argb)、1=回溯(length, distancePrefixCode, extraBits)
+        var instructions = new List<int>(); // 每条 4 项（类型 4 占 8 项）：0=字面量、1=回溯距离 1、2=回溯距离 width、4=回溯任意距离
         var position = 0;
+        var hashHead = new int[1 << 18]; // 4 像素前缀 → 最近位置，单槽覆盖（LZ4 风格）
+        Array.Fill(hashHead, -1);
         while (position < mainPixels.Length)
         {
             var current = mainPixels[position];
@@ -96,21 +98,46 @@ internal static class Vp8lEncoder
 
             // 上一行同列的回溯（distance = width，距离码 1 = DistanceMap[0] 的 (0,1)）：
             // 渐变与 UI 类语料跨行高度相似，这一路匹配比距离 1 的行程更省
+            var widthMatch = 0;
             if (position >= width && mainPixels[position - width] == current)
             {
-                var match = 1;
-                while (position + match < mainPixels.Length && match < 4096 &&
-                       mainPixels[position + match - width] == mainPixels[position + match])
+                widthMatch = 1;
+                while (position + widthMatch < mainPixels.Length && widthMatch < 4096 &&
+                       mainPixels[position + widthMatch - width] == mainPixels[position + widthMatch])
                 {
-                    match++;
+                    widthMatch++;
                 }
+            }
 
-                if (match >= 3 && match >= run)
+            // 哈希链近距匹配：前缀相同的最近位置，距离走线性码（d+120）
+            var hashMatch = 0;
+            var hashDistance = 0;
+            if (position + 3 < mainPixels.Length)
+            {
+                var hash = Hash4(mainPixels[position], mainPixels[position + 1], mainPixels[position + 2], mainPixels[position + 3]);
+                var candidate = hashHead[hash];
+                hashHead[hash] = position;
+                if (candidate >= 0 && candidate < position)
                 {
-                    AppendMatch(instructions, match, previousRow: true);
-                    position += match;
-                    continue;
+                    var limit = Math.Min(4096, mainPixels.Length - position);
+                    while (hashMatch < limit && mainPixels[candidate + hashMatch] == mainPixels[position + hashMatch]) hashMatch++;
+                    hashDistance = position - candidate;
                 }
+            }
+
+            // 通用距离多付出约 10 位额外位，长度需比 width 匹配长 4 以上才划算
+            if (hashMatch >= 3 && hashMatch >= widthMatch + 4)
+            {
+                AppendMatchDistance(instructions, hashMatch, hashDistance);
+                position += hashMatch;
+                continue;
+            }
+
+            if (widthMatch >= 3 && widthMatch >= run)
+            {
+                AppendMatch(instructions, widthMatch, previousRow: true);
+                position += widthMatch;
+                continue;
             }
 
             // 距离 1 的回溯复制的是「前一像素」：只有前一像素等于 current 时才能直接回溯，
@@ -153,7 +180,7 @@ internal static class Vp8lEncoder
         var blueFreq = new int[256];
         var alphaFreq = new int[256];
         var distanceFreq = new int[40];
-        for (var i = 0; i < instructions.Count; i += 4)
+        for (var i = 0; i < instructions.Count; i += instructions[i] == 4 ? 8 : 4)
         {
             if (instructions[i] == 0)
             {
@@ -162,6 +189,11 @@ internal static class Vp8lEncoder
                 redFreq[(int)((pixel >> 16) & 0xFF)]++;
                 blueFreq[(int)(pixel & 0xFF)]++;
                 alphaFreq[(int)(pixel >> 24)]++;
+            }
+            else if (instructions[i] == 4)
+            {
+                greenFreq[256 + instructions[i + 1]]++;
+                distanceFreq[instructions[i + 4]]++; // 线性距离码 d+120 的 prefix 码
             }
             else if (instructions[i] == 2)
             {
@@ -223,7 +255,7 @@ internal static class Vp8lEncoder
             WriteCode(writer, alphaCode, 256);
             WriteCode(writer, distanceCode, 40);
 
-            for (var i = 0; i < instructions.Count; i += 4)
+            for (var i = 0; i < instructions.Count; i += instructions[i] == 4 ? 8 : 4)
             {
                 if (instructions[i] == 0)
                 {
@@ -232,6 +264,13 @@ internal static class Vp8lEncoder
                     redCode.Write(writer, (int)((pixel >> 16) & 0xFF));
                     blueCode.Write(writer, (int)(pixel & 0xFF));
                     alphaCode.Write(writer, (int)(pixel >> 24));
+                }
+                else if (instructions[i] == 4)
+                {
+                    greenCode.Write(writer, 256 + instructions[i + 1]);
+                    if (instructions[i + 2] > 0) writer.WriteBits(instructions[i + 3], instructions[i + 2]);
+                    distanceCode.Write(writer, instructions[i + 4]);
+                    if (instructions[i + 5] > 0) writer.WriteBits(instructions[i + 6], instructions[i + 5]);
                 }
                 else if (instructions[i] == 2)
                 {
@@ -267,21 +306,28 @@ internal static class Vp8lEncoder
         }
     }
 
-    /// <summary>长度 → (prefix code, 额外位数, 额外位值)。VP8L 规范 5.2.2 长度前缀公式。</summary>
-    private static (int Code, int ExtraBits, int ExtraValue) LengthPrefix(int length)
-    {
-        if (length <= 4) return (length - 1, 0, 0);
+    /// <summary>4 像素前缀哈希（18 位）。</summary>
+    private static int Hash4(uint a, uint b, uint c, uint d) =>
+        (int)(((a * 0x9E3779B1u) ^ (b * 0x85EBCA6Bu) ^ (c * 0xC2B2AE35u) ^ (d * 0x27D4EB2Fu)) >> 14) & ((1 << 18) - 1);
 
-        // 从 code=4 起找覆盖该长度的区间：offset = (2+(c&1))<<((c-2)>>1)，区间宽 1<<extraBits
-        for (var code = 4; code < 24; code++)
+    /// <summary>长度或距离 → (prefix code, 额外位数, 额外位值)。VP8L 规范 5.2.2 前缀公式。
+    /// 长度用 maxCode 24，距离用 40。</summary>
+    private static (int Code, int ExtraBits, int ExtraValue) PrefixValue(int value, int maxCode)
+    {
+        if (value <= 4) return (value - 1, 0, 0);
+
+        // 从 code=4 起找覆盖该值的区间：offset = (2+(c&1))<<((c-2)>>1)，区间宽 1<<extraBits
+        for (var code = 4; code < maxCode; code++)
         {
             var extraBits = (code - 2) >> 1;
             var offset = (2 + (code & 1)) << extraBits;
             var range = 1 << extraBits;
-            if (length <= offset + range) return (code, extraBits, length - offset - 1);
+            if (value <= offset + range) return (code, extraBits, value - offset - 1);
         }
 
-        return (23, 10, length - ((2 + 1) << 10) - 1); // 超出表范围按最大码处理（不应到达）
+        var lastCode = maxCode - 1;
+        var lastBits = (lastCode - 2) >> 1;
+        return (lastCode, lastBits, value - ((2 + (lastCode & 1)) << lastBits) - 1);
     }
 
     /// <summary>写出无头部子图（调色板）：无缓存、单前缀组、五张码表 + 逐像素字面量。</summary>
@@ -388,15 +434,29 @@ internal static class Vp8lEncoder
         return v < 128 ? v : 256 - v;
     }
 
-    /// <summary>追加一条距离 1 的回溯指令（扫描序前一像素，距离码 121 = 96 + 24 + 1）。</summary>
     /// <summary>追加回溯指令。previousRow 为真时走距离 width（距离码 1），否则走距离 1（距离码 121）。</summary>
     private static void AppendMatch(List<int> instructions, int length, bool previousRow)
     {
-        var (lengthCode, lengthExtraBits, lengthExtraValue) = LengthPrefix(length);
+        var (lengthCode, lengthExtraBits, lengthExtraValue) = PrefixValue(length, 24);
         instructions.Add(previousRow ? 2 : 1);
         instructions.Add(lengthCode);
         instructions.Add(lengthExtraBits);
         instructions.Add(lengthExtraValue);
+    }
+
+    /// <summary>追加任意距离的回溯指令（类型 4，占 8 项）：距离用线性码 d+120。</summary>
+    private static void AppendMatchDistance(List<int> instructions, int length, int distance)
+    {
+        var (lengthCode, lengthExtraBits, lengthExtraValue) = PrefixValue(length, 24);
+        var (distanceCode, distanceBits, distanceValue) = PrefixValue(distance + 120, 40);
+        instructions.Add(4);
+        instructions.Add(lengthCode);
+        instructions.Add(lengthExtraBits);
+        instructions.Add(lengthExtraValue);
+        instructions.Add(distanceCode);
+        instructions.Add(distanceBits);
+        instructions.Add(distanceValue);
+        instructions.Add(0);
     }
 
     /// <summary>逐通道模减（解码侧 AddPixels 的逆）：d = a - b（每字节模 256）。</summary>
