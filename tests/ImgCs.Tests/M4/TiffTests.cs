@@ -104,6 +104,19 @@ public class TiffTests
     }
 
     [Fact]
+    public void DeflateEncode_WhiteNoise_FitsMaxEncodedSize()
+    {
+        // 回归（2026-11-19）：Deflate 档白噪膨胀（1920×1080 实测产物 7.78 MB 曾超旧上界 w×h×3+常数 6.22 MB，靠池桶对齐掩盖）。
+        const int width = 1920;
+        const int height = 1080;
+        var rgba = TestCorpus.Build(TestCorpusProfile.WhiteNoise, width, height, 1);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tiff, null);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Tiff, new TiffEncodeOptions { UseDeflate = true }, encoded, out var written, out var error), error.ToString());
+        Assert.InRange(written, 1, bound);
+    }
+
+    [Fact]
     public void BigTiffMagic_IsRejected()
     {
         var header = new byte[] { 0x49, 0x49, 0x2B, 0x00, 0x08, 0x00, 0x00, 0x00 };

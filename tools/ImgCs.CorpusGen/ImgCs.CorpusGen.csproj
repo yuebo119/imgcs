@@ -6,8 +6,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- 语料实现的单一事实源；不复制生成逻辑 -->
+    <!-- 语料实现的单一事实源；不复制生成逻辑。PNG 模式的容器写出与往返校验走主库公开门面。 -->
     <ProjectReference Include="..\..\tests\ImgCs.TestKit\ImgCs.TestKit.csproj" />
+    <ProjectReference Include="..\..\src\ImgCs\ImgCs.csproj" />
   </ItemGroup>
 
 </Project>

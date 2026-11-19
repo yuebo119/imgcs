@@ -35,7 +35,8 @@ internal static class TiffCodec
         return TiffDecoder.TryDecode(file, data, destination, stride, out error);
     }
 
-    public static int GetMaxEncodedSize(int width, int height) => 8 + 64 * 12 + 4 + width * height * 3 + 1024;
+    // w×h×3 × 2：Deflate 档的不可压缩膨胀上界（literal 最深 15 bit ≈ 1.875×；白噪声实测产物 7.78 MB 曾超旧上界 6.22 MB，靠池桶对齐掩盖）。无压缩档原始就是 w×h×3。
+    public static int GetMaxEncodedSize(int width, int height) => 8 + 64 * 12 + 4 + width * height * 3 * 2 + 1024;
 
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, TiffEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
     {

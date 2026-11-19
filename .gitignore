@@ -26,6 +26,9 @@ bench/logs/
 # 下载的大语料（登记见 docs/corpus-registry.md 第三节；tests/ 下的小固件图片入库）
 bench/corpus/
 
+# 跨项目分发测试集（可再生产物，生成参数与哈希锚定见 corpus-registry 一之二；zip 交付）
+bench/corpus-set/
+
 # 性能采集原始数据（结论进报告，原始文件巨大且可再生）
 *.etl
 *.etl.zip

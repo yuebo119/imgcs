@@ -12,8 +12,10 @@ internal static partial class PngCodec
 
     public static int GetMaxEncodedSize(int width, int height)
     {
+        // 滤波后原始字节 × 2：DEFLATE 动态 Huffman 对不可压缩数据的 literal 最深 15 bit（≈1.875×膨胀），
+        // 旧公式 raw+常数 在白噪声语料下实测产物超界（10.37 MB > 8.29 MB 上界），靠池桶对齐掩盖。
         var raw = (long)height * (width * 4 + 1);
-        return (int)Math.Min(int.MaxValue, raw + 8 + 25 + 12 + 12 + 12 + 1024 + 768);
+        return (int)Math.Min(int.MaxValue, raw * 2 + 8 + 25 + 12 + 12 + 12 + 1024 + 768);
     }
 
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, PngEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)

@@ -26,6 +26,20 @@ public class PngEncodeTests
     }
 
     [Fact]
+    public void Encode_WhiteNoise_FitsMaxEncodedSize()
+    {
+        // 回归（2026-11-19）：白噪经 DEFLATE 编码膨胀（1920×1080 实测产物 10.37 MB ≈ raw×1.25；512×512 仅 ×1.0004，
+        // 压缩器对大输入不回落 stored，膨胀率随尺寸变化，测试尺寸必须停在复现档）。旧上界 raw+常数 必炸 BufferTooSmall。
+        const int width = 1920;
+        const int height = 1080;
+        var rgba = TestCorpus.Build(TestCorpusProfile.WhiteNoise, width, height, 1);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, null, encoded, out var written, out var error), error.ToString());
+        Assert.InRange(written, 1, bound);
+    }
+
+    [Fact]
     public void EncodedPng_IsReadableByReferenceDecoder()
     {
         const int width = 33;
