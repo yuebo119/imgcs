@@ -206,6 +206,46 @@ public static class Program
             return pass ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "jpeg-chroma", StringComparison.Ordinal))
+        {
+            // 整帧色度采样（4:2:0）：块覆盖 16×16 像素，Cb 与 Cr 各一遍
+            const int width = 1920;
+            const int height = 1080;
+            var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 0xBEEF);
+            var block = new int[64];
+            var blocksX = width / 16;
+            var blocksY = height / 16;
+
+            var chromaScalar = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.chroma.scalar", () =>
+            {
+                for (var by = 0; by < blocksY; by++)
+                {
+                    for (var bx = 0; bx < blocksX; bx++)
+                    {
+                        var offset = (by * 16 * width * 4) + (bx * 16 * 4);
+                        ImgCs.Codecs.Jpeg.Kernels.ChromaSample.SampleBlock(rgba.AsSpan(offset), width * 4, block, false);
+                        ImgCs.Codecs.Jpeg.Kernels.ChromaSample.SampleBlock(rgba.AsSpan(offset), width * 4, block, true);
+                    }
+                }
+            }));
+            var chromaSimd = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.chroma.vector128", () =>
+            {
+                for (var by = 0; by < blocksY; by++)
+                {
+                    for (var bx = 0; bx < blocksX; bx++)
+                    {
+                        var offset = (by * 16 * width * 4) + (bx * 16 * 4);
+                        ImgCs.Codecs.Jpeg.Kernels.ChromaSample.SampleBlockVector128(rgba.AsSpan(offset), width * 4, block, false);
+                        ImgCs.Codecs.Jpeg.Kernels.ChromaSample.SampleBlockVector128(rgba.AsSpan(offset), width * 4, block, true);
+                    }
+                }
+            }));
+            var chromaSpeedup = chromaScalar / chromaSimd;
+            Console.WriteLine($"jpeg.chroma scalar={chromaScalar:F4} ms vector128={chromaSimd:F4} ms speedup={chromaSpeedup:F2}x blocks={blocksX * blocksY * 2}");
+            Console.WriteLine(chromaSpeedup >= 1.3 ? "阶段 2 准入：达标（≥1.3×）" : "阶段 2 准入：未达标（<1.3×）");
+            return chromaSpeedup >= 1.3 ? 0 : 1;
+        }
+
         if (string.Equals(kernel, "jpeg-sample", StringComparison.Ordinal))
         {
             // 整帧亮度采样：1920×1080 按 8×8 块切分，共 135×240 块
