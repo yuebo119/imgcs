@@ -1,0 +1,10 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "keys": [
+    { "key": "TGA@1920x1080", "op": "dec", "oursMs": 2.7137, "refMs": 0.9266, "ratio": 2.9287, "reference": "ImageSharp" },
+    { "key": "TGA-rle@1920x1080", "op": "dec", "oursMs": 24.4603, "refMs": 18.1378, "ratio": 1.3486, "reference": "ImageSharp" },
+    { "key": "TGA@1920x1080", "op": "enc", "oursMs": 3.4608, "refMs": 3.2806, "ratio": 1.0549, "oursBytes": 1109718, "refBytes": 836343, "reference": "ImageSharp" },
+    { "key": "TGA-type2@1920x1080", "op": "enc", "oursMs": 4.4395, "refMs": 2.2291, "ratio": 1.9916, "oursBytes": 6220818, "refBytes": 6220818, "reference": "ImageSharp" }
+  ]
+}

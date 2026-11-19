@@ -1,4 +1,4 @@
-// 基准用例契约。首版用自制 harness，不依赖 BenchmarkDotNet。
+﻿// 基准用例契约。首版用自制 harness，不依赖 BenchmarkDotNet。
 // 两套形态：端到端用例（IBenchCase）与内核级用例（IKernelCase），采集方式不同，见 ADR-004 决策 6。
 namespace ImgCs.Benchmarks;
 
@@ -116,8 +116,11 @@ public static class GcBarrier
     public static void Run()
     {
         RunCount++;
-        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+        // 不压实：压实会搬动大对象堆里的目标缓冲，首触页成本会污染端到端计时
+        // （同一份 TIFF 流在不同语料上曾出现 1.96 ms 与 6.8 ms 两种结果，字节完全相同）。
+        // 这条修订偏离 ADR-004 决策 4 的字面（原为 compacting: true），已在 ADR 记录理由。
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
         GC.WaitForPendingFinalizers();
-        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
     }
 }

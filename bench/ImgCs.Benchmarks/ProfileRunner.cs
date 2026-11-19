@@ -18,7 +18,11 @@ internal static class ProfileRunner
 
         var rgba = TestCorpus.Build(corpus, width, height, 0xBEEF);
         byte[] encoded;
-        if (format == "jpeg")
+        if (File.Exists(format))
+        {
+            encoded = File.ReadAllBytes(format);
+        }
+        else if (format == "jpeg")
         {
             encoded = ImageSharpJpeg(rgba, width, height);
         }

@@ -39,18 +39,29 @@ internal static class TiffDecoder
         var strips = file.StripOffsets.Length;
         var rowsPerStrip = file.RowsPerStrip;
         var stripRowBytes = file.Width * file.SamplesPerPixel * bytesPerSample;
+        var stripBuffer = new byte[stripRowBytes * Math.Min(rowsPerStrip, file.Height)];
 
         for (var strip = 0; strip < strips; strip++)
         {
             var startRow = strip * rowsPerStrip;
             if (startRow >= file.Height) break;
             var rows = Math.Min(rowsPerStrip, file.Height - startRow);
-            var buffer = new byte[stripRowBytes * rows];
-            if (!Decompress(file, data, file.StripOffsets[strip], file.StripByteCounts[strip], buffer, stripRowBytes, rows, out error)) return false;
-            ApplyPredictor(file, buffer, file.Width, rows, out error);
+            var expected = stripRowBytes * rows;
+
+            // 无压缩且无 Predictor：源数据可直接写出，省一次整条带拷贝
+            if (file.Compression == 1 && file.Predictor != 2)
+            {
+                var offset = file.StripOffsets[strip];
+                if (offset + expected > data.Length) { error = DecodeError.Truncated; return false; }
+                WriteBlock(file, data.Slice(offset, expected), file.Width, rows, 0, startRow, destination, stride);
+                continue;
+            }
+
+            if (!Decompress(file, data, file.StripOffsets[strip], file.StripByteCounts[strip], stripBuffer, stripRowBytes, rows, out error)) return false;
+            ApplyPredictor(file, stripBuffer, file.Width, rows, out error);
             if (error != DecodeError.None) return false;
 
-            WriteBlock(file, buffer, file.Width, rows, 0, startRow, destination, stride);
+            WriteBlock(file, stripBuffer.AsSpan(0, expected), file.Width, rows, 0, startRow, destination, stride);
         }
 
         return true;
@@ -152,7 +163,7 @@ internal static class TiffDecoder
         }
     }
 
-    private static void WriteBlock(TiffFile file, byte[] buffer, int blockWidth, int blockHeight, int blockX, int blockY, Span<byte> destination, int stride)
+    private static void WriteBlock(TiffFile file, ReadOnlySpan<byte> buffer, int blockWidth, int blockHeight, int blockX, int blockY, Span<byte> destination, int stride)
     {
         var samples = file.SamplesPerPixel;
         var bytesPerSample = file.BitsPerSample / 8;
@@ -169,8 +180,15 @@ internal static class TiffDecoder
                 {
                     var y = blockY + row;
                     if (y >= file.Height) break;
-                    var source = buffer.AsSpan(row * rowBytes, copyWidth * pixelStride);
+                    var source = buffer.Slice(row * rowBytes, copyWidth * pixelStride);
                     var target = destination.Slice(y * stride + blockX * 4, copyWidth * 4);
+                    if (samples == 4)
+                    {
+                        // RGBA 8 位：源与目标同为每像素 4 字节，整行直接拷贝
+                        source.CopyTo(target);
+                        continue;
+                    }
+
                     var sourceOffset = 0;
                     var targetOffset = 0;
                     for (var x = 0; x < copyWidth; x++)
@@ -178,8 +196,8 @@ internal static class TiffDecoder
                         target[targetOffset] = source[sourceOffset];
                         target[targetOffset + 1] = source[sourceOffset + 1];
                         target[targetOffset + 2] = source[sourceOffset + 2];
-                        target[targetOffset + 3] = samples == 4 ? source[sourceOffset + 3] : (byte)255;
-                        sourceOffset += pixelStride;
+                        target[targetOffset + 3] = 255;
+                        sourceOffset += 3;
                         targetOffset += 4;
                     }
                 }
@@ -193,7 +211,7 @@ internal static class TiffDecoder
                 {
                     var y = blockY + row;
                     if (y >= file.Height) break;
-                    var source = buffer.AsSpan(row * rowBytes, copyWidth * pixelStride);
+                    var source = buffer.Slice(row * rowBytes, copyWidth * pixelStride);
                     var target = destination.Slice(y * stride + blockX * 4, copyWidth * 4);
                     var sourceOffset = 0;
                     var targetOffset = 0;
@@ -293,7 +311,7 @@ internal static class TiffDecoder
         }
     }
 
-    private static byte ReadSample(TiffFile file, byte[] buffer, int offset)
+    private static byte ReadSample(TiffFile file, ReadOnlySpan<byte> buffer, int offset)
     {
         if (file.BitsPerSample == 8) return buffer[offset];
         var value = file.LittleEndian

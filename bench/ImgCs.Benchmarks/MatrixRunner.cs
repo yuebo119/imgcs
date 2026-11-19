@@ -22,7 +22,7 @@ internal static class MatrixRunner
 
     public static int Run(int width, int height, string? filter = null)
     {
-        Console.WriteLine($"matrix width={width} height={height} profiles={Profiles.Length} iterations=5 warmup=2");
+        Console.WriteLine($"matrix width={width} height={height} profiles={Profiles.Length} iterations=11 warmup=3");
         var rows = new List<string>();
         var json = new StringBuilder("{\n  \"width\": ").Append(width).Append(",\n  \"height\": ").Append(height).Append(",\n  \"keys\": [\n");
 
@@ -123,11 +123,22 @@ internal static class MatrixRunner
             var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
             var encoded = encode(rgba, width, height);
             if (encoded is null) return null;
+            var dumpDir = Environment.GetEnvironmentVariable("MATRIX_DUMP");
+            if (!string.IsNullOrEmpty(dumpDir))
+            {
+                Directory.CreateDirectory(dumpDir);
+                File.WriteAllBytes(Path.Combine(dumpDir, $"{name}-{profile}.bin"), encoded.Value.Encoded);
+            }
             referenceName = encoded.Value.Reference;
             var ourCase = new OurDecodeCase(name, encoded.Value.Encoded, width, height);
             var refCase = new ReferenceDecodeCase(name, encoded.Value.Encoded);
-            var (ourMedian, _) = CaseRunner.Measure(ourCase);
-            var (refMedian, _) = CaseRunner.Measure(refCase);
+            // 稳态两遍：首遍让目标缓冲与池完成页映射（gen2 压实会让大数组换页），第二遍取值。
+            // 否则同一份流在不同语料上会出现 1.96 与 6.8 ms 的伪影差异（流字节完全相同）。
+            ourCase.Run();
+            CaseRunner.Measure(ourCase, warmup: 3, iterations: 11);
+            CaseRunner.Measure(refCase, warmup: 3, iterations: 11);
+            var (ourMedian, _) = CaseRunner.Measure(ourCase, warmup: 3, iterations: 11);
+            var (refMedian, _) = CaseRunner.Measure(refCase, warmup: 3, iterations: 11);
             var ratio = ourMedian / refMedian;
             if (Environment.GetEnvironmentVariable("MATRIX_VERBOSE") == "1")
             {
@@ -163,8 +174,8 @@ internal static class MatrixRunner
 
             var ourCase = new OurEncodeCase(name, rgba, width, height, format, options);
             var refCase = new ReferenceEncodeCase(name, rgba, width, height, referenceEncoder());
-            var (ourMedian, ourProduct) = CaseRunner.Measure(ourCase);
-            var (refMedian, refProduct) = CaseRunner.Measure(refCase);
+            var (ourMedian, ourProduct) = CaseRunner.Measure(ourCase, warmup: 3, iterations: 11);
+            var (refMedian, refProduct) = CaseRunner.Measure(refCase, warmup: 3, iterations: 11);
             var ratio = ourMedian / refMedian;
             if (Environment.GetEnvironmentVariable("MATRIX_VERBOSE") == "1")
             {
