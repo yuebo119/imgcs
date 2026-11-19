@@ -119,7 +119,7 @@
 |---|---|---|
 | 2026-11-19 | T-M0-12 与 `format-scope.md` 2.1/2.2 逐格核对；合并理由写入两张表表头下方；新增 6 行（TIFF-lzw、TIFF-packbits、TGA-rle、PBM-ascii、JPEG-baseline-444、TGA-type2） | 行数 36（解码 23，编码 13） |
 | 2026-11-19 | ADR-008 对照体系退役：判定分母改为 `bench/baselines/` 基线中位；原「最快对照」「目标口径」「目标耗时」列删除；无基线数据的键标「基线无 X 数据」只跟踪绝对值 | 有基线可比 22 行；达标 2 行（TIFF-deflate dec 0.20×、WebP-lossless enc 0.96×，均单批待二批）；`review` 1 行；判定动作无空值 |
-| 2026-11-20 | 像素内核与直写路径 SIMD/查表化后重算；新增「同批对 ImageSharp 比值」列作为主判据；解码表补 JPEG-baseline-444 行（矩阵有该键且有基线数据）；新增理由编号 R1–R6；TGA/BMP 编码 32 位直写落地后三行更新 | 行数 37（解码 24、编码 13）；`stop（单批待确认）` 8 行；`structure-limit` 2 行；`review` 4 行；`continue` 23 行；判定动作无空值 |
+| 2026-11-20 | 像素内核与直写路径 SIMD/查表化后重算；新增「同批对 ImageSharp 比值」列作为主判据；解码表补 JPEG-baseline-444 行（矩阵有该键且有基线数据）；新增理由编号 R1–R6；TGA/BMP 编码 32 位直写与 WebP 空间预测落地后更新 | 行数 37（解码 24、编码 13）；`stop（单批待确认）` 9 行；`structure-limit` 2 行；`review` 4 行；`continue` 22 行；判定动作无空值 |
 
 ## 8. 多轮变化（本库绝对值）
 
