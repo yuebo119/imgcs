@@ -1,0 +1,9 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "keys": [
+    { "key": "PNG-noninterlaced@1920x1080", "op": "dec", "oursMs": 61.9929, "refMs": 8.1339, "ratio": 7.6215, "reference": "ImageSharp" },
+    { "key": "PNG-adam7@1920x1080", "op": "dec", "oursMs": 77.4078, "refMs": 7.4134, "ratio": 10.4416, "reference": "ImageSharp" },
+    { "key": "PNG@1920x1080", "op": "enc", "oursMs": 870.0282, "refMs": 171.3169, "ratio": 5.0785, "oursBytes": 10373621, "refBytes": 8299611, "reference": "ImageSharp" }
+  ]
+}
