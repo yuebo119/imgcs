@@ -238,6 +238,11 @@ internal static class JpegEncoder
                 // 2×2 降采样色度采样已 SIMD 化：沙盒 5.08× 于逐采样标量（--kernel jpeg-chroma）
                 ChromaSample.SampleBlockVector128(rgba[(mcuY * stride + mcuX * 4)..], stride, block, chroma != 0);
             }
+            else if (chromaScaleX == 1 && chromaScaleY == 1)
+            {
+                // 4:4:4 的 1×1 路径同样 SIMD 化（--kernel jpeg-chroma444）
+                ChromaSample.SampleBlock444Vector128(rgba[(mcuY * stride + mcuX * 4)..], stride, block, chroma != 0);
+            }
             else
             {
                 for (var y = 0; y < 8; y++)

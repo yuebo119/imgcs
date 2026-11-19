@@ -38,6 +38,37 @@ public class JpegChromaSampleTests
         }
     }
 
+    [Theory]
+    [InlineData(8)]
+    [InlineData(64)]
+    [InlineData(1920)]
+    public void SampleBlock444_TiersMatch(int width)
+    {
+        var random = new Random(37);
+        var height = 16;
+        var stride = width * 4;
+        var rgba = new byte[stride * height];
+        random.NextBytes(rgba);
+
+        var scalar = new int[64];
+        var vector = new int[64];
+        for (var y = 0; y + 8 <= height; y += 8)
+        {
+            for (var x = 0; x + 8 <= width; x += 8)
+            {
+                var offset = (y * stride) + (x * 4);
+                foreach (var isCr in new[] { false, true })
+                {
+                    Array.Clear(scalar);
+                    Array.Clear(vector);
+                    ChromaSample.SampleBlock444(rgba.AsSpan(offset), stride, scalar, isCr);
+                    ChromaSample.SampleBlock444Vector128(rgba.AsSpan(offset), stride, vector, isCr);
+                    Assert.Equal(scalar, vector);
+                }
+            }
+        }
+    }
+
     [Fact]
     public void SampleBlock_ExtremesMatchFormula()
     {
