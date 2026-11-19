@@ -203,9 +203,56 @@ public static class Program
             return pass ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "jpeg-bits", StringComparison.Ordinal))
+        {
+            // 8 MB 全零熵数据（无 0xFF 填充），每轮读 9 位：测位读取器与偏移队列吞吐
+            var entropy = new byte[1 << 23];
+            var bitsRead = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.bits.read", () =>
+            {
+                var reader = new ImgCs.Core.EntropyBitReader(entropy);
+                var total = 0;
+                for (var i = 0; i < 1_000_000; i++)
+                {
+                    if (!reader.TryReadBits(9, out var value)) break;
+                    total += value;
+                }
+
+                if (total == int.MinValue) throw new InvalidOperationException("不可达");
+            }));
+            Console.WriteLine($"jpeg.bits read 1M×9bit {bitsRead:F4} ms");
+            return 0;
+        }
+
+        if (string.Equals(kernel, "jpeg-color", StringComparison.Ordinal))
+        {
+            const int width = 1920;
+            const int rows = 1080;
+            var random = new Random(17);
+            var luma = new byte[width];
+            var cb = new byte[width];
+            var cr = new byte[width];
+            random.NextBytes(luma);
+            random.NextBytes(cb);
+            random.NextBytes(cr);
+            var rgbaOut = new byte[width * 4];
+
+            var current = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.color.current", () =>
+            {
+                for (var row = 0; row < rows; row++) ImgCs.Codecs.Jpeg.Kernels.ColorConvert.YCbCrToRgbaVector256(luma, cb, cr, rgbaOut, width);
+            }));
+            var packed = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.color.packed", () =>
+            {
+                for (var row = 0; row < rows; row++) ImgCs.Codecs.Jpeg.Kernels.ColorConvert.YCbCrToRgbaPacked(luma, cb, cr, rgbaOut, width);
+            }));
+            var colorSpeedup = current / packed;
+            Console.WriteLine($"jpeg.color current={current:F4} ms packed={packed:F4} ms speedup={colorSpeedup:F2}x");
+            Console.WriteLine(colorSpeedup >= 1.3 ? "阶段 2 准入：达标（≥1.3×）" : "阶段 2 准入：未达标（<1.3×）");
+            return colorSpeedup >= 1.3 ? 0 : 1;
+        }
+
         if (!string.Equals(kernel, "idct", StringComparison.Ordinal))
         {
-            Console.Error.WriteLine($"未知的内核沙盒：{kernel}（可选：idct、idct-fast、fdct、png-paeth、pixelops）");
+            Console.Error.WriteLine($"未知的内核沙盒：{kernel}（可选：idct、idct-fast、fdct、png-paeth、pixelops、jpeg-color）");
             return ExitUsage;
         }
 

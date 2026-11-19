@@ -1,5 +1,5 @@
 ﻿// 快速整数 IDCT（Loeffler 分解，13 位定点）：8 点 1-D 变换的偶/奇部分解，运算量约为矩阵法的 1/10。
-// 仅用于阶段 3 沙盒对照，未接入生产路径；常量由 cos(k*pi/16) * 8192 四舍五入得到。
+// 生产路径已接入（JpegDecoder.TransformMcuRow）；常量由 cos(k*pi/16) * 8192 四舍五入得到。
 namespace ImgCs.Codecs.Jpeg.Kernels;
 
 internal static class FastIdct

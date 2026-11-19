@@ -133,6 +133,22 @@
       "shareAtRound": "Paeth 段占解码主线程 38.8%",
       "source": "M2 阶段 2 / 2026-11-19",
       "revival": "改用 8 像素批量的查表（256 项 paeth 表）方案时重测"
+    },
+    {
+      "id": "BL-7",
+      "class": "falsified",
+      "module": "core",
+      "segment": "decode.bitreader",
+      "technique": "restructure",
+      "variant": "EntropyBitReader 的 8 槽未消费偏移队列由左移副本改为环形索引",
+      "verdict": "neutral",
+      "reason": "内核 1M 次 9 位读 6.00 ms 到 6.15 ms，无收益且在噪声内；消费路径成本不在队列移位",
+      "type": "形态",
+      "proofType": "n/a",
+      "baselineKey": "JPEG-baseline@1920x1080",
+      "shareAtRound": "熵解码约占 JPEG 解码主线程 22%（2026-11-19 采样）",
+      "source": "M5 阶段 3 / 2026-11-20",
+      "revival": "出现 pendingCount 常驻 8 的形态（短填充大熵段）或改为多字节批量消费时重测"
     }
   ]
 }

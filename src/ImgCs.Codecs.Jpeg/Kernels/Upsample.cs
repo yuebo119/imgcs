@@ -1,4 +1,6 @@
 ﻿// 上采样与色彩转换（T-M1-06）。全部整数实现（ADR-005），三档 SIMD 输出逐字节一致。
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 
 namespace ImgCs.Codecs.Jpeg.Kernels;
@@ -193,7 +195,7 @@ internal static class ColorConvert
     /// <summary>按运行时能力选择三档之一（ADR-002）。</summary>
     public static void YCbCrToRgba(ReadOnlySpan<byte> y, ReadOnlySpan<byte> cb, ReadOnlySpan<byte> cr, Span<byte> destination, int pixelCount)
     {
-        if (Vector256.IsHardwareAccelerated) YCbCrToRgbaVector256(y, cb, cr, destination, pixelCount);
+        if (Vector256.IsHardwareAccelerated) YCbCrToRgbaPacked(y, cb, cr, destination, pixelCount);
         else YCbCrToRgbaVector128(y, cb, cr, destination, pixelCount);
     }
 
@@ -257,6 +259,45 @@ internal static class ColorConvert
         {
             YCbCrToRgbaScalar(y.Slice(i, 1), cb.Slice(i, 1), cr.Slice(i, 1), destination.Slice(i * 4), 1);
         }
+    }
+
+    /// <summary>三通道转 RGBA（Vector256 计算 + 两级饱和打包，8 像素一批）。
+    /// 饱和打包与逐通道 clamp 等价（int 到 short 再到 byte），省掉栈中转与逐字节写。</summary>
+    public static void YCbCrToRgbaPacked(ReadOnlySpan<byte> y, ReadOnlySpan<byte> cb, ReadOnlySpan<byte> cr, Span<byte> destination, int pixelCount)
+    {
+        var interleave = Vector128.Create<byte>((ReadOnlySpan<byte>)[0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15]);
+        var alpha = Vector128.Create(255);
+        ref var dstRef = ref MemoryMarshal.GetReference(destination);
+        var i = 0;
+
+        for (; i + 8 <= pixelCount; i += 8)
+        {
+            var yv = Load8(y, i);
+            var cbv = Vector256.Subtract(Load8(cb, i), Vector256.Create(128));
+            var crv = Vector256.Subtract(Load8(cr, i), Vector256.Create(128));
+
+            var r = Vector256.Add(yv, RoundShift16Vector(Vector256.Multiply(crv, Vector256.Create(CrToR))));
+            var gDelta = Vector256.Add(
+                Vector256.Multiply(cbv, Vector256.Create(CbToG)),
+                Vector256.Multiply(crv, Vector256.Create(CrToG)));
+            var g = Vector256.Subtract(yv, RoundShift16Vector(gDelta));
+            var b = Vector256.Add(yv, RoundShift16Vector(Vector256.Multiply(cbv, Vector256.Create(CbToB))));
+
+            Vector128.StoreUnsafe(PackRgba(ClampVector128(r.GetLower()), ClampVector128(g.GetLower()), ClampVector128(b.GetLower()), interleave, alpha), ref dstRef, (nuint)(i * 4));
+            Vector128.StoreUnsafe(PackRgba(ClampVector128(r.GetUpper()), ClampVector128(g.GetUpper()), ClampVector128(b.GetUpper()), interleave, alpha), ref dstRef, (nuint)(i * 4 + 16));
+        }
+
+        for (; i < pixelCount; i++)
+        {
+            YCbCrToRgbaScalar(y.Slice(i, 1), cb.Slice(i, 1), cr.Slice(i, 1), destination.Slice(i * 4), 1);
+        }
+    }
+
+    private static Vector128<byte> PackRgba(Vector128<int> r, Vector128<int> g, Vector128<int> b, Vector128<byte> interleave, Vector128<int> alpha)
+    {
+        var rg = Vector128.Narrow(r, g);
+        var ba = Vector128.Narrow(b, alpha);
+        return Vector128.Shuffle(Vector128.Narrow(rg.AsUInt16(), ba.AsUInt16()), interleave);
     }
 
     /// <summary>三通道转 RGBA（Vector128，4 像素一批）。</summary>
