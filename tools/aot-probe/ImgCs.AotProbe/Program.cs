@@ -27,6 +27,11 @@ public static class Program
             return RunMatrix(args.Length > 1 ? int.Parse(args[1]) : 1920);
         }
 
+        if (args.Length > 0 && string.Equals(args[0], "--probe-bounds", StringComparison.Ordinal))
+        {
+            return RunBoundsProbe();
+        }
+
         var failures = RunCases();
         Console.WriteLine(failures == 0 ? "aot-probe: 全部用例通过" : $"aot-probe: 失败 {failures} 项");
         return failures == 0 ? 0 : 1;
@@ -111,6 +116,58 @@ public static class Program
         }
 
         return 0;
+    }
+
+    /// <summary>边界检查敏感性探针：同一数组遍历的三种写法（数组索引 / Span / Unsafe）。
+    /// 用于验证「AOT 下边界检查消除弱于 JIT」这一解释是否成立。</summary>
+    private static int RunBoundsProbe()
+    {
+        const int length = 1 << 24; // 16M 个 int = 64 MB
+        var data = new int[length];
+        var random = new Random(53);
+        for (var i = 0; i < length; i++) data[i] = random.Next(1, 1000);
+
+        var sink = 0L;
+        var indexed = CaseTiming(() =>
+        {
+            var sum = 0L;
+            for (var i = 0; i < length; i++) sum += data[i];
+            sink = sum;
+        });
+        var span = CaseTiming(() =>
+        {
+            var sum = 0L;
+            var source = data.AsSpan();
+            for (var i = 0; i < source.Length; i++) sum += source[i];
+            sink = sum;
+        });
+        var unsafeWalk = CaseTiming(() =>
+        {
+            var sum = 0L;
+            ref var start = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(data.AsSpan());
+            for (var i = 0; i < length; i++) sum += System.Runtime.CompilerServices.Unsafe.Add(ref start, i);
+            sink = sum;
+        });
+
+        Console.WriteLine($"bounds indexed={indexed:F3} span={span:F3} unsafe={unsafeWalk:F3} ms（64 MB 求和，sum={sink % 1000}）");
+        Console.WriteLine($"bounds 相对开销：indexed/unsafe={indexed / unsafeWalk:F2}x span/unsafe={span / unsafeWalk:F2}x");
+        return 0;
+    }
+
+    private static double CaseTiming(Action action)
+    {
+        for (var i = 0; i < 3; i++) action();
+        var samples = new double[5];
+        for (var i = 0; i < 5; i++)
+        {
+            var watch = Stopwatch.StartNew();
+            action();
+            watch.Stop();
+            samples[i] = watch.Elapsed.TotalMilliseconds;
+        }
+
+        Array.Sort(samples);
+        return samples[2];
     }
 
     /// <summary>9 格式端到端计时（预热 2 + 采样 5，取中位；单线程，不插 GC 屏障）。
