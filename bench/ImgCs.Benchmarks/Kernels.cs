@@ -124,6 +124,55 @@ internal sealed class FdctVector256Kernel : IKernelCase
     }
 }
 
+/// <summary>PNG Paeth：分支版 vs 差值查表版，64 行 × 7680 B。</summary>
+internal sealed class PngPaethBranchKernel : IKernelCase
+{
+    private readonly byte[] _current = new byte[7680];
+    private readonly byte[] _previous = new byte[7680];
+    private readonly byte[] _output = new byte[7680];
+
+    public PngPaethBranchKernel() => PngPaethSeed.Fill(_previous, _current);
+
+    public string KernelName => "png.paeth.branch";
+
+    public void Run()
+    {
+        for (var row = 0; row < 64; row++)
+        {
+            ImgCs.Codecs.Png.Kernels.Unfilter.Scalar(4, 4, _current, _previous, _output);
+        }
+    }
+}
+
+internal sealed class PngPaethTableKernel : IKernelCase
+{
+    private readonly byte[] _current = new byte[7680];
+    private readonly byte[] _previous = new byte[7680];
+    private readonly byte[] _output = new byte[7680];
+
+    public PngPaethTableKernel() => PngPaethSeed.Fill(_previous, _current);
+
+    public string KernelName => "png.paeth.table";
+
+    public void Run()
+    {
+        for (var row = 0; row < 64; row++)
+        {
+            ImgCs.Codecs.Png.Kernels.Unfilter.PaethTable(_current, _previous, _output);
+        }
+    }
+}
+
+internal static class PngPaethSeed
+{
+    public static void Fill(byte[] previous, byte[] current)
+    {
+        var random = new Random(7);
+        random.NextBytes(previous);
+        random.NextBytes(current);
+    }
+}
+
 /// <summary>IDCT 批处理 Vector128 路径：兼容档位的对照。</summary>
 internal sealed class IdctBatchVector128Kernel : IKernelCase
 {

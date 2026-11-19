@@ -40,6 +40,21 @@ internal static class Unfilter
             case 4:
             {
                 for (var i = 0; i < bytesPerPixel && i < rowLength; i++) output[i] = (byte)(current[i] + Paeth(0, previous[i], 0));
+                if (bytesPerPixel == 4)
+                {
+                    // 差值查表：预测选择只依赖 (a-c, b-c)，一次查表替代三次比较
+                    for (var x = bytesPerPixel; x < rowLength; x++)
+                    {
+                        var a = output[x - bytesPerPixel];
+                        var b = previous[x];
+                        var c = previous[x - bytesPerPixel];
+                        var selector = PaethSelector[(a - c + 255) * 511 + (b - c + 255)];
+                        output[x] = (byte)(current[x] + (selector == 0 ? a : selector == 1 ? b : c));
+                    }
+
+                    return;
+                }
+
                 for (var x = bytesPerPixel; x < rowLength; x++)
                 {
                     output[x] = (byte)(current[x] + Paeth(output[x - bytesPerPixel], previous[x], previous[x - bytesPerPixel]));
@@ -50,6 +65,45 @@ internal static class Unfilter
 
             default:
                 throw new ArgumentOutOfRangeException(nameof(filter), filter, "非法的滤波类型");
+        }
+    }
+
+    /// <summary>
+    /// Paeth 查表候选：预测选择只取决于 (a-c, b-c) 两差值，
+    /// 预计算 511×511 的选择表（0=a、1=b、2=c），运行时一次查表 + 选择。
+    /// </summary>
+    private static readonly byte[] PaethSelector = BuildPaethSelector();
+
+    private static byte[] BuildPaethSelector()
+    {
+        var table = new byte[511 * 511];
+        for (var da = -255; da <= 255; da++)
+        {
+            for (var db = -255; db <= 255; db++)
+            {
+                var pa = Math.Abs(db);
+                var pb = Math.Abs(da);
+                var pc = Math.Abs(da + db);
+                table[(da + 255) * 511 + (db + 255)] = (byte)(pa <= pb && pa <= pc ? 0 : pb <= pc ? 1 : 2);
+            }
+        }
+
+        return table;
+    }
+
+    public static void PaethTable(ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output)
+    {
+        var length = current.Length;
+        for (var i = 0; i < 4 && i < length; i++) output[i] = (byte)(current[i] + previous[i]);
+
+        for (var x = 4; x < length; x++)
+        {
+            var a = output[x - 4];
+            var b = previous[x];
+            var c = previous[x - 4];
+            var selector = PaethSelector[(a - c + 255) * 511 + (b - c + 255)];
+            var predictor = selector == 0 ? a : selector == 1 ? b : c;
+            output[x] = (byte)(current[x] + predictor);
         }
     }
 
