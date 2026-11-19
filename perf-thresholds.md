@@ -17,9 +17,9 @@
 
 | 基准键 | 本库实测 ms（2026-11-20 02:32 批） | 同批对 ImageSharp 比值 | 基线中位 ms | 对基线比值 | 判定动作 | 复核触发 |
 |---|---|---|---|---|---|---|
-| JPEG-baseline@1920x1080 | 26.79 | 3.70 | 10.42（noise-max，近似对齐） | 2.57× | continue（R2） | 熵解码或颜色变换段结构变更 |
-| JPEG-progressive@1920x1080 | 32.59 | 3.73 | 基线无渐进数据 | — | continue（R2） | 扫描重排变更 |
-| JPEG-baseline-444@1920x1080 | 31.55 | 2.66 | 24.29 | 1.30× | continue（R2） | 上采样与色彩段变更 |
+| JPEG-baseline@1920x1080 | 26.79 | 3.70 | 10.42（noise-max，近似对齐） | 2.57× | structure-limit（R2） | 出现可降低依赖链的算法分解时 |
+| JPEG-progressive@1920x1080 | 32.59 | 3.73 | 基线无渐进数据 | — | structure-limit（R2） | 扫描重排变更 |
+| JPEG-baseline-444@1920x1080 | 31.55 | 2.66 | 24.29 | 1.30× | structure-limit（R2） | 上采样与色彩段变更 |
 | JPEG-baseline@256x256 | 【不可判定】 | 3.98（2026-11-19 批） | 基线无 256 数据 | — | continue（R2；2026-11-20 自适应规程后已可判定） | 阶段 3 内核立项时 |
 | PNG-noninterlaced@1920x1080 | 99.23 | 11.39 | 22.97 | 4.32× | structure-limit（R3） | ADR-006 inflate 复评 |
 | PNG-adam7@1920x1080 | 96.05 | 10.17 | 23.73 | 4.05× | structure-limit（R3） | ADR-006 inflate 复评 |
@@ -50,8 +50,8 @@
 
 | 基准键 | 本库实测 ms（2026-11-20 02:32 批） | 同批对 ImageSharp 比值 | 基线中位 ms | 对基线比值 | 判定动作 | 复核触发 |
 |---|---|---|---|---|---|---|
-| JPEG-baseline@1920x1080 | 28.90 | 3.87 | 8.08（noise-max，近似对齐） | 3.58× | continue（R2） | 熵编码形态变更 |
-| JPEG-baseline-444@1920x1080 | 53.15 | 4.96 | 43.64 | 1.22× | continue（R2） | 采样规范化变更 |
+| JPEG-baseline@1920x1080 | 28.90 | 3.87 | 8.08（noise-max，近似对齐） | 3.58× | structure-limit（R2） | 熵编码形态变更 |
+| JPEG-baseline-444@1920x1080 | 53.15 | 4.96 | 43.64 | 1.22× | structure-limit（R2） | 采样规范化变更 |
 | PNG@1920x1080 | 87.34 | 2.76 | 79.15（Fastest 档，只作方向参考） | 1.10×（口径不齐） | review（R6） | 基线换 Optimal 档后重判 |
 | GIF@1920x1080 | 41.47 | 1.27 | 14.75（低熵，未对齐） | 2.81× | continue（R4） | 量化算法变更 |
 | BMP@1920x1080 | 2.69 | 0.98 | 4.66 | **0.58×** | stop（单批待确认） | 位深自适应变更 |
@@ -121,6 +121,7 @@
 | 2026-11-19 | T-M0-12 与 `format-scope.md` 2.1/2.2 逐格核对；合并理由写入两张表表头下方；新增 6 行（TIFF-lzw、TIFF-packbits、TGA-rle、PBM-ascii、JPEG-baseline-444、TGA-type2） | 行数 36（解码 23，编码 13） |
 | 2026-11-19 | ADR-008 对照体系退役：判定分母改为 `bench/baselines/` 基线中位；原「最快对照」「目标口径」「目标耗时」列删除；无基线数据的键标「基线无 X 数据」只跟踪绝对值 | 有基线可比 22 行；达标 2 行（TIFF-deflate dec 0.20×、WebP-lossless enc 0.96×，均单批待二批）；`review` 1 行；判定动作无空值 |
 | 2026-11-20 | 裁决未决 13（PBM 键改 `PbmEncoding.Binary`，实测 P5 流）与未决 14（`CaseRunner` 自适应预热/迭代）；R8 标为已修复，5 个小尺寸行恢复 continue；R6 删去已对齐的 PBM 形态错配 | 行数 37；`stop（单批待确认）` 9 行；`structure-limit` 3 行；`review` 4 行；`continue` 21 行；判定动作无空值 |
+| 2026-11-20 | PNG 类型 2 反滤波向量化（沙盒 2.31×，632a701）；JPEG 五行判为 structure-limit（IDCT、上采样色彩、熵解码三段手法试尽）；R2 拆为 JPEG 专用，新增 R10 给其余 continue 行 | 行数 37；`stop（单批待确认）` 9 行；`structure-limit` 8 行；`review` 4 行；`continue` 16 行；判定动作无空值 |
 
 ## 8. 多轮变化（本库绝对值）
 
@@ -228,7 +229,8 @@
 | 编号 | 适用范围 | 理由 | 复核时点 |
 |---|---|---|---|
 | R1 | 全部行 | 同代码跨批漂移 2.6×（ref 与 ours 同向放大），跨批绝对值不可比。判定只采信同批 ours/ref 比值；「对基线比值」列仅作量级参考 | 测量规程改为「多批取最小 + 固定缓冲驻留」后（需 ADR-004 复议） |
-| R2 | JPEG、PNG、WebP、QOI、BMP 与小尺寸各行 | 热点段已定位（第 8 节采样），继续收窄需重写关键内核（快速整数 IDCT、Huffman 快表、比特流、颜色变换）；按阶段 3 门槛另行立项 | 阶段 3 立项评审时 |
+| R2 | JPEG 五行（baseline/progressive/444 的解码与编码） | structure-limit。三段手法均已试尽：**IDCT**（FastIdct 2.12× 已接入）、**上采样与色彩**（饱和打包 3.26×，采样 SIMD 亮度 1.85×、色度 5.08×、4:4:4 1.50×）、**熵解码**（9 位快表命中 99%，合并表 BL-8 仅 1.23×、位读取器环形队列 BL-7 无收益、extra-bits 读取与 Consume 顺序依赖无批量空间）；**编码侧** FDCT 已 SIMD 且 1.02× 无更优、幅度类别 3.97×、Huffman 写位无候选 | 出现可降低依赖链的算法分解（如两遍扫描）时 |
+| R10 | QOI、BMP、WebP-lossy 等其余 continue 行 | 热点段未做段级采样；QOI 全部操作码在同一分派循环（1.16–1.24×），BMP 已用直写 SIMD（2.72×） | 阶段 3 立项评审时 |
 | R3 | PNG-noninterlaced、PNG-adam7 | 2026-11-20 dotnet-trace 实测（WhiteNoise，8 秒）推翻旧归因：**inflate 只占 0.58%**（ZLib.Inflate + ZLibStreamHandle.Inflate），ADR-006 的复评触发条件（inflate 占比 >40%）不成立，inflate 段不重开。真实瓶颈是反滤波 `Unfilter.Scalar` 34.85% 与 `Crc32.Compute` 9.39%；反滤波的四种改法已全部证伪（BL-2/3/5/6），CRC 切片 by-8 未能取得可复现收益（BL-9） | 反滤波出现新的可并行分解方案，或 CRC 改用 PCLMULQDQ 硬件指令时 |
 | R4 | GIF、TIFF-deflate、TGA-rle、GIF enc | 2026-11-20 dotnet-trace 实测（GIF 解码 4 秒，PhotoLike）：`LzwDecoder.TryDecode` 29.4%、`GifCodec.Decode` 自身 3.96%（调色板展开已 SIMD 化后的剩余）、`ImageCodec.TryDecodeInto` 自身 11.15%（门面与内联展开）。LZW 是符号级串行回路，每个符号依赖前一个的字典状态，与 PNG 反滤波同族（后者四种改法已全证伪 BL-2/3/5/6） | 字典结构出现可并行的新分解方案，或 LZW 换成两遍扫描（先出长度再批量出符号）时 |
 | R5 | TIFF-packbits、TIFF-none、TGA-type2、PBM、TIFF-tiled、TIFF-deflate enc | 直写类键的基线值与本库工作量不等价：TIFF-none enc 基线 0.25 ms 对应「读 RGBA 8.29 MB + 写 6.22 MB」约 58 GB/s 总流量，本机 `Span.Fill` 参照上限 86.6 GB/s 且跨次波动 2.6×；PBM 基线 0.18 ms 对应纯写 8.29 MB 约 46 GB/s。判定需同日同批重测基线 | 基线重采（同机同日同批）后 |
