@@ -102,7 +102,7 @@
 | 产品代码 AOT/裁剪分析器 | 0 警告（`IsAotCompatible=true` 全开） |
 | AOT 发布（win-x64） | 不可用：本机缺少 MSVC 链接器（`vswhere` 找不到 `VC.Tools.x86.x64`），非 admin 无法安装 |
 | 对照包 AOT 分析器 | ImageSharp 3.1.12、Sdcb.SimdCodecs 2.0.0 均 0 条 IL/CA1422 告警；两者 JIT 运行通过 |
-| 基准项目 | 本机与 nuget.org 均不可获取，按 D-09 从目标集排除 |
+| 基准项目（名称按 NR-06 隐去） | 本机与 nuget.org 均不可获取，按 D-09 从目标集排除 |
 | libjpeg-turbo | 官方发布二进制在 M1 引入时锁定版本与校验和 |
 
 替代测量形态（AOT 链路不可用期间）：性能采集一律用 Release JIT 固定形态（同批 A/B、哨兵 2%、预热与 GC 屏障按 ADR-004），结论标注「JIT 形态」；AOT 与 JIT 的耗时差无法登记。复活条件：获得 MSVC 工具链后重跑探针，之后按 NFR-04 以 AOT 产物重录基线，JIT 结果只作对照。该限制不阻塞正确性、鲁棒性与功能验收。
