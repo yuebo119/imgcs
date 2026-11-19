@@ -48,6 +48,7 @@ internal static class Vp8lEncoder
         uint[] mainPixels;
         int mainWidth;
         List<uint>? paletteDeltas = null;
+        var useSubtractGreen = false;
         if (palette.Count <= 256)
         {
             var tableSize = palette.Count;
@@ -78,28 +79,78 @@ internal static class Vp8lEncoder
         }
         else
         {
-            mainPixels = pixels;
+            // >256 色：应用减绿变换（R-=G、B-=G，逐通道模 256，解码侧逐像素还原）
+            useSubtractGreen = true;
+            mainPixels = new uint[pixels.Length];
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                var pixel = pixels[i];
+                var g = (int)((pixel >> 8) & 0xFF);
+                var r = ((int)((pixel >> 16) & 0xFF) - g) & 0xFF;
+                var b = ((int)(pixel & 0xFF) - g) & 0xFF;
+                mainPixels[i] = (pixel & 0xFF00FF00u) | (uint)(r << 16) | (uint)b;
+            }
+
             mainWidth = width;
         }
 
-        // 五个字母表的频次：G（含长度与缓存）、R、B、A、距离
+        // 距离 1 的行程匹配：先扫一遍产出「字面量/回溯」指令流，再按指令流建频次
+        var instructions = new List<int>(); // 每条 4 项：0=字面量(argb)、1=回溯(length, distancePrefixCode, extraBits)
+        var position = 0;
+        while (position < mainPixels.Length)
+        {
+            var current = mainPixels[position];
+            var run = 1;
+            while (position + run < mainPixels.Length && mainPixels[position + run] == current && run < 4096) run++;
+            if (run >= 2 && position > 0)
+            {
+                // 扫描序前一像素（距离 1）＝距离码 121（>120：dist = code-120）
+                var (lengthCode, lengthExtraBits, lengthExtraValue) = LengthPrefix(run);
+                instructions.Add(1);
+                instructions.Add(lengthCode);
+                instructions.Add(lengthExtraBits);
+                instructions.Add(lengthExtraValue);
+                position += run;
+            }
+            else
+            {
+                instructions.Add(0);
+                instructions.Add((int)current);
+                instructions.Add(0);
+                instructions.Add(0);
+                position++;
+            }
+        }
+
+        // 五个字母表的频次：G（含长度码）、R、B、A、距离
         var greenFreq = new int[256 + 24];
         var redFreq = new int[256];
         var blueFreq = new int[256];
         var alphaFreq = new int[256];
-        foreach (var pixel in mainPixels)
+        var distanceFreq = new int[40];
+        for (var i = 0; i < instructions.Count; i += 4)
         {
-            greenFreq[(int)((pixel >> 8) & 0xFF)]++;
-            redFreq[(int)((pixel >> 16) & 0xFF)]++;
-            blueFreq[(int)(pixel & 0xFF)]++;
-            alphaFreq[(int)(pixel >> 24)]++;
+            if (instructions[i] == 0)
+            {
+                var pixel = (uint)instructions[i + 1];
+                greenFreq[(int)((pixel >> 8) & 0xFF)]++;
+                redFreq[(int)((pixel >> 16) & 0xFF)]++;
+                blueFreq[(int)(pixel & 0xFF)]++;
+                alphaFreq[(int)(pixel >> 24)]++;
+            }
+            else
+            {
+                greenFreq[256 + instructions[i + 1]]++;
+                distanceFreq[13]++; // 距离码 121（prefix 13，5 额外位，extra=24）
+            }
         }
 
         var greenCode = CodeTable.Build(greenFreq);
         var redCode = CodeTable.Build(redFreq);
-        var blueCode = CodeTable.Build(blueFreq);
+        var blueFreq2 = blueFreq;
+        var blueCode = CodeTable.Build(blueFreq2);
         var alphaCode = CodeTable.Build(alphaFreq);
-        var distanceCode = CodeTable.BuildEmpty(40);
+        var distanceCode = CodeTable.Build(distanceFreq);
 
         var writer = new BitWriter(BufferPool.Rent(width * height * 6 + 1024));
         try
@@ -119,6 +170,13 @@ internal static class Vp8lEncoder
                 WriteSubImage(writer, paletteDeltas);
                 writer.WriteBits(0, 1); // 变换列表终止位（解码器的变换循环在此退出）
             }
+            else if (useSubtractGreen)
+            {
+                // 减绿变换：类型 2，无附加数据
+                writer.WriteBits(1, 1);
+                writer.WriteBits(2, 2);
+                writer.WriteBits(0, 1); // 变换列表终止位
+            }
             else
             {
                 writer.WriteBits(0, 1); // 无变换
@@ -133,12 +191,23 @@ internal static class Vp8lEncoder
             WriteCode(writer, alphaCode, 256);
             WriteCode(writer, distanceCode, 40);
 
-            foreach (var pixel in mainPixels)
+            for (var i = 0; i < instructions.Count; i += 4)
             {
-                greenCode.Write(writer, (int)((pixel >> 8) & 0xFF));
-                redCode.Write(writer, (int)((pixel >> 16) & 0xFF));
-                blueCode.Write(writer, (int)(pixel & 0xFF));
-                alphaCode.Write(writer, (int)(pixel >> 24));
+                if (instructions[i] == 0)
+                {
+                    var pixel = (uint)instructions[i + 1];
+                    greenCode.Write(writer, (int)((pixel >> 8) & 0xFF));
+                    redCode.Write(writer, (int)((pixel >> 16) & 0xFF));
+                    blueCode.Write(writer, (int)(pixel & 0xFF));
+                    alphaCode.Write(writer, (int)(pixel >> 24));
+                }
+                else
+                {
+                    greenCode.Write(writer, 256 + instructions[i + 1]);
+                    if (instructions[i + 2] > 0) writer.WriteBits(instructions[i + 3], instructions[i + 2]);
+                    distanceCode.Write(writer, 13); // 距离码 121 → 扫描序距离 1
+                    writer.WriteBits(24, 5);        // 121 = 96 + 24 + 1
+                }
             }
 
             writer.Flush();
@@ -160,6 +229,23 @@ internal static class Vp8lEncoder
         }
     }
 
+    /// <summary>长度 → (prefix code, 额外位数, 额外位值)。VP8L 规范 5.2.2 长度前缀公式。</summary>
+    private static (int Code, int ExtraBits, int ExtraValue) LengthPrefix(int length)
+    {
+        if (length <= 4) return (length - 1, 0, 0);
+
+        // 从 code=4 起找覆盖该长度的区间：offset = (2+(c&1))<<((c-2)>>1)，区间宽 1<<extraBits
+        for (var code = 4; code < 24; code++)
+        {
+            var extraBits = (code - 2) >> 1;
+            var offset = (2 + (code & 1)) << extraBits;
+            var range = 1 << extraBits;
+            if (length <= offset + range) return (code, extraBits, length - offset - 1);
+        }
+
+        return (23, 10, length - ((2 + 1) << 10) - 1); // 超出表范围按最大码处理（不应到达）
+    }
+
     /// <summary>写出无头部子图（调色板）：无缓存、单前缀组、五张码表 + 逐像素字面量。</summary>
     private static void WriteSubImage(BitWriter writer, List<uint> paletteDeltas)
     {
@@ -175,6 +261,7 @@ internal static class Vp8lEncoder
             blueFreq[(int)(delta & 0xFF)]++;
             alphaFreq[(int)(delta >> 24)]++;
         }
+        _ = paletteDeltas;
 
         var greenCode = CodeTable.Build(greenFreq);
         var redCode = CodeTable.Build(redFreq);
@@ -223,7 +310,9 @@ internal static class Vp8lEncoder
             else if (second < 0) second = i;
         }
 
-        if (nonzero <= 2)
+        // 简单码只支持 0..255 的符号（symbol1 固定 8 位）；超出则走正常码长编码
+        var allSmall = first >= 0 && first <= 255 && (second < 0 || second <= 255);
+        if (nonzero <= 2 && allSmall)
         {
             // 简单码
             writer.WriteBits(1, 1);
