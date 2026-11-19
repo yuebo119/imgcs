@@ -25,7 +25,7 @@
 | PNG-adam7@1920x1080 | 96.05 | 10.17 | 23.73 | 4.05× | structure-limit（R3） | ADR-006 inflate 复评 |
 | PNG-noninterlaced@256x256 | 【不可判定】 | 7.08（2026-11-19 批） | 基线无 256 数据 | — | continue（R2；2026-11-20 自适应规程后已可判定） | 阶段 3 内核立项时 |
 | GIF@1920x1080 | 10.44 | 0.97 | 2.01 | 5.19× | structure-limit（R4：LZW 29.4% 串行回路） | 字典结构出现可并行分解时 |
-| BMP@1920x1080 | 3.00 | 2.72 | 0.97（24 位档） | 3.09× | continue（R2） | 位展开或门面开销变更 |
+| BMP@1920x1080 | 0.37 | 0.41 | 0.97（24 位档） | **0.38×** | stop（单批待确认） | 位展开或门面开销变更 |
 | TIFF-strips@1920x1080 | 0.46 | 0.36 | 0.68 | **0.68×** | stop（单批待确认） | 条带调度变更 |
 | TIFF-tiled@1920x1080 | 【待基线】 | — | 基线无平铺数据 | — | continue（R5） | 平铺块路径变更 |
 | TIFF-deflate@1920x1080 | 4.37 | 0.94 | 2.62 | 1.67× | continue（R4） | BCL inflate 换代 |
@@ -33,7 +33,7 @@
 | TIFF-packbits@1920x1080 | 6.70 | 5.31 | 18.75（基线建议取最小 6.32） | 0.36×（最小口径 1.06×） | continue（R5） | 行程解码形态变更 |
 | WebP-lossless@1920x1080 | 31.20 | 2.67 | 48.93 | **0.64×** | stop（单批待确认） | 比特流形态变更 |
 | WebP-lossy@1920x1080 | 43.49 | 2.82 | 103.31 | **0.42×** | stop（单批待确认） | 熵解码形态变更 |
-| QOI@1920x1080 | 6.89 | 1.16 | 5.33 | 1.29× | continue（R2） | 操作码分派变更 |
+| QOI@1920x1080 | 9.52 | 1.47 | 5.33 | 1.79× | structure-limit（R10：操作码分派 48.83%，行列递推已证伪 BL-13） | 分派改跳转表或块批量时 |
 | TGA@1920x1080 | 0.45 | 0.40 | 0.32 | 1.41× | stop（单批待确认） | RLE 路径变更 |
 | TGA-rle@1920x1080 | 6.47 | 0.52 | 5.92（最难语料对齐） | 1.09× | continue（R4：行程展开已消除除法，剩余为逐像素写出） | 写出形态变更 |
 | PBM@1920x1080 | 21.02 | 0.91 | 0.18（1 位流） | 117×（口径错配） | review（R6） | 输入流形态统一后重判 |
@@ -59,7 +59,7 @@
 | TIFF-deflate@1920x1080 | 137.46 | 2.14 | 136.37（zlib 漂移批） | 1.01×（漂移未定） | review（R5） | 白噪 zlib 二态固定后 |
 | WebP-lossless@1920x1080 | 73.04 | 0.44 | 535.74（白噪） | **0.13×** | stop（单批待确认；体积为 structure-limit，见 R6） | 回溯搜索变更 |
 | WebP-lossy@1920x1080 | — | — | — | 首版不做（D-07） | review | 裁决记录：2026-11-19 决定不做；复活需另立里程碑并重估 |
-| QOI@1920x1080 | 7.32 | 1.24 | 6.40 | 1.14× | continue（R2） | 操作码分派变更 |
+| QOI@1920x1080 | 4.67 | 0.91 | 6.40 | **0.73×** | stop（单批待确认） | 操作码分派变更 |
 | TGA@1920x1080 | 4.14 | 1.09 | 4.75 | **0.87×** | stop（单批待确认） | RLE 判定变更 |
 | TGA-type2@1920x1080 | 2.42 | 0.89 | 0.36 | 6.72× | continue（R5） | 直写路径变更 |
 | PBM@1920x1080 | 1.93 | 0.13 | 0.27 | 7.15× | continue（R5） | 灰度自适应变更 |
@@ -121,7 +121,7 @@
 | 2026-11-19 | T-M0-12 与 `format-scope.md` 2.1/2.2 逐格核对；合并理由写入两张表表头下方；新增 6 行（TIFF-lzw、TIFF-packbits、TGA-rle、PBM-ascii、JPEG-baseline-444、TGA-type2） | 行数 36（解码 23，编码 13） |
 | 2026-11-19 | ADR-008 对照体系退役：判定分母改为 `bench/baselines/` 基线中位；原「最快对照」「目标口径」「目标耗时」列删除；无基线数据的键标「基线无 X 数据」只跟踪绝对值 | 有基线可比 22 行；达标 2 行（TIFF-deflate dec 0.20×、WebP-lossless enc 0.96×，均单批待二批）；`review` 1 行；判定动作无空值 |
 | 2026-11-20 | 裁决未决 13（PBM 键改 `PbmEncoding.Binary`，实测 P5 流）与未决 14（`CaseRunner` 自适应预热/迭代）；R8 标为已修复，5 个小尺寸行恢复 continue；R6 删去已对齐的 PBM 形态错配 | 行数 37；`stop（单批待确认）` 9 行；`structure-limit` 3 行；`review` 4 行；`continue` 21 行；判定动作无空值 |
-| 2026-11-20 | PNG 类型 2 反滤波向量化（沙盒 2.31×，632a701）；JPEG 五行判为 structure-limit（IDCT、上采样色彩、熵解码三段手法试尽）；R2 拆为 JPEG 专用，新增 R10 给其余 continue 行 | 行数 37；`stop（单批待确认）` 9 行；`structure-limit` 8 行；`review` 4 行；`continue` 16 行；判定动作无空值 |
+| 2026-11-20 | QOI 与 BMP 解码段级采样：QOI 操作码分派 48.83%（行列递推反慢 14%，BL-13 回退）转 structure-limit；BMP 转 stop（SIMD 直写已达上限，0.41×）；R10 改写为三处实测依据 | 行数 37；`stop（单批待确认）` 11 行；`structure-limit` 9 行；`review` 4 行；`continue` 13 行；判定动作无空值 |
 
 ## 8. 多轮变化（本库绝对值）
 
@@ -230,7 +230,7 @@
 |---|---|---|---|
 | R1 | 全部行 | 同代码跨批漂移 2.6×（ref 与 ours 同向放大），跨批绝对值不可比。判定只采信同批 ours/ref 比值；「对基线比值」列仅作量级参考 | 测量规程改为「多批取最小 + 固定缓冲驻留」后（需 ADR-004 复议） |
 | R2 | JPEG 五行（baseline/progressive/444 的解码与编码） | structure-limit。三段手法均已试尽：**IDCT**（FastIdct 2.12× 已接入）、**上采样与色彩**（饱和打包 3.26×，采样 SIMD 亮度 1.85×、色度 5.08×、4:4:4 1.50×）、**熵解码**（9 位快表命中 99%，合并表 BL-8 仅 1.23×、位读取器环形队列 BL-7 无收益、extra-bits 读取与 Consume 顺序依赖无批量空间）；**编码侧** FDCT 已 SIMD 且 1.02× 无更优、幅度类别 3.97×、Huffman 写位无候选 | 出现可降低依赖链的算法分解（如两遍扫描）时 |
-| R10 | QOI、BMP、WebP-lossy 等其余 continue 行 | 热点段未做段级采样；QOI 全部操作码在同一分派循环（1.16–1.24×），BMP 已用直写 SIMD（2.72×） | 阶段 3 立项评审时 |
+| R10 | QOI、PNG 各键、GIF、TGA-rle、WebP-lossy 等其余 continue 行 | 段级采样已做三处：**QOI 解码**（TryDecodeInto 占 48.83%，操作码分派支配；行列递推反慢 14%，BL-13 已回退）、**BMP 解码**（Rgb24ToRgbaVector128 占 91.42%，已是 SIMD 直写上限，实测对 ImageSharp 0.41×，转 stop）、**PNG**（反滤波 34.85%，类型 2 已向量化 2.31×，类型 1/3/4 有跨字节或串行依赖，BL-2/3/5/6 四次证伪） | 出现可并行分解（跳转表分派、块批量解码）时 |
 | R3 | PNG-noninterlaced、PNG-adam7 | 2026-11-20 dotnet-trace 实测（WhiteNoise，8 秒）推翻旧归因：**inflate 只占 0.58%**（ZLib.Inflate + ZLibStreamHandle.Inflate），ADR-006 的复评触发条件（inflate 占比 >40%）不成立，inflate 段不重开。真实瓶颈是反滤波 `Unfilter.Scalar` 34.85% 与 `Crc32.Compute` 9.39%；反滤波的四种改法已全部证伪（BL-2/3/5/6），CRC 切片 by-8 未能取得可复现收益（BL-9） | 反滤波出现新的可并行分解方案，或 CRC 改用 PCLMULQDQ 硬件指令时 |
 | R4 | GIF、TIFF-deflate、TGA-rle、GIF enc | 2026-11-20 dotnet-trace 实测（GIF 解码 4 秒，PhotoLike）：`LzwDecoder.TryDecode` 29.4%、`GifCodec.Decode` 自身 3.96%（调色板展开已 SIMD 化后的剩余）、`ImageCodec.TryDecodeInto` 自身 11.15%（门面与内联展开）。LZW 是符号级串行回路，每个符号依赖前一个的字典状态，与 PNG 反滤波同族（后者四种改法已全证伪 BL-2/3/5/6） | 字典结构出现可并行的新分解方案，或 LZW 换成两遍扫描（先出长度再批量出符号）时 |
 | R5 | TIFF-packbits、TIFF-none、TGA-type2、PBM、TIFF-tiled、TIFF-deflate enc | 直写类键的基线值与本库工作量不等价：TIFF-none enc 基线 0.25 ms 对应「读 RGBA 8.29 MB + 写 6.22 MB」约 58 GB/s 总流量，本机 `Span.Fill` 参照上限 86.6 GB/s 且跨次波动 2.6×；PBM 基线 0.18 ms 对应纯写 8.29 MB 约 46 GB/s。判定需同日同批重测基线 | 基线重采（同机同日同批）后 |
