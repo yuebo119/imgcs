@@ -1,0 +1,7 @@
+{
+  "width": 64,
+  "height": 64,
+  "keys": [
+    { "key": "TIFF-packbits@64x64", "op": "dec", "oursMs": 0.0426, "refMs": 0.0779, "ratio": 0.5469, "reference": "ImageSharp" }
+  ]
+}

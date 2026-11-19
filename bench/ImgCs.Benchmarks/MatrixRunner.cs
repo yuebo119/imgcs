@@ -38,12 +38,14 @@ internal static class MatrixRunner
             ("TIFF-strips", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.None)), "ImageSharp")),
             ("TIFF-deflate", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.Deflate)), "ImageSharp")),
             ("TIFF-lzw", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.Lzw)), "ImageSharp")),
+            ("TIFF-packbits", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.PackBits)), "ImageSharp")),
             ("WebP-lossless", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Webp(lossless: true)), "ImageSharp")),
             ("WebP-lossy", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Webp(lossless: false)), "ImageSharp")),
             ("QOI", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Qoi()), "ImageSharp")),
             ("TGA", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tga(rle: false)), "ImageSharp")),
             ("TGA-rle", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tga(rle: true)), "ImageSharp")),
             ("PBM", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Pbm()), "ImageSharp")),
+            ("PBM-ascii", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.PbmPlain()), "ImageSharp")),
         };
 
         var encodeKeys = new List<(string Name, ImgCs.ImageFormat Format, ImgCs.EncodeOptions? Options, Func<SixLabors.ImageSharp.Formats.IImageEncoder> Reference)>

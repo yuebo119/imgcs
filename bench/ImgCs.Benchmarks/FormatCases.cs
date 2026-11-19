@@ -164,6 +164,11 @@ internal static class ReferenceEncoders
 
     public static IImageEncoder Pbm() => new SixLabors.ImageSharp.Formats.Pbm.PbmEncoder();
 
+    public static IImageEncoder PbmPlain() => new SixLabors.ImageSharp.Formats.Pbm.PbmEncoder
+    {
+        Encoding = SixLabors.ImageSharp.Formats.Pbm.PbmEncoding.Plain,
+    };
+
     public static IImageEncoder Webp(bool lossless) => new SixLabors.ImageSharp.Formats.Webp.WebpEncoder
     {
         FileFormat = lossless

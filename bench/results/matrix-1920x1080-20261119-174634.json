@@ -1,0 +1,7 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "keys": [
+    { "key": "PBM-ascii@1920x1080", "op": "dec", "oursMs": 18.3821, "refMs": 21.0730, "ratio": 0.8723, "reference": "ImageSharp" }
+  ]
+}

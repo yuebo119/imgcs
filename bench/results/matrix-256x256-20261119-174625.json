@@ -1,0 +1,7 @@
+{
+  "width": 256,
+  "height": 256,
+  "keys": [
+    { "key": "PBM-ascii@256x256", "op": "dec", "oursMs": 3.0499, "refMs": 0.5411, "ratio": 5.6365, "reference": "ImageSharp" }
+  ]
+}
