@@ -1,4 +1,4 @@
-// PNG 逆滤波（ISO/IEC 15948 滤波类型 0 至 4）。三档 SIMD 输出逐字节一致。
+﻿// PNG 逆滤波（ISO/IEC 15948 滤波类型 0 至 4）。三档 SIMD 输出逐字节一致。
 namespace ImgCs.Codecs.Png.Kernels;
 
 internal static class Unfilter

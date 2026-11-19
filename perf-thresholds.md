@@ -146,6 +146,7 @@
 | PNG / Paeth | ref/Unsafe 消除逐字节边界检查 | 1.530 ms → 1.275 ms（64 行 × 7680 B） | 1.20× | 未达门槛，不采纳（BL-2） |
 | PNG / Paeth | 通道 4 路展开 | 端到端 81→85–87 ms | 0.95× | falsified（BL-3） |
 | PNG / Paeth | 4 通道打包 Vector128 | 标量 1.833 ms → SIMD 8.599 ms | 0.21× | falsified（BL-5） |
+| PNG / Paeth | 三分支改掩码选择（无分支） | 1.939 ms → 2.045 ms（64 行 × 7680 B） | 0.95× | falsified（BL-6） |
 | PNG / IDAT | 去 ToArray + 反滤波直写目标 | Memmove 采样 17.4%→0.95% | — | 已采纳（BL-4）；Paeth 段同步变慢，端到端在噪声内 |
 
 采样方法：`dotnet-trace collect --providers Microsoft-DotNETCore-SampleProfiler` 配合 `--profile <格式> <秒> <语料>`（只解码目标格式，避免混入其他格式）。JPEG 主线程热点：IDCT 写出 30%、熵+反量化 22%、上采样与色彩 37%。PNG（WhiteNoise，全 Paeth）：反滤波 38.8%、inflate 与 CRC 约 10%、其余为门面与池化。

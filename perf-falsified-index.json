@@ -117,6 +117,22 @@
       "shareAtRound": "Paeth 段占解码主线程 38.8%",
       "source": "M2 阶段 2 / 2026-11-19",
       "revival": "改用 16 像素批量打包（4 像素/向量，跨像素复用 a/b/c）时重测"
+    },
+    {
+      "id": "BL-6",
+      "class": "bound",
+      "module": "png",
+      "segment": "filter.paeth",
+      "technique": "branchless",
+      "variant": "Paeth 三分支改为掩码选择（-1 掩码拼接预测值）",
+      "verdict": "negative",
+      "reason": "内核 0.95×（更慢）；掩码拼接的位运算与依赖链长于分支预测失败成本",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "Paeth 段占解码主线程 38.8%",
+      "source": "M2 阶段 2 / 2026-11-19",
+      "revival": "改用 8 像素批量的查表（256 项 paeth 表）方案时重测"
     }
   ]
 }
