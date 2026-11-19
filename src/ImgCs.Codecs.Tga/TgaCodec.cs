@@ -65,11 +65,12 @@ internal static class TgaCodec
         for (var y = 0; y < height; y++)
         {
             var row = rgba.Slice(y * sourceStride, width * 4);
-            if (!options.UseRle && bpp == 24)
+            if (!options.UseRle)
             {
-                var rowBytes = width * 3;
+                var rowBytes = width * (bpp / 8);
                 if (position + rowBytes > destination.Length) return TooSmall(destination.Length, out bytesWritten, out error);
-                PixelOps.RgbaToBgr(row, width * 4, destination[position..], rowBytes, width, 1);
+                if (bpp == 24) PixelOps.RgbaToBgr(row, width * 4, destination[position..], rowBytes, width, 1);
+                else PixelOps.RgbaToBgra(row, width * 4, destination[position..], rowBytes, width, 1);
                 position += rowBytes;
                 continue;
             }

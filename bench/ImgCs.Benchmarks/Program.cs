@@ -164,6 +164,9 @@ public static class Program
 
             // 本机写带宽参照：同一块 8.29 MB 目标的纯填充，用于判断转换内核是否已贴住内存下限
             var fill = CaseRunner.MeasureKernel(new ActionKernelCase("memory.fill", () => rgba.AsSpan().Fill(0x5A)));
+            var hasAlpha = CaseRunner.MeasureKernel(new ActionKernelCase("pixels.has-alpha", () => ImgCs.Core.Pixels.PixelOps.HasAlpha(rgba, width * 4, width, height)));
+            var hasAlphaScalar = CaseRunner.MeasureKernel(new ActionKernelCase("pixels.has-alpha.scalar", () => ImgCs.Core.Pixels.PixelOps.HasAlphaScalar(rgba, width * 4, width, height)));
+            var scanGray = CaseRunner.MeasureKernel(new ActionKernelCase("pixels.scan-gray-alpha", () => ImgCs.Core.Pixels.PixelOps.ScanGrayAndAlpha(rgba, width * 4, width, height)));
 
             // 端到端路径成本：同一目标缓冲反复解码 PBM 二进制位图，区分内核耗时与门面/框架开销
             // 对照 GC 屏障形态，识别矩阵测量里每迭代前 gen2 回收是否引入伪影
@@ -189,6 +192,12 @@ public static class Program
             Console.WriteLine($"memory.fill 8.29MB {fill:F4} ms（{(width * height * 4) / (fill * 1e6):F1} GB/s 写带宽参照）");
             Console.WriteLine($"decode.pbm 端到端路径 {pbmDecode:F4} ms（内核位展开 {bitSimd:F4} ms，差值为框架开销）");
             Console.WriteLine($"decode.pbm.gc 每迭代前 gen2 回收形态 {pbmDecodeGc:F4} ms（矩阵测量形态）");
+
+            // 编码路径成本：TGA 类型 2（非 RLE）直写，区分内核与框架开销
+            var tga = new byte[18 + (width * height * 5) + (height * 6) + 1024];
+            var tgaEncode = CaseRunner.MeasureKernel(new ActionKernelCase("encode.tga", () =>
+                ImgCs.Codecs.Tga.TgaCodec.TryEncode(rgba, width, height, width * 4, new ImgCs.TgaEncodeOptions { UseRle = false }, tga, out _, out _)));
+            Console.WriteLine($"encode.tga 端到端路径 {tgaEncode:F4} ms（内核 rgba-to-bgr {toRgbSimd:F4} ms，alpha 扫描 {hasAlpha:F4} / 标量 {hasAlphaScalar:F4} ms，灰度扫描 {scanGray:F4} ms，hasAlpha={ImgCs.Core.Pixels.PixelOps.HasAlpha(rgba, width * 4, width, height)}）");
             var pass = Math.Min(Math.Min(rgbSpeedup, fromRgbSpeedup), Math.Min(bitSpeedup, graySpeedup)) >= 1.3;
             Console.WriteLine(pass ? "阶段 2 准入：达标（全部 ≥1.3×）" : "阶段 2 准入：未达标（存在 <1.3×）");
             return pass ? 0 : 1;

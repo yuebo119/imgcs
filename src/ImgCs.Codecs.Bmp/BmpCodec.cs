@@ -45,17 +45,7 @@ internal static class BmpCodec
         error = EncodeError.None;
 
         var use32 = options.Force32Bit;
-        if (!use32)
-        {
-            for (var y = 0; y < height && !use32; y++)
-            {
-                var row = rgba.Slice(y * sourceStride, width * 4);
-                for (var x = 0; x < width; x++)
-                {
-                    if (row[x * 4 + 3] != 255) { use32 = true; break; }
-                }
-            }
-        }
+        if (!use32) use32 = PixelOps.HasAlpha(rgba, sourceStride, width, height);
 
         var bitsPerPixel = use32 ? 32 : 24;
         var rowBytes = (width * bitsPerPixel + 31) / 32 * 4;
@@ -85,25 +75,8 @@ internal static class BmpCodec
         {
             var source = rgba.Slice((height - 1 - y) * sourceStride, width * 4);
             var offset = 54 + y * rowBytes;
-            if (use32)
-            {
-                for (var x = 0; x < width; x++)
-                {
-                    destination[offset + x * 4] = source[x * 4 + 2];
-                    destination[offset + x * 4 + 1] = source[x * 4 + 1];
-                    destination[offset + x * 4 + 2] = source[x * 4];
-                    destination[offset + x * 4 + 3] = source[x * 4 + 3];
-                }
-            }
-            else
-            {
-                for (var x = 0; x < width; x++)
-                {
-                    destination[offset + x * 3] = source[x * 4 + 2];
-                    destination[offset + x * 3 + 1] = source[x * 4 + 1];
-                    destination[offset + x * 3 + 2] = source[x * 4];
-                }
-            }
+            if (use32) PixelOps.RgbaToBgra(source, width * 4, destination[offset..], rowBytes, width, 1);
+            else PixelOps.RgbaToBgr(source, width * 4, destination[offset..], rowBytes, width, 1);
         }
 
         bytesWritten = total;

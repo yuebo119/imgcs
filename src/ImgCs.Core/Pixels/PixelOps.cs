@@ -38,6 +38,9 @@ internal static class PixelOps
 
     private static readonly Vector128<byte> GrayQuadsA = Mask([0, 0, 0, 0x80, 1, 1, 1, 0x80, 2, 2, 2, 0x80, 3, 3, 3, 0x80]);
 
+    /// <summary>RGBA→BGRA：交换每像素首末通道，alpha 原位保留（4 像素一组，16 字节全有效）。</summary>
+    private static readonly Vector128<byte> SwapRedBlue = Mask([2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15]);
+
     /// <summary>P4 单字节展开表：256 项 × 8 像素 × 4 字节，1 为黑、0 为白。8 KB 常驻 L1，替代逐位 SIMD 展开。</summary>
     private static readonly byte[] BitExpandTable = BuildBitExpandTable();
 
@@ -219,6 +222,58 @@ internal static class PixelOps
 
     public static void RgbaToRgbVector256(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, bool swapRedBlue) =>
         RgbaToRgbVector128(source, sourceStride, destination, destinationStride, width, height, swapRedBlue);
+
+    /// <summary>RGBA 转 BGRA（TGA 32 位存储序，alpha 原位保留）。</summary>
+    public static void RgbaToBgra(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        if (UseSimd) RgbaToBgraVector128(source, sourceStride, destination, destinationStride, width, height);
+        else RgbaToBgraScalar(source, sourceStride, destination, destinationStride, width, height);
+    }
+
+    public static void RgbaToBgraScalar(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * 4);
+            var target = destination.Slice(y * destinationStride, width * 4);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * 4;
+                target[p] = row[p + 2];
+                target[p + 1] = row[p + 1];
+                target[p + 2] = row[p];
+                target[p + 3] = row[p + 3];
+            }
+        }
+    }
+
+    public static void RgbaToBgraVector128(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * 4);
+            var target = destination.Slice(y * destinationStride, width * 4);
+            ref var srcRef = ref MemoryMarshal.GetReference(row);
+            ref var dstRef = ref MemoryMarshal.GetReference(target);
+            var x = 0;
+            for (; x + 4 <= width; x += 4)
+            {
+                Vector128.StoreUnsafe(Vector128.Shuffle(Vector128.LoadUnsafe(ref srcRef, (nuint)(x * 4)), SwapRedBlue), ref dstRef, (nuint)(x * 4));
+            }
+
+            for (; x < width; x++)
+            {
+                var p = x * 4;
+                target[p] = row[p + 2];
+                target[p + 1] = row[p + 1];
+                target[p + 2] = row[p];
+                target[p + 3] = row[p + 3];
+            }
+        }
+    }
+
+    public static void RgbaToBgraVector256(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height) =>
+        RgbaToBgraVector128(source, sourceStride, destination, destinationStride, width, height);
 
     /// <summary>RGBA 取 R 通道为 8 位灰度。</summary>
     public static void RgbaToGray(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
