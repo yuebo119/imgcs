@@ -390,6 +390,10 @@ internal static class Vp8lEncoder
 
     /// <summary>逐块选预测模式并产出残差图。成本按圆周绝对差（残差模 256），每块抽样 1/4 像素试候选模式。
     /// 模式存绿色通道（解码端取 (mode >> 8) &amp; 0xFF）与规范一致。</summary>
+    /// <summary>供沙盒取证：与生产同参数的预测残差（探针只读，不进位流）。</summary>
+    internal static uint[] BuildPredictorResidualForProbe(uint[] pixels, int width, int height)
+        => BuildPredictorResidual(pixels, width, height, 4, out _);
+
     private static uint[] BuildPredictorResidual(uint[] pixels, int width, int height, int bits, out List<uint> modes)
     {
         var blockSize = 1 << bits;

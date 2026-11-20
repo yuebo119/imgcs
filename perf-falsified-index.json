@@ -261,6 +261,22 @@
       "shareAtRound": "TGA-rle dec 在 05:57 批占该键 20.89 ms 全部",
       "source": "M5 阶段 3 / 2026-11-20",
       "revival": "段长分布出现大量 1 px 段（纯字面量流）时重测"
+    },
+    {
+      "id": "BL-15",
+      "class": "falsified",
+      "module": "webp",
+      "segment": "encode.subtract-green",
+      "technique": "restructure",
+      "variant": "预测变换前先做 subtract-green（R-=G、B-=G），位流写双变换（SG + predictor）",
+      "verdict": "negative",
+      "reason": "熵上界探针（--kernel webp-color，与生产同参数的预测残差逐通道熵）：UiLowEntropy 2,084,095→2,079,361 B（-0.2%，缺口不在此）；PhotoLike 471,731→488,234（-3.5% 变差）；Gradient 241,148→716,976（-197% 大幅变差，梯度通道强相关被 SG 破坏）；TextLike 789,382→526,255（+33%）但 TextLike 两色走 palette 路径用不到预测段。对两个目标语料（UiLow/TextLike）均无可用收益",
+      "type": "方向",
+      "proofType": "measured_slower",
+      "baselineKey": "WebP-lossless@1920x1080",
+      "shareAtRound": "UiLow 是 R7 唯一大缺口形态（1.366×）",
+      "source": "M5 阶段 3 / 2026-11-20",
+      "revival": "语料出现 RGB 通道弱相关且 G 通道低熵的形态（如绿色调照片）时重测"
     }
   ]
 }

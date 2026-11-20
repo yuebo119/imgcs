@@ -450,6 +450,12 @@ public static class Program
             return minSpeedup >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "webp-color", StringComparison.Ordinal))
+        {
+            WebpColorProbe.Run();
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-debug", StringComparison.Ordinal))
         {
             WebpDebugProbe.Run();
