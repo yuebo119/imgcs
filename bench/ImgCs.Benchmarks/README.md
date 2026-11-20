@@ -6,7 +6,7 @@
 
 | 文件 | 作用 |
 |---|---|
-| `Program.cs` | 入口：`--selfcheck` / `--matrix` / `--kernel` / `--fuzz` / `--suite` / `--profile` / `--bdn` / `--case` |
+| `Program.cs` | 入口：`--matrix`（主流程）/ `--selfcheck` / `--kernel` / `--fuzz` / `--profile` / `--bdn` |
 | `CaseRunner.cs` | 两套用例契约（端到端 `IBenchCase`、内核级 `IKernelCase`）、自适应计时器（预热 ≥50 ms、采样 ≥250 ms）、GC 屏障 |
 | `MatrixRunner.cs` | 全格式矩阵 v2：外层按格式常用度推进（`FormatOrder`），内层同批交错 + 顺序轮换 + 批元数据；`--corpus external` 真实图观察口径 |
 | `FormatCases.cs` | 端到端用例（本库 / 参照 / 诊断第三侧）与参照编码器工厂（参数锁死） |
@@ -18,17 +18,19 @@
 ## 矩阵入口（v2 编排，统一主流程）
 
 ```
-# 判定批（严格档，数值可进阈值表判定）
-dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix
+# 判定批（严格档，数值可进阈值表判定；--all-sizes 一条命令跑完 1920x1080/256x256/64x64）
+dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix --all-sizes
 # 日常迭代（快速档：预热 ≥15 ms、采样 ≥80 ms，结果带 -quick 后缀不进判定）
 dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix --quick --format JPEG
 # 其他开关
---matrix [宽 高] [--format <格式>] [--from-streams] [--quick] [键名过滤]
+--matrix [宽 高] [--all-sizes] [--format <格式>] [--from-streams] [--quick] [键名过滤]
 --matrix --corpus external [--format <格式>] [--quick]   # 真实图观察口径（读 tests/testdata/png/）
-MATRIX_DUMP=bench/corpus/streams ... --matrix            # 生成解码流集（按格式分目录 + manifest）
+MATRIX_DUMP=bench/corpus/streams ... --matrix            # 生成解码流集（按格式分目录 + manifest 多尺寸合并写）
 MATRIX_IMPLS=3 ... --matrix                              # 加测第三侧（诊断口径，需要时才开）
 MATRIX_VERBOSE=1 ...                                     # 逐语料明细
 ```
+
+2026-11-21 入口精简：`--suite`（三侧采集已被 MATRIX_IMPLS=3 矩阵覆盖）与 `--case`（注册表从未填充）退役删除。
 
 顺序轮换：奇数语料 ref 先测（A/B 交替），消除先后顺序效应。
 

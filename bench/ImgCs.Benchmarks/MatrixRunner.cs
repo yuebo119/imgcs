@@ -668,13 +668,46 @@ internal static class MatrixRunner
     {
         if (dumpDir is null || entries.Count == 0) return;
         Directory.CreateDirectory(dumpDir);
+        // 多尺寸 dump（--all-sizes）合并写：同 (键|形态|尺寸) 覆盖，不同尺寸共存；尺寸信息在每条 stream 内
+        var merged = new Dictionary<string, DumpEntry>();
+        var manifestPath = Path.Combine(dumpDir, "manifest.json");
+        if (File.Exists(manifestPath))
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(manifestPath));
+                if (doc.RootElement.TryGetProperty("streams", out var existing))
+                {
+                    foreach (var stream in existing.EnumerateArray())
+                    {
+                        var old = new DumpEntry(
+                            stream.GetProperty("key").GetString()!, stream.GetProperty("profile").GetString()!,
+                            stream.GetProperty("width").GetInt32(), stream.GetProperty("height").GetInt32(),
+                            stream.GetProperty("format").GetString()!, stream.GetProperty("reference").GetString()!,
+                            stream.GetProperty("file").GetString()!, stream.GetProperty("bytes").GetInt32(),
+                            stream.GetProperty("sha256").GetString()!);
+                        merged[$"{old.Key}|{old.Profile}|{old.Width}x{old.Height}"] = old;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"现有流清单不可读（整体重建）：{ex.Message}");
+                merged.Clear();
+            }
+        }
+
+        foreach (var entry in entries)
+        {
+            merged[$"{entry.Key}|{entry.Profile}|{entry.Width}x{entry.Height}"] = entry;
+        }
+
         var manifest = new StringBuilder("{\n");
         manifest.Append("  \"generator\": \"bench/ImgCs.Benchmarks --matrix + MATRIX_DUMP\",\n")
-            .Append("  \"width\": ").Append(width).Append(",\n  \"height\": ").Append(height).Append(",\n")
             .Append("  \"seed\": \"0xBEEF\",\n")
             .Append("  \"streams\": [\n");
         var first = true;
-        foreach (var entry in entries)
+        foreach (var entry in merged.Values)
         {
             manifest.Append(first ? "" : ",\n");
             first = false;
@@ -682,9 +715,8 @@ internal static class MatrixRunner
         }
 
         manifest.Append("\n  ]\n}\n");
-        var path = Path.Combine(dumpDir, "manifest.json");
-        File.WriteAllText(path, manifest.ToString());
-        Console.WriteLine($"dump manifest 已写入：{path}（{entries.Count} 流）");
+        File.WriteAllText(manifestPath, manifest.ToString());
+        Console.WriteLine($"dump manifest 已写入：{manifestPath}（本批 {entries.Count} 流，合计 {merged.Count}）");
     }
 
     private static (byte[] Encoded, string Reference) SdcbProgressiveJpeg(byte[] rgba, int width, int height)

@@ -1,6 +1,7 @@
 ﻿using ImgCs.TestKit;
-// 基准入口。首版用自制 harness：多实现对同一语料同轮采集，见 docs/decisions/ADR-004-measurement.md。
-// 自检：--selfcheck <sentinel|timing|corpus|oracle|all>；用例：--case <基准键> [--impl <实现名>]；BDN 补充入口：--bdn
+// 基准入口：--matrix 是唯一矩阵主流程（全格式常用度推进 + 多尺寸 + 快速/判定两档，见 docs/perf-test-system.md）。
+// 辅助入口：--selfcheck 自检、--kernel 内核沙盒、--fuzz 模糊、--profile 采样循环、--bdn 交叉核对（工具链暂阻）。
+// 2026-11-21 精简：退役 --suite（三侧采集已被 MATRIX_IMPLS=3 矩阵覆盖）与 --case（注册表从未填充）。
 using BenchmarkDotNet.Running;
 
 namespace ImgCs.Benchmarks;
@@ -9,7 +10,6 @@ public static class Program
 {
     private const int ExitUsage = 2;
     private const int ExitSelfCheckFailed = 1;
-    private const int ExitCaseNotRegistered = 3;
 
     /// <summary>内核沙盒的观察点：把累加结果写到这里，防止 JIT 把纯读循环整体消除。</summary>
     private static int _sink;
@@ -50,11 +50,6 @@ public static class Program
             return RunFuzz(args);
         }
 
-        if (string.Equals(args[0], "--suite", StringComparison.Ordinal))
-        {
-            return RunSuite(args.Length > 1 ? args[1] : "jpeg");
-        }
-
         if (string.Equals(args[0], "--profile", StringComparison.Ordinal))
         {
             return ProfileRunner.Run(args);
@@ -62,13 +57,14 @@ public static class Program
 
         if (string.Equals(args[0], "--matrix", StringComparison.Ordinal))
         {
-            // 位置参数：前两个数字为宽高，其余非标志字符串为键名子串过滤；标志：--from-streams / --quick / --corpus synthetic|external / --format <格式名>
+            // 位置参数：前两个数字为宽高，其余非标志字符串为键名子串过滤；标志：--from-streams / --quick / --all-sizes / --corpus synthetic|external / --format <格式名>
             var width = -1;
             var height = -1;
             string? filter = null;
             string? format = null;
             var fromStreams = false;
             var quick = false;
+            var allSizes = false;
             var corpus = "synthetic";
             for (var i = 1; i < args.Length; i++)
             {
@@ -82,6 +78,12 @@ public static class Program
                 if (arg == "--quick")
                 {
                     quick = true;
+                    continue;
+                }
+
+                if (arg == "--all-sizes")
+                {
+                    allSizes = true;
                     continue;
                 }
 
@@ -134,19 +136,24 @@ public static class Program
                 return ExitUsage;
             }
 
+            // --all-sizes：一次跑完三个基准尺寸（主尺寸全键 + 小尺寸覆盖固定开销敏感区），每尺寸独立结果文件
+            if (allSizes)
+            {
+                var exit = 0;
+                foreach (var (sizeWidth, sizeHeight) in new[] { (1920, 1080), (256, 256), (64, 64) })
+                {
+                    Console.WriteLine($"=== 尺寸 {sizeWidth}x{sizeHeight} ===");
+                    if (MatrixRunner.Run(sizeWidth, sizeHeight, filter, format, fromStreams, quick) != 0) exit = 1;
+                }
+
+                return exit;
+            }
+
             return MatrixRunner.Run(width < 0 ? 1920 : width, height < 0 ? 1080 : height, filter, format, fromStreams, quick);
         }
 
-        var options = ParseArgs(args);
-        if (options is null)
-        {
-            Usage();
-            return ExitUsage;
-        }
-
-        Console.WriteLine($"case={options.Case} impl={options.Impl ?? "all"} warmup={options.Warmup} iterations={options.Iterations}");
-        Console.WriteLine("状态：用例注册表在 M1 接入首个格式后填充；当前没有任何已注册用例。");
-        return ExitCaseNotRegistered;
+        Usage();
+        return ExitUsage;
     }
 
     private static int RunSelfChecks(string name)
@@ -1143,120 +1150,15 @@ public static class Program
         _ = height;
         return crashes == 0 ? 0 : 1;
     }
-    private static int RunSuite(string suite)
-    {
-        if (!string.Equals(suite, "jpeg", StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine($"未知套件：{suite}（可用：jpeg）");
-            return ExitUsage;
-        }
-
-        var sizes = new (int Width, int Height)[] { (64, 64), (256, 256), (1920, 1080) };
-        var profiles = new[]
-        {
-            TestCorpusProfile.WhiteNoise, TestCorpusProfile.Gradient, TestCorpusProfile.UiLowEntropy,
-            TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike,
-        };
-
-        var results = new List<SuiteResult>();
-        foreach (var (width, height) in sizes)
-        {
-            foreach (var profile in profiles)
-            {
-                var jpeg = JpegBenchCorpus.EncodeJpeg(profile, width, height);
-                var key = $"jpeg-baseline-{profile}@{width}x{height}";
-
-                var ours = CaseRunner.Measure(new JpegDecodeCase($"{key}/ours", jpeg, ours: true));
-                var sdcb = CaseRunner.Measure(new JpegDecodeCase($"{key}/sdcb", jpeg, ours: false));
-                var imageSharp = CaseRunner.Measure(new ImageSharpDecodeCase($"{key}/imagesharp", jpeg));
-
-                var fastest = Math.Min(sdcb.MedianMs, imageSharp.MedianMs);
-                var ratio = ours.MedianMs / fastest;
-                results.Add(new SuiteResult(key, width, height, profile.ToString(), ours.MedianMs, sdcb.MedianMs, imageSharp.MedianMs, ratio, OracleKit.Sha256Hex(ours.Product)));
-                Console.WriteLine($"{key,-42} ours={ours.MedianMs,8:F2}ms sdcb={sdcb.MedianMs,8:F2}ms imagesharp={imageSharp.MedianMs,8:F2}ms ratio={ratio:F3} hash={OracleKit.Sha256Hex(ours.Product)[..8]}");
-            }
-        }
-
-        WriteSuiteResults(results);
-        var worst = results.Max(r => r.Ratio);
-        Console.WriteLine($"最差键比值 {worst:F3}；结果写入 bench/results/latest-jpeg.json");
-        return 0;
-    }
-
-    private static void WriteSuiteResults(List<SuiteResult> results)
-    {
-        Directory.CreateDirectory("bench/results");
-        using var stream = File.Create("bench/results/latest-jpeg.json");
-        using var json = new System.Text.Json.Utf8JsonWriter(stream, new System.Text.Json.JsonWriterOptions { Indented = true });
-        json.WriteStartObject();
-        json.WriteString("timestamp", DateTime.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
-        json.WriteString("form", "Release JIT（AOT 链接受环境限制，见 perf-budgets 4.1）");
-        json.WriteStartArray("results");
-        foreach (var result in results)
-        {
-            json.WriteStartObject();
-            json.WriteString("key", result.Key);
-            json.WriteNumber("width", result.Width);
-            json.WriteNumber("height", result.Height);
-            json.WriteString("profile", result.Profile);
-            json.WriteNumber("oursMs", Math.Round(result.OursMs, 4));
-            json.WriteNumber("sdcbMs", Math.Round(result.SdcbMs, 4));
-            json.WriteNumber("imageSharpMs", Math.Round(result.ImageSharpMs, 4));
-            json.WriteNumber("ratio", Math.Round(result.Ratio, 4));
-            json.WriteString("productHash", result.ProductHash);
-            json.WriteEndObject();
-        }
-
-        json.WriteEndArray();
-        json.WriteEndObject();
-    }
-
-    private sealed record SuiteResult(string Key, int Width, int Height, string Profile, double OursMs, double SdcbMs, double ImageSharpMs, double Ratio, string ProductHash);
-
     private static void Usage()
     {
         Console.Error.WriteLine("用法：");
         Console.Error.WriteLine("  --selfcheck <sentinel|timing|corpus|oracle|all>");
-        Console.Error.WriteLine("  --case <基准键> [--impl <实现名>] [--warmup N] [--iterations N]");
-        Console.Error.WriteLine("  --bdn [BenchmarkDotNet 过滤参数]");
+        Console.Error.WriteLine("  --matrix [宽 高] [--all-sizes] [--format <JPEG|PNG|GIF|WebP|BMP|TIFF|TGA|PBM|QOI>] [--from-streams] [--quick] [键名过滤]");
+        Console.Error.WriteLine("  --matrix --corpus external [--format <格式>] [--quick]  （真实图观察口径，不进判定）");
         Console.Error.WriteLine("  --kernel idct");
         Console.Error.WriteLine("  --fuzz <jpeg|png|gif|bmp|tga|tiff|qoi|pbm|webp> <分钟>");
-        Console.Error.WriteLine("  --suite jpeg");
-        Console.Error.WriteLine("  --matrix [宽 高] [--format <JPEG|PNG|GIF|WebP|BMP|TIFF|TGA|PBM|QOI>] [--from-streams] [--quick] [键名过滤]");
-        Console.Error.WriteLine("  --matrix --corpus external [--format <格式>] [--quick]  （真实图观察口径，不进判定）");
         Console.Error.WriteLine("  --profile <格式> <秒>");
+        Console.Error.WriteLine("  --bdn [BenchmarkDotNet 过滤参数]（工具链暂不支持 net11，见 perf-budgets 2.1）");
     }
-
-    private static Options? ParseArgs(string[] args)
-    {
-        string? benchmarkCase = null;
-        string? impl = null;
-        var warmup = 2;
-        var iterations = 5;
-
-        for (var i = 0; i < args.Length; i++)
-        {
-            switch (args[i])
-            {
-                case "--case":
-                    benchmarkCase = i + 1 < args.Length ? args[++i] : null;
-                    break;
-                case "--impl":
-                    impl = i + 1 < args.Length ? args[++i] : null;
-                    break;
-                case "--warmup":
-                    if (i + 1 < args.Length && int.TryParse(args[++i], out var w)) warmup = w;
-                    break;
-                case "--iterations":
-                    if (i + 1 < args.Length && int.TryParse(args[++i], out var n)) iterations = n;
-                    break;
-                default:
-                    return null;
-            }
-        }
-
-        return benchmarkCase is null ? null : new Options(benchmarkCase, impl, warmup, iterations);
-    }
-
-    private sealed record Options(string Case, string? Impl, int Warmup, int Iterations);
 }
