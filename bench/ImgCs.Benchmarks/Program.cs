@@ -489,7 +489,7 @@ public static class Program
                 image.Save(stream, new SixLabors.ImageSharp.Formats.Png.PngEncoder());
                 var refBytes = stream.ToArray();
 
-                Console.WriteLine($"{profile,-14} ours {ourLen,9} B（{PngIhdr(ours)}） | ref {refBytes.Length,9} B（{PngIhdr(refBytes)}） | 比 {ourLen / (double)refBytes.Length:F3}×");
+                Console.WriteLine($"{profile,-14} ours {ourLen,9} B（{PngIhdr(ours)}） | ref {refBytes.Length,9} B（{PngIhdr(refBytes)}） | 比 {ourLen / (double)refBytes.Length:F3}× | 段耗时 扫描 {ImgCs.Codecs.Png.PngCodec.LastPhaseMs.ScanMs:F1} / 滤波 {ImgCs.Codecs.Png.PngCodec.LastPhaseMs.FilterMs:F1} / 压缩 {ImgCs.Codecs.Png.PngCodec.LastPhaseMs.CompressMs:F1} ms");
             }
 
             return 0;

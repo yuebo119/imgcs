@@ -42,8 +42,21 @@ internal static class ProfileRunner
         if (!string.IsNullOrEmpty(dumpPath)) File.WriteAllBytes(dumpPath, encoded);
 
         var encodeMode = args.Length > 4 && string.Equals(args[4], "enc", StringComparison.OrdinalIgnoreCase);
+        var encodeFormat = format switch
+        {
+            "jpeg" => ImgCs.ImageFormat.Jpeg,
+            "png" => ImgCs.ImageFormat.Png,
+            "tiff" => ImgCs.ImageFormat.Tiff,
+            "webp" => ImgCs.ImageFormat.Webp,
+            "qoi" => ImgCs.ImageFormat.Qoi,
+            "gif" => ImgCs.ImageFormat.Gif,
+            "bmp" => ImgCs.ImageFormat.Bmp,
+            "tga" => ImgCs.ImageFormat.Tga,
+            "pbm" => ImgCs.ImageFormat.Pbm,
+            _ => ImgCs.ImageFormat.Jpeg,
+        };
         var destination = new byte[width * height * 4];
-        var bound = encodeMode ? ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Jpeg, null) : 0;
+        var bound = encodeMode ? ImgCs.ImageCodec.GetMaxEncodedSize(width, height, encodeFormat, null) : 0;
         var encodedBuffer = encodeMode ? new byte[Math.Max(bound, 1024)] : [];
         var deadline = DateTime.UtcNow.AddSeconds(seconds);
         var withBarrier = Environment.GetEnvironmentVariable("GC_BARRIER") == "1";
@@ -56,7 +69,7 @@ internal static class ProfileRunner
             var single = System.Diagnostics.Stopwatch.StartNew();
             if (encodeMode)
             {
-                if (!ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Jpeg, null, encodedBuffer, out _, out var encodeError))
+                if (!ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, encodeFormat, null, encodedBuffer, out _, out var encodeError))
                 {
                     Console.Error.WriteLine($"encode failed: {encodeError}");
                     return 1;

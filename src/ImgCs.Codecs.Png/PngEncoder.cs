@@ -10,6 +10,9 @@ internal static partial class PngCodec
 {
     public const int CompressionLevelEquivalent = 6;
 
+    /// <summary>编码三段耗时（诊断用）：色彩扫描 / 行构建与滤波 / zlib 压缩，供段归因探针读取。</summary>
+    internal static (double ScanMs, double FilterMs, double CompressMs) LastPhaseMs;
+
     public static int GetMaxEncodedSize(int width, int height)
     {
         // 滤波后原始字节 × 2：DEFLATE 动态 Huffman 对不可压缩数据的 literal 最深 15 bit（≈1.875×膨胀），
@@ -35,7 +38,9 @@ internal static partial class PngCodec
             return false;
         }
 
+        var scanWatch = System.Diagnostics.Stopwatch.StartNew();
         var format = ChooseColorType(rgba, width, height, sourceStride, options);
+        scanWatch.Stop();
         if (format.ColorType < 0)
         {
             error = EncodeError.CannotEncode;
@@ -46,7 +51,7 @@ internal static partial class PngCodec
         var buffer = BufferPool.Rent(bound);
         try
         {
-            var written = Encode(rgba, width, height, sourceStride, format, buffer);
+            var written = Encode(rgba, width, height, sourceStride, format, scanWatch.Elapsed.TotalMilliseconds, buffer);
             bytesWritten = written;
 
             if (destination.Length < written)
@@ -64,7 +69,7 @@ internal static partial class PngCodec
         }
     }
 
-    private static int Encode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ChosenFormat format, byte[] destination)
+    private static int Encode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ChosenFormat format, double scanMs, byte[] destination)
     {
         var colorType = format.ColorType;
         var channels = colorType switch { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4, _ => 4 };
@@ -80,6 +85,7 @@ internal static partial class PngCodec
 
         try
         {
+            var filterWatch = System.Diagnostics.Stopwatch.StartNew();
             var rawOffset = 0;
             for (var y = 0; y < height; y++)
             {
@@ -108,7 +114,11 @@ internal static partial class PngCodec
                 candidate.CopyTo(previous); // 下一行的 Up/Paeth 预测要用未滤波的原始行
             }
 
+            filterWatch.Stop();
+            var compressWatch = System.Diagnostics.Stopwatch.StartNew();
             compressed = Compress(raw.AsSpan(0, rawBytes), out var compressedLength);
+            compressWatch.Stop();
+            LastPhaseMs = (scanMs, filterWatch.Elapsed.TotalMilliseconds, compressWatch.Elapsed.TotalMilliseconds);
             var position = 0;
             WriteSignature(destination);
             position = 8;
