@@ -30,18 +30,34 @@
 | 校验 | manifest.json 含每文件像素 SHA-256 与 PNG 文件 SHA-256 双锚；生成时内嵌往返校验（本库编码 → 本库解码 → 与源逐字节比对）；确定性复跑双哈希一致（2026-11-19 验证） |
 | 分发 | `bench/corpus-set/` 不入库（可再生产物），zip 交付；真源 = 本表生成参数 |
 
+### 一之三、解码输入流集（2026-11-21）
+
+| 项 | 值 |
+|---|---|
+| 生成命令 | `MATRIX_DUMP=bench/corpus/streams dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix` |
+| 结构 | `bench/corpus/streams/<格式>/<键>-<形态>.bin` + `manifest.json`（逐流字节与 SHA-256、产出参照名） |
+| 消费 | `--matrix --from-streams`（哈希不符即失败）；本库编不出的流（JPEG-progressive）由诊断侧黑盒产出，manifest 记 reference |
+| 入库 | 不入库（可再生产物，种子 0xBEEF 与参照版本锁定）；基线侧分发随 v2 分发集 |
+
 ## 二、外部语料
 
 | 名称 | 来源 URL | 版本或日期 | SHA-256 | 许可 | 用途 |
 |---|---|---|---|---|---|
-| （待登记） | | | | | |
+| PngSuite | `http://www.schaik.com/pngsuite/PngSuite-2017jul19.zip` | 2017-07-19 版 | 逐文件清单见 `tests/testdata/pngsuite/manifest.txt`（176 个 PNG） | van Schaik 许可：任意目的使用、复制、修改、分发且免费用（原文随库：`tests/testdata/pngsuite/PngSuite.LICENSE`） | PNG 正确性与边界覆盖 |
 
 登记规则：
 
 1. 许可必须明确允许再分发；不明确的一律不入库。
 2. 只取需要的文件，不整包引入。
-3. 每个文件单独一行，便于发布前逐项核对。
+3. 每个文件单独一行，便于发布前逐项核对；成套数据集（同源同许可的规范测试套件）可整 suite 登一行，逐文件哈希以随库 manifest 承载（`docs/compliance.md` 第 6 节）。
 
 ## 三、不入库的大语料
 
 超过仓库体积上限的语料通过脚本下载，脚本记录 URL、校验和与许可，下载目录在 `.gitignore` 内。
+
+| 名称 | 获取方式 | 校验和 | 许可 | 用途 |
+|---|---|---|---|---|
+| GB82（25 张 576×576 真实照片） | `bash tools/fetch-corpus.sh`（codec-corpus 仓库稀疏 checkout，仅取图片目录） | 逐文件 SHA-256 见 `bench/corpus/external/gb82/manifest.json`（下载时生成） | CC0-1.0 Universal（原文随下载目录 `LICENSE`） | 性能观察口径：真实照片 |
+| GB82-SC（10 张真实截图） | 同上 | 逐文件 SHA-256 见 `bench/corpus/external/gb82-sc/manifest.json` | CC0-1.0 Universal（同上） | 性能观察口径：真实截图 |
+
+净室边界：`fetch-corpus.sh` 对 codec-corpus 只稀疏 checkout `gb82`、`gb82-sc` 图片目录，不取任何源码目录（NR-01/CR-02）。该仓库其余子集（QOI pngimg 为 CC BY-NC 禁商用、HEIC Nokia 一致性文件无明确许可）不引入。
