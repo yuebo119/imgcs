@@ -79,11 +79,12 @@ AOT_STATE="SKIP"
 if [ $FAST -eq 0 ]; then
     step_start "AOT 发布与探针"
     AOT_LOG="$LOG_DIR/verify-aot-$STAMP.log"
-    # 环境里已有 MSVC 工具（cl 在 PATH）时走环境变量模式，跳过 vswhere 探测：
-    # 本机的 VS 未注册到 vswhere，但 MSVC 与 Windows SDK 齐全。
+    # 本机的 VS 未注册到 vswhere，但 MSVC 与 Windows SDK 齐全：source env.sh
+    # 导出 PATH/INCLUDE/LIB（LIB 必须与 publish 同环境链，否则 LNK1181）。
     AOT_ENV_ARG=""
-    if command -v cl >/dev/null 2>&1; then
-        AOT_ENV_ARG="-p:IlcUseEnvironmentalTools=true"
+    # shellcheck disable=SC1091
+    if source tools/aot-probe/env.sh; then
+        AOT_ENV_ARG="$AOT_ENV_ARG"
     fi
     dotnet publish tools/aot-probe/ImgCs.AotProbe -c Release -r win-x64 -p:PublishAot=true $AOT_ENV_ARG >"$AOT_LOG" 2>&1
     AOT_EXIT=$?

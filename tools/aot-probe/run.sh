@@ -28,11 +28,15 @@ else
     VC_STATE="不可用（未找到 VC.Tools.x86.x64 组件）"
 fi
 
-# vswhere 未注册但环境中已有 MSVC 工具时，让 ILCompiler 直接用 PATH/INCLUDE/LIB 中的 cl/link
+# vswhere 未注册时用 env.sh 直接探测 MSVC 与 Windows SDK 并导出 PATH/INCLUDE/LIB
+# （LIB 必须与 publish 同环境链，否则 LNK1181；见 env.sh 头注，2026-11-20 实测）
 ILC_ENV_ARG=""
-if [ -z "$VC_PATH" ] && command -v cl >/dev/null 2>&1; then
-    ILC_ENV_ARG="-p:IlcUseEnvironmentalTools=true"
-    VC_STATE="vswhere 未注册，改走环境变量模式（cl 在 PATH 中）"
+if [ -z "$VC_PATH" ]; then
+    # shellcheck disable=SC1091
+    if source "$(dirname "${BASH_SOURCE[0]}")/env.sh"; then
+        ILC_ENV_ARG="$AOT_ENV_ARG"
+        VC_STATE="vswhere 未注册，已 source env.sh（$MSVC_ROOT）"
+    fi
 fi
 
 echo "== 1) 产品代码 AOT 分析器 =="
