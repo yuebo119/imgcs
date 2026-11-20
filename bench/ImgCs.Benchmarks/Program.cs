@@ -62,10 +62,72 @@ public static class Program
 
         if (string.Equals(args[0], "--matrix", StringComparison.Ordinal))
         {
-            var width = args.Length > 1 ? int.Parse(args[1]) : 1920;
-            var height = args.Length > 2 ? int.Parse(args[2]) : 1080;
-            var filter = args.Length > 3 ? args[3] : null;
-            return MatrixRunner.Run(width, height, filter);
+            // 位置参数：前两个数字为宽高，其余非标志字符串为键名子串过滤；标志：--from-streams / --corpus synthetic|external / --format <格式名>
+            var width = -1;
+            var height = -1;
+            string? filter = null;
+            string? format = null;
+            var fromStreams = false;
+            var corpus = "synthetic";
+            for (var i = 1; i < args.Length; i++)
+            {
+                var arg = args[i];
+                if (arg == "--from-streams")
+                {
+                    fromStreams = true;
+                    continue;
+                }
+
+                if (arg == "--corpus" || arg == "--format")
+                {
+                    if (i + 1 >= args.Length)
+                    {
+                        Usage();
+                        return ExitUsage;
+                    }
+
+                    if (arg == "--corpus") corpus = args[++i];
+                    else format = args[++i];
+                    continue;
+                }
+
+                if (arg.StartsWith("--", StringComparison.Ordinal))
+                {
+                    Usage();
+                    return ExitUsage;
+                }
+
+                if (int.TryParse(arg, out var number))
+                {
+                    if (width < 0) width = number;
+                    else if (height < 0) height = number;
+                    else
+                    {
+                        Usage();
+                        return ExitUsage;
+                    }
+
+                    continue;
+                }
+
+                if (filter is null)
+                {
+                    filter = arg;
+                    continue;
+                }
+
+                Usage();
+                return ExitUsage;
+            }
+
+            if (corpus == "external") return MatrixRunner.RunExternal(format);
+            if (corpus != "synthetic")
+            {
+                Console.Error.WriteLine($"--corpus 只支持 synthetic|external，收到 {corpus}");
+                return ExitUsage;
+            }
+
+            return MatrixRunner.Run(width < 0 ? 1920 : width, height < 0 ? 1080 : height, filter, format, fromStreams);
         }
 
         var options = ParseArgs(args);
@@ -1153,7 +1215,8 @@ public static class Program
         Console.Error.WriteLine("  --kernel idct");
         Console.Error.WriteLine("  --fuzz <jpeg|png|gif|bmp|tga|tiff|qoi|pbm|webp> <分钟>");
         Console.Error.WriteLine("  --suite jpeg");
-        Console.Error.WriteLine("  --matrix [宽 高]");
+        Console.Error.WriteLine("  --matrix [宽 高] [--format <JPEG|PNG|GIF|WebP|BMP|TIFF|TGA|PBM|QOI>] [--from-streams] [键名过滤]");
+        Console.Error.WriteLine("  --matrix --corpus external [--format <格式>]  （真实图观察口径，不进判定）");
         Console.Error.WriteLine("  --profile <格式> <秒>");
     }
 

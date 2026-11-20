@@ -1,7 +1,8 @@
-# imgcs 性能测试系统（v2，2026-11-19 定稿）
+# imgcs 性能测试系统（v3，2026-11-21 修订）
 
 > 定位：本文件是性能测试系统的组织设计，整合测试集、采集、数据、判定、门禁五层。
 > 与既有文件的关系：`performance-plan.md` 管目标与路线；`perf-thresholds.md` 管逐键判定；`perf-budgets.md` 管预算与门禁接线；本文件管系统的组成与数据流。对照体系按 ADR-008 退役为单一外部基线。
+> v3 变更（2026-11-21）：测试集层新增外部数据集与解码输入流集；采集层改为格式常用度推进编排 + 顺序轮换 + 批元数据；判定层显式分离观察口径。
 
 ## 1. 系统组成与数据流
 
@@ -9,23 +10,25 @@
 flowchart LR
     A[测试集 v1<br/>bench/corpus-set/v1<br/>15 PNG + 双哈希 manifest] -->|同像素（种子 0xBEEF）| B[imgcs 采集<br/>bench 矩阵 MatrixRunner]
     A -->|zip 分发 + README 规程| C[基准项目采集<br/>外部一次性]
-    B -->|matrix-*.json 入库| D[(bench/results/)]
+    S[解码输入流集<br/>bench/corpus/streams<br/>MATRIX_DUMP 落盘 + manifest] -->|--from-streams 同字节| B
+    X[外部数据集<br/>GB82 / GB82-SC（CC0）] -->|--corpus external 观察口径| B
+    B -->|matrix-*.json / external-*.json 入库| D[(bench/results/)]
     C -->|同构基线表| E[(bench/baselines/)]
-    D -->|本库耗时| F[判定层<br/>perf-thresholds.md]
-    E -->|基线中位| F
+    D -->|本库耗时 + 同批参照比值| F[判定层<br/>perf-thresholds.md]
+    E -->|基线中位（量级参考）| F
     F -->|四态判定| G[门禁层<br/>perf-budgets + EPSL 对账]
 ```
 
-## 2. 测试集层（真源：生成参数）
+## 2. 测试集层（真源：生成参数或登记数据集）
 
 | 项 | 设计 |
 |---|---|
-| 唯一来源 | `tools/ImgCs.CorpusGen`（实现复用 `tests/ImgCs.TestKit/TestCorpus.cs`，单一实现不复制） |
-| 确定性 | SplitMix64 + 固定种子；同参数重跑逐字节一致（2026-11-19 验证 15 文件双哈希一致） |
-| 锚定 | manifest 双哈希：像素 SHA-256（跨格式可比的判定锚）+ PNG 文件 SHA-256（分发完整性） |
-| 内嵌校验 | 生成时本库编码→本库解码→与源逐字节比对；任一失败非零退出 |
-| 版本 | 目录版本号 v1；升级（如 v2 附解码输入流）用新目录，不原地覆盖 |
-| 入库策略 | 可再生产物不入库（`.gitignore`），生成参数与哈希锚登记 `docs/corpus-registry.md` 一之二；zip 交付 |
+| 像素真源 | `tools/ImgCs.CorpusGen`（实现复用 `tests/ImgCs.TestKit/TestCorpus.cs`，单一实现不复制）；SplitMix64 + 固定种子，同参数重跑逐字节一致 |
+| 目录结构 | `bench/corpus/pixels/`（RGBA 裸像素）、`bench/corpus/streams/<格式>/`（解码输入流）、`bench/corpus/external/`（外部数据集，`tools/fetch-corpus.sh` 获取）；均不入库 |
+| 分发集 | `bench/corpus-set/v1/`：15 PNG + 双哈希 manifest（像素 SHA-256 判定锚 + PNG 文件 SHA-256 分发完整性），生成时内嵌往返校验；zip 交付 |
+| 解码输入流集 | `MATRIX_DUMP=bench/corpus/streams dotnet run --project bench/ImgCs.Benchmarks -- --matrix` 生成：按格式分目录 + `manifest.json` 逐流哈希；imgcs 编不出的流（渐进式 JPEG）由诊断侧黑盒产 |
+| 外部数据集 | GB82（25 张照片）+ GB82-SC（10 张截图），CC0-1.0，仅观察口径；PngSuite（176 张 PNG 特性图）入库 `tests/testdata/pngsuite/` 供正确性用。登记与净室边界见 `docs/corpus-registry.md` 第二、三节 |
+| 入库策略 | 可再生产物不入库（`.gitignore`）；外部数据集登记许可与逐文件哈希；小固件图（PngSuite）入库 |
 
 ## 3. 采集层
 
@@ -33,30 +36,38 @@ flowchart LR
 
 | 项 | 内容 |
 |---|---|
-| 入口 | `dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix <宽> <高> [过滤]` |
-| 像素一致性 | `MatrixRunner` 内联 `TestCorpus.Build(profile, w, h, 0xBEEF)`，与测试集 v1 同参数同像素；一致性由生成参数与 TestCorpus 单一实现保证，不需要运行时读测试集文件 |
-| 五机制 | 确定性语料 / 逐字节对拍 / 哨兵 / GC 屏障（非压实 gen2）/ 预热 3（ADR-004，继承） |
-| 采样 | 中位 ×11，每键五语料取最差 |
-| 产物 | `bench/results/matrix-<尺寸>-<时间戳>.json` 入库（数据真源） |
+| 入口 | `dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix [宽 高] [--format <格式>] [--from-streams] [键名过滤] [--corpus external]` |
+| 编排 | 外层按格式常用度推进（`JPEG>PNG>GIF>WebP>BMP>TIFF>TGA>PBM>QOI`，`MatrixRunner.FormatOrder`），每格式 dec+enc 全键跑完输出小结；常用度只定推进与呈现顺序，不影响测量口径 |
+| 像素一致性 | `MatrixRunner` 内联 `TestCorpus.Build(profile, w, h, 0xBEEF)`，与分发集同参数同像素；`--from-streams` 时改为消费 `bench/corpus/streams` 落盘流（manifest 哈希校验，不符即失败） |
+| 顺序轮换 | 奇数语料 ref 先测（A/B 交替），消除先后顺序效应；第三侧（`MATRIX_IMPLS=3`，诊断口径）固定末位，不进判定与报告呈现 |
+| 批元数据 | JSON 顶层 `meta`：采集时间、CPU 核数、内存负载与可用量、8.29 MB 填充参照带宽（批首 `fillBandwidthGBpsStart` 与批末 `fillBandwidthGBpsEnd` 各一次，量化跨批机器状态） |
+| 五机制 | 确定性语料 / 逐字节对拍 / 哨兵 / GC 屏障（非压实 gen2）/ 自适应预热与迭代（预热累计 ≥50 ms、采样累计 ≥250 ms，次数上下限 3–60 与 11–200） |
+| 采样 | 每键五语料取最差（比值与耗时）；编码体积按体积比最差语料独立记录 |
+| 观察口径 | `--corpus external`：每格式主键 × GB82/GB82-SC 每图采集 ours/ref 同批比值，产出 `external-*.json`；不进 perf-thresholds 判定 |
+| 产物 | `bench/results/matrix-*.json`（MATRIX_IMPLS=3 时前缀 matrix3）与 `external-*.json` 入库（数据真源） |
 
 ### 3.2 基准项目侧（一次性或换版时）
 
-按测试集内 `README.md` 规程采集（校验双哈希 → 五形态取最差 → 中位 ×11 → 同构表），产出一表交回，整表替换 `bench/baselines/` 下文件。两侧同像素由第 2 节锚定保证；跨日期非同轮的限制在 `perf-thresholds.md` 文头声明。
+按测试集内 `README.md` 规程采集（校验双哈希 → 五形态取最差 → 中位 ×11 → 同构表），产出一表交回，整表替换 `bench/baselines/` 下文件。两侧同像素由第 2 节锚定保证；跨日期非同轮的限制在 `perf-thresholds.md` 文头声明。流集加入分发（同字节解码输入）待基线侧下一次采集时随 v2 分发集一并交付。
 
 ## 4. 数据层
 
 | 数据 | 位置 | 入库 | 角色 |
 |---|---|---|---|
-| 矩阵原始数据 | `bench/results/matrix-*.json` | 是 | 本库耗时真源 |
-| 基线表 | `bench/baselines/baseline-*.md` | 是 | 比值分母真源（外部采集，静态批） |
-| 测试集 | `bench/corpus-set/v1/` | 否（可再生） | 像素真源的生成参数在 corpus-registry |
-| 对比报告 | `bench/reports/imgcs-vs-baseline-*.md` | 否（可再生） | 人读结论 |
+| 矩阵原始数据 | `bench/results/matrix-*.json`、`matrix3-*.json` | 是 | 本库耗时与同批参照比值真源 |
+| 外部图观察数据 | `bench/results/external-*.json` | 是 | 观察口径真源（不进判定） |
+| 基线表 | `bench/baselines/baseline-*.md` | 是 | 比值分母真源（外部采集，静态批，量级参考） |
+| 测试集与流集 | `bench/corpus-set/`、`bench/corpus/` | 否（可再生） | 生成参数与哈希锚在 corpus-registry；流 manifest 由 MATRIX_DUMP 产 |
+| 正确性固件图 | `tests/testdata/pngsuite/` | 是 | PngSuite（许可与 manifest 随库） |
+| 对比报告 | `bench/reports/*.md` | 否（可再生） | 人读结论；格式为章按常用度序，参照只在表头标识 |
 
 ## 5. 判定层（perf-thresholds.md）
 
-1. 比值 = 本库五语料最差 ÷ 基线中位；≤1.00× 达标，单批达标标 continue 待二批同向。
-2. 无基线数据的键（渐进式 JPEG、444、Adam7、LZW、256×256 及以下）只跟踪本库绝对耗时。
-3. 编码键同时受质量与体积双约束（体积对基线产物，语料未对齐时只作方向参考）。
+1. 单批判定只采信同批 ours/ref 比值（跨批漂移 2.6×，R1）；对基线比值为量级参考。
+2. 比值 = 本库五语料最差 ÷ 同批参照；≤1.00× 达标需两批同向且区间不跨 1.00。
+3. 无基线数据的键只跟踪本库绝对耗时。
+4. 编码键同时受质量与体积双约束。
+5. 观察口径（外部真实图）不进 stop/structure-limit 判定；与合成语料结论相反的信号登记 state.md 未决并触发复核，切换判定口径需重新对齐基线侧同图数据后另行裁决。
 
 ## 6. 门禁层
 
@@ -68,7 +79,8 @@ flowchart LR
 
 | 缺口 | 影响 | 升级路径 |
 |---|---|---|
-| 解码输入流两侧不同源（各自按锁定参数自产） | 压缩格式解码比值受流特性影响 | v2 预分发解码输入流（imgcs 编不出 progressive，该键流需外部生成） |
+| 解码输入流两侧不同源（各自按锁定参数自产） | 压缩格式解码比值受流特性影响 | 能力已建（`--from-streams` + 流集 manifest，2026-11-21）；正式切换以对照批结果裁决，基线侧随 v2 分发集对齐 |
+| `--from-streams` 与现场编码的对照批未跑 | 流预分发的等价性未证 | 同晚各一批核对同键比值一致后裁决是否切换 |
 | 白噪 PNG 编码产物跨进程不一致（8,298,078 vs 10,373,621，同输入同库）[未解] | 产物确定性承诺（ADR-005）复核与 PNG enc 体积列 | 专项调查（候选：zlib native 进程环境差异）；`.ai/state.md` 未决 11 |
-| 基线为静态批，无哨兵控制跨日期漂移 | 比值含机器漂移 | 重大判定前重跑基线；或基线侧提供复跑通道 |
-| AOT 判定推迟（缺 MSVC） | 全部数据为 JIT 形态 | 工具链到位后按 `perf-budgets.md` 4.1 重录 |
+| 基线为静态批，无哨兵控制跨日期漂移 | 比值含机器漂移 | 重大判定前重跑基线；或基线侧提供复跑通道；批元数据的填充带宽提供漂移归因线索 |
+| AOT 判定推迟（缺 MSVC） | 全部数据为 JIT 形态 | 工具链到位后按 `perf-budgets.md` 4.1 重录；AOT 全键矩阵为后续项 |

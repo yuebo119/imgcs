@@ -1,5 +1,9 @@
-﻿// 全格式基准矩阵：同语料、同轮采集、五类语料取最差（ADR-004 与 perf-thresholds.md 口径）。
+﻿// 全格式基准矩阵 v2：外层按格式常用度推进（每格式 dec+enc 全键跑完出小结），内层本库与对照同批交错、五类语料取最差（ADR-004 与 perf-thresholds 口径）。
+// 顺序轮换：奇数语料对照先测，消除先后顺序效应（sentinel 教训：顺序效应可盖过 10% 工作量差，perf-thresholds 头部自检稳定性注记）。
+// 输入源：默认运行时合成；--from-streams 消费 MATRIX_DUMP 落盘流（两侧同字节）；--corpus external 跑真实图观察口径（不进判定）。
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using ImgCs.TestKit;
 
@@ -7,6 +11,9 @@ namespace ImgCs.Benchmarks;
 
 internal static class MatrixRunner
 {
+    // 格式常用度推进序（网络格式通用度与生态通行度综合；只定推进与呈现顺序，不影响测量口径，见 docs/performance-plan.md 2.1）
+    internal static readonly string[] FormatOrder = ["JPEG", "PNG", "GIF", "WebP", "BMP", "TIFF", "TGA", "PBM", "QOI"];
+
     private static readonly TestCorpusProfile[] Profiles =
     [
         TestCorpusProfile.WhiteNoise,
@@ -18,118 +25,254 @@ internal static class MatrixRunner
 
     private sealed record DecodeKey(string Name, Func<byte[], int, int, (byte[] Encoded, string Reference)?> Encode);
 
-    private sealed record EncodeKey(string Name, ImgCs.ImageFormat Format, ImgCs.EncodeOptions? Options, Func<byte[], int, int, byte[]?> Reference);
+    private sealed record EncodeKey(string Name, ImgCs.ImageFormat Format, ImgCs.EncodeOptions? Options, Func<SixLabors.ImageSharp.Formats.IImageEncoder> Reference,
+        Func<(Sdcb.SimdCodecs.Abstractions.ImageFormat Format, Sdcb.SimdCodecs.Abstractions.EncodeOptions? Options)>? Sdcb);
 
-    public static int Run(int width, int height, string? filter = null)
+    private sealed record DumpEntry(string Key, string Profile, int Width, int Height, string Format, string Reference, string File, int Bytes, string Sha256);
+
+    private sealed record ResultRow(string Format, string Key, string Op, double Ratio, string Line);
+
+    public static int Run(int width, int height, string? filter = null, string? formatFilter = null, bool fromStreams = false)
     {
-        // MATRIX_IMPLS=3：加测 Sdcb 第三侧（同批三实现；不支持格式的键该侧记空）
+        // MATRIX_IMPLS=3：加测 Sdcb 第三侧（诊断口径：数据入库，不进判定与报告呈现）
         var threeImpl = Environment.GetEnvironmentVariable("MATRIX_IMPLS") == "3";
         var prefix = threeImpl ? "matrix3" : "matrix";
-        Console.WriteLine($"matrix width={width} height={height} profiles={Profiles.Length} iterations=11 warmup=3 impls={(threeImpl ? "ours+ImageSharp+Sdcb" : "ours+ImageSharp")}");
-        var rows = new List<string>();
-        var json = new StringBuilder("{\n  \"width\": ").Append(width).Append(",\n  \"height\": ").Append(height).Append(",\n  \"keys\": [\n");
-
-        var decodeKeys = new List<(string Name, Func<byte[], int, int, (byte[] Encoded, string Reference)?> Encode)>
+        var dumpDir = Environment.GetEnvironmentVariable("MATRIX_DUMP");
+        var dumpEntries = new List<DumpEntry>();
+        StreamStore? streams = null;
+        if (fromStreams)
         {
-            ("JPEG-baseline", (rgba, w, h) => (ImageSharpJpeg(rgba, w, h, quality: 85), "ImageSharp")),
-            ("JPEG-progressive", (rgba, w, h) => SdcbProgressiveJpeg(rgba, w, h)),
-            ("JPEG-baseline-444", (rgba, w, h) => (ImageSharpJpeg(rgba, w, h, quality: 85, SixLabors.ImageSharp.Formats.Jpeg.JpegEncodingColor.YCbCrRatio444), "ImageSharp")),
-            ("PNG-noninterlaced", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Png(false)), "ImageSharp")),
-            ("PNG-adam7", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Png(true)), "ImageSharp")),
-            ("GIF", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Gif()), "ImageSharp")),
-            ("BMP", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Bmp()), "ImageSharp")),
-            ("TIFF-strips", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.None)), "ImageSharp")),
-            ("TIFF-deflate", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.Deflate)), "ImageSharp")),
-            ("TIFF-lzw", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.Lzw)), "ImageSharp")),
-            ("TIFF-packbits", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.PackBits)), "ImageSharp")),
-            ("WebP-lossless", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Webp(lossless: true)), "ImageSharp")),
-            ("WebP-lossy", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Webp(lossless: false)), "ImageSharp")),
-            ("QOI", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Qoi()), "ImageSharp")),
-            ("TGA", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tga(rle: false)), "ImageSharp")),
-            ("TGA-rle", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tga(rle: true)), "ImageSharp")),
-            ("PBM", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Pbm()), "ImageSharp")),
-            ("PBM-ascii", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.PbmPlain()), "ImageSharp")),
-        };
+            try
+            {
+                streams = StreamStore.Load(Path.Combine("bench", "corpus", "streams"));
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"--from-streams 初始化失败：{ex.Message}");
+                return 1;
+            }
+        }
 
-        var encodeKeys = new List<(string Name, ImgCs.ImageFormat Format, ImgCs.EncodeOptions? Options, Func<SixLabors.ImageSharp.Formats.IImageEncoder> Reference, Func<(Sdcb.SimdCodecs.Abstractions.ImageFormat Format, Sdcb.SimdCodecs.Abstractions.EncodeOptions? Options)>? Sdcb)>
+        if (formatFilter is not null)
         {
-            ("JPEG-baseline", ImgCs.ImageFormat.Jpeg, new ImgCs.JpegEncodeOptions { Quality = 85 },
-                () => new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = 85 },
-                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Jpeg, new Sdcb.SimdCodecs.Jpeg.JpegEncodeOptions { Quality = 85, Subsampling = Sdcb.SimdCodecs.Jpeg.JpegSubsampling.Chroma420 })),
-            ("JPEG-baseline-444", ImgCs.ImageFormat.Jpeg, new ImgCs.JpegEncodeOptions { Quality = 85, Sampling = ImgCs.JpegSampling.Ycbcr444 },
-                () => new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = 85, ColorType = SixLabors.ImageSharp.Formats.Jpeg.JpegEncodingColor.YCbCrRatio444 },
-                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Jpeg, new Sdcb.SimdCodecs.Jpeg.JpegEncodeOptions { Quality = 85, Subsampling = Sdcb.SimdCodecs.Jpeg.JpegSubsampling.Chroma444 })),
-            ("PNG", ImgCs.ImageFormat.Png, null, () => ReferenceEncoders.Png(false),
-                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Png, null)),
-            ("GIF", ImgCs.ImageFormat.Gif, null, ReferenceEncoders.Gif,
-                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Gif, null)),
-            ("BMP", ImgCs.ImageFormat.Bmp, null, ReferenceEncoders.Bmp,
-                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Bmp, null)),
-            ("TIFF-none", ImgCs.ImageFormat.Tiff, new ImgCs.TiffEncodeOptions { UseDeflate = false },
-                () => ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.None),
-                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Tiff, null)),
-            ("TIFF-deflate", ImgCs.ImageFormat.Tiff, new ImgCs.TiffEncodeOptions { UseDeflate = true },
-                () => ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.Deflate),
-                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Tiff, null)),
-            ("WebP-lossless", ImgCs.ImageFormat.Webp, new ImgCs.WebpEncodeOptions(), () => ReferenceEncoders.Webp(lossless: true),
-                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Webp, new Sdcb.SimdCodecs.Webp.WebpLosslessEncodeOptions())),
-            ("QOI", ImgCs.ImageFormat.Qoi, null, ReferenceEncoders.Qoi,
-                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Qoi, null)),
-            ("TGA", ImgCs.ImageFormat.Tga, new ImgCs.TgaEncodeOptions { UseRle = true }, () => ReferenceEncoders.Tga(rle: true), null),
-            ("TGA-type2", ImgCs.ImageFormat.Tga, new ImgCs.TgaEncodeOptions { UseRle = false }, () => ReferenceEncoders.Tga(rle: false), null),
-            ("PBM", ImgCs.ImageFormat.Pbm, null, ReferenceEncoders.Pbm,
-                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Pnm, null)),
-        };
+            var match = FormatOrder.FirstOrDefault(f => f.Equals(formatFilter, StringComparison.OrdinalIgnoreCase));
+            if (match is null)
+            {
+                Console.Error.WriteLine($"未知格式 {formatFilter}，可用：{string.Join('/', FormatOrder)}");
+                return 2;
+            }
+
+            formatFilter = match;
+        }
+
+        var (decodeKeys, encodeKeys) = DefineKeys();
+        Console.WriteLine($"matrix width={width} height={height} profiles={Profiles.Length} impls={(threeImpl ? "ours+ref+Sdcb(诊断)" : "ours+ref")} order={string.Join('>', FormatOrder)} fromStreams={fromStreams} format={formatFilter ?? "all"} filter={filter ?? "-"}");
+
+        var rows = new List<ResultRow>();
+        var json = new StringBuilder("{\n");
+        json.Append("  \"width\": ").Append(width).Append(",\n  \"height\": ").Append(height).Append(",\n");
+        AppendMeta(json);
 
         var first = true;
-        var verbose = Environment.GetEnvironmentVariable("MATRIX_VERBOSE") == "1";
-        foreach (var key in decodeKeys)
+        foreach (var format in FormatOrder)
         {
-            if (filter is not null && !key.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
-            var worst = MeasureDecode(key.Name, key.Encode, width, height, threeImpl);
-            if (worst is null)
+            if (formatFilter is not null && format != formatFilter) continue;
+            var groupDec = decodeKeys.Where(k => FormatOf(k.Name) == format).ToList();
+            var groupEnc = encodeKeys.Where(k => FormatOf(k.Name) == format).ToList();
+            var groupRows = new List<ResultRow>();
+
+            foreach (var key in groupDec)
             {
-                rows.Add($"{key.Name} dec | 对照不可用");
-                continue;
+                if (filter is not null && !key.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
+                var worst = MeasureDecode(key.Name, key.Encode, width, height, threeImpl, streams, dumpDir, dumpEntries);
+                if (worst is null)
+                {
+                    Console.WriteLine($"{key.Name} dec | 对照不可用");
+                    continue;
+                }
+
+                var sdcbPart = worst.Value.SdcbMs is { } sdcbMs ? $" | sdcb {sdcbMs:F2} ms" : threeImpl ? " | sdcb 不支持" : "";
+                var line = $"{key.Name}@{width}x{height} dec | ours {worst.Value.OurMs:F2} ms | ref {worst.Value.RefMs:F2} ms | ratio {worst.Value.Ratio:F3}{sdcbPart}";
+                Console.WriteLine(line);
+                groupRows.Add(new ResultRow(format, key.Name, "dec", worst.Value.Ratio, line));
+                json.Append(first ? "" : ",\n");
+                first = false;
+                json.Append($"    {{ \"key\": \"{key.Name}@{width}x{height}\", \"op\": \"dec\", \"format\": \"{format}\", \"oursMs\": {worst.Value.OurMs:F4}, \"refMs\": {worst.Value.RefMs:F4}, \"ratio\": {worst.Value.Ratio:F4}, \"reference\": \"{worst.Value.Reference}\"{(worst.Value.SdcbMs is { } sm ? $", \"sdcbMs\": {sm:F4}" : "")} }}");
             }
 
-            var sdcbPart = worst.Value.SdcbMs is { } sdcbMs ? $" | sdcb {sdcbMs:F2} ms" : threeImpl ? " | sdcb 不支持" : "";
-            var line = $"{key.Name}@{width}x{height} dec | ours {worst.Value.OurMs:F2} ms | ref {worst.Value.RefMs:F2} ms | ratio {worst.Value.Ratio:F3}{sdcbPart}";
-            rows.Add(line);
-            Console.WriteLine(line);
-            json.Append(first ? "" : ",\n");
-            first = false;
-            json.Append($"    {{ \"key\": \"{key.Name}@{width}x{height}\", \"op\": \"dec\", \"oursMs\": {worst.Value.OurMs:F4}, \"refMs\": {worst.Value.RefMs:F4}, \"ratio\": {worst.Value.Ratio:F4}, \"reference\": \"{worst.Value.Reference}\"{(worst.Value.SdcbMs is { } sm ? $", \"sdcbMs\": {sm:F4}" : "")} }}");
-        }
-
-        foreach (var key in encodeKeys)
-        {
-            if (filter is not null && !key.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
-            var worst = MeasureEncode(key.Name, key.Format, key.Options, key.Reference, width, height, threeImpl ? key.Sdcb : null);
-            if (worst is null)
+            foreach (var key in groupEnc)
             {
-                rows.Add($"{key.Name} enc | 对照不可用");
-                continue;
+                if (filter is not null && !key.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
+                var worst = MeasureEncode(key.Name, key.Format, key.Options, key.Reference, width, height, threeImpl ? key.Sdcb : null);
+                if (worst is null)
+                {
+                    Console.WriteLine($"{key.Name} enc | 对照不可用");
+                    continue;
+                }
+
+                var sdcbPart = worst.Value.SdcbMs is { } sdcbMs2 ? $" | sdcb {sdcbMs2:F2} ms" : threeImpl ? " | sdcb 不支持" : "";
+                var line = $"{key.Name}@{width}x{height} enc | ours {worst.Value.OurMs:F2} ms | ref {worst.Value.RefMs:F2} ms | ratio {worst.Value.Ratio:F3} | oursBytes {worst.Value.OurBytes} refBytes {worst.Value.RefBytes}{sdcbPart}";
+                Console.WriteLine(line);
+                groupRows.Add(new ResultRow(format, key.Name, "enc", worst.Value.Ratio, line));
+                json.Append(first ? "" : ",\n");
+                first = false;
+                json.Append($"    {{ \"key\": \"{key.Name}@{width}x{height}\", \"op\": \"enc\", \"format\": \"{format}\", \"oursMs\": {worst.Value.OurMs:F4}, \"refMs\": {worst.Value.RefMs:F4}, \"ratio\": {worst.Value.Ratio:F4}, \"oursBytes\": {worst.Value.OurBytes}, \"refBytes\": {worst.Value.RefBytes}, \"reference\": \"{worst.Value.Reference}\"{(worst.Value.SdcbMs is { } sm2 ? $", \"sdcbMs\": {sm2:F4}" : "")} }}");
             }
 
-            var sdcbPart = worst.Value.SdcbMs is { } sdcbMs2 ? $" | sdcb {sdcbMs2:F2} ms" : threeImpl ? " | sdcb 不支持" : "";
-            var line = $"{key.Name}@{width}x{height} enc | ours {worst.Value.OurMs:F2} ms | ref {worst.Value.RefMs:F2} ms | ratio {worst.Value.Ratio:F3} | oursBytes {worst.Value.OurBytes} refBytes {worst.Value.RefBytes}{sdcbPart}";
-            rows.Add(line);
-            Console.WriteLine(line);
-            json.Append(first ? "" : ",\n");
-            first = false;
-            json.Append($"    {{ \"key\": \"{key.Name}@{width}x{height}\", \"op\": \"enc\", \"oursMs\": {worst.Value.OurMs:F4}, \"refMs\": {worst.Value.RefMs:F4}, \"ratio\": {worst.Value.Ratio:F4}, \"oursBytes\": {worst.Value.OurBytes}, \"refBytes\": {worst.Value.RefBytes}, \"reference\": \"{worst.Value.Reference}\"{(worst.Value.SdcbMs is { } sm2 ? $", \"sdcbMs\": {sm2:F4}" : "")} }}");
+            if (groupRows.Count > 0)
+            {
+                var worstDec = groupRows.Where(r => r.Op == "dec").OrderByDescending(r => r.Ratio).FirstOrDefault();
+                var worstEnc = groupRows.Where(r => r.Op == "enc").OrderByDescending(r => r.Ratio).FirstOrDefault();
+                var summary = $"[{format}] 完成：dec {groupRows.Count(r => r.Op == "dec")} 键 enc {groupRows.Count(r => r.Op == "enc")} 键";
+                if (worstDec is not null) summary += $" | dec 最差 {worstDec.Ratio:F3}（{worstDec.Key}）";
+                if (worstEnc is not null) summary += $" | enc 最差 {worstEnc.Ratio:F3}（{worstEnc.Key}）";
+                Console.WriteLine(summary);
+                rows.AddRange(groupRows);
+            }
         }
 
-        json.Append("\n  ]\n}\n");
+        AppendTail(json);
         Directory.CreateDirectory(Path.Combine("bench", "results"));
         var path = Path.Combine("bench", "results", $"{prefix}-{width}x{height}-{DateTime.Now:yyyyMMdd-HHmmss}.json");
         File.WriteAllText(path, json.ToString());
         Console.WriteLine($"written {path} rows={rows.Count}");
+        WriteDumpManifest(dumpDir, dumpEntries, width, height);
         return 0;
     }
 
-    private static (double OurMs, double RefMs, double Ratio, string Reference, double? SdcbMs)? MeasureDecode(string name, Func<byte[], int, int, (byte[] Encoded, string Reference)?> encode, int width, int height, bool threeImpl)
+    // 真实图观察口径（GB82/GB82-SC，CC0）：每格式主键 × 每图采集 ours/ref 同批比值。
+    // 只作观察：不进 perf-thresholds 判定（判定口径仍是五形态合成语料 worst-of-5）。
+    public static int RunExternal(string? formatFilter = null)
+    {
+        var images = LoadExternalImages();
+        if (images.Count == 0)
+        {
+            Console.Error.WriteLine("外部图缺失：先 bash tools/fetch-corpus.sh");
+            return 1;
+        }
+
+        var (decodeKeys, encodeKeys) = DefineKeys();
+        var rows = new List<string>();
+        var json = new StringBuilder("{\n");
+        json.Append("  \"corpus\": \"external\",\n  \"note\": \"观察口径，不进判定\",\n");
+        AppendMeta(json);
+
+        var first = true;
+        foreach (var format in FormatOrder)
+        {
+            if (formatFilter is not null && format != formatFilter) continue;
+            var decKey = decodeKeys.FirstOrDefault(k => FormatOf(k.Name) == format);
+            var encKey = encodeKeys.FirstOrDefault(k => FormatOf(k.Name) == format);
+            var ratios = new List<double>();
+
+            for (var i = 0; i < images.Count; i++)
+            {
+                var image = images[i];
+                var oursFirst = i % 2 == 0; // 图序轮换，同矩阵口径
+                if (decKey is not null)
+                {
+                    var outcome = MeasureExternalDecode(decKey, image, oursFirst);
+                    if (outcome is not null)
+                    {
+                        ratios.Add(outcome.Value.Ratio);
+                        json.Append(first ? "" : ",\n");
+                        first = false;
+                        json.Append($"    {{ \"dataset\": \"{image.Dataset}\", \"file\": \"{image.File}\", \"size\": \"{image.Width}x{image.Height}\", \"key\": \"{decKey.Name}\", \"op\": \"dec\", \"format\": \"{format}\", \"oursMs\": {outcome.Value.OurMs:F4}, \"refMs\": {outcome.Value.RefMs:F4}, \"ratio\": {outcome.Value.Ratio:F4} }}");
+                    }
+                }
+
+                if (encKey is not null)
+                {
+                    var outcome = MeasureExternalEncode(encKey, image, oursFirst);
+                    if (outcome is not null)
+                    {
+                        ratios.Add(outcome.Value.Ratio);
+                        json.Append(first ? "" : ",\n");
+                        first = false;
+                        json.Append($"    {{ \"dataset\": \"{image.Dataset}\", \"file\": \"{image.File}\", \"size\": \"{image.Width}x{image.Height}\", \"key\": \"{encKey.Name}\", \"op\": \"enc\", \"format\": \"{format}\", \"oursMs\": {outcome.Value.OurMs:F4}, \"refMs\": {outcome.Value.RefMs:F4}, \"ratio\": {outcome.Value.Ratio:F4} }}");
+                    }
+                }
+            }
+
+            if (ratios.Count > 0)
+            {
+                var ordered = ratios.Order().ToList();
+                var line = $"[{format}] external {images.Count} 图 | ratio 中位 {ordered[ordered.Count / 2]:F3} 最差 {ordered[^1]:F3} 最小 {ordered[0]:F3}";
+                rows.Add(line);
+                Console.WriteLine(line);
+            }
+        }
+
+        AppendTail(json);
+        Directory.CreateDirectory(Path.Combine("bench", "results"));
+        var path = Path.Combine("bench", "results", $"external-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+        File.WriteAllText(path, json.ToString());
+        Console.WriteLine($"written {path} formats={rows.Count}");
+        return 0;
+    }
+
+    private static (List<DecodeKey> Decode, List<EncodeKey> Encode) DefineKeys()
+    {
+        var decodeKeys = new List<DecodeKey>
+        {
+            new("JPEG-baseline", (rgba, w, h) => (ImageSharpJpeg(rgba, w, h, quality: 85), "ImageSharp")),
+            new("JPEG-progressive", (rgba, w, h) => SdcbProgressiveJpeg(rgba, w, h)),
+            new("JPEG-baseline-444", (rgba, w, h) => (ImageSharpJpeg(rgba, w, h, quality: 85, SixLabors.ImageSharp.Formats.Jpeg.JpegEncodingColor.YCbCrRatio444), "ImageSharp")),
+            new("PNG-noninterlaced", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Png(false)), "ImageSharp")),
+            new("PNG-adam7", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Png(true)), "ImageSharp")),
+            new("GIF", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Gif()), "ImageSharp")),
+            new("BMP", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Bmp()), "ImageSharp")),
+            new("TIFF-strips", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.None)), "ImageSharp")),
+            new("TIFF-deflate", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.Deflate)), "ImageSharp")),
+            new("TIFF-lzw", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.Lzw)), "ImageSharp")),
+            new("TIFF-packbits", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.PackBits)), "ImageSharp")),
+            new("WebP-lossless", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Webp(lossless: true)), "ImageSharp")),
+            new("WebP-lossy", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Webp(lossless: false)), "ImageSharp")),
+            new("QOI", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Qoi()), "ImageSharp")),
+            new("TGA", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tga(rle: false)), "ImageSharp")),
+            new("TGA-rle", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tga(rle: true)), "ImageSharp")),
+            new("PBM", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Pbm()), "ImageSharp")),
+            new("PBM-ascii", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.PbmPlain()), "ImageSharp")),
+        };
+
+        var encodeKeys = new List<EncodeKey>
+        {
+            new("JPEG-baseline", ImgCs.ImageFormat.Jpeg, new ImgCs.JpegEncodeOptions { Quality = 85 },
+                () => new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = 85 },
+                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Jpeg, new Sdcb.SimdCodecs.Jpeg.JpegEncodeOptions { Quality = 85, Subsampling = Sdcb.SimdCodecs.Jpeg.JpegSubsampling.Chroma420 })),
+            new("JPEG-baseline-444", ImgCs.ImageFormat.Jpeg, new ImgCs.JpegEncodeOptions { Quality = 85, Sampling = ImgCs.JpegSampling.Ycbcr444 },
+                () => new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = 85, ColorType = SixLabors.ImageSharp.Formats.Jpeg.JpegEncodingColor.YCbCrRatio444 },
+                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Jpeg, new Sdcb.SimdCodecs.Jpeg.JpegEncodeOptions { Quality = 85, Subsampling = Sdcb.SimdCodecs.Jpeg.JpegSubsampling.Chroma444 })),
+            new("PNG", ImgCs.ImageFormat.Png, null, () => ReferenceEncoders.Png(false),
+                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Png, null)),
+            new("GIF", ImgCs.ImageFormat.Gif, null, ReferenceEncoders.Gif,
+                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Gif, null)),
+            new("BMP", ImgCs.ImageFormat.Bmp, null, ReferenceEncoders.Bmp,
+                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Bmp, null)),
+            new("TIFF-none", ImgCs.ImageFormat.Tiff, new ImgCs.TiffEncodeOptions { UseDeflate = false },
+                () => ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.None),
+                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Tiff, null)),
+            new("TIFF-deflate", ImgCs.ImageFormat.Tiff, new ImgCs.TiffEncodeOptions { UseDeflate = true },
+                () => ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.Deflate),
+                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Tiff, null)),
+            new("WebP-lossless", ImgCs.ImageFormat.Webp, new ImgCs.WebpEncodeOptions(), () => ReferenceEncoders.Webp(lossless: true),
+                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Webp, new Sdcb.SimdCodecs.Webp.WebpLosslessEncodeOptions())),
+            new("QOI", ImgCs.ImageFormat.Qoi, null, ReferenceEncoders.Qoi,
+                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Qoi, null)),
+            new("TGA", ImgCs.ImageFormat.Tga, new ImgCs.TgaEncodeOptions { UseRle = true }, () => ReferenceEncoders.Tga(rle: true), null),
+            new("TGA-type2", ImgCs.ImageFormat.Tga, new ImgCs.TgaEncodeOptions { UseRle = false }, () => ReferenceEncoders.Tga(rle: false), null),
+            new("PBM", ImgCs.ImageFormat.Pbm, null, ReferenceEncoders.Pbm,
+                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Pnm, null)),
+        };
+
+        return (decodeKeys, encodeKeys);
+    }
+
+    private static string FormatOf(string keyName) => keyName.Split('-')[0];
+
+    private static (double OurMs, double RefMs, double Ratio, string Reference, double? SdcbMs)? MeasureDecode(
+        string name, Func<byte[], int, int, (byte[] Encoded, string Reference)?> encode, int width, int height, bool threeImpl,
+        StreamStore? streams, string? dumpDir, List<DumpEntry> dumpEntries)
     {
         double worstRatio = 0;
         double worstOurs = 0;
@@ -137,31 +280,58 @@ internal static class MatrixRunner
         double? worstSdcb = null;
         var sdcbBroken = false; // 首个语料解码抛异常即视为该格式整键不支持，后续语料不再尝试
         var referenceName = "ImageSharp";
-        foreach (var profile in Profiles)
+        for (var i = 0; i < Profiles.Length; i++)
         {
-            var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
-            var encoded = encode(rgba, width, height);
-            if (encoded is null) return null;
-            var dumpDir = Environment.GetEnvironmentVariable("MATRIX_DUMP");
-            if (!string.IsNullOrEmpty(dumpDir))
+            var profile = Profiles[i];
+            byte[] encodedBytes;
+            if (streams is not null)
             {
-                Directory.CreateDirectory(dumpDir);
-                File.WriteAllBytes(Path.Combine(dumpDir, $"{name}-{profile}.bin"), encoded.Value.Encoded);
+                var stored = streams.Get(name, profile.ToString(), width, height);
+                encodedBytes = stored.Encoded;
+                referenceName = stored.Reference;
             }
-            referenceName = encoded.Value.Reference;
-            var ourCase = new OurDecodeCase(name, encoded.Value.Encoded, width, height);
-            var refCase = new ReferenceDecodeCase(name, encoded.Value.Encoded);
+            else
+            {
+                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                var encoded = encode(rgba, width, height);
+                if (encoded is null) return null;
+                encodedBytes = encoded.Value.Encoded;
+                referenceName = encoded.Value.Reference;
+                if (dumpDir is not null)
+                {
+                    // 按格式分目录落盘（语料集中的 streams 形态），manifest 批末统一写
+                    var relative = Path.Combine(FormatOf(name), $"{name}-{profile}.bin");
+                    Directory.CreateDirectory(Path.Combine(dumpDir, FormatOf(name)));
+                    File.WriteAllBytes(Path.Combine(dumpDir, relative), encodedBytes);
+                    dumpEntries.Add(new DumpEntry(name, profile.ToString(), width, height, FormatOf(name), referenceName,
+                        relative.Replace('\\', '/'), encodedBytes.Length, Convert.ToHexString(SHA256.HashData(encodedBytes))));
+                }
+            }
+
+            var ourCase = new OurDecodeCase(name, encodedBytes, width, height);
+            var refCase = new ReferenceDecodeCase(name, encodedBytes);
+            var oursFirst = i % 2 == 0; // 顺序轮换：奇数语料 ref 先测
             // 稳态两遍：首遍让目标缓冲与池完成页映射（gen2 压实会让大数组换页），第二遍取值。
             // 否则同一份流在不同语料上会出现 1.96 与 6.8 ms 的伪影差异（流字节完全相同）。
-            ourCase.Run();
-            CaseRunner.Measure(ourCase);
-            CaseRunner.Measure(refCase);
+            if (oursFirst)
+            {
+                ourCase.Run();
+                CaseRunner.Measure(ourCase);
+                CaseRunner.Measure(refCase);
+            }
+            else
+            {
+                refCase.Run();
+                CaseRunner.Measure(refCase);
+                CaseRunner.Measure(ourCase);
+            }
+
             double? sdcbMedian = null;
             if (threeImpl && !sdcbBroken)
             {
                 try
                 {
-                    var sdcbCase = new SdcbDecodeCase(name, encoded.Value.Encoded);
+                    var sdcbCase = new SdcbDecodeCase(name, encodedBytes);
                     sdcbCase.Run();
                     var (sm, _) = CaseRunner.Measure(sdcbCase);
                     sdcbMedian = sm;
@@ -173,13 +343,25 @@ internal static class MatrixRunner
                     sdcbMedian = null;
                 }
             }
-            var (ourMedian, _) = CaseRunner.Measure(ourCase);
-            var (refMedian, _) = CaseRunner.Measure(refCase);
+
+            double ourMedian, refMedian;
+            if (oursFirst)
+            {
+                (ourMedian, _) = CaseRunner.Measure(ourCase);
+                (refMedian, _) = CaseRunner.Measure(refCase);
+            }
+            else
+            {
+                (refMedian, _) = CaseRunner.Measure(refCase);
+                (ourMedian, _) = CaseRunner.Measure(ourCase);
+            }
+
             var ratio = ourMedian / refMedian;
             if (Environment.GetEnvironmentVariable("MATRIX_VERBOSE") == "1")
             {
-                Console.WriteLine($"  [{name} {profile}] ours={ourMedian:F2} ref={refMedian:F2} ratio={ratio:F2} bytes={encoded.Value.Encoded.Length}");
+                Console.WriteLine($"  [{name} {profile} {(oursFirst ? "ours先" : "ref先")}] ours={ourMedian:F2} ref={refMedian:F2} ratio={ratio:F2} bytes={encodedBytes.Length}");
             }
+
             if (ratio > worstRatio)
             {
                 worstRatio = ratio;
@@ -204,13 +386,14 @@ internal static class MatrixRunner
         var sdcbBroken = false;
         var ourBytes = 0;
         var refBytes = 0;
-        foreach (var profile in Profiles)
+        for (var i = 0; i < Profiles.Length; i++)
         {
+            var profile = Profiles[i];
             var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
             if (format == ImgCs.ImageFormat.Pbm)
             {
                 // PBM 无 alpha 通道：不透明化后再测（编码器对透明输入显式拒绝）
-                for (var i = 3; i < rgba.Length; i += 4) rgba[i] = 255;
+                for (var j = 3; j < rgba.Length; j += 4) rgba[j] = 255;
             }
 
             var ourCase = new OurEncodeCase(name, rgba, width, height, format, options);
@@ -233,12 +416,25 @@ internal static class MatrixRunner
                     sdcbMedian = null;
                 }
             }
-            var (ourMedian, ourProduct) = CaseRunner.Measure(ourCase);
-            var (refMedian, refProduct) = CaseRunner.Measure(refCase);
+
+            var oursFirst = i % 2 == 0; // 顺序轮换：奇数语料 ref 先测
+            double ourMedian, refMedian;
+            byte[] ourProduct, refProduct;
+            if (oursFirst)
+            {
+                (ourMedian, ourProduct) = CaseRunner.Measure(ourCase);
+                (refMedian, refProduct) = CaseRunner.Measure(refCase);
+            }
+            else
+            {
+                (refMedian, refProduct) = CaseRunner.Measure(refCase);
+                (ourMedian, ourProduct) = CaseRunner.Measure(ourCase);
+            }
+
             var ratio = ourMedian / refMedian;
             if (Environment.GetEnvironmentVariable("MATRIX_VERBOSE") == "1")
             {
-                Console.WriteLine($"  [{name} {profile}] ours={ourMedian:F2} ref={refMedian:F2} ratio={ratio:F2} oursBytes={ourProduct.Length} refBytes={refProduct.Length}");
+                Console.WriteLine($"  [{name} {profile} {(oursFirst ? "ours先" : "ref先")}] ours={ourMedian:F2} ref={refMedian:F2} ratio={ratio:F2} oursBytes={ourProduct.Length} refBytes={refProduct.Length}");
             }
 
             if (ratio > worstRatio)
@@ -261,6 +457,178 @@ internal static class MatrixRunner
         }
 
         return (worstOurs, worstRef, worstRatio, ourBytes, refBytes, "ImageSharp", sdcbBroken ? null : worstSdcb);
+    }
+
+    private sealed record ExternalImage(string Dataset, string File, int Width, int Height, byte[] Rgba);
+
+    private static List<ExternalImage> LoadExternalImages()
+    {
+        var images = new List<ExternalImage>();
+        foreach (var (dataset, directory) in new[] { ("gb82", "gb82"), ("gb82-sc", "gb82-sc") })
+        {
+            var root = Path.Combine("bench", "corpus", "external", directory);
+            if (!Directory.Exists(root)) continue;
+            foreach (var path in Directory.GetFiles(root, "*.png").Order())
+            {
+                using var image = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(path);
+                var rgba = new byte[image.Width * image.Height * 4];
+                image.CopyPixelDataTo(rgba);
+                images.Add(new ExternalImage(dataset, Path.GetFileName(path), image.Width, image.Height, rgba));
+            }
+        }
+
+        return images;
+    }
+
+    private static (double OurMs, double RefMs, double Ratio)? MeasureExternalDecode(DecodeKey key, ExternalImage image, bool oursFirst)
+    {
+        try
+        {
+            var encoded = key.Encode(image.Rgba, image.Width, image.Height);
+            if (encoded is null) return null;
+            var ourCase = new OurDecodeCase($"{key.Name}-{image.File}", encoded.Value.Encoded, image.Width, image.Height);
+            var refCase = new ReferenceDecodeCase($"{key.Name}-{image.File}", encoded.Value.Encoded);
+            double ourMedian, refMedian;
+            if (oursFirst)
+            {
+                (ourMedian, _) = CaseRunner.Measure(ourCase);
+                (refMedian, _) = CaseRunner.Measure(refCase);
+            }
+            else
+            {
+                (refMedian, _) = CaseRunner.Measure(refCase);
+                (ourMedian, _) = CaseRunner.Measure(ourCase);
+            }
+
+            return (ourMedian, refMedian, ourMedian / refMedian);
+        }
+        catch (Exception)
+        {
+            // 观察口径：个别图（如尺寸非模 16）解码失败不影响整批，跳过该图
+            return null;
+        }
+    }
+
+    private static (double OurMs, double RefMs, double Ratio)? MeasureExternalEncode(EncodeKey key, ExternalImage image, bool oursFirst)
+    {
+        try
+        {
+            var rgba = image.Rgba;
+            if (key.Format == ImgCs.ImageFormat.Pbm)
+            {
+                rgba = (byte[])image.Rgba.Clone();
+                for (var j = 3; j < rgba.Length; j += 4) rgba[j] = 255;
+            }
+
+            var ourCase = new OurEncodeCase($"{key.Name}-{image.File}", rgba, image.Width, image.Height, key.Format, key.Options);
+            var refCase = new ReferenceEncodeCase($"{key.Name}-{image.File}", rgba, image.Width, image.Height, key.Reference());
+            double ourMedian, refMedian;
+            if (oursFirst)
+            {
+                (ourMedian, _) = CaseRunner.Measure(ourCase);
+                (refMedian, _) = CaseRunner.Measure(refCase);
+            }
+            else
+            {
+                (refMedian, _) = CaseRunner.Measure(refCase);
+                (ourMedian, _) = CaseRunner.Measure(ourCase);
+            }
+
+            return (ourMedian, refMedian, ourMedian / refMedian);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static void AppendMeta(StringBuilder json)
+    {
+        var bandwidth = FillReferenceBandwidth();
+        var memory = MemorySnapshot();
+        Console.WriteLine($"meta fillBandwidth={bandwidth:F1} GB/s memoryLoad={memory.LoadPct}% availPhys={memory.AvailMb} MB");
+        json.Append("  \"meta\": {\n")
+            .Append("    \"collectedAt\": \"").Append(DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss")).Append("\",\n")
+            .Append("    \"cpuCount\": ").Append(Environment.ProcessorCount).Append(",\n")
+            .Append("    \"os\": \"").Append(Environment.OSVersion.VersionString).Append("\",\n")
+            .Append("    \"memoryLoadPct\": ").Append(memory.LoadPct).Append(",\n")
+            .Append("    \"availPhysicalMb\": ").Append(memory.AvailMb).Append(",\n")
+            .Append("    \"fillBandwidthGBpsStart\": ").Append(bandwidth.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)).Append("\n")
+            .Append("  },\n  \"keys\": [\n");
+    }
+
+    private static void AppendTail(StringBuilder json)
+    {
+        var bandwidth = FillReferenceBandwidth();
+        Console.WriteLine($"meta fillBandwidthEnd={bandwidth:F1} GB/s");
+        json.Append("\n  ],\n  \"fillBandwidthGBpsEnd\": ").Append(bandwidth.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)).Append("\n}\n");
+    }
+
+    private static double FillReferenceBandwidth()
+    {
+        var buffer = new byte[1_920 * 1_080 * 4];
+        double bestMs = double.MaxValue;
+        for (var t = 0; t < 3; t++)
+        {
+            var sw = Stopwatch.StartNew();
+            Array.Fill(buffer, (byte)0xAB);
+            sw.Stop();
+            bestMs = Math.Min(bestMs, sw.Elapsed.TotalMilliseconds);
+        }
+
+        return buffer.Length / (bestMs / 1000.0) / (1024.0 * 1024.0 * 1024.0);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatusEx
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx lpBuffer);
+
+    private static (uint LoadPct, long AvailMb) MemorySnapshot()
+    {
+        var status = new MemoryStatusEx { dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>() };
+        if (!GlobalMemoryStatusEx(ref status))
+        {
+            return (0, 0);
+        }
+
+        return (status.dwMemoryLoad, (long)(status.ullAvailPhys / (1024 * 1024)));
+    }
+
+    private static void WriteDumpManifest(string? dumpDir, List<DumpEntry> entries, int width, int height)
+    {
+        if (dumpDir is null || entries.Count == 0) return;
+        Directory.CreateDirectory(dumpDir);
+        var manifest = new StringBuilder("{\n");
+        manifest.Append("  \"generator\": \"bench/ImgCs.Benchmarks --matrix + MATRIX_DUMP\",\n")
+            .Append("  \"width\": ").Append(width).Append(",\n  \"height\": ").Append(height).Append(",\n")
+            .Append("  \"seed\": \"0xBEEF\",\n")
+            .Append("  \"streams\": [\n");
+        var first = true;
+        foreach (var entry in entries)
+        {
+            manifest.Append(first ? "" : ",\n");
+            first = false;
+            manifest.Append($"    {{ \"key\": \"{entry.Key}\", \"profile\": \"{entry.Profile}\", \"width\": {entry.Width}, \"height\": {entry.Height}, \"format\": \"{entry.Format}\", \"reference\": \"{entry.Reference}\", \"file\": \"{entry.File}\", \"bytes\": {entry.Bytes}, \"sha256\": \"{entry.Sha256}\" }}");
+        }
+
+        manifest.Append("\n  ]\n}\n");
+        var path = Path.Combine(dumpDir, "manifest.json");
+        File.WriteAllText(path, manifest.ToString());
+        Console.WriteLine($"dump manifest 已写入：{path}（{entries.Count} 流）");
     }
 
     private static (byte[] Encoded, string Reference) SdcbProgressiveJpeg(byte[] rgba, int width, int height)
