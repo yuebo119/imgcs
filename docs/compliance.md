@@ -100,4 +100,5 @@
 | 许可文件完整 | `THIRD-PARTY-NOTICES.md` 覆盖全部对照实现与测试数据 |
 | 专利清单复核 | 第 5 节逐项再过一遍 |
 | 相似性审查 | 变量名、注释、函数顺序、控制流的独立复核 |
-| git 历史名称清理 | 已完成（2026-11-19）：filter-branch 重写 79 提交，历史 blob 中基准项目真名 13 处全部替换为代称，新链 `git log --all -S` 与全 blob grep 终扫零命中，备份 `imgcs-pre-wipe-20261119.bundle` 留存。公开推送前仅需确认备份 bundle 已删除或移出分发范围 |
+| git 历史名称清理 | 已完成（2026-11-19）：filter-branch 重写 79 提交，历史 blob 中基准项目真名 13 处全部替换为代称，新链 `git log --all -S` 与全 blob grep 终扫零命中；备份 bundle 已于 2026-11-20 经项目负责人授权删除（删除前新链 fsck 与全量测试多轮验证），清理闭环 |
+| 本库许可 | 已定案（2026-11-20，D-10 关闭）：MIT，全文见仓库根 `LICENSE`；审查索引备于 `bench/reports/similarity-review-index-2026-11-20.md`（相似性审查行按项目负责人裁决延后，需要时执行） |

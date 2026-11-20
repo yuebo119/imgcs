@@ -10,6 +10,7 @@
 | 首版格式 | JPEG、PNG、GIF、BMP、TIFF、WebP、QOI、TGA、PBM |
 | 性能目标 | 每个格式每个操作都有明确的对照实现与验收线 |
 | 实现方式 | 净室：只读公开规范，不打开任何参考实现源码 |
+| 许可 | MIT（见 [LICENSE](LICENSE)；开发侧对照实现的许可声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)） |
 | 验收方式 | 无损格式逐字节对拍；有损格式按重建精度判据；性能同轮多实现对比 |
 | 当前状态 | 以 `.ai/state.md` 的 status 与未决清单为准；任务与裁决状态见 `docs/task-plan.md` |
 
