@@ -471,6 +471,123 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "webp-pmode", StringComparison.Ordinal))
+        {
+            // PhotoLike 模式分布取证：判据 × 抽样步长四组合在各语料上的模式分布与体积对照
+            foreach (var useMatch in new[] { true, false })
+            foreach (var step in new[] { 1, 2 })
+            {
+                foreach (var profile in new[] { TestCorpusProfile.PhotoLike, TestCorpusProfile.UiLowEntropy })
+                {
+                    var rgba = TestCorpus.Build(profile, 1920, 1080, 0xBEEF);
+                    var bound = ImgCs.ImageCodec.GetMaxEncodedSize(1920, 1080, ImgCs.ImageFormat.Webp, null);
+                    var encoded = new byte[bound];
+                    ImgCs.Codecs.Webp.Vp8lEncoder.LastPredictorModeGrid = new int[120 * 68];
+                    ImgCs.Codecs.Webp.Vp8lEncoder.TryEncodeSingle(rgba, 1920, 1080, 1920 * 4, encoded, 1, useMatch, step, out var written, out _);
+                    var grid = ImgCs.Codecs.Webp.Vp8lEncoder.LastPredictorModeGrid;
+                    ImgCs.Codecs.Webp.Vp8lEncoder.LastPredictorModeGrid = null;
+                    var histogram = new Dictionary<int, int>();
+                    foreach (var m in grid) { var c = histogram.TryGetValue(m, out var n) ? n : 0; histogram[m] = c + 1; }
+                    var st = ImgCs.Codecs.Webp.Vp8lEncoder.LastStats;
+                    Console.WriteLine($"{profile}（{(useMatch ? "匹配" : "幅度")}判据/步长{step}）: {written} B，字面量 {st.Literals}，{string.Join("、", histogram.OrderBy(kv => kv.Key).Select(kv => $"mode{kv.Key}={kv.Value}"))}");
+                }
+            }
+
+            return 0;
+        }
+
+        if (string.Equals(kernel, "webp-coord", StringComparison.Ordinal))
+        {
+            // R7 取证（e1de835 指定）：字面量来源坐标统计。随机段应解释 259,200 个字面量，
+            // 底色区多出的部分即撕裂载体；按残差值区分「匹配器缺陷（残差 0 未走匹配）」
+            // 与「预测缺陷（残差非 0）」，按周期内偏移看撕裂的空间形态。
+            const int width = 1920;
+            const int height = 1080;
+            var rgba = TestCorpus.Build(TestCorpusProfile.UiLowEntropy, width, height, 0xBEEF);
+            var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Webp, null);
+            var encoded = new byte[bound];
+            ImgCs.Codecs.Webp.Vp8lEncoder.LiteralTrace = new List<(int Position, uint Value)>();
+            ImgCs.Codecs.Webp.Vp8lEncoder.LastPredictorModeGrid = new int[((width + 15) / 16) * ((height + 15) / 16)];
+            ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, encoded, out var written, out _);
+            var trace = ImgCs.Codecs.Webp.Vp8lEncoder.LiteralTrace;
+            var grid = ImgCs.Codecs.Webp.Vp8lEncoder.LastPredictorModeGrid;
+            ImgCs.Codecs.Webp.Vp8lEncoder.LiteralTrace = null;
+            ImgCs.Codecs.Webp.Vp8lEncoder.LastPredictorModeGrid = null;
+
+            var inRandom = 0;
+            var flatZero = 0; // 底色区、残差 0：匹配器放过的零残差
+            var flatNonZero = 0; // 底色区、残差非 0：预测缺陷
+            var flatOffsetBuckets = new int[16]; // 周期内偏移 128..1023 分 16 桶（每桶 56 像素）
+            var flatBlockX = new int[16]; // 块内 x%16 热点
+            var flatBlockY = new int[16]; // 块内 y%16 热点
+            foreach (var (p, v) in trace)
+            {
+                var cyc = p % 1024;
+                if (cyc < 128)
+                {
+                    inRandom++;
+                    continue;
+                }
+
+                if (v == 0) flatZero++;
+                else flatNonZero++;
+                flatOffsetBuckets[Math.Min(15, (cyc - 128) * 16 / 896)]++;
+                flatBlockX[p % width % 16]++;
+                flatBlockY[p / width % 16]++;
+            }
+
+            Console.WriteLine($"总字面量 {trace.Count}（随机段 {inRandom}、底色区 {flatZero + flatNonZero}）");
+            Console.WriteLine($"底色区构成：残差0（匹配器放过）{flatZero}、残差非0（预测缺陷）{flatNonZero}");
+            Console.WriteLine("周期内偏移分布（桶宽 56 像素，自随机段尾起）：" + string.Join(",", flatOffsetBuckets));
+            Console.WriteLine("块内 x%16 热点：" + string.Join(",", flatBlockX));
+            Console.WriteLine("块内 y%16 热点：" + string.Join(",", flatBlockY));
+
+            // 残差值 top8：区分「常量偏差」（模式选择系统误差）与「随机值」（邻居被随机污染）；只统计底色区
+            var valueCounts = new Dictionary<uint, int>();
+            foreach (var (p, v) in trace) if (v != 0 && p % 1024 >= 128) { var c = valueCounts.TryGetValue(v, out var n) ? n : 0; valueCounts[v] = c + 1; }
+            Console.WriteLine("非零残差 top8：" + string.Join("、", valueCounts.OrderByDescending(kv => kv.Value).Take(8).Select(kv => $"0x{kv.Key:X8}×{kv.Value}")));
+
+            // 样例行：y=100 的底色区字面量前 24 个（x、距下一随机段起点距离、残差）
+            Console.WriteLine("样例行 y=100（x, 距下段, 残差）：" + string.Join(" ", trace.Where(t => t.Position / width == 100 && t.Position % 1024 >= 128).Take(24).Select(t => $"({t.Position % width},{((t.Position / 1024 + 1) * 1024 - t.Position)},{t.Value:X8})")));
+
+            // 相邻行对照 + 块模式：y=99..102 各行底色区字面量分簇；块行 6（y 96..111）的每块模式
+            for (var y = 99; y <= 102; y++)
+            {
+                var rowLits = trace.Where(t => t.Position / width == y && t.Position % 1024 >= 128).ToArray();
+                var clusters = "";
+                var runStart = -1;
+                for (var i = 0; i <= rowLits.Length; i++)
+                {
+                    var end = i == rowLits.Length || (i > 0 && rowLits[i].Position - rowLits[i - 1].Position > 1);
+                    if (end && runStart >= 0)
+                    {
+                        clusters += $"[{rowLits[runStart].Position % width}..{rowLits[i - 1].Position % width}]";
+                        runStart = -1;
+                    }
+
+                    if (i < rowLits.Length && runStart < 0) runStart = i;
+                }
+
+                Console.WriteLine($"y={y}: 底色区字面量 {rowLits.Length} 个，簇 {clusters}");
+            }
+
+            if (grid is not null)
+            {
+                var blocksWide = (width + 15) / 16;
+                var row6 = "";
+                for (var bx = 30; bx < 42; bx++) row6 += grid[6 * blocksWide + bx] + ",";
+                Console.WriteLine($"块行 6（y 96..111）块列 30..41 模式：{row6}");
+                var row6All = "";
+                for (var bx = 14; bx < 26; bx++) row6All += grid[6 * blocksWide + bx] + ",";
+                Console.WriteLine($"块行 6（y 96..111）块列 14..25 模式：{row6All}");
+                var histogram = new Dictionary<int, int>();
+                foreach (var m in grid) { var c = histogram.TryGetValue(m, out var n) ? n : 0; histogram[m] = c + 1; }
+                Console.WriteLine("全图模式分布：" + string.Join("、", histogram.OrderBy(kv => kv.Key).Select(kv => $"mode{kv.Key}={kv.Value}块")));
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-debug", StringComparison.Ordinal))
         {
             WebpDebugProbe.Run();

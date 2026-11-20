@@ -10,6 +10,12 @@ internal static class Vp8lEncoder
     internal static List<string>? Log;
     internal static (int Literals, int Runs, int Widths, int Hashes) LastStats;
 
+    /// <summary>字面量轨迹（诊断用）：每个字面量的 (mainPixels 位置, 残差值)。非 null 时逐条记录。</summary>
+    internal static List<(int Position, uint Value)>? LiteralTrace;
+
+    /// <summary>逐块预测模式（诊断用）：块行优先的每块模式号。非 null 时记录。</summary>
+    internal static int[]? LastPredictorModeGrid;
+
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, out int bytesWritten, out EncodeError error)
         => TryEncode(rgba, width, height, stride, destination, hashChainDepth: 1, out bytesWritten, out error);
 
@@ -17,14 +23,73 @@ internal static class Vp8lEncoder
     internal static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, int hashChainDepth, out int bytesWritten, out EncodeError error)
     {
         bytesWritten = 0;
-        error = EncodeError.None;
-
-        if (width is < 1 or > 16384 || height is < 1 or > 16384)
+        // 双搜索形态取体积小：稀疏幅度（步长 2 抽样 + 圆周绝对差，行结构语料优）与
+        // 稠密匹配（全采样 + 不可匹配判据，撕裂敏感语料优）。两种形态的最优方向随内容
+        // 而变（webp-pmode 四组合实测：UiLow 只认稠密、PhotoLike 只认稀疏），按结果选择
+        // 而非按假设选择。palette 路径与判据无关，第一遍命中即短路。
+        // 诊断字段只反映第二遍（稠密）；探针看单形态走 TryEncodeSingle。
+        var trace = LiteralTrace;
+        var grid = LastPredictorModeGrid;
+        LiteralTrace = null;
+        LastPredictorModeGrid = null;
+        var buffer = BufferPool.Rent(checked(width * height * 6) + 1024);
+        try
         {
-            error = EncodeError.DimensionTooLarge;
-            return false;
-        }
+            var prepared = PreparePixels(rgba, width, height, stride);
+            var okSparse = EncodeCore(rgba, width, height, stride, prepared, buffer, hashChainDepth, useMatch: false, step: 2, out var sparseBytes, out error, out var usedPredictor, out var sparseModes, null);
+            if (!okSparse) return false; // 尺寸/缓冲类失败与形态无关，临时缓冲按上界租用不会触发 BufferTooSmall
 
+            if (!usedPredictor)
+            {
+                if (destination.Length < sparseBytes)
+                {
+                    bytesWritten = sparseBytes;
+                    error = EncodeError.BufferTooSmall;
+                    return false;
+                }
+
+                buffer.AsSpan(0, sparseBytes).CopyTo(destination);
+                bytesWritten = sparseBytes;
+                return true;
+            }
+
+            LiteralTrace = trace;
+            LastPredictorModeGrid = grid;
+            var okDense = EncodeCore(rgba, width, height, stride, prepared, destination, hashChainDepth, useMatch: true, step: 1, out var denseBytes, out error, out _, out _, sparseModes);
+            if (okDense && denseBytes <= sparseBytes)
+            {
+                bytesWritten = denseBytes;
+                return true;
+            }
+
+            // 稠密形态不占优（或目标缓冲放不下稠密产物但放得下稀疏产物）：落稀疏形态
+            if (destination.Length < sparseBytes)
+            {
+                bytesWritten = sparseBytes;
+                error = EncodeError.BufferTooSmall;
+                return false;
+            }
+
+            buffer.AsSpan(0, sparseBytes).CopyTo(destination);
+            bytesWritten = sparseBytes;
+            error = EncodeError.None;
+            return true;
+        }
+        finally
+        {
+            LiteralTrace = trace;
+            LastPredictorModeGrid = grid;
+            BufferPool.Return(buffer);
+        }
+    }
+
+    /// <summary>单搜索形态编码（探针用）：判据与抽样步长的实验入口，不参与双跑选择。</summary>
+    internal static bool TryEncodeSingle(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, int hashChainDepth, bool useMatch, int step, out int bytesWritten, out EncodeError error)
+        => EncodeCore(rgba, width, height, stride, destination, hashChainDepth, useMatch, step, out bytesWritten, out error, out _);
+
+    /// <summary>像素域公共前置（双形态共用）：RGBA8 → ARGB 数组、alpha 使用位、颜色计数（>256 早停）。</summary>
+    private static (uint[] Pixels, bool AlphaUsed, Dictionary<uint, int> ColorToIndex, List<uint> Palette) PreparePixels(ReadOnlySpan<byte> rgba, int width, int height, int stride)
+    {
         var pixels = new uint[width * height];
         var alphaUsed = false;
         for (var y = 0; y < height; y++)
@@ -49,6 +114,31 @@ internal static class Vp8lEncoder
             palette.Add(pixel);
             if (palette.Count > 256) break;
         }
+
+        return (pixels, alphaUsed, colorToIndex, palette);
+    }
+
+    private static bool EncodeCore(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, int hashChainDepth, bool useMatch, int step, out int bytesWritten, out EncodeError error, out bool usedPredictor)
+        => EncodeCore(rgba, width, height, stride, null, destination, hashChainDepth, useMatch, step, out bytesWritten, out error, out usedPredictor, out _, null);
+
+    private static bool EncodeCore(ReadOnlySpan<byte> rgba, int width, int height, int stride, (uint[] Pixels, bool AlphaUsed, Dictionary<uint, int> ColorToIndex, List<uint> Palette)? prepared, Span<byte> destination, int hashChainDepth, bool useMatch, int step, out int bytesWritten, out EncodeError error, out bool usedPredictor, out int[]? selectedModes, int[]? perBlockHint)
+    {
+        bytesWritten = 0;
+        error = EncodeError.None;
+        usedPredictor = false;
+        selectedModes = null;
+
+        if (width is < 1 or > 16384 || height is < 1 or > 16384)
+        {
+            error = EncodeError.DimensionTooLarge;
+            return false;
+        }
+
+        var preparedPixels = prepared ?? PreparePixels(rgba, width, height, stride);
+        var pixels = preparedPixels.Pixels;
+        var alphaUsed = preparedPixels.AlphaUsed;
+        var colorToIndex = preparedPixels.ColorToIndex;
+        var palette = preparedPixels.Palette;
 
         uint[] mainPixels;
         int mainWidth;
@@ -85,9 +175,17 @@ internal static class Vp8lEncoder
         }
         else
         {
-            // >256 色：应用空间预测变换（残差 = 原图 − 预测，逐 16×16 块按圆周绝对差选模式）
-            mainPixels = BuildPredictorResidual(pixels, width, height, predictorBits, out predictorModes);
+            // >256 色：应用空间预测变换（残差 = 原图 − 预测，逐 16×16 块按搜索形态选模式）
+            mainPixels = BuildPredictorResidual(pixels, width, height, predictorBits, useMatch, step, perBlockHint, out predictorModes);
             mainWidth = width;
+            usedPredictor = true;
+            selectedModes = new int[predictorModes.Count];
+            for (var i = 0; i < predictorModes.Count; i++)
+            {
+                var mode = (int)(predictorModes[i] >> 8) & 0xFF;
+                selectedModes[i] = mode;
+                if (LastPredictorModeGrid is not null && i < LastPredictorModeGrid.Length) LastPredictorModeGrid[i] = mode;
+            }
         }
 
         // 距离 1 的行程匹配：先扫一遍产出「字面量/回溯」指令流，再按指令流建频次
@@ -172,6 +270,7 @@ internal static class Vp8lEncoder
             instructions.Add((int)current);
             instructions.Add(0);
             instructions.Add(0);
+            LiteralTrace?.Add((position, current));
             position++;
 
             var remaining = run - 1;
@@ -189,6 +288,7 @@ internal static class Vp8lEncoder
                 instructions.Add((int)current);
                 instructions.Add(0);
                 instructions.Add(0);
+                LiteralTrace?.Add((position, current));
                 position++;
             }
         }
@@ -404,16 +504,17 @@ internal static class Vp8lEncoder
     /// 模式存绿色通道（解码端取 (mode >> 8) &amp; 0xFF）与规范一致。</summary>
     /// <summary>供沙盒取证：与生产同参数的预测残差（探针只读，不进位流）。</summary>
     internal static uint[] BuildPredictorResidualForProbe(uint[] pixels, int width, int height)
-        => BuildPredictorResidual(pixels, width, height, 4, out _);
+        => BuildPredictorResidual(pixels, width, height, 4, useMatch: true, step: 1, perBlockHint: null, out _);
 
-    private static uint[] BuildPredictorResidual(uint[] pixels, int width, int height, int bits, out List<uint> modes)
+    private static uint[] BuildPredictorResidual(uint[] pixels, int width, int height, int bits, bool useMatch, int step, int[]? perBlockHint, out List<uint> modes)
     {
         var blockSize = 1 << bits;
         var blocksWide = (width + blockSize - 1) >> bits;
         var blocksHigh = (height + blockSize - 1) >> bits;
         modes = new List<uint>(blocksWide * blocksHigh);
         var residual = new uint[pixels.Length];
-        int[] candidates = [1, 2, 7, 11];
+        Span<int> candidates = [1, 2, 7, 11]; // 默认四模式
+        Span<uint> previous = stackalloc uint[blockSize]; // 块宽上限 16，循环外分配（CA2014）
 
         for (var by = 0; by < blocksHigh; by++)
         {
@@ -425,23 +526,60 @@ internal static class Vp8lEncoder
                 var x1 = Math.Min(width, x0 + blockSize);
                 var bestMode = 1;
                 var bestCost = long.MaxValue;
-
-                // 抽样步长 2：块内 1/4 像素试候选，选完再全块算残差
-                foreach (var mode in candidates)
+                var bestUnmatchable = int.MaxValue;
+                var candidateCount = 4;
+                if (perBlockHint is not null)
                 {
+                    // 逐块提示（双形态第二遍）：候选收窄为 [L, 稀疏遍该块赢家]——L 恒在首位作
+                    // 剪枝锚，对手只有稀疏赢家一个，成本约为全候选的一半以下；稀疏赢家恰为 L
+                    // 时退化为单模式，与抽样版成本相当
+                    var winner = perBlockHint[by * blocksWide + bx];
+                    candidates[0] = 1;
+                    candidateCount = 1;
+                    if (winner != 1) candidates[candidateCount++] = winner;
+                }
+
+                // 全像素试候选（不做跳行抽样）：匹配判据必须看到每一行——T 类预测的失败行
+                // 紧贴随机行的下一行，与随机行奇偶相差 1，按固定步长跳行会系统性漏看
+                // （UiLow 抽样步长 2 全部落在偶数行，T 失败行全在奇数行，非零计数失明）。
+                // 字典序比较：不可匹配非零数优先。体积由指令流构成决定，残差只有走不进
+                // 三条匹配路径（距离 1 行程 = 与左残差相同、宽度匹配 = 与上行同列残差相同、
+                // 哈希链 = 行前缀重复，前两条可精确判）且非零时才成为字面量：
+                // UiLow 撕裂残差与左与上都不同（计入，L 胜）；PhotoLike 的 Avg 行内常数残差
+                // 与左相同（不计，7 胜）；L 的周期噪声注入点与左与上都不同（计入）。
+                for (var ci = 0; ci < candidateCount; ci++)
+                {
+                    var mode = candidates[ci];
+                    var unmatchable = 0;
                     var cost = 0L;
-                    for (var y = y0; y < y1; y += 2)
+                    var pruned = false;
+                    previous.Fill(0xFFFF_FFFFu); // 块首行哨兵：无上一行参照
+                    for (var y = y0; y < y1 && !pruned; y += step)
                     {
-                        for (var x = x0; x < x1; x += 2)
+                        var left = 0xFFFF_FFFFu; // 行首哨兵：无左邻参照
+                        var col = 0;
+                        for (var x = x0; x < x1; x += step, col += step)
                         {
                             var delta = Vp8lPredict.Subtract(pixels[y * width + x], Vp8lPredict.PredictAt(pixels, width, height, x, y, mode));
+                            if (delta != 0 && delta != left && delta != previous[col]) unmatchable++;
+                            left = delta;
+                            previous[col] = delta;
                             cost += WrappedDelta((int)(delta >> 24)) + WrappedDelta((int)((delta >> 16) & 0xFF)) +
                                     WrappedDelta((int)((delta >> 8) & 0xFF)) + WrappedDelta((int)(delta & 0xFF));
                         }
+
+                        // 剪枝：unmatchable 已超当前最优则该模式必败（幅度次级判据只在同 unmatchable 时生效）
+                        if (useMatch && unmatchable > bestUnmatchable) pruned = true;
                     }
 
-                    if (cost < bestCost)
+                    if (pruned) continue;
+
+                    var better = useMatch
+                        ? unmatchable < bestUnmatchable || (unmatchable == bestUnmatchable && cost < bestCost)
+                        : cost < bestCost;
+                    if (better)
                     {
+                        bestUnmatchable = unmatchable;
                         bestCost = cost;
                         bestMode = mode;
                     }
