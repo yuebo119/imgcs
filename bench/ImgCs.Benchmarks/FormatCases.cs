@@ -134,6 +134,60 @@ internal sealed class ReferenceEncodeCase : IBenchCase
     }
 }
 
+/// <summary>Sdcb 第三实现解码用例（MATRIX_IMPLS=3 三侧同批采集；不支持格式在构造侧由调用方跳过）。</summary>
+internal sealed class SdcbDecodeCase : IBenchCase
+{
+    private readonly byte[] _encoded;
+
+    public SdcbDecodeCase(string caseName, byte[] encoded)
+    {
+        CaseName = caseName;
+        _encoded = encoded;
+    }
+
+    public string CaseName { get; }
+
+    public byte[] Run()
+    {
+        using var decoded = Sdcb.SimdCodecs.ImageCodecs.Decode(_encoded, Sdcb.SimdCodecs.Abstractions.PixelFormat.Rgba32);
+        // 只测耗时：产物对拍走本库与 ImageSharp 侧，Sdcb 侧返回空
+        return Array.Empty<byte>();
+    }
+}
+
+/// <summary>Sdcb 第三实现编码用例（耗时口径；产物不做对拍）。</summary>
+internal sealed class SdcbEncodeCase : IBenchCase
+{
+    private readonly byte[] _rgba;
+    private readonly int _width;
+    private readonly int _height;
+    private readonly int _stride;
+    private readonly Sdcb.SimdCodecs.Abstractions.ImageFormat _format;
+    private readonly Sdcb.SimdCodecs.Abstractions.EncodeOptions? _options;
+
+    public SdcbEncodeCase(string caseName, byte[] rgba, int width, int height,
+        Sdcb.SimdCodecs.Abstractions.ImageFormat format, Sdcb.SimdCodecs.Abstractions.EncodeOptions? options)
+    {
+        CaseName = caseName;
+        _rgba = rgba;
+        _width = width;
+        _height = height;
+        _stride = width * 4;
+        _format = format;
+        _options = options;
+    }
+
+    public string CaseName { get; }
+
+    public byte[] Run()
+    {
+        using var stream = new MemoryStream();
+        Sdcb.SimdCodecs.ImageCodecs.Encode(_rgba, _width, _height, Sdcb.SimdCodecs.Abstractions.PixelFormat.Rgba32,
+            _format, stream, _stride, _options, metadata: null, cancellationToken: default);
+        return stream.ToArray();
+    }
+}
+
 internal static class ReferenceEncoders
 {
     public static IImageEncoder Jpeg(int quality) => new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = quality };
