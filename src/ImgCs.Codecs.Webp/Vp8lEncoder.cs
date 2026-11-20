@@ -13,6 +13,13 @@ internal static class Vp8lEncoder
     /// <summary>字面量轨迹（诊断用）：每个字面量的 (mainPixels 位置, 残差值)。非 null 时逐条记录。</summary>
     internal static List<(int Position, uint Value)>? LiteralTrace;
 
+    /// <summary>指令轨迹（诊断用）：每条指令的 (类型, 位置, 长度, 距离)。非 null 时逐条记录；类型 0/1/2/4 同 instructions 首项。</summary>
+    internal static List<(int Type, int Pos, int Len, int Dist)>? InstructionTrace;
+
+    /// <summary>最后一遍编码的匹配域快照（诊断用）：mainPixels 引用与宽度，供重放对拍。</summary>
+    internal static uint[]? LastMainPixels;
+    internal static int LastMainWidth;
+
     /// <summary>逐块预测模式（诊断用）：块行优先的每块模式号。非 null 时记录。</summary>
     internal static int[]? LastPredictorModeGrid;
 
@@ -189,6 +196,8 @@ internal static class Vp8lEncoder
         }
 
         // 距离 1 的行程匹配：先扫一遍产出「字面量/回溯」指令流，再按指令流建频次
+        LastMainPixels = mainPixels;
+        LastMainWidth = mainWidth;
         var instructions = new List<int>(); // 每条 4 项（类型 4 占 8 项）：0=字面量、1=回溯距离 1、2=回溯距离 width、4=回溯任意距离
         var position = 0;
         var hashHead = new int[1 << 18]; // 4 像素前缀 → 链头（LZ4 风格），深度由 hashChainDepth 控制
@@ -229,12 +238,17 @@ internal static class Vp8lEncoder
                 var limit = Math.Min(4096, mainPixels.Length - position);
                 while (candidate >= 0 && candidate < position && chain < hashChainDepth)
                 {
-                    var length = 0;
-                    while (length < limit && mainPixels[candidate + length] == mainPixels[position + length]) length++;
-                    if (length > hashMatch)
+                    // VP8L 距离码值域上限 1,048,576（码 39 顶格 + 18 位额外位），线性码可表示距离 ≤ 1,048,456；
+                    // 超远候选的额外位会被截断（解码端读出错误距离 → 拷贝源错位），跳过并沿链找更近的
+                    if (position - candidate <= 1_048_456)
                     {
-                        hashMatch = length;
-                        hashDistance = position - candidate;
+                        var length = 0;
+                        while (length < limit && mainPixels[candidate + length] == mainPixels[position + length]) length++;
+                        if (length > hashMatch)
+                        {
+                            hashMatch = length;
+                            hashDistance = position - candidate;
+                        }
                     }
 
                     candidate = hashPrev[candidate];
@@ -246,6 +260,7 @@ internal static class Vp8lEncoder
             if (hashMatch >= 3 && hashMatch >= widthMatch + 4)
             {
                 AppendMatchDistance(instructions, hashMatch, hashDistance, specialDistances);
+                InstructionTrace?.Add((4, position, hashMatch, hashDistance));
                 position += hashMatch;
                 continue;
             }
@@ -253,6 +268,7 @@ internal static class Vp8lEncoder
             if (widthMatch >= 3 && widthMatch >= run)
             {
                 AppendMatch(instructions, widthMatch, previousRow: true);
+                InstructionTrace?.Add((2, position, widthMatch, mainWidth));
                 position += widthMatch;
                 continue;
             }
@@ -262,6 +278,7 @@ internal static class Vp8lEncoder
             if (run >= 2 && position > 0 && mainPixels[position - 1] == current)
             {
                 AppendMatch(instructions, run, previousRow: false);
+                InstructionTrace?.Add((1, position, run, 1));
                 position += run;
                 continue;
             }
@@ -271,6 +288,7 @@ internal static class Vp8lEncoder
             instructions.Add(0);
             instructions.Add(0);
             LiteralTrace?.Add((position, current));
+            InstructionTrace?.Add((0, position, 1, 0));
             position++;
 
             var remaining = run - 1;
@@ -278,6 +296,7 @@ internal static class Vp8lEncoder
             {
                 var chunk = Math.Min(remaining, 4096);
                 AppendMatch(instructions, chunk, previousRow: false);
+                InstructionTrace?.Add((1, position, chunk, 1));
                 position += chunk;
                 remaining -= chunk;
             }
@@ -289,6 +308,7 @@ internal static class Vp8lEncoder
                 instructions.Add(0);
                 instructions.Add(0);
                 LiteralTrace?.Add((position, current));
+                InstructionTrace?.Add((0, position, 1, 0));
                 position++;
             }
         }

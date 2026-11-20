@@ -47,6 +47,27 @@ public class WebpEncodeTests
         Assert.Equal(rgba, decoded);
     }
 
+    /// <summary>
+    /// PhotoLike 大图的哈希链匹配曾产生超过 VP8L 距离码值域上限（1,048,576）的匹配距离：
+    /// 编码端 lastCode 分支的额外位被 WriteBits 截断（18 位写不下），解码端读出错误距离、
+    /// 拷贝源错位（首差像素 (1304, 587)）。该测试在 2026-11-20 距离上限修复前红。
+    /// PhotoLike 的 R 通道周期随机注入使同 4 前缀候选分布很远，是唯一稳定触发远距离的语料。
+    /// </summary>
+    [Fact]
+    public void RoundTrip_PhotoLikeFullFrame_HashDistanceWithinCodeRange()
+    {
+        const int width = 1920;
+        const int height = 1080;
+        var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 0xBEEF);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp, null);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Webp, null, encoded, out var written, out var error), error.ToString());
+
+        var decoded = new byte[width * height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.Equal(rgba, decoded);
+    }
+
     [Fact]
     public void RoundTrip_TwoColors_PerChannelSimpleCodes()
     {

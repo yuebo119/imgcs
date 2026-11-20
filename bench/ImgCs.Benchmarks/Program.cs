@@ -471,6 +471,90 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "webp-replay", StringComparison.Ordinal))
+        {
+            // PhotoLike 往返失败定位：指令流重放对拍。重放语义 = 解码器语义（逐像素回溯），
+            // 重放结果与编码器内部残差不一致 → 指令流/匹配器 bug；一致 → 位流写入或解码器 bug。
+            const int width = 1920;
+            const int height = 1080;
+            var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 0xBEEF);
+            var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Webp, null);
+            var encoded = new byte[bound];
+            foreach (var (useMatch, step) in new[] { (false, 2), (true, 1) })
+            {
+                ImgCs.Codecs.Webp.Vp8lEncoder.LiteralTrace = new List<(int Position, uint Value)>();
+                ImgCs.Codecs.Webp.Vp8lEncoder.InstructionTrace = new List<(int Type, int Pos, int Len, int Dist)>();
+                ImgCs.Codecs.Webp.Vp8lEncoder.TryEncodeSingle(rgba, width, height, width * 4, encoded, 1, useMatch, step, out var written, out _);
+                var trace = ImgCs.Codecs.Webp.Vp8lEncoder.InstructionTrace;
+                var lits = ImgCs.Codecs.Webp.Vp8lEncoder.LiteralTrace;
+                var main = ImgCs.Codecs.Webp.Vp8lEncoder.LastMainPixels;
+                var mainWidth = ImgCs.Codecs.Webp.Vp8lEncoder.LastMainWidth;
+                ImgCs.Codecs.Webp.Vp8lEncoder.LiteralTrace = null;
+                ImgCs.Codecs.Webp.Vp8lEncoder.InstructionTrace = null;
+
+                var rebuilt = new uint[main!.Length];
+                var litIndex = 0;
+                var divergedAt = -1;
+                var divergedInstr = -1;
+                for (var ii = 0; ii < trace.Count && divergedAt < 0; ii++)
+                {
+                    var (type, pos, len, dist) = trace[ii];
+                    if (pos < 0 || pos + len > rebuilt.Length || pos - dist < 0)
+                    {
+                        divergedAt = pos;
+                        divergedInstr = ii;
+                        Console.WriteLine($"越界指令 #{ii}: type={type} pos={pos} len={len} dist={dist}");
+                        break;
+                    }
+
+                    if (type == 0)
+                    {
+                        rebuilt[pos] = lits[litIndex++].Value;
+                        continue;
+                    }
+
+                    for (var i = 0; i < len; i++) rebuilt[pos + i] = rebuilt[pos + i - dist];
+
+                    // 逐指令增量对比（分歧指令 = 刚执行完就首次不一致的那条）
+                    for (var p = pos; p < pos + len; p++)
+                    {
+                        if (rebuilt[p] != main[p])
+                        {
+                            divergedAt = p;
+                            divergedInstr = ii;
+                            break;
+                        }
+                    }
+                }
+
+                if (divergedAt < 0)
+                {
+                    // 全量兜底对比（末尾字面量等）
+                    for (var p = 0; p < main.Length; p++)
+                    {
+                        if (rebuilt[p] != main[p]) { divergedAt = p; break; }
+                    }
+                }
+
+                var tag = useMatch ? "稠密" : "稀疏";
+                if (divergedAt < 0)
+                {
+                    Console.WriteLine($"{tag}形态（{written} B，{trace.Count} 条指令）：重放与编码器残差一致 → 分歧在位流或解码器");
+                }
+                else
+                {
+                    Console.WriteLine($"{tag}形态（{written} B）：重放首差在域位置 {divergedAt}（x={divergedAt % mainWidth}, y={divergedAt / mainWidth}），分歧指令 #{divergedInstr}");
+                    for (var j = Math.Max(0, divergedInstr - 3); j <= Math.Min(trace.Count - 1, divergedInstr + 2); j++)
+                    {
+                        var t = trace[j];
+                        Console.WriteLine($"  指令 #{j}: type={t.Type} pos={t.Pos}（x={t.Pos % mainWidth},y={t.Pos / mainWidth}） len={t.Len} dist={t.Dist}{(j == divergedInstr ? "  ← 分歧" : "")}");
+                    }
+                }
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-pmode", StringComparison.Ordinal))
         {
             // PhotoLike 模式分布取证：判据 × 抽样步长四组合在各语料上的模式分布与体积对照
