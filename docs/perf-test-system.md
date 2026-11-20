@@ -40,7 +40,7 @@ flowchart LR
 | 编排 | 外层按格式常用度推进（`JPEG>PNG>GIF>WebP>BMP>TIFF>TGA>PBM>QOI`，`MatrixRunner.FormatOrder`），每格式 dec+enc 全键跑完输出小结；常用度只定推进与呈现顺序，不影响测量口径 |
 | 两档口径 | 判定档（默认）：自适应预热 ≥50 ms、采样 ≥250 ms（上下限 3–60 / 11–200），数值可进阈值表判定；快速档（`--quick`）：预热 ≥15 ms、采样 ≥80 ms（上下限 3–30 / 7–60），文件名带 `-quick` 后缀、meta 记 `quick: true`，只作迭代方向探测，禁止进判定 |
 | 双侧默认 | 常态双侧（ours+ref）；第三侧（`MATRIX_IMPLS=3`）是诊断开关，需要时才开，批时长约增半 |
-| 像素一致性 | `MatrixRunner` 内联 `TestCorpus.Build(profile, w, h, 0xBEEF)`，与分发集同参数同像素；`--from-streams` 时改为消费 `bench/corpus/streams` 落盘流（manifest 哈希校验，不符即失败） |
+| 像素一致性 | `MatrixRunner` 内联 `TestCorpus.Build(profile, w, h, 0xBEEF)`，与分发集同参数同像素；解码输入默认自动走流仓库（`bench/corpus/streams` 覆盖本批全部 dec 键即自动启用，manifest 哈希校验；覆盖不全整批现场生成并在 meta 记 `fromStreams: false`，判定批要求 `true`；显式 `--from-streams` 在仓库缺失时报错） |
 | 顺序轮换 | 奇数语料 ref 先测（A/B 交替），消除先后顺序效应；第三侧固定末位 |
 | 批元数据 | JSON 顶层 `meta`：采集时间、quick 标记、CPU 核数、内存负载与可用量、8.29 MB 填充参照带宽（批首 `fillBandwidthGBpsStart` 与批末 `fillBandwidthGBpsEnd` 各一次，量化跨批机器状态） |
 | 五机制 | 确定性语料 / 逐字节对拍 / 哨兵 / GC 屏障（非压实 gen2）/ 自适应预热与迭代（两档门槛见上） |
@@ -74,15 +74,14 @@ flowchart LR
 ## 6. 门禁层
 
 1. EPSL 对账：`node ~/.zcode/scripts/eps-perf-check.mjs --project .`（基准类接入、开局五件、结果新鲜度）。
-2. 防回潮线：原 30 键 +10% 红线锚定对照比值，对照退役后待复评为本库绝对耗时锚定或对基线比值锚定（`.ai/state.md` 未决 10）。
+2. 防回潮线：28 键同批 ours/ref 比值锚（2026-11-21 改锚，双批较差值 ×1.15 红线，单批越线标黄、两批越线判红；`perf-budgets.md` 2.2）。
 3. 提交规范：性能提交附四项（基准键、同批比值、产物哈希、阈值触达）不变。
 
 ## 7. 已知缺口与升级路径
 
 | 缺口 | 影响 | 升级路径 |
 |---|---|---|
-| 解码输入流两侧不同源（各自按锁定参数自产） | 压缩格式解码比值受流特性影响 | 能力已建（`--from-streams` + 流集 manifest，2026-11-21）；正式切换以对照批结果裁决，基线侧随 v2 分发集对齐 |
-| `--from-streams` 与现场编码的对照批未跑 | 流预分发的等价性未证 | 同晚各一批核对同键比值一致后裁决是否切换 |
+| 解码输入流两侧不同源（各自按锁定参数自产） | 压缩格式解码比值受流特性影响 | imgcs 侧已默认走流仓库（2026-11-21 裁决切换，等价性对照批 28/30 键漂移 <10%）；基线侧随 v2 分发集对齐 |
 | 白噪 PNG 编码产物跨进程不一致（8,298,078 vs 10,373,621，同输入同库）[未解] | 产物确定性承诺（ADR-005）复核与 PNG enc 体积列 | 专项调查（候选：zlib native 进程环境差异）；`.ai/state.md` 未决 11 |
 | 基线为静态批，无哨兵控制跨日期漂移 | 比值含机器漂移 | 重大判定前重跑基线；或基线侧提供复跑通道；批元数据的填充带宽提供漂移归因线索 |
 | AOT 判定推迟（缺 MSVC） | 全部数据为 JIT 形态 | 工具链到位后按 `perf-budgets.md` 4.1 重录；AOT 全键矩阵为后续项 |

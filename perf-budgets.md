@@ -35,40 +35,45 @@
 
 阶段下限：M0 结束 ≥ 1 类（可为自检类，格式类从 M1 起计数，D-02），M1 ≥ 3 类，收尾 ≥ 9 类（与格式数一致）。实际值须与 bench 目录类数一致（对账脚本机械核对）。当前 10 类为 `SelfCheckBenchmarks`（自检类）与 9 个格式类（`JpegBenchmarks`、`PngBenchmarks`、`GifBenchmarks`、`BmpBenchmarks`、`TiffBenchmarks`、`TgaBenchmarks`、`QoiBenchmarks`、`PbmBenchmarks`、`WebpBenchmarks`，2026-11-20 补齐）。格式类只承载「基准类数与格式数一致」的对账；阈值判定仍走 `--matrix` 自制 harness（ADR-004）。BDN 车道（`--bdn`）当前被工具链阻断：BenchmarkDotNet 0.15.8（NuGet 最新）不能识别 `net11.0` 运行时标识，报 `GetRuntimeVersion not implemented for NotRecognized`（2026-11-20 实测，`--bdn --filter "*QoiBenchmarks*" --job Dry`）；BDN 升级可用后重跑并登记。
 
-## 2.2 防回潮线（2026-11-19 首轮基线锚定）
+## 2.2 防回潮线（2026-11-21 改锚同批比值）
 
-按本文件第 4 行的口径，M2 之后预算改为「锚定实测值加小余量，越线即红」。锚点取 `perf-thresholds.md` 第 8 节五语料最差耗时；允许带宽 +10%（首次转换，含首轮 JIT 形态差异），越线由矩阵入口判定为红。阶段 2 完成后按下轮实测收紧。
+按本文件第 4 行的口径，M2 之后预算改为「锚定实测值加小余量，越线即红」。**2026-11-21 改锚（state.md 未决 10 闭环）**：原绝对耗时锚在跨批漂移 2.6× 下必然假红（GIF dec 锚 11.99 ms，2026-11-21 健康批实测 20.57 ms），改为**同批 ours/ref 比值锚**：参照实现版本锁定（`bench/Directory.Packages.props`），比值对机器状态不敏感，与判定口径一致。
 
-| 键 | 锚点 (ms) | 红线 (ms) |
+- 锚点：2026-11-21 双批（022626 现场流 + 023304 预分发流）每键比值取较差者
+- 红线：锚点 ×1.15（覆盖实测比值批间波动，最大 18%）
+- 判定纪律：单批越线标黄复核，连续两批越线判红（对齐 `perf-thresholds.md` 两批同向纪律）；比值分母须为锁版本参照
+- 下一轮判定批后按新实测收紧
+
+| 键 | 锚点 (ratio) | 红线 (ratio) |
 |---|---:|---:|
-| BMP@1920x1080 dec | 2.34 | 2.6 |
-| BMP@1920x1080 enc | 3.81 | 4.2 |
-| GIF@1920x1080 dec | 11.99 | 13.2 |
-| GIF@1920x1080 enc | 37.14 | 40.9 |
-| JPEG-baseline-444@1920x1080 dec | 30.25 | 33.3 |
-| JPEG-baseline-444@1920x1080 enc | 61.15 | 67.3 |
-| JPEG-baseline@1920x1080 dec | 25.94 | 28.5 |
-| JPEG-baseline@1920x1080 enc | 32.75 | 36.0 |
-| JPEG-progressive@1920x1080 dec | 33.23 | 36.5 |
-| PBM@1920x1080 dec | 18.39 | 20.2 |
-| PBM@1920x1080 enc | 3.46 | 3.8 |
-| PNG-adam7@1920x1080 dec | 95.32 | 104.9 |
-| PNG-noninterlaced@1920x1080 dec | 80.88 | 89.0 |
-| PNG@1920x1080 enc | 892.08 | 981.3 |
-| QOI@1920x1080 dec | 6.14 | 6.7 |
-| QOI@1920x1080 enc | 4.45 | 4.9 |
-| TGA-rle@1920x1080 dec | 13.02 | 14.3 |
-| TGA-type2@1920x1080 enc | 3.84 | 4.2 |
-| TGA@1920x1080 dec | 2.78 | 3.1 |
-| TGA@1920x1080 enc | 4.58 | 5.0 |
-| TIFF-deflate@1920x1080 dec | 3.16 | 3.5 |
-| TIFF-deflate@1920x1080 enc | 254.88 | 280.4 |
-| TIFF-lzw@1920x1080 dec | 13.84 | 15.2 |
-| TIFF-none@1920x1080 enc | 2.81 | 3.1 |
-| TIFF-strips@1920x1080 dec | 7.41 | 8.1 |
-| WebP-lossless@1920x1080 dec | 25.52 | 28.1 |
-| WebP-lossless@1920x1080 enc | 35.35 | 38.9 |
-| WebP-lossy@1920x1080 dec | 38.68 | 42.6 |
+| BMP@1920x1080 dec | 0.381 | 0.44 |
+| BMP@1920x1080 enc | 0.861 | 0.99 |
+| GIF@1920x1080 dec | 1.070 | 1.23 |
+| GIF@1920x1080 enc | 1.260 | 1.45 |
+| JPEG-baseline-444@1920x1080 dec | 2.421 | 2.78 |
+| JPEG-baseline-444@1920x1080 enc | 4.958 | 5.70 |
+| JPEG-baseline@1920x1080 dec | 3.447 | 3.96 |
+| JPEG-baseline@1920x1080 enc | 3.767 | 4.33 |
+| JPEG-progressive@1920x1080 dec | 3.527 | 4.06 |
+| PBM@1920x1080 dec | 0.152 | 0.17 |
+| PBM@1920x1080 enc | 0.455 | 0.52 |
+| PNG-adam7@1920x1080 dec | 9.991 | 11.49 |
+| PNG-noninterlaced@1920x1080 dec | 10.052 | 11.56 |
+| PNG@1920x1080 enc | 2.654 | 3.05 |
+| QOI@1920x1080 dec | 1.428 | 1.64 |
+| QOI@1920x1080 enc | 0.994 | 1.14 |
+| TGA-rle@1920x1080 dec | 0.176 | 0.20 |
+| TGA-type2@1920x1080 enc | 0.208 | 0.24 |
+| TGA@1920x1080 dec | 0.367 | 0.42 |
+| TGA@1920x1080 enc | 1.324 | 1.52 |
+| TIFF-deflate@1920x1080 dec | 0.940 | 1.08 |
+| TIFF-deflate@1920x1080 enc | 2.280 | 2.62 |
+| TIFF-lzw@1920x1080 dec | 1.169 | 1.34 |
+| TIFF-none@1920x1080 enc | 0.202 | 0.23 |
+| TIFF-strips@1920x1080 dec | 0.322 | 0.37 |
+| WebP-lossless@1920x1080 dec | 3.309 | 3.81 |
+| WebP-lossless@1920x1080 enc | 0.872 | 1.00 |
+| WebP-lossy@1920x1080 dec | 2.671 | 3.07 |
 
 未列入的键（TIFF-tiled、TIFF-packbits、PBM-ascii、64×64 三个门面键、WebP 有损编码）无同形对照或未测，不设红线；测出首轮数据后再补。
 

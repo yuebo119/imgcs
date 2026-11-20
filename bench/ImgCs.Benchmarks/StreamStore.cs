@@ -56,5 +56,9 @@ internal sealed class StreamStore
         return (bytes, entry.Reference);
     }
 
+    /// <summary>仓库是否覆盖指定键（只查索引，不读文件）；自动模式的预检用。</summary>
+    public bool Covers(string key, string profile, int width, int height) =>
+        _index.ContainsKey(LookupKey(key, profile, width, height));
+
     private static string LookupKey(string key, string profile, int width, int height) => $"{key}|{profile}|{width}x{height}";
 }

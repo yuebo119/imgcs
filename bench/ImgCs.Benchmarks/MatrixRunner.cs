@@ -43,6 +43,7 @@ internal static class MatrixRunner
         StreamStore? streams = null;
         if (fromStreams)
         {
+            // 显式要求：仓库必须就位（fail-fast，等价性结论见 state.md 未决 16 裁决）
             try
             {
                 streams = StreamStore.Load(Path.Combine("bench", "corpus", "streams"));
@@ -51,6 +52,17 @@ internal static class MatrixRunner
             {
                 Console.Error.WriteLine($"--from-streams 初始化失败：{ex.Message}");
                 return 1;
+            }
+        }
+        else if (dumpDir is null)
+        {
+            // 自动模式（2026-11-21 起默认）：仓库存在且覆盖本批全部 dec 键则自动启用（两侧同字节）；
+            // 覆盖不全则整批现场生成并警告（fail-visible：meta 记 fromStreams=false，判定批要求 true）。
+            // MATRIX_DUMP 重建仓库时强制现场生成，避免边读边写同一份流。
+            streams = TryLoadCoveringStore(width, height, filter, formatFilter, out _);
+            if (streams is not null)
+            {
+                Console.WriteLine("流仓库已覆盖本批 dec 键，自动启用（--from-streams 口径）");
             }
         }
 
@@ -67,12 +79,13 @@ internal static class MatrixRunner
         }
 
         var (decodeKeys, encodeKeys) = DefineKeys();
-        Console.WriteLine($"matrix width={width} height={height} profiles={Profiles.Length} impls={(threeImpl ? "ours+ref+Sdcb(诊断)" : "ours+ref")} order={string.Join('>', FormatOrder)} fromStreams={fromStreams} format={formatFilter ?? "all"} filter={filter ?? "-"} quick={quick}");
+        var effectiveFromStreams = streams is not null;
+        Console.WriteLine($"matrix width={width} height={height} profiles={Profiles.Length} impls={(threeImpl ? "ours+ref+Sdcb(诊断)" : "ours+ref")} order={string.Join('>', FormatOrder)} fromStreams={effectiveFromStreams} format={formatFilter ?? "all"} filter={filter ?? "-"} quick={quick}");
 
         var rows = new List<ResultRow>();
         var json = new StringBuilder("{\n");
         json.Append("  \"width\": ").Append(width).Append(",\n  \"height\": ").Append(height).Append(",\n");
-        AppendMeta(json);
+        AppendMeta(json, effectiveFromStreams);
 
         var first = true;
         foreach (var format in FormatOrder)
@@ -165,7 +178,8 @@ internal static class MatrixRunner
             if (formatFilter is not null && format != formatFilter) continue;
             var decKey = decodeKeys.FirstOrDefault(k => FormatOf(k.Name) == format);
             var encKey = encodeKeys.FirstOrDefault(k => FormatOf(k.Name) == format);
-            var ratios = new List<double>();
+            var decRatios = new List<double>();
+            var encRatios = new List<double>();
 
             for (var i = 0; i < images.Count; i++)
             {
@@ -176,7 +190,7 @@ internal static class MatrixRunner
                     var outcome = MeasureExternalDecode(decKey, image, oursFirst);
                     if (outcome is not null)
                     {
-                        ratios.Add(outcome.Value.Ratio);
+                        decRatios.Add(outcome.Value.Ratio);
                         json.Append(first ? "" : ",\n");
                         first = false;
                         json.Append($"    {{ \"dataset\": \"{image.Dataset}\", \"file\": \"{image.File}\", \"size\": \"{image.Width}x{image.Height}\", \"key\": \"{decKey.Name}\", \"op\": \"dec\", \"format\": \"{format}\", \"oursMs\": {outcome.Value.OurMs:F4}, \"refMs\": {outcome.Value.RefMs:F4}, \"ratio\": {outcome.Value.Ratio:F4} }}");
@@ -188,7 +202,7 @@ internal static class MatrixRunner
                     var outcome = MeasureExternalEncode(encKey, image, oursFirst);
                     if (outcome is not null)
                     {
-                        ratios.Add(outcome.Value.Ratio);
+                        encRatios.Add(outcome.Value.Ratio);
                         json.Append(first ? "" : ",\n");
                         first = false;
                         json.Append($"    {{ \"dataset\": \"{image.Dataset}\", \"file\": \"{image.File}\", \"size\": \"{image.Width}x{image.Height}\", \"key\": \"{encKey.Name}\", \"op\": \"enc\", \"format\": \"{format}\", \"oursMs\": {outcome.Value.OurMs:F4}, \"refMs\": {outcome.Value.RefMs:F4}, \"ratio\": {outcome.Value.Ratio:F4} }}");
@@ -196,10 +210,18 @@ internal static class MatrixRunner
                 }
             }
 
-            if (ratios.Count > 0)
+            // dec 与 enc 分列聚合（亚毫秒用例观察值受计时分辨率限制，见 state.md 未决 17 结论）
+            var parts = new List<string>();
+            foreach (var (op, ratios) in new[] { ("dec", decRatios), ("enc", encRatios) })
             {
+                if (ratios.Count == 0) continue;
                 var ordered = ratios.Order().ToList();
-                var line = $"[{format}] external {images.Count} 图 | ratio 中位 {ordered[ordered.Count / 2]:F3} 最差 {ordered[^1]:F3} 最小 {ordered[0]:F3}";
+                parts.Add($"{op} 中位 {ordered[ordered.Count / 2]:F2} 最差 {ordered[^1]:F2}");
+            }
+
+            if (parts.Count > 0)
+            {
+                var line = $"[{format}] external {images.Count} 图 | {string.Join(" | ", parts)}";
                 rows.Add(line);
                 Console.WriteLine(line);
             }
@@ -271,6 +293,36 @@ internal static class MatrixRunner
     }
 
     private static string FormatOf(string keyName) => keyName.Split('-')[0];
+
+    /// <summary>自动模式的流仓库预检：manifest 存在且覆盖过滤后本批全部 dec 键 × 五形态才算覆盖；任一缺失返回 null。</summary>
+    private static StreamStore? TryLoadCoveringStore(int width, int height, string? filter, string? formatFilter, out bool manifestExists)
+    {
+        manifestExists = File.Exists(Path.Combine("bench", "corpus", "streams", "manifest.json"));
+        if (!manifestExists) return null;
+        StreamStore store;
+        try
+        {
+            store = StreamStore.Load(Path.Combine("bench", "corpus", "streams"));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"流仓库清单不可读（忽略并现场生成）：{ex.Message}");
+            return null;
+        }
+
+        var (decodeKeys, _) = DefineKeys();
+        foreach (var key in decodeKeys)
+        {
+            if (filter is not null && !key.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
+            if (formatFilter is not null && FormatOf(key.Name) != formatFilter) continue;
+            foreach (var profile in Profiles)
+            {
+                if (!store.Covers(key.Name, profile.ToString(), width, height)) return null;
+            }
+        }
+
+        return store;
+    }
 
     private static (double OurMs, double RefMs, double Ratio, string Reference, double? SdcbMs)? MeasureDecode(
         string name, Func<byte[], int, int, (byte[] Encoded, string Reference)?> encode, int width, int height, bool threeImpl,
@@ -544,7 +596,7 @@ internal static class MatrixRunner
         }
     }
 
-    private static void AppendMeta(StringBuilder json)
+    private static void AppendMeta(StringBuilder json, bool fromStreams = false)
     {
         var bandwidth = FillReferenceBandwidth();
         var memory = MemorySnapshot();
@@ -552,6 +604,7 @@ internal static class MatrixRunner
         json.Append("  \"meta\": {\n")
             .Append("    \"collectedAt\": \"").Append(DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss")).Append("\",\n")
             .Append("    \"quick\": ").Append(CaseRunner.QuickMode ? "true" : "false").Append(",\n")
+            .Append("    \"fromStreams\": ").Append(fromStreams ? "true" : "false").Append(",\n")
             .Append("    \"cpuCount\": ").Append(Environment.ProcessorCount).Append(",\n")
             .Append("    \"os\": \"").Append(Environment.OSVersion.VersionString).Append("\",\n")
             .Append("    \"memoryLoadPct\": ").Append(memory.LoadPct).Append(",\n")
