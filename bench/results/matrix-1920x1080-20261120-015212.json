@@ -1,0 +1,8 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "keys": [
+    { "key": "BMP@1920x1080", "op": "dec", "oursMs": 3.2152, "refMs": 1.3048, "ratio": 2.4641, "reference": "ImageSharp" },
+    { "key": "BMP@1920x1080", "op": "enc", "oursMs": 7.9573, "refMs": 3.4506, "ratio": 2.3061, "oursBytes": 8294454, "refBytes": 6220854, "reference": "ImageSharp" }
+  ]
+}

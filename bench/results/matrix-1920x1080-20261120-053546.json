@@ -1,0 +1,7 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "keys": [
+    { "key": "TIFF-none@1920x1080", "op": "enc", "oursMs": 1.4740, "refMs": 4.6075, "ratio": 0.3199, "oursBytes": 6220940, "refBytes": 6229656, "reference": "ImageSharp" }
+  ]
+}

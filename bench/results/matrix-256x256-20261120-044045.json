@@ -1,0 +1,9 @@
+{
+  "width": 256,
+  "height": 256,
+  "keys": [
+    { "key": "PBM@256x256", "op": "dec", "oursMs": 0.0154, "refMs": 0.0684, "ratio": 0.2251, "reference": "ImageSharp" },
+    { "key": "PBM-ascii@256x256", "op": "dec", "oursMs": 0.3933, "refMs": 0.7909, "ratio": 0.4973, "reference": "ImageSharp" },
+    { "key": "PBM@256x256", "op": "enc", "oursMs": 0.0571, "refMs": 0.1673, "ratio": 0.3412, "oursBytes": 196623, "refBytes": 65551, "reference": "ImageSharp" }
+  ]
+}

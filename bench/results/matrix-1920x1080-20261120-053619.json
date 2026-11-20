@@ -1,0 +1,9 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "keys": [
+    { "key": "PBM@1920x1080", "op": "dec", "oursMs": 0.2636, "refMs": 1.6209, "ratio": 0.1626, "reference": "ImageSharp" },
+    { "key": "PBM-ascii@1920x1080", "op": "dec", "oursMs": 20.7858, "refMs": 23.6845, "ratio": 0.8776, "reference": "ImageSharp" },
+    { "key": "PBM@1920x1080", "op": "enc", "oursMs": 2.2975, "refMs": 7.1880, "ratio": 0.3196, "oursBytes": 6220817, "refBytes": 2073617, "reference": "ImageSharp" }
+  ]
+}

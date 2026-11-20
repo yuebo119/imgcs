@@ -1,0 +1,7 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "keys": [
+    { "key": "TGA-type2@1920x1080", "op": "enc", "oursMs": 2.3386, "refMs": 4.1054, "ratio": 0.5696, "oursBytes": 8294418, "refBytes": 6220818, "reference": "ImageSharp" }
+  ]
+}

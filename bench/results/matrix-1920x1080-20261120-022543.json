@@ -1,0 +1,8 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "keys": [
+    { "key": "GIF@1920x1080", "op": "dec", "oursMs": 8.7921, "refMs": 8.1018, "ratio": 1.0852, "reference": "ImageSharp" },
+    { "key": "GIF@1920x1080", "op": "enc", "oursMs": 40.2556, "refMs": 32.2828, "ratio": 1.2470, "oursBytes": 12117, "refBytes": 12887, "reference": "ImageSharp" }
+  ]
+}

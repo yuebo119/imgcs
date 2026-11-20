@@ -1,0 +1,7 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "keys": [
+    { "key": "TGA-rle@1920x1080", "op": "dec", "oursMs": 13.4956, "refMs": 10.7101, "ratio": 1.2601, "reference": "ImageSharp" }
+  ]
+}
