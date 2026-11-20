@@ -88,7 +88,7 @@
 | GIF enc | 12,117 | 12,887 | 0.94× |
 | TIFF-none enc | 6,220,940 | 6,229,656 | 0.999× |
 | TIFF-deflate enc | 6,222,846 | 6,232,896 | 0.998× |
-| WebP-lossless enc | 逐形态见下 | 逐形态见下 | **UiLowEntropy 1,428,852 对 1,043,822（1.369×，当前最差）**；TextLike 1,616 对 1,074（1.50×）；PhotoLike 308,974 对 298,494（1.035×，达标）；Gradient 834 对 1,050（0.79×，领先）；WhiteNoise 1.0003× |
+| WebP-lossless enc | 逐形态见下 | 逐形态见下 | **UiLowEntropy 1,426,170 对 1,043,822（1.366×，当前最差）**；TextLike 1,188 对 1,074（1.106×）；PhotoLike 295,424 对 298,494（**0.990×，反超达标**）；Gradient 834 对 1,050（0.79×，领先）；WhiteNoise 1.0003× |
 | QOI enc | 714,284 | 715,355 | 0.999× |
 | TGA/TGA-type2/BMP enc | 1,109,718 / 8,294,418 / 6,220,854 | 836,343 / 6,220,818 / 6,220,854 | TGA RLE 体积为本库 1.33×（基线语料档不同）；BMP/TGA-type2 本库写 32 位、基线 24 位 |
 
@@ -125,6 +125,7 @@
 | 2026-11-20 | 裁决未决 13（PBM 键改 `PbmEncoding.Binary`，实测 P5 流）与未决 14（`CaseRunner` 自适应预热/迭代）；R8 标为已修复，5 个小尺寸行恢复 continue；R6 删去已对齐的 PBM 形态错配 | 行数 37；`stop（单批待确认）` 9 行；`structure-limit` 3 行；`review` 4 行；`continue` 21 行；判定动作无空值 |
 | 2026-11-20 | TIFF PackBits 字面段改整段拷贝（f1fdec2，5.26→0.60 ms）；全矩阵重测后逐行重判；**continue 归零** | 行数 37；`stop（单批待确认）` 16 行；`structure-limit` 15 行；`review` 6 行；`continue` 0 行；判定动作无空值。收尾判据第 6 节的「无 continue 行」已达成 |
 | 2026-11-20 | 第二批同向核对（`matrix-1920x1080-20261120-055747.json` 对 `-054836.json`，同键集 30 键）。16 行「单批待确认」逐行核验：14 行两批同向成立，去括注改 `stop`；2 行不成立改判（TIFF-deflate dec → `review`，两批对基线 1.95/1.71 均未达标；TGA-rle dec → `continue`，两批对基线 3.56/3.53）；1 行无第二批（QOI@64x64，全矩阵只跑 1920）标 `review`。 同时修正两处列错位（TIFF-none enc 与 TGA-type2 enc 的基线中位曾被填入比值） | 行数 37；`stop` 14 行；`structure-limit` 15 行；`review` 7 行；`continue` 1 行；判定列无「单批待确认」字样（历史对账行按当时状态保留） |
+| 2026-11-20 | 修复 WebP 无损编码两处正确性缺陷（palette 路径的 width 匹配误用原始行宽致 TextLike 大图往返失败；码长表的码长超 7 被截断致 PhotoLike 大图位流错位），各配锁定证据；哈希链深度 64 接入。体积：PhotoLike 0.990×（反超）、TextLike 1.50→1.106×、UiLow 1.366×（R7 未闭合） | 行数 37；判定分布不变（stop 15 / structure-limit 15 / review 7 / continue 0）；`WebP-lossless enc` 仍为 stop（吞吐 0.72 同批）+ 体积 R7 |
 | 2026-11-20 | TGA-rle 解码行程展开改按段整段写（重复段 4 像素整块 store + 字面量段 Vector256，`--kernel tga-rle` 沙盒五语料最小 2.14×）。两批矩阵同向：`-065616.json` 比值 0.466、`-070357.json` 0.471 | 行数 37；`stop` 15 行；`structure-limit` 15 行；`review` 7 行；`continue` 0 行。requirements 5.3 的「无 continue 行」重新达成 |
 
 ## 8. 多轮变化（本库绝对值）
@@ -238,6 +239,7 @@
 | JPEG 编码 / Huffman 写位 | 表查表 + WriteBits 现状 | — | — | 未找到达门槛候选，按 trace 占比 8.55% 跟踪 |
 | PNG 解码 / inflate 占比实测 | dotnet-trace 8 秒（WhiteNoise） | inflate 0.58%、反滤波 34.85%、CRC 9.39% | — | inflate 不重开（ADR-006 触发条件不成立）；瓶颈改判为反滤波与 CRC |
 | TGA / RLE 行程展开 | 逐像素通用路径 → 按段整段写（重复段 4 像素整块 store + 字面量段 Vector256 + 内联尾） | 五语料最小 2.14×（TextLike 1.87 ms 对 4.01 ms）；WhiteNoise 14.1×、Gradient 9.6×、UiLow 27.5×、PhotoLike 2.10× | 2.14×（中位） | 已采纳（`--kernel tga-rle`）；端到端 TGA-rle dec 20.89→6.19 ms（矩阵）与 2.29 ms（隔离进程） |
+| WebP / 哈希链深度 | 深度 1（单槽）→ 64，`--kernel webp-size` 五形态扫描 | TextLike 1,604→1,167 B（沙盒口径）；PhotoLike 308,954→295,404 B；UiLow -0.2%（无响应）；耗时 enc +45%（118.79 ms，同批比值 0.72 仍领先） | —（体积域） | 已采纳（深度 64）；深度 256 对 TextLike 无额外收益（1,167 B 持平） |
 | TGA / RLE 短段内联 | 段内 ≤4 像素时改逐 uint 循环替代 Fill | TextLike 2.919→3.353 ms（0.87×） | 0.87× | 未采纳（BL-14）；改用 4 像素整块 store 后 1.871 ms |
 | CRC32 / 切片 by-8 | 8 张表、每轮 8 字节 | 同进程重测 0.84–1.06×；单进程首次 3.85–4.14× | 不可复现 | 未达门槛，不采纳（BL-9） |
 | 位读取器 / 偏移队列 | 环形索引替代左移副本 | 1M×9 位 6.15 ms 对 6.00 ms | 无收益 | 已回退（BL-7） |
@@ -259,6 +261,6 @@
 | R4 | GIF、TIFF-deflate、TGA-rle、GIF enc | 2026-11-20 dotnet-trace 实测（GIF 解码 4 秒，PhotoLike）：`LzwDecoder.TryDecode` 29.4%、`GifCodec.Decode` 自身 3.96%（调色板展开已 SIMD 化后的剩余）、`ImageCodec.TryDecodeInto` 自身 11.15%（门面与内联展开）。LZW 是符号级串行回路，每个符号依赖前一个的字典状态，与 PNG 反滤波同族（后者四种改法已全证伪 BL-2/3/5/6） | 字典结构出现可并行的新分解方案，或 LZW 换成两遍扫描（先出长度再批量出符号）时 |
 | R5 | TIFF-packbits、TIFF-none、TGA-type2、PBM、TIFF-tiled、TIFF-deflate enc | 直写类键的基线值与本库工作量不等价：TIFF-none enc 基线 0.25 ms 对应「读 RGBA 8.29 MB + 写 6.22 MB」约 58 GB/s 总流量，本机 `Span.Fill` 参照上限 86.6 GB/s 且跨次波动 2.6×；PBM 基线 0.18 ms 对应纯写 8.29 MB 约 46 GB/s。判定需同日同批重测基线 | 基线重采（同机同日同批）后 |
 | R6 | PNG enc | PNG enc 基线为 Fastest 档（基线报告 §0 已注明只作方向参考）。原 PBM 键的输入流形态错配已按 2026-11-20 裁决对齐：矩阵 `PBM` 键改用 `PbmEncoding.Binary`（实测产出 P5 二进制流），与基线 1 位 P4 同属位流直读大类；`PBM-ascii` 键保留 Plain（P2/P3）覆盖 ASCII 口径 | PNG 基线换 Optimal 档后重判 |
-| R7 | WebP-lossless enc 体积 | structure-limit。已实现四项特性（空间预测变换、距离 width、哈希链任意距离、距离坐标短码），逐形态：WhiteNoise 1.0003×、Gradient 0.79×、PhotoLike 1.035×（三形态达标）、TextLike 1.50×、UiLowEntropy 1.369×。颜色缓存（BL-10）与多前缀组（BL-11，2×2 分组收益探针 0.0–0.1%）均已证伪。剩余缺口需要参考级编码器的码表迭代优化与多候选 LZ77 匹配，属阶段 4 工程量 | 语料出现强区域异质、或立项阶段 4 编码器重写时 |
+| R7 | WebP-lossless enc 体积 | structure-limit（2026-11-20 09 时批更新）。哈希链深度 64 已接入（`--kernel webp-size` 扫描 1/4/16/64/256）：PhotoLike 1.035→**0.990×（反超）**、TextLike 1.50→1.106×、WhiteNoise/Gradient 维持达标；UiLow 深度无响应（1.369→1.366×）。颜色缓存（BL-10）、多前缀组（BL-11）与「哈希链加深对 UiLow」（深度 256 仅 -0.2%）均已证伪。剩余缺口：TextLike 5%、UiLow 32%，候选手法为 cross-color（subtract-green）变换与参考级码表迭代，未取证前不声称可达 | 实现并沙盒取证 cross-color 变换后重判；或阶段 4 编码器重写立项时 |
 | R8 | 64×64 与 256×256 各行 | **已修复（2026-11-20）**。`CaseRunner` 改为自适应预热/迭代后，小图不再停在 tier0：256×256 的 JPEG dec 11.31→1.02 ms、PBM dec 3.39→0.01 ms、PNG dec 5.97→0.76 ms。另修正历史记录「64 JPEG enc 34.87×」为 2.65×（ref 侧 0.02→0.27 ms） | 下次规程变更时复核；64×64 第二批未取得（全矩阵只跑 1920），`QOI@64x64` 暂标 `review` |
 | R9 | 全部行（AOT 口径） | requirements 5.5 要求「性能判定以 AOT 产物为准」。2026-11-20 已建无 BenchmarkDotNet 依赖的最小矩阵宿主（`--matrix`，5 语料 × 本库可自产流的 13 键），AOT 数据见第 8 节。AOT 变慢的原因已定位（`--probe-bounds`）：ILC 的循环代码生成本身比 JIT 慢约 1.85×（64 MB 求和，Unsafe 写法 8.08 对 4.37 ms）。边界检查部分**在真实热循环里不显著**：GIF LZW / JPEG 量化索引 / WebP 像素数组三处改 Span 后 AOT 数据全部在噪声内（BL-12，已回退），说明 1.88× 罚分是简单求和循环的现象，真实热循环由依赖链与熵解码支配。属编译形态特性，非源码可消除。「对基线比值」仍用 JIT 数据（基线为 JIT 形态，两侧须同形态） | 基线侧提供 AOT 数据后改用 AOT 比值；出现边界检查占比 >30% 的热循环时重测 |

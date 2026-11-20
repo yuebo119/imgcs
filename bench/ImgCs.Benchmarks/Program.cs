@@ -450,6 +450,19 @@ public static class Program
             return minSpeedup >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "webp-debug", StringComparison.Ordinal))
+        {
+            WebpDebugProbe.Run();
+            return 0;
+        }
+
+        if (string.Equals(kernel, "webp-size", StringComparison.Ordinal))
+        {
+            // 体积域探针：扫描哈希链深度对五形态体积的影响（R7 的 UiLow 1.369× / TextLike 1.50× 缺口）
+            WebpSizeProbe.Run();
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-groups", StringComparison.Ordinal))
         {
             // 多前缀组收益探针：对每个形态比较「全局字节熵」与「2×2 分块自治熵」，

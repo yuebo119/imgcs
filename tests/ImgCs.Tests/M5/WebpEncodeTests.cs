@@ -27,6 +27,26 @@ public class WebpEncodeTests
         Assert.Equal(rgba, decoded);
     }
 
+    /// <summary>
+    /// palette 路径的「距离 width」匹配曾用原始 width 而非打包域行宽 mainWidth，
+    /// 比较的是上 8 行同包位置（bundle=8 时），TextLike 大图往返破坏（首差行 60 列 3）。
+    /// 该测试在修复前红；>256 色走预测路径（mainWidth==width）不受影响，故需两色大图锁定。
+    /// </summary>
+    [Fact]
+    public void RoundTrip_TwoColorWide_WidthMatchUsesPackedWidth()
+    {
+        const int width = 1920;
+        const int height = 64;
+        var rgba = TestCorpus.Build(TestCorpusProfile.TextLike, width, height, 0xBEEF);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp, null);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Webp, null, encoded, out var written, out var error), error.ToString());
+
+        var decoded = new byte[width * height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.Equal(rgba, decoded);
+    }
+
     [Fact]
     public void RoundTrip_TwoColors_PerChannelSimpleCodes()
     {

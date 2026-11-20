@@ -10,6 +10,10 @@ internal static class Vp8lEncoder
     internal static List<string>? Log;
 
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, out int bytesWritten, out EncodeError error)
+        => TryEncode(rgba, width, height, stride, destination, hashChainDepth: 64, out bytesWritten, out error);
+
+    /// <summary>哈希链深度可配的编码入口：深度 1 等价单槽（历史行为）；沙盒用它扫描深度对体积的影响。</summary>
+    internal static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, int hashChainDepth, out int bytesWritten, out EncodeError error)
     {
         bytesWritten = 0;
         error = EncodeError.None;
@@ -88,8 +92,10 @@ internal static class Vp8lEncoder
         // 距离 1 的行程匹配：先扫一遍产出「字面量/回溯」指令流，再按指令流建频次
         var instructions = new List<int>(); // 每条 4 项（类型 4 占 8 项）：0=字面量、1=回溯距离 1、2=回溯距离 width、4=回溯任意距离
         var position = 0;
-        var hashHead = new int[1 << 18]; // 4 像素前缀 → 最近位置，单槽覆盖（LZ4 风格）
+        var hashHead = new int[1 << 18]; // 4 像素前缀 → 链头（LZ4 风格），深度由 hashChainDepth 控制
+        var hashPrev = new int[mainPixels.Length];
         Array.Fill(hashHead, -1);
+        Array.Fill(hashPrev, -1);
         var specialDistances = Vp8lDistance.BuildLookup(mainWidth); // 坐标码倒排表（解码端按同一宽度映射）
         while (position < mainPixels.Length)
         {
@@ -97,20 +103,21 @@ internal static class Vp8lEncoder
             var run = 1;
             while (position + run < mainPixels.Length && mainPixels[position + run] == current && run < 4096) run++;
 
-            // 上一行同列的回溯（distance = width，距离码 1 = DistanceMap[0] 的 (0,1)）：
-            // 渐变与 UI 类语料跨行高度相似，这一路匹配比距离 1 的行程更省
+            // 上一行同列的回溯（distance = mainWidth，距离码 1 = DistanceMap[0] 的 (0,1)）：
+            // 渐变与 UI 类语料跨行高度相似，这一路匹配比距离 1 的行程更省。
+            // 注意行宽必须用打包域的 mainWidth（palette 路径下小于原始 width）
             var widthMatch = 0;
-            if (position >= width && mainPixels[position - width] == current)
+            if (position >= mainWidth && mainPixels[position - mainWidth] == current)
             {
                 widthMatch = 1;
                 while (position + widthMatch < mainPixels.Length && widthMatch < 4096 &&
-                       mainPixels[position + widthMatch - width] == mainPixels[position + widthMatch])
+                       mainPixels[position + widthMatch - mainWidth] == mainPixels[position + widthMatch])
                 {
                     widthMatch++;
                 }
             }
 
-            // 哈希链近距匹配：前缀相同的最近位置，距离走线性码（d+120）
+            // 哈希链近距匹配：同前缀位置串成链，沿链最多比较 hashChainDepth 个候选取最长，距离走线性码（d+120）
             var hashMatch = 0;
             var hashDistance = 0;
             if (position + 3 < mainPixels.Length)
@@ -118,11 +125,21 @@ internal static class Vp8lEncoder
                 var hash = Hash4(mainPixels[position], mainPixels[position + 1], mainPixels[position + 2], mainPixels[position + 3]);
                 var candidate = hashHead[hash];
                 hashHead[hash] = position;
-                if (candidate >= 0 && candidate < position)
+                hashPrev[position] = candidate;
+                var chain = 0;
+                var limit = Math.Min(4096, mainPixels.Length - position);
+                while (candidate >= 0 && candidate < position && chain < hashChainDepth)
                 {
-                    var limit = Math.Min(4096, mainPixels.Length - position);
-                    while (hashMatch < limit && mainPixels[candidate + hashMatch] == mainPixels[position + hashMatch]) hashMatch++;
-                    hashDistance = position - candidate;
+                    var length = 0;
+                    while (length < limit && mainPixels[candidate + length] == mainPixels[position + length]) length++;
+                    if (length > hashMatch)
+                    {
+                        hashMatch = length;
+                        hashDistance = position - candidate;
+                    }
+
+                    candidate = hashPrev[candidate];
+                    chain++;
                 }
             }
 
@@ -509,7 +526,8 @@ internal static class Vp8lEncoder
         var rle = RleCodeLengths(lengths, alphabetSize);
         var clFreq = new int[19];
         foreach (var symbol in rle) clFreq[symbol.Symbol]++;
-        var clTable = CodeTable.Build(clFreq);
+        // 码长表的码长字段只有 3 位（0..7），构建时限深 7，超出时平滑频次重试
+        var clTable = CodeTable.Build(clFreq, maxCodeLength: 7);
 
         writer.WriteBits(19 - 4, 4);
         ReadOnlySpan<int> order = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
@@ -595,7 +613,7 @@ internal static class Vp8lEncoder
 
         public static CodeTable BuildEmpty(int alphabetSize) => new(new int[alphabetSize], new byte[alphabetSize], alphabetSize);
 
-        public static CodeTable Build(int[] frequencies)
+        public static CodeTable Build(int[] frequencies, int maxCodeLength = 15)
         {
             var alphabetSize = frequencies.Length;
             var lengths = new byte[alphabetSize];
@@ -617,10 +635,10 @@ internal static class Vp8lEncoder
                 return new CodeTable([0], lengths, alphabetSize, singleSymbol: symbols[0]);
             }
 
-            // 简单 Huffman：反复合并最小频次；超 15 层时对频次做平滑后重试
+            // 简单 Huffman：反复合并最小频次；超上限层数时对频次做平滑后重试
             while (true)
             {
-                var built = BuildLengths(frequencies, symbols, out lengths);
+                var built = BuildLengths(frequencies, symbols, maxCodeLength, out lengths);
                 if (built) break;
                 for (var i = 0; i < alphabetSize; i++) if (frequencies[i] > 0) frequencies[i] = (frequencies[i] + 1) / 2;
             }
@@ -645,7 +663,7 @@ internal static class Vp8lEncoder
             return new CodeTable(codes, lengths, alphabetSize);
         }
 
-        private static bool BuildLengths(int[] frequencies, List<int> symbols, out byte[] lengths)
+        private static bool BuildLengths(int[] frequencies, List<int> symbols, int maxCodeLength, out byte[] lengths)
         {
             lengths = new byte[frequencies.Length];
             var nodes = new List<(long Weight, int Left, int Right, int Symbol)>();
@@ -687,7 +705,7 @@ internal static class Vp8lEncoder
                 stack.Push((nodes[node].Right, depth + 1));
             }
 
-            return maxDepth <= 15;
+            return maxDepth <= maxCodeLength;
         }
 
         public void Write(BitWriter writer, int symbol)
