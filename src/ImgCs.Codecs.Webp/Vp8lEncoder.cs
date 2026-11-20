@@ -817,7 +817,8 @@ internal static class Vp8lEncoder
                 for (var i = 0; i < alphabetSize; i++) if (frequencies[i] > 0) frequencies[i] = (frequencies[i] + 1) / 2;
             }
 
-            // 规范码分配（RFC 1951 式）：按长度递增，同长度按符号升序
+            // 规范码分配（RFC 1951 式）：按长度递增，同长度按符号升序。
+            // 存位反序值：码字 MSB 先写入，反序后即为 LSB 位流一次写入的位序（Write 直接消费）
             var codes = new int[alphabetSize];
             var ordered = symbols.OrderBy(s => lengths[s]).ThenBy(s => s).ToArray();
             var code = 0;
@@ -829,7 +830,10 @@ internal static class Vp8lEncoder
                 previousLength = length;
                 while (index < ordered.Length && lengths[ordered[index]] == length)
                 {
-                    codes[ordered[index]] = code++;
+                    var reversed = 0;
+                    for (var i = 0; i < length; i++) reversed |= ((code >> (length - 1 - i)) & 1) << i;
+                    codes[ordered[index]] = reversed;
+                    code++;
                     index++;
                 }
             }
@@ -892,9 +896,9 @@ internal static class Vp8lEncoder
             if (symbol < 0 || symbol >= _alphabetSize) return;
             var length = _lengths[symbol];
             if (length == 0) return;
-            var code = _codes[symbol];
-            if (Log is not null && Log.Count < 12) Log.Add($"write sym={symbol} len={length} code={code}");
-            for (var i = length - 1; i >= 0; i--) writer.WriteBits((code >> i) & 1, 1);
+            if (Log is not null && Log.Count < 12) Log.Add($"write sym={symbol} len={length} code={_codes[symbol]}");
+            // 码字在 Build 时已存位反序值（MSB 先写的码字反序后恰为 LSB 位流的写入序），一次写入
+            writer.WriteBits(_codes[symbol], length);
         }
     }
 
@@ -913,14 +917,17 @@ internal static class Vp8lEncoder
 
         public void WriteBits(int value, int count)
         {
-            for (var i = 0; i < count; i++)
+            // LSB 位流批量写：按目标字节的剩余位宽分段填入；进入新字节先清零（池化缓冲不保证为 0）
+            while (count > 0)
             {
-                var bit = (value >> i) & 1;
                 var byteIndex = _bitPosition >> 3;
                 var bitIndex = _bitPosition & 7;
                 if (bitIndex == 0) Buffer[byteIndex] = 0;
-                Buffer[byteIndex] |= (byte)(bit << bitIndex);
-                _bitPosition++;
+                var take = Math.Min(count, 8 - bitIndex);
+                Buffer[byteIndex] |= (byte)((value & ((1 << take) - 1)) << bitIndex);
+                value >>>= take;
+                _bitPosition += take;
+                count -= take;
             }
         }
 
