@@ -11,7 +11,7 @@ internal static class Vp8lEncoder
     internal static (int Literals, int Runs, int Widths, int Hashes) LastStats;
 
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, out int bytesWritten, out EncodeError error)
-        => TryEncode(rgba, width, height, stride, destination, hashChainDepth: 64, out bytesWritten, out error);
+        => TryEncode(rgba, width, height, stride, destination, hashChainDepth: 1, out bytesWritten, out error);
 
     /// <summary>哈希链深度可配的编码入口：深度 1 等价单槽（历史行为）；沙盒用它扫描深度对体积的影响。</summary>
     internal static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, int hashChainDepth, out int bytesWritten, out EncodeError error)
