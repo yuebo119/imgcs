@@ -18,8 +18,8 @@
 | 数据 | 来源 | 许可 | 核对状态 |
 |---|---|---|---|
 | 合成语料（五种 profile） | 本库 `TestKit` 确定性生成器 | 自有，无第三方权利 | 已核对；哈希见 `docs/corpus-registry.md` |
-| PngSuite（176 个 PNG） | schaik.com 2017-07-19 版，随库 `tests/testdata/pngsuite/` | van Schaik 许可：任意目的使用、复制、修改、分发且免费用 | 已核对：官网 `PngSuite.LICENSE` 原文，随库一份 |
-| GB82（25 张照片）+ GB82-SC（10 张截图） | codec-corpus 仓库 CC0 子集，脚本下载不入库不分发 | CC0-1.0 Universal | 已核对：随数据集 LICENSE 原文；仅本机性能观察用，不随库分发 |
+| PngSuite（176 个 PNG） | schaik.com 2017-07-19 版，随库 `tests/testdata/png/pngsuite/` | van Schaik 许可：任意目的使用、复制、修改、分发且免费用 | 已核对：官网 `PngSuite.LICENSE` 原文，随库一份 |
+| GB82（25 张照片）+ GB82-SC（10 张截图） | codec-corpus 仓库 CC0 子集，随库 `tests/testdata/png/{gb82,gb82-sc}/` | CC0-1.0 Universal | 已核对：随数据集 LICENSE 原文，随库一份 |
 | libjpeg-turbo 测试图集 | 首版未引入 | — | 不适用 |
 | libtiff 测试图集 | 首版未引入 | — | 不适用 |
 | libwebp 测试图集 | 首版未引入 | — | 不适用 |

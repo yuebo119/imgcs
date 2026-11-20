@@ -8,16 +8,16 @@ cd "$(dirname "$0")/.."
 WORK="$TMP/imgcs-fetch-corpus-$$"
 mkdir -p "$WORK"
 
-echo "[1/3] GB82 + GB82-SC（codec-corpus 子集，CC0）"
-if [ -f bench/corpus/external/gb82/manifest.json ] && [ -f bench/corpus/external/gb82-sc/manifest.json ]; then
+echo "[1/3] GB82 + GB82-SC（codec-corpus 子集，CC0，入库 tests/testdata/png/<来源>）"
+if [ -f tests/testdata/png/gb82/manifest.json ] && [ -f tests/testdata/png/gb82-sc/manifest.json ]; then
   echo "  已存在，跳过（重新获取请先删除 manifest.json）"
 else
   git clone --depth 1 --filter=blob:none --sparse https://github.com/imazen/codec-corpus.git "$WORK/codec-corpus" >/dev/null 2>&1
   (cd "$WORK/codec-corpus" && git sparse-checkout set gb82 gb82-sc >/dev/null 2>&1)
   for set in gb82 gb82-sc; do
-    mkdir -p "bench/corpus/external/$set"
-    cp "$WORK/codec-corpus/$set"/*.png "bench/corpus/external/$set/"
-    cp "$WORK/codec-corpus/$set/LICENSE" "bench/corpus/external/$set/LICENSE"
+    mkdir -p "tests/testdata/png/$set"
+    cp "$WORK/codec-corpus/$set"/*.png "tests/testdata/png/$set/"
+    cp "$WORK/codec-corpus/$set/LICENSE" "tests/testdata/png/$set/LICENSE"
     {
       echo '{'
       echo "  \"dataset\": \"$set\","
@@ -26,7 +26,7 @@ else
       echo "  \"retrieved\": \"$(date +%Y-%m-%d)\","
       echo '  "files": ['
       first=1
-      for f in "bench/corpus/external/$set"/*.png; do
+      for f in "tests/testdata/png/$set"/*.png; do
         name=$(basename "$f")
         bytes=$(stat -c%s "$f")
         hash=$(sha256sum "$f" | cut -d' ' -f1)
@@ -37,8 +37,8 @@ else
       echo ''
       echo '  ]'
       echo '}'
-    } > "bench/corpus/external/$set/manifest.json"
-    echo "  $set：$(ls bench/corpus/external/$set/*.png | wc -l) 张 + manifest.json"
+    } > "tests/testdata/png/$set/manifest.json"
+    echo "  $set：$(ls tests/testdata/png/$set/*.png | wc -l) 张 + manifest.json"
   done
 fi
 

@@ -18,4 +18,10 @@
     <ProjectReference Include="..\ImgCs.TestKit\ImgCs.TestKit.csproj" />
   </ItemGroup>
 
+  <!-- 外部语料（GB82/GB82-SC，CC0）随测试输出分发：对拍测试从 testdata/png/<来源>/ 读取（登记 docs/corpus-registry.md） -->
+  <ItemGroup>
+    <None Include="..\testdata\png\gb82\*.png;..\testdata\png\gb82\LICENSE" LinkBase="testdata\png\gb82" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\testdata\png\gb82-sc\*.png;..\testdata\png\gb82-sc\LICENSE" LinkBase="testdata\png\gb82-sc" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
