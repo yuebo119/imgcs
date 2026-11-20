@@ -163,6 +163,7 @@ internal static class MatrixRunner
         double worstRatio = 0;
         double worstOurs = 0;
         double worstRef = 0;
+        double worstSizeRatio = 0;
         var ourBytes = 0;
         var refBytes = 0;
         foreach (var profile in Profiles)
@@ -183,11 +184,20 @@ internal static class MatrixRunner
             {
                 Console.WriteLine($"  [{name} {profile}] ours={ourMedian:F2} ref={refMedian:F2} ratio={ratio:F2} oursBytes={ourProduct.Length} refBytes={refProduct.Length}");
             }
+
             if (ratio > worstRatio)
             {
                 worstRatio = ratio;
                 worstOurs = ourMedian;
                 worstRef = refMedian;
+            }
+
+            // 体积是确定性量，按「体积比最差语料」独立记录：绑定耗时最差语料会因耗时抖动
+            // 跨批漂移（BMP 两批 8,294,454/6,220,854 的漂移即此因），且体积判定需同语料字节对
+            var sizeRatio = refProduct.Length > 0 ? ourProduct.Length / (double)refProduct.Length : 0;
+            if (sizeRatio > worstSizeRatio)
+            {
+                worstSizeRatio = sizeRatio;
                 ourBytes = ourProduct.Length;
                 refBytes = refProduct.Length;
             }
