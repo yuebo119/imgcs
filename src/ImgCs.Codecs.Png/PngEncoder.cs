@@ -35,8 +35,8 @@ internal static partial class PngCodec
             return false;
         }
 
-        var (colorType, palette, transparency) = ChooseColorType(rgba, width, height, sourceStride, options);
-        if (colorType < 0)
+        var format = ChooseColorType(rgba, width, height, sourceStride, options);
+        if (format.ColorType < 0)
         {
             error = EncodeError.CannotEncode;
             return false;
@@ -46,7 +46,7 @@ internal static partial class PngCodec
         var buffer = BufferPool.Rent(bound);
         try
         {
-            var written = Encode(rgba, width, height, sourceStride, colorType, palette, transparency, buffer);
+            var written = Encode(rgba, width, height, sourceStride, format, buffer);
             bytesWritten = written;
 
             if (destination.Length < written)
@@ -64,10 +64,13 @@ internal static partial class PngCodec
         }
     }
 
-    private static int Encode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, int colorType, byte[]? palette, byte[]? transparency, byte[] destination)
+    private static int Encode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ChosenFormat format, byte[] destination)
     {
+        var colorType = format.ColorType;
         var channels = colorType switch { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4, _ => 4 };
-        var rowBytes = width * channels;
+        var rowBytes = (width * channels * format.BitDepth + 7) / 8;
+        // 滤波字节差基准（PNG 规范）：位深不足 8 位的索引行按单字节算
+        var filterUnit = format.BitDepth < 8 ? 1 : channels;
         var rawBytes = (rowBytes + 1) * height;
         var raw = ArrayPool<byte>.Shared.Rent(rawBytes);
         var previous = new byte[rowBytes];
@@ -81,13 +84,14 @@ internal static partial class PngCodec
             for (var y = 0; y < height; y++)
             {
                 var row = rgba.Slice(y * sourceStride, width * 4);
-                BuildRow(row, colorType, palette, width, candidate);
+                Array.Clear(candidate);
+                BuildRow(row, format, width, candidate);
 
                 var bestFilter = 0;
                 long bestScore = long.MaxValue;
                 for (var filter = 0; filter <= 4; filter++)
                 {
-                    var score = ApplyFilter(filter, channels, candidate, previous, best);
+                    var score = ApplyFilter(filter, filterUnit, candidate, previous, best);
                     if (score < bestScore)
                     {
                         bestScore = score;
@@ -96,7 +100,7 @@ internal static partial class PngCodec
                 }
 
                 // 重新生成选中滤波器的字节（循环里 best 只保留了最后一个候选）。
-                ApplyFilter(bestFilter, channels, candidate, previous, best);
+                ApplyFilter(bestFilter, filterUnit, candidate, previous, best);
 
                 raw[rawOffset++] = (byte)bestFilter;
                 best.CopyTo(raw, rawOffset);
@@ -108,9 +112,9 @@ internal static partial class PngCodec
             var position = 0;
             WriteSignature(destination);
             position = 8;
-            position = WriteIhdr(destination, position, width, height, colorType);
-            if (palette is not null) position = WritePalette(destination, position, palette);
-            if (transparency is not null && colorType == 3) position = WriteChunk(destination, position, 0x74524E53, transparency);
+            position = WriteIhdr(destination, position, width, height, colorType, format.BitDepth);
+            if (format.Palette is not null) position = WritePalette(destination, position, format.Palette);
+            if (format.Transparency is not null && colorType == 3) position = WriteChunk(destination, position, 0x74524E53, format.Transparency);
             position = WriteChunk(destination, position, 0x49444154, compressed.AsSpan(0, compressedLength));
             position = WriteChunk(destination, position, 0x49454E44, []);
             return position;
@@ -122,9 +126,9 @@ internal static partial class PngCodec
         }
     }
 
-    private static void BuildRow(ReadOnlySpan<byte> rgba, int colorType, byte[]? palette, int width, Span<byte> row)
+    private static void BuildRow(ReadOnlySpan<byte> rgba, ChosenFormat format, int width, Span<byte> row)
     {
-        switch (colorType)
+        switch (format.ColorType)
         {
             case 0: // 灰度
                 for (var x = 0; x < width; x++) row[x] = rgba[x * 4];
@@ -140,13 +144,24 @@ internal static partial class PngCodec
 
                 break;
 
-            case 3: // 调色板索引
+            case 3: // 调色板索引（位深不足 8 时 MSB 优先位打包）
+                var bits = format.BitDepth;
                 for (var x = 0; x < width; x++)
                 {
                     var r = rgba[x * 4];
                     var g = rgba[x * 4 + 1];
                     var b = rgba[x * 4 + 2];
-                    row[x] = (byte)FindPaletteIndex(palette!, r, g, b);
+                    var a = rgba[x * 4 + 3];
+                    var index = format.ColorMap![(uint)(r << 24 | g << 16 | b << 8 | a)];
+                    if (bits == 8)
+                    {
+                        row[x] = (byte)index;
+                    }
+                    else
+                    {
+                        var bitOffset = x * bits;
+                        row[bitOffset >> 3] |= (byte)(index << (8 - bits - (bitOffset & 7)));
+                    }
                 }
 
                 break;
@@ -200,83 +215,101 @@ internal static partial class PngCodec
         return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
     }
 
-    private static (int ColorType, byte[]? Palette, byte[]? Transparency) ChooseColorType(ReadOnlySpan<byte> rgba, int width, int height, int stride, PngEncodeOptions options)
+    private readonly record struct ChosenFormat(int ColorType, int BitDepth, byte[]? Palette, byte[]? Transparency, Dictionary<uint, int>? ColorMap);
+
+    /// <summary>索引位深按色数收窄：2/4/16/256 色对 1/2/4/8 位（PNG 规范 colorType 3 的合法档）。</summary>
+    private static int PaletteBitDepth(int colorCount) =>
+        colorCount <= 2 ? 1 : colorCount <= 4 ? 2 : colorCount <= 16 ? 4 : 8;
+
+    /// <summary>由色表构建 PLTE / tRNS 与颜色到索引的映射。</summary>
+    private static ChosenFormat BuildPaletteFormat(Dictionary<uint, int> colorMap)
+    {
+        var count = colorMap.Count;
+        var plte = new byte[count * 3];
+        var hasAlpha = false;
+        foreach (var (key, index) in colorMap)
+        {
+            plte[index * 3] = (byte)(key >> 24);
+            plte[index * 3 + 1] = (byte)(key >> 16);
+            plte[index * 3 + 2] = (byte)(key >> 8);
+            if ((byte)key != 255) hasAlpha = true;
+        }
+
+        byte[]? trns = null;
+        if (hasAlpha)
+        {
+            trns = new byte[count];
+            foreach (var (key, index) in colorMap) trns[index] = (byte)key;
+        }
+
+        return new ChosenFormat(3, PaletteBitDepth(count), plte, trns, colorMap);
+    }
+
+    private static ChosenFormat ChooseColorType(ReadOnlySpan<byte> rgba, int width, int height, int stride, PngEncodeOptions options)
     {
         if (options.ColorType == PngColorType.Palette)
         {
-            var palette = new List<(byte R, byte G, byte B, byte A)>();
-            var transparent = false;
+            var explicitMap = new Dictionary<uint, int>();
             for (var y = 0; y < height; y++)
             {
                 var row = rgba.Slice(y * stride, width * 4);
                 for (var x = 0; x < width; x++)
                 {
-                    var pixel = (row[x * 4], row[x * 4 + 1], row[x * 4 + 2], row[x * 4 + 3]);
-                    if (!palette.Contains(pixel))
-                    {
-                        palette.Add(pixel);
-                        if (palette.Count > 256) return (-1, null, null);
-                    }
-
-                    if (pixel.Item4 != 255) transparent = true;
+                    var key = (uint)(row[x * 4] << 24 | row[x * 4 + 1] << 16 | row[x * 4 + 2] << 8 | row[x * 4 + 3]);
+                    if (explicitMap.TryAdd(key, explicitMap.Count) && explicitMap.Count > 256) return new ChosenFormat(-1, 8, null, null, null);
                 }
             }
 
-            var plte = new byte[palette.Count * 3];
-            for (var i = 0; i < palette.Count; i++)
-            {
-                plte[i * 3] = palette[i].R;
-                plte[i * 3 + 1] = palette[i].G;
-                plte[i * 3 + 2] = palette[i].B;
-            }
-
-            var trns = transparent ? new byte[palette.Count] : null;
-            if (trns is not null)
-            {
-                for (var i = 0; i < palette.Count; i++) trns[i] = palette[i].A;
-            }
-
-            return (3, plte, trns);
+            return BuildPaletteFormat(explicitMap);
         }
 
+        // 单遍扫描：不透明/灰度标志与色表并行收集（色数超 256 即放弃色表；三信号全失效即停）
         bool opaque = true;
         bool gray = true;
-        for (var y = 0; y < height && (opaque || gray); y++)
+        Dictionary<uint, int>? map = new();
+        for (var y = 0; y < height && (opaque || gray || map is not null); y++)
         {
             var row = rgba.Slice(y * stride, width * 4);
             for (var x = 0; x < width; x++)
             {
                 if (row[x * 4 + 3] != 255) opaque = false;
                 if (row[x * 4] != row[x * 4 + 1] || row[x * 4] != row[x * 4 + 2]) gray = false;
-                if (!opaque && !gray) break;
+                if (map is not null)
+                {
+                    var key = (uint)(row[x * 4] << 24 | row[x * 4 + 1] << 16 | row[x * 4 + 2] << 8 | row[x * 4 + 3]);
+                    if (!map.ContainsKey(key))
+                    {
+                        map[key] = map.Count;
+                        if (map.Count > 256) map = null; // 超出调色板容量，退回直色形态
+                    }
+                }
+
+                if (!opaque && !gray && map is null) break;
             }
         }
 
         var requested = options.ColorType;
         if (requested == PngColorType.Auto)
         {
-            if (opaque && gray) return (0, null, null);
-            return (opaque ? 2 : 6, null, null);
+            // 「最小可逆形态」按每像素位数裁决：调色板位深严格小于直色候选才切换
+            // （灰度 8 位对调色板 8 位相等时保持灰度，省 PLTE 块）
+            if (map is not null && PaletteBitDepth(map.Count) < (gray && opaque ? 1 : opaque ? 3 : 4) * 8)
+            {
+                return BuildPaletteFormat(map);
+            }
+
+            if (opaque && gray) return new ChosenFormat(0, 8, null, null, null);
+            return new ChosenFormat(opaque ? 2 : 6, 8, null, null, null);
         }
 
         return requested switch
         {
-            PngColorType.Grayscale => (0, null, null),
-            PngColorType.Rgb => (2, null, null),
-            PngColorType.Rgba => (6, null, null),
-            PngColorType.GrayAlpha => (4, null, null),
-            _ => (-1, null, null),
+            PngColorType.Grayscale => new ChosenFormat(0, 8, null, null, null),
+            PngColorType.Rgb => new ChosenFormat(2, 8, null, null, null),
+            PngColorType.Rgba => new ChosenFormat(6, 8, null, null, null),
+            PngColorType.GrayAlpha => new ChosenFormat(4, 8, null, null, null),
+            _ => new ChosenFormat(-1, 8, null, null, null),
         };
-    }
-
-    private static int FindPaletteIndex(byte[] palette, byte r, byte g, byte b)
-    {
-        for (var i = 0; i < palette.Length; i += 3)
-        {
-            if (palette[i] == r && palette[i + 1] == g && palette[i + 2] == b) return i / 3;
-        }
-
-        return 0;
     }
 
     private static byte[] Compress(ReadOnlySpan<byte> raw, out int length)
@@ -298,7 +331,7 @@ internal static partial class PngCodec
         signature.CopyTo(destination);
     }
 
-    private static int WriteIhdr(Span<byte> destination, int position, int width, int height, int colorType)
+    private static int WriteIhdr(Span<byte> destination, int position, int width, int height, int colorType, int bitDepth)
     {
         Span<byte> payload = stackalloc byte[13];
         payload[0] = (byte)(width >> 24);
@@ -309,7 +342,7 @@ internal static partial class PngCodec
         payload[5] = (byte)(height >> 16);
         payload[6] = (byte)(height >> 8);
         payload[7] = (byte)height;
-        payload[8] = 8;           // 位深：编码输出固定 8 位
+        payload[8] = (byte)bitDepth;
         payload[9] = (byte)colorType;
         payload[10] = 0;          // 压缩方法
         payload[11] = 0;          // 滤波方法

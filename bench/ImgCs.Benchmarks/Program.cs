@@ -471,6 +471,39 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "png-size", StringComparison.Ordinal))
+        {
+            // PNG enc 体积差距取证（R6：同批 1.189×）：五语料两侧产物字节 + IHDR 色彩形态对照，
+            // 区分「形态差」（colorType 不同）与「压缩差」（同形态仍超）两类来源。
+            const int width = 1920;
+            const int height = 1080;
+            foreach (var profile in new[] { TestCorpusProfile.TextLike, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.PhotoLike, TestCorpusProfile.Gradient, TestCorpusProfile.WhiteNoise })
+            {
+                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Png, null);
+                var ours = new byte[bound];
+                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Png, null, ours, out var ourLen, out _);
+
+                using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
+                using var stream = new MemoryStream();
+                image.Save(stream, new SixLabors.ImageSharp.Formats.Png.PngEncoder());
+                var refBytes = stream.ToArray();
+
+                Console.WriteLine($"{profile,-14} ours {ourLen,9} B（{PngIhdr(ours)}） | ref {refBytes.Length,9} B（{PngIhdr(refBytes)}） | 比 {ourLen / (double)refBytes.Length:F3}×");
+            }
+
+            return 0;
+
+            static string PngIhdr(byte[] png)
+            {
+                if (png.Length < 34 || png[12] != 'I') return "?";
+                var bitDepth = png[24];
+                var colorType = png[25];
+                var interlace = png[28];
+                return $"colorType={colorType} bitDepth={bitDepth} interlace={interlace}";
+            }
+        }
+
         if (string.Equals(kernel, "webp-replay", StringComparison.Ordinal))
         {
             // PhotoLike 往返失败定位：指令流重放对拍。重放语义 = 解码器语义（逐像素回溯），

@@ -133,15 +133,58 @@ public class PngEncodeTests
             gray[i * 4 + 3] = 255;
         }
 
+        // 64 色灰度：调色板 8 位与灰度 8 位每像素字节数相等，保持灰度（省 PLTE 块）
         Assert.Equal(0, EncodedColorType(gray, width, height));
 
         var rgb = (byte[])gray.Clone();
         rgb[0] = 200;
-        Assert.Equal(2, EncodedColorType(rgb, width, height));
+        // 64 色含彩：调色板 8 位（1 B/px）严格小于 RGB（3 B/px），Auto 切调色板
+        Assert.Equal(3, EncodedColorType(rgb, width, height));
 
         var rgba = (byte[])rgb.Clone();
         rgba[3] = 128;
-        Assert.Equal(6, EncodedColorType(rgba, width, height));
+        // 65 色含彩带 alpha：调色板 8 位 + tRNS（1 B/px）严格小于 RGBA（4 B/px）
+        Assert.Equal(3, EncodedColorType(rgba, width, height));
+
+        // 两色文本类：调色板位深收窄到 1 位（2026-11-20 起 Auto 的最小可逆形态裁决）
+        var twoColor = new byte[width * height * 4];
+        for (var i = 0; i < width * height; i++)
+        {
+            var dark = i % 3 == 0;
+            twoColor[i * 4] = (byte)(dark ? 20 : 250);
+            twoColor[i * 4 + 1] = (byte)(dark ? 20 : 250);
+            twoColor[i * 4 + 2] = (byte)(dark ? 24 : 248);
+            twoColor[i * 4 + 3] = 255;
+        }
+
+        var encoded = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null)];
+        Assert.True(ImageCodec.TryEncode(twoColor, width, height, width * 4, ImageFormat.Png, null, encoded, out var written, out var error), error.ToString());
+        Assert.Equal(3, encoded[25]);
+        Assert.Equal(1, encoded[24]); // IHDR 位深 1
+
+        // 产物可解码且逐像素一致（1 位索引行滤波往返）
+        var decoded = new byte[width * height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.Equal(twoColor, decoded);
+
+        // 3 色覆盖 2 位打包档（17-256 色的 4/8 位档由显式 Palette 用例与 Auto 彩色断言覆盖）
+        var threeColor = new byte[width * height * 4];
+        var palette3 = new byte[] { 10, 90, 200 };
+        for (var i = 0; i < width * height; i++)
+        {
+            threeColor[i * 4] = palette3[i % 3];
+            threeColor[i * 4 + 1] = palette3[(i + 1) % 3];
+            threeColor[i * 4 + 2] = palette3[(i + 2) % 3];
+            threeColor[i * 4 + 3] = 255;
+        }
+
+        var encoded3 = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null)];
+        Assert.True(ImageCodec.TryEncode(threeColor, width, height, width * 4, ImageFormat.Png, null, encoded3, out var written3, out _), "3 色编码失败");
+        Assert.Equal(3, encoded3[25]);
+        Assert.Equal(2, encoded3[24]); // IHDR 位深 2
+        var decoded3 = new byte[width * height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(encoded3.AsSpan(0, written3), decoded3, width * 4, out _, out var decodeError3), decodeError3.ToString());
+        Assert.Equal(threeColor, decoded3);
     }
 
     private static int EncodedColorType(byte[] rgba, int width, int height)
