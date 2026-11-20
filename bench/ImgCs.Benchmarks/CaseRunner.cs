@@ -25,6 +25,12 @@ public interface IKernelCase
 /// <summary>端到端计时器：中位数 × N，预热若干次。每用例前强制 gen2 回收。</summary>
 public static class CaseRunner
 {
+    /// <summary>
+    /// 快速档（--quick）：降低自适应门槛（预热 ≥15 ms、采样 ≥80 ms），供日常迭代探测省时。
+    /// 判定批禁止使用；quick 批的数值不进 perf-thresholds 判定（与 AOT/JIT 两形态分离同理）。
+    /// </summary>
+    public static bool QuickMode { get; set; }
+
     /// <summary>最近一次端到端测量实际执行的预热次数（T-M0-06 判据：次数可观察）。</summary>
     public static int LastWarmupCount { get; private set; }
 
@@ -56,8 +62,10 @@ public static class CaseRunner
 
         probe.Stop();
         var perRun = Math.Max(probe.Elapsed.TotalMilliseconds / probeCount, 0.001);
-        var warmupTarget = warmup > 0 ? warmup : (int)Math.Clamp(Math.Ceiling(50.0 / perRun), 3, 60);
-        var iterationTarget = iterations > 0 ? iterations : (int)Math.Clamp(Math.Ceiling(250.0 / perRun), 11, 200);
+        var warmupBudget = QuickMode ? 15.0 : 50.0;
+        var sampleBudget = QuickMode ? 80.0 : 250.0;
+        var warmupTarget = warmup > 0 ? warmup : (int)Math.Clamp(Math.Ceiling(warmupBudget / perRun), 3, QuickMode ? 30 : 60);
+        var iterationTarget = iterations > 0 ? iterations : (int)Math.Clamp(Math.Ceiling(sampleBudget / perRun), QuickMode ? 7 : 11, QuickMode ? 60 : 200);
 
         for (var i = LastWarmupCount; i < warmupTarget; i++)
         {

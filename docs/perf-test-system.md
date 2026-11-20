@@ -24,11 +24,11 @@ flowchart LR
 | 项 | 设计 |
 |---|---|
 | 像素真源 | `tools/ImgCs.CorpusGen`（实现复用 `tests/ImgCs.TestKit/TestCorpus.cs`，单一实现不复制）；SplitMix64 + 固定种子，同参数重跑逐字节一致 |
-| 目录结构 | `bench/corpus/pixels/`（RGBA 裸像素）、`bench/corpus/streams/<格式>/`（解码输入流）、`bench/corpus/external/`（外部数据集，`tools/fetch-corpus.sh` 获取）；均不入库 |
+| 目录结构 | `bench/corpus/pixels/`（RGBA 裸像素）、`bench/corpus/streams/<格式>/`（解码输入流），均不入库；外部数据集入库 `tests/testdata/<格式>/<来源>/`（来源目录隔离：许可与 manifest 随行） |
 | 分发集 | `bench/corpus-set/v1/`：15 PNG + 双哈希 manifest（像素 SHA-256 判定锚 + PNG 文件 SHA-256 分发完整性），生成时内嵌往返校验；zip 交付 |
 | 解码输入流集 | `MATRIX_DUMP=bench/corpus/streams dotnet run --project bench/ImgCs.Benchmarks -- --matrix` 生成：按格式分目录 + `manifest.json` 逐流哈希；imgcs 编不出的流（渐进式 JPEG）由诊断侧黑盒产 |
-| 外部数据集 | GB82（25 张照片）+ GB82-SC（10 张截图），CC0-1.0，仅观察口径；PngSuite（176 张 PNG 特性图）入库 `tests/testdata/pngsuite/` 供正确性用。登记与净室边界见 `docs/corpus-registry.md` 第二、三节 |
-| 入库策略 | 可再生产物不入库（`.gitignore`）；外部数据集登记许可与逐文件哈希；小固件图（PngSuite）入库 |
+| 外部数据集 | GB82（25 张照片）+ GB82-SC（10 张截图），CC0-1.0，入库 `tests/testdata/png/`：正确性对拍（`ExternalCorpusTests`）+ 性能观察口径；PngSuite（176 张 PNG 特性图）同层入库供正确性用。登记与净室边界见 `docs/corpus-registry.md` 第二节 |
+| 入库策略 | 可再生产物不入库（`.gitignore`）；外部数据集（许可明确）入库并登记逐文件哈希 |
 
 ## 3. 采集层
 
@@ -36,15 +36,17 @@ flowchart LR
 
 | 项 | 内容 |
 |---|---|
-| 入口 | `dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix [宽 高] [--format <格式>] [--from-streams] [键名过滤] [--corpus external]` |
+| 入口（统一主流程） | 判定批：`dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix`；日常迭代：同命令加 `--quick`（快速档，见下）与 `--format <格式>` / 键名过滤 |
 | 编排 | 外层按格式常用度推进（`JPEG>PNG>GIF>WebP>BMP>TIFF>TGA>PBM>QOI`，`MatrixRunner.FormatOrder`），每格式 dec+enc 全键跑完输出小结；常用度只定推进与呈现顺序，不影响测量口径 |
+| 两档口径 | 判定档（默认）：自适应预热 ≥50 ms、采样 ≥250 ms（上下限 3–60 / 11–200），数值可进阈值表判定；快速档（`--quick`）：预热 ≥15 ms、采样 ≥80 ms（上下限 3–30 / 7–60），文件名带 `-quick` 后缀、meta 记 `quick: true`，只作迭代方向探测，禁止进判定 |
+| 双侧默认 | 常态双侧（ours+ref）；第三侧（`MATRIX_IMPLS=3`）是诊断开关，需要时才开，批时长约增半 |
 | 像素一致性 | `MatrixRunner` 内联 `TestCorpus.Build(profile, w, h, 0xBEEF)`，与分发集同参数同像素；`--from-streams` 时改为消费 `bench/corpus/streams` 落盘流（manifest 哈希校验，不符即失败） |
-| 顺序轮换 | 奇数语料 ref 先测（A/B 交替），消除先后顺序效应；第三侧（`MATRIX_IMPLS=3`，诊断口径）固定末位，不进判定与报告呈现 |
-| 批元数据 | JSON 顶层 `meta`：采集时间、CPU 核数、内存负载与可用量、8.29 MB 填充参照带宽（批首 `fillBandwidthGBpsStart` 与批末 `fillBandwidthGBpsEnd` 各一次，量化跨批机器状态） |
-| 五机制 | 确定性语料 / 逐字节对拍 / 哨兵 / GC 屏障（非压实 gen2）/ 自适应预热与迭代（预热累计 ≥50 ms、采样累计 ≥250 ms，次数上下限 3–60 与 11–200） |
+| 顺序轮换 | 奇数语料 ref 先测（A/B 交替），消除先后顺序效应；第三侧固定末位 |
+| 批元数据 | JSON 顶层 `meta`：采集时间、quick 标记、CPU 核数、内存负载与可用量、8.29 MB 填充参照带宽（批首 `fillBandwidthGBpsStart` 与批末 `fillBandwidthGBpsEnd` 各一次，量化跨批机器状态） |
+| 五机制 | 确定性语料 / 逐字节对拍 / 哨兵 / GC 屏障（非压实 gen2）/ 自适应预热与迭代（两档门槛见上） |
 | 采样 | 每键五语料取最差（比值与耗时）；编码体积按体积比最差语料独立记录 |
-| 观察口径 | `--corpus external`：每格式主键 × GB82/GB82-SC 每图采集 ours/ref 同批比值，产出 `external-*.json`；不进 perf-thresholds 判定 |
-| 产物 | `bench/results/matrix-*.json`（MATRIX_IMPLS=3 时前缀 matrix3）与 `external-*.json` 入库（数据真源） |
+| 观察口径 | `--corpus external`：每格式主键 × GB82/GB82-SC（读 `tests/testdata/png/`）每图采集 ours/ref 同批比值，产出 `external-*.json`；不进 perf-thresholds 判定 |
+| 产物 | `bench/results/matrix-*.json`（三侧批前缀 matrix3、快速批带 -quick 后缀）与 `external-*.json` 入库（数据真源） |
 
 ### 3.2 基准项目侧（一次性或换版时）
 
@@ -58,7 +60,7 @@ flowchart LR
 | 外部图观察数据 | `bench/results/external-*.json` | 是 | 观察口径真源（不进判定） |
 | 基线表 | `bench/baselines/baseline-*.md` | 是 | 比值分母真源（外部采集，静态批，量级参考） |
 | 测试集与流集 | `bench/corpus-set/`、`bench/corpus/` | 否（可再生） | 生成参数与哈希锚在 corpus-registry；流 manifest 由 MATRIX_DUMP 产 |
-| 正确性固件图 | `tests/testdata/pngsuite/` | 是 | PngSuite（许可与 manifest 随库） |
+| 外部数据集 | `tests/testdata/png/<来源>/` | 是 | GB82/GB82-SC（对拍 + 观察）、PngSuite（正确性）；许可与 manifest 随库 |
 | 对比报告 | `bench/reports/*.md` | 否（可再生） | 人读结论；格式为章按常用度序，参照只在表头标识 |
 
 ## 5. 判定层（perf-thresholds.md）

@@ -15,17 +15,22 @@
 | `ProfileRunner.cs` | 单格式解码循环（dotnet-trace 采样用） |
 | 语料实现 | `tests/ImgCs.TestKit/TestCorpus.cs`（ProjectReference 接入，不在本工程复制） |
 
-## 矩阵入口（v2 编排）
+## 矩阵入口（v2 编排，统一主流程）
 
 ```
-dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix [宽 高] [--format <JPEG|PNG|GIF|WebP|BMP|TIFF|TGA|PBM|QOI>] [--from-streams] [键名过滤]
-dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix --corpus external [--format <格式>]
-MATRIX_DUMP=bench/corpus/streams dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix   # 生成解码流集（按格式分目录 + manifest）
-MATRIX_IMPLS=3 ... --matrix   # 加测第三侧（诊断口径，不进判定）
-MATRIX_VERBOSE=1 ...          # 逐语料明细
+# 判定批（严格档，数值可进阈值表判定）
+dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix
+# 日常迭代（快速档：预热 ≥15 ms、采样 ≥80 ms，结果带 -quick 后缀不进判定）
+dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix --quick --format JPEG
+# 其他开关
+--matrix [宽 高] [--format <格式>] [--from-streams] [--quick] [键名过滤]
+--matrix --corpus external [--format <格式>] [--quick]   # 真实图观察口径（读 tests/testdata/png/）
+MATRIX_DUMP=bench/corpus/streams ... --matrix            # 生成解码流集（按格式分目录 + manifest）
+MATRIX_IMPLS=3 ... --matrix                              # 加测第三侧（诊断口径，需要时才开）
+MATRIX_VERBOSE=1 ...                                     # 逐语料明细
 ```
 
-环境变量与顺序轮换：奇数语料 ref 先测（A/B 交替），消除先后顺序效应。
+顺序轮换：奇数语料 ref 先测（A/B 交替），消除先后顺序效应。
 
 ## 五个必须保留的机制
 

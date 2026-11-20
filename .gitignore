@@ -23,7 +23,7 @@ BenchmarkDotNet.Artifacts/
 bench/reports/
 bench/logs/
 
-# 本地语料树（登记见 docs/corpus-registry.md；pixels/streams 可再生产物、external 外部数据集脚本下载；tests/ 下的小固件图片入库）
+# 本地语料树（登记见 docs/corpus-registry.md；pixels/streams 为可再生产物不入库；外部数据集入库 tests/testdata/<格式>/<来源>/）
 bench/corpus/
 
 # 跨项目分发测试集（可再生产物，生成参数与哈希锚定见 corpus-registry 一之二；zip 交付）

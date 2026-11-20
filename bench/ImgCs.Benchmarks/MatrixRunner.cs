@@ -32,11 +32,12 @@ internal static class MatrixRunner
 
     private sealed record ResultRow(string Format, string Key, string Op, double Ratio, string Line);
 
-    public static int Run(int width, int height, string? filter = null, string? formatFilter = null, bool fromStreams = false)
+    public static int Run(int width, int height, string? filter = null, string? formatFilter = null, bool fromStreams = false, bool quick = false)
     {
         // MATRIX_IMPLS=3：加测 Sdcb 第三侧（诊断口径：数据入库，不进判定与报告呈现）
         var threeImpl = Environment.GetEnvironmentVariable("MATRIX_IMPLS") == "3";
-        var prefix = threeImpl ? "matrix3" : "matrix";
+        CaseRunner.QuickMode = quick;
+        var prefix = (threeImpl ? "matrix3" : "matrix") + (quick ? "-quick" : "");
         var dumpDir = Environment.GetEnvironmentVariable("MATRIX_DUMP");
         var dumpEntries = new List<DumpEntry>();
         StreamStore? streams = null;
@@ -66,7 +67,7 @@ internal static class MatrixRunner
         }
 
         var (decodeKeys, encodeKeys) = DefineKeys();
-        Console.WriteLine($"matrix width={width} height={height} profiles={Profiles.Length} impls={(threeImpl ? "ours+ref+Sdcb(诊断)" : "ours+ref")} order={string.Join('>', FormatOrder)} fromStreams={fromStreams} format={formatFilter ?? "all"} filter={filter ?? "-"}");
+        Console.WriteLine($"matrix width={width} height={height} profiles={Profiles.Length} impls={(threeImpl ? "ours+ref+Sdcb(诊断)" : "ours+ref")} order={string.Join('>', FormatOrder)} fromStreams={fromStreams} format={formatFilter ?? "all"} filter={filter ?? "-"} quick={quick}");
 
         var rows = new List<ResultRow>();
         var json = new StringBuilder("{\n");
@@ -142,8 +143,9 @@ internal static class MatrixRunner
 
     // 真实图观察口径（GB82/GB82-SC，CC0）：每格式主键 × 每图采集 ours/ref 同批比值。
     // 只作观察：不进 perf-thresholds 判定（判定口径仍是五形态合成语料 worst-of-5）。
-    public static int RunExternal(string? formatFilter = null)
+    public static int RunExternal(string? formatFilter = null, bool quick = false)
     {
+        CaseRunner.QuickMode = quick;
         var images = LoadExternalImages();
         if (images.Count == 0)
         {
@@ -466,7 +468,7 @@ internal static class MatrixRunner
         var images = new List<ExternalImage>();
         foreach (var (dataset, directory) in new[] { ("gb82", "gb82"), ("gb82-sc", "gb82-sc") })
         {
-            var root = Path.Combine("bench", "corpus", "external", directory);
+            var root = Path.Combine("tests", "testdata", "png", directory);
             if (!Directory.Exists(root)) continue;
             foreach (var path in Directory.GetFiles(root, "*.png").Order())
             {
@@ -549,6 +551,7 @@ internal static class MatrixRunner
         Console.WriteLine($"meta fillBandwidth={bandwidth:F1} GB/s memoryLoad={memory.LoadPct}% availPhys={memory.AvailMb} MB");
         json.Append("  \"meta\": {\n")
             .Append("    \"collectedAt\": \"").Append(DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss")).Append("\",\n")
+            .Append("    \"quick\": ").Append(CaseRunner.QuickMode ? "true" : "false").Append(",\n")
             .Append("    \"cpuCount\": ").Append(Environment.ProcessorCount).Append(",\n")
             .Append("    \"os\": \"").Append(Environment.OSVersion.VersionString).Append("\",\n")
             .Append("    \"memoryLoadPct\": ").Append(memory.LoadPct).Append(",\n")
