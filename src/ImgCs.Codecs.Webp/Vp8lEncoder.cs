@@ -8,6 +8,7 @@ namespace ImgCs.Codecs.Webp;
 internal static class Vp8lEncoder
 {
     internal static List<string>? Log;
+    internal static (int Literals, int Runs, int Widths, int Hashes) LastStats;
 
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, out int bytesWritten, out EncodeError error)
         => TryEncode(rgba, width, height, stride, destination, hashChainDepth: 64, out bytesWritten, out error);
@@ -190,6 +191,17 @@ internal static class Vp8lEncoder
                 instructions.Add(0);
                 position++;
             }
+        }
+
+        // 指令构成统计（诊断用，见 --kernel webp-stat）
+        {
+            var l = 0; var rn = 0; var w = 0; var h = 0;
+            for (var si = 0; si < instructions.Count; si += instructions[si] == 4 ? 8 : 4)
+            {
+                switch (instructions[si]) { case 0: l++; break; case 1: rn++; break; case 2: w++; break; default: h++; break; }
+            }
+
+            LastStats = (l, rn, w, h);
         }
 
         // 五个字母表的频次：G（含长度码）、R、B、A、距离

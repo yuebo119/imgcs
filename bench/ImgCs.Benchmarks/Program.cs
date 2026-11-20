@@ -450,6 +450,21 @@ public static class Program
             return minSpeedup >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "webp-stat", StringComparison.Ordinal))
+        {
+            foreach (var profile in new[] { TestCorpusProfile.UiLowEntropy, TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike })
+            {
+                var rgba = TestCorpus.Build(profile, 1920, 1080, 0xBEEF);
+                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(1920, 1080, ImgCs.ImageFormat.Webp, null);
+                var encoded = new byte[bound];
+                ImgCs.ImageCodec.TryEncode(rgba, 1920, 1080, 1920 * 4, ImgCs.ImageFormat.Webp, null, encoded, out var written, out _);
+                var st = ImgCs.Codecs.Webp.Vp8lEncoder.LastStats;
+                Console.WriteLine($"{profile}: {written} B，字面量 {st.Literals}、距离1 {st.Runs}、距离宽 {st.Widths}、哈希 {st.Hashes}");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-color", StringComparison.Ordinal))
         {
             WebpColorProbe.Run();
