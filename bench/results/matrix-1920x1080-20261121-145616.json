@@ -1,0 +1,19 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "meta": {
+    "collectedAt": "2026-11-21T14:56:10",
+    "quick": false,
+    "fromStreams": true,
+    "cpuCount": 32,
+    "os": "Microsoft Windows NT 10.0.19045.0",
+    "memoryLoadPct": 33,
+    "availPhysicalMb": 21392,
+    "fillBandwidthGBpsStart": 46.7
+  },
+  "keys": [
+    { "key": "BMP@1920x1080", "op": "dec", "format": "BMP", "oursMs": 0.3225, "refMs": 0.9064, "ratio": 0.3558, "reference": "ImageSharp" },
+    { "key": "BMP@1920x1080", "op": "enc", "format": "BMP", "oursMs": 2.0208, "refMs": 2.6219, "ratio": 0.7707, "oursBytes": 8294454, "refBytes": 6220854, "reference": "ImageSharp" }
+  ],
+  "fillBandwidthGBpsEnd": 39.6
+}

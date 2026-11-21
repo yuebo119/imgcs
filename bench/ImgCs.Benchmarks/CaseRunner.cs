@@ -65,7 +65,11 @@ public static class CaseRunner
         var warmupBudget = QuickMode ? 15.0 : 50.0;
         var sampleBudget = QuickMode ? 80.0 : 250.0;
         var warmupTarget = warmup > 0 ? warmup : (int)Math.Clamp(Math.Ceiling(warmupBudget / perRun), 3, QuickMode ? 30 : 60);
-        var iterationTarget = iterations > 0 ? iterations : (int)Math.Clamp(Math.Ceiling(sampleBudget / perRun), QuickMode ? 7 : 11, QuickMode ? 60 : 200);
+        // 采样下限按单次耗时分级（2026-11-21）：≥100 ms 的键单次已含大量工作，JIT 预热后迭代方差小，
+        // 固定 11 次下限意味着每段 1.1 s+ 强制成本（PNG enc 471 ms × 11 = 5.2 s/段）；分级后经
+        // 哨兵 A/B/B/A 自检与判定批对照验证比值漂移方可入判定（perf-thresholds 头部「测量有效性」注记）。
+        var minIterations = QuickMode ? 7 : perRun >= 100 ? 5 : perRun >= 50 ? 8 : 11;
+        var iterationTarget = iterations > 0 ? iterations : (int)Math.Clamp(Math.Ceiling(sampleBudget / perRun), minIterations, QuickMode ? 60 : 200);
 
         for (var i = LastWarmupCount; i < warmupTarget; i++)
         {

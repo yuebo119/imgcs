@@ -10,10 +10,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const MAIN = 'bench/results/matrix3-1920x1080-20261121-141037.json'; // 三侧判定批（31 键，含 TIFF-tiled；PBM 流 P4/P3 形态）
 const DATA = {
-  '1920x1080': 'bench/results/matrix-1920x1080-20261121-141529.json',
   '256x256': 'bench/results/matrix-256x256-20261121-141652.json',
   '64x64': 'bench/results/matrix-64x64-20261121-141727.json',
 };
+// 三尺寸列的取数源（2026-11-21 砍重复批）：1920 列直接用主批 ours/ref（键集与双侧批相同），不再单独跑 1920 双侧批
+const SIZE_COLS = ['1920x1080', ...Object.keys(DATA)];
+const keysFor = (size) => (size === '1920x1080' ? main.keys : batches[size].keys);
 const EXTERNAL = 'bench/results/external-20261121-143046.json';
 const ORDER = ['JPEG', 'PNG', 'GIF', 'WebP', 'BMP', 'TIFF', 'TGA', 'PBM', 'QOI'];
 const OUT = 'bench/reports/matrix-allsizes-2026-11-21.html';
@@ -138,8 +140,8 @@ const panel2 = barPanel(orderedKeys('enc'), '面板 2：编码 12 键 @1920×108
 // 面板 3/4：三尺寸（双侧：imgcs 对项目B；项目A 无小尺寸三侧批，标题注明）
 function sizePanel(op) {
   const groups = ORDER.map((fmt) => {
-    const cols = Object.keys(DATA).map((size) => {
-      const ks = batches[size].keys.filter((k) => k.format === fmt && k.op === op);
+    const cols = SIZE_COLS.map((size) => {
+      const ks = keysFor(size).filter((k) => k.format === fmt && k.op === op);
       if (!ks.length) return '<div class="col"><span class="val"></span><div class="bar none"></div></div>';
       const worst = Math.max(...ks.map((k) => Math.max(k.oursMs, k.refMs) / Math.min(k.oursMs, k.refMs)));
       const aFast = ks.every((k) => k.oursMs <= k.refMs) ? 'fast' : '';
@@ -150,7 +152,7 @@ function sizePanel(op) {
   const ticks = [];
   for (let t = 1; t <= Y_MAX; t++) ticks.push(`<div class="tick" style="bottom:${hPct(t).toFixed(2)}%"><span>${t}</span></div>`);
   return `<div class="chart"><div class="gridline">${ticks.join('')}</div><div class="groups sizes">${groups}</div>
-    <div class="sizelbl"><span></span>${Object.keys(DATA).map((s) => `<span>@${s}</span>`).join('')}</div></div>`;
+    <div class="sizelbl"><span></span>${SIZE_COLS.map((s) => `<span>@${s}</span>`).join('')}</div></div>`;
 }
 
 // 面板 5：外部图观察矩阵（imgcs 对项目B）
@@ -240,7 +242,7 @@ const html = `<!DOCTYPE html>
 <p class="note">柱高 = 耗时 ÷ 同批最快实现耗时（倍数，线性刻度，1.00 基准线 = 该键最快者）；柱顶标注实际耗时（单位 ms，带 ↑ 为超出 y 上限截断）。
 灰色虚线 = 文档基线（bench/baselines/baseline-2026-11-19.md 基线中位，静态批，与柱同为耗时换算到倍数坐标；跨日期非同轮，量级参考）。
 编码键柱下绿色数字 = imgcs 产物体积（悬浮可见项目B 产物）。蓝柱 = imgcs，绿柱 = 项目A，橙柱 = 项目B。
-主面板（1/2）数据源为三侧判定批（from-streams 同源输入）；面板 3/4 三尺寸为 imgcs 对项目B（项目A 无小尺寸批）。
+主面板（1/2）数据源为三侧判定批（from-streams 同源输入）；面板 3/4 三尺寸为 imgcs 对项目B（项目A 无小尺寸批），@1920 列取自主批 ours/ref（同键集不重复测量），@256/@64 为小尺寸判定批。
 五形态合成语料 worst-of-5。数据真源见页脚。</p>
 <div class="legend"><span><span class="sw" style="background:${C.imgcs}"></span>imgcs（本库）</span>
 <span><span class="sw" style="background:${C.a}"></span>项目A</span>
@@ -258,7 +260,7 @@ ${sizePanel('enc')}
 <tr><th class="colh">格式</th>${['dec', 'enc'].map((op) => `<th class="colh">${op} 中位</th><th class="colh">${op} 最差</th>`).join('')}</tr>
 ${figExt}
 </table>
-<p class="note">数据真源：${MAIN.split('/').pop()}、${Object.values(DATA).map((f) => f.split('/').pop()).join('、')}、${EXTERNAL.split('/').pop()}。可再生：node tools/report-chart.mjs。</p>
+<p class="note">数据真源：${MAIN.split('/').pop()}（含三尺寸面板 @1920 列）、${Object.values(DATA).map((f) => f.split('/').pop()).join('、')}、${EXTERNAL.split('/').pop()}。可再生：node tools/report-chart.mjs。</p>
 </body></html>
 `;
 
@@ -290,11 +292,11 @@ writeCsv(`comparison-1920-${DATE_TAG}.csv`,
       BASELINE[name + ':' + k.op] ?? ''];
   })));
 
-// 三尺寸表：imgcs 对项目B 逐键（双侧判定批）
+// 三尺寸表：imgcs 对项目B 逐键（1920 列取自主批，256/64 为双侧判定批）
 writeCsv(`comparison-sizes-${DATE_TAG}.csv`,
   ['尺寸', '格式', '基准键', '操作', 'imgcs_ms', '项目B_ms', 'imgcs对项目B'],
-  Object.entries(DATA).flatMap(([size, f]) => {
-    const j = load(f);
+  SIZE_COLS.flatMap((size) => {
+    const j = keysFor(size);
     return ORDER.flatMap((fmt) => j.keys.filter((k) => k.format === fmt).map((k) =>
       [size, fmt, k.key.split('@')[0], k.op, fmtTag(k.oursMs), fmtTag(k.refMs), fmtTag(k.oursMs / k.refMs)]));
   }));

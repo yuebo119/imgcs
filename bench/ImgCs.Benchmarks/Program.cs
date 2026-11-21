@@ -129,7 +129,9 @@ public static class Program
                 return ExitUsage;
             }
 
-            if (corpus == "external") return MatrixRunner.RunExternal(format, quick);
+            // 外部观察批固定 quick 口径（2026-11-21）：观察不进判定（perf-test-system 5.5），判定档精度属超配；
+            // 严格观察批（对齐基线侧同图数据）属口径切换，另行裁决时再恢复参数。
+            if (corpus == "external") return MatrixRunner.RunExternal(format, quick: true);
             if (corpus != "synthetic")
             {
                 Console.Error.WriteLine($"--corpus 只支持 synthetic|external，收到 {corpus}");

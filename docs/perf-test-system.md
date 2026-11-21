@@ -48,7 +48,7 @@ flowchart LR
 
 | 维度 | 规则 |
 |---|---|
-| 尺寸 | 1920×1080 全 31 键；256×256 与 64×64 跑全键但阈值表只在 JPEG、PNG、QOI 三代表格式设判定行（固定开销由同一门面与池路径承担，三代表覆盖三种数据通路；`--all-sizes` 一条命令跑完三尺寸） |
+| 尺寸 | 1920×1080 全 31 键；256×256 与 64×64 跑全键但阈值表只在 JPEG、PNG、QOI 三代表格式设判定行（固定开销由同一门面与池路径承担，三代表覆盖三种数据通路）。2026-11-21 起 256/64 常态跑 quick 监视（判定档数据以历史已入库批为准，复核触发时显式判定档跑）；`--all-sizes` 保留为从零重建三尺寸判定数据的入口（含 1920，常态不再用它跑 1920 以免与三侧批重复） |
 | 语料 | 判定：五形态合成 worst-of-5；观察：GB82/GB82-SC 35 张真实图（`--corpus external`，不进判定） |
 
 命名说明：dec 的 `TGA` 与 enc 的 `TGA-type2` 是同一变体（无 RLE）的两侧，历史命名不一致，保留以维持阈值表与历史数据键名对应。PBM dec 键流由参照编码器按 ColorType 配置产出（P4 = BlackAndWhite + Binary，P3 = Rgb + Plain），enc 键对照单独走 `PbmGrayBinary`（灰度 P5）与 dec 流配置解耦，保持同批比值口径的历史连续性。
@@ -59,16 +59,16 @@ flowchart LR
 
 | 项 | 内容 |
 |---|---|
-| 入口（统一主流程） | 判定批：`dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix`；日常迭代：同命令加 `--quick`（快速档，见下）与 `--format <格式>` / 键名过滤 |
+| 入口（统一主流程） | 判定批：`dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix`（主尺寸三侧加 `MATRIX_IMPLS=3`）；小尺寸监视：`--matrix --quick 256 256` 与 `--matrix --quick 64 64`；外部观察：`--matrix --corpus external`（固定 quick 口径）；日常迭代：判定批命令加 `--quick` 与 `--format <格式>` / 键名过滤。常态一轮 = 三侧判定批 + 两条小尺寸 quick + external quick，约 10 分钟（2026-11-21 前为三判定批 + 判定档 external，约 30 分钟：external 转固定 quick、1920 双侧重复批砍除、256/64 转 quick 监视、大键采样下限分级） |
 | 编排 | 外层按格式常用度推进（`JPEG>PNG>GIF>WebP>BMP>TIFF>TGA>PBM>QOI`，`MatrixRunner.FormatOrder`），每格式 dec+enc 全键跑完输出小结；常用度只定推进与呈现顺序，不影响测量口径 |
-| 两档口径 | 判定档（默认）：自适应预热 ≥50 ms、采样 ≥250 ms（上下限 3–60 / 11–200），数值可进阈值表判定；快速档（`--quick`）：预热 ≥15 ms、采样 ≥80 ms（上下限 3–30 / 7–60），文件名带 `-quick` 后缀、meta 记 `quick: true`，只作迭代方向探测，禁止进判定 |
+| 两档口径 | 判定档（默认）：自适应预热 ≥50 ms、采样 ≥250 ms（次数上下限 3–60 / 分级下限–200，采样下限按单次耗时分级：≥100 ms→5、≥50 ms→8、否则 11，2026-11-21；大键单次已含大量工作，固定 11 次下限对 ≥100 ms 键造成每段 1.1 s+ 强制成本），数值可进阈值表判定；快速档（`--quick`）：预热 ≥15 ms、采样 ≥80 ms（上下限 3–30 / 7–60），文件名带 `-quick` 后缀、meta 记 `quick: true`，只作迭代方向探测与小尺寸监视，禁止进判定 |
 | 双侧默认 | 常态双侧（ours+ref）；第三侧（`MATRIX_IMPLS=3`）是诊断开关，需要时才开，批时长约增半 |
 | 像素一致性 | `MatrixRunner` 内联 `TestCorpus.Build(profile, w, h, 0xBEEF)`，与分发集同参数同像素；解码输入默认自动走流仓库（`bench/corpus/streams` 覆盖本批全部 dec 键即自动启用，manifest 哈希校验；覆盖不全整批现场生成并在 meta 记 `fromStreams: false`，判定批要求 `true`；显式 `--from-streams` 在仓库缺失时报错） |
 | 顺序轮换 | 奇数语料 ref 先测（A/B 交替），消除先后顺序效应；第三侧固定末位 |
 | 批元数据 | JSON 顶层 `meta`：采集时间、quick 标记、CPU 核数、内存负载与可用量、8.29 MB 填充参照带宽（批首 `fillBandwidthGBpsStart` 与批末 `fillBandwidthGBpsEnd` 各一次，量化跨批机器状态） |
 | 五机制 | 确定性语料 / 逐字节对拍 / 哨兵 / GC 屏障（非压实 gen2）/ 自适应预热与迭代（两档门槛见上） |
 | 采样 | 每键五语料取最差（比值与耗时）；编码体积按体积比最差语料独立记录 |
-| 观察口径 | `--corpus external`：每格式主键 × GB82/GB82-SC（读 `tests/testdata/png/`）每图采集 ours/ref 同批比值，产出 `external-*.json`；不进 perf-thresholds 判定 |
+| 观察口径 | `--corpus external`：每格式主键 × GB82/GB82-SC（读 `tests/testdata/png/`）每图采集 ours/ref 同批比值，产出 `external-*.json`；不进 perf-thresholds 判定，固定 quick 口径（2026-11-21，观察只需方向性比值；严格观察批属口径切换另行裁决） |
 | 产物 | `bench/results/matrix-*.json`（三侧批前缀 matrix3、快速批带 -quick 后缀）与 `external-*.json` 入库（数据真源） |
 
 ### 3.2 基准项目侧（一次性或换版时）
