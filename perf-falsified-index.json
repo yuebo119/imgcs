@@ -341,6 +341,22 @@
       "shareAtRound": "熵解码占 JPEG 解码 WhiteNoise 62%（位读取器去队列后）",
       "source": "2026-11-21 / --kernel jpeg-bits-bulk",
       "revival": "换成分支预测友好的恒定补位粒度（如固定补 16 位且消费模式固定）时重测"
+    },
+    {
+      "id": "BL-20",
+      "class": "falsified",
+      "module": "webp",
+      "segment": "decode.vp8-idct",
+      "technique": "simd-width",
+      "variant": "4×4 IDCT 块内向量化：4 行各装一个 Vector128<int>（4 列并行），两次 UnpackLow/High 组合做精确转置（行序 a,b,c,d，无需 shuffle），两趟蝴蝶均以向量运算，载入/写出改 LoadUnsafe/StoreUnsafe",
+      "verdict": "negative",
+      "reason": "沙盒 131072 块：标量 3.04 ms，Vector128 版 6.39 ms（0.48×，慢 2 倍）；逐值一致（mismatches=0，含全零/DC-only/±32767 极值）。根因：`Vector128<int>.Multiply` 即 pmulld，延迟约 10 周期而标量 imul 仅 3 周期；每趟 4 次乘法定点运算落在串行依赖链上，4 路并行省下的吞吐被放大的延迟抵消。与 JPEG 侧经验同向（BL：Vector256 批处理 IDCT 对紧凑标量仅 1.02×）",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "WebP-lossy@1920x1080",
+      "shareAtRound": "Gradient 重建段 13.67 ms 中变换 9.57 ms（占 70%）",
+      "source": "2026-11-21 / --kernel vp8-idct",
+      "revival": "改用 16 位乘法组合（pmullw/pmulhw 模拟 32 位乘，延迟约 5 周期）或跨块批处理（8 块一批，列位置作 lane）时重测"
     }
   ]
 }
