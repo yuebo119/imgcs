@@ -18,7 +18,13 @@ internal static class BufferPool
     private const int MaxBuffersPerTier = 4;
 
     private static readonly ConcurrentBag<byte[]>[] TierBags = CreateBags();
-    private static readonly int[] TierCounts = new int[TierSizes.Length];
+
+    /// <summary>
+    /// 每个档位「本池拥有的记账块」数（池中 + 借出中；只增不减，超限时回滚）。
+    /// 旧实现把计数当「借出记账」并在命中时自减，命中一次后计数转负，后续归还会因 remaining &lt; 0 被丢弃，
+    /// 池被清空一次就再也收不回：PNG 解码因此每轮重新分配 5.45 MB（1024×768 Noise）。
+    /// </summary>
+    private static readonly int[] TierOwned = new int[TierSizes.Length];
 
     private static long _outstandingBytes;
     private static long _outstandingRentals;
@@ -76,15 +82,33 @@ internal static class BufferPool
             return; // 超池直分配，交回 GC
         }
 
-        // 只回收本池记过账的缓冲：计数值在租借时增加，归还时减少。
-        var remaining = Interlocked.Decrement(ref TierCounts[tier]);
-        if (remaining >= 0)
+        // 只有与档位尺寸完全一致的块才是池块；其他长度（超池直分配）交回 GC。
+        if (buffer.Length != TierSizes[tier])
         {
-            TierBags[tier].Add(buffer);
+            return;
         }
-        else
+
+        TierBags[tier].Add(buffer);
+
+        // 池中块数受上限约束：超限的块归还时丢弃，避免池无界增长（它们从不是记账块）。
+        if (TierBags[tier].Count > MaxBuffersPerTier && TierBags[tier].TryTake(out _))
         {
-            Interlocked.Increment(ref TierCounts[tier]);
+            Interlocked.Decrement(ref TierOwned[tier]);
+        }
+    }
+
+    /// <summary>
+    /// 清空自管池（探针与对照测量用）：把每个档位的池块全部取走，模拟「池每轮为空、只能新分配」的旧行为。
+    /// 只清本池自管的档位块，ArrayPool 小缓冲不受影响。
+    /// </summary>
+    internal static void ClearPool()
+    {
+        for (var i = 0; i < TierBags.Length; i++)
+        {
+            while (TierBags[i].TryTake(out _))
+            {
+                Interlocked.Decrement(ref TierOwned[i]);
+            }
         }
     }
 
@@ -97,16 +121,18 @@ internal static class BufferPool
             return new byte[minimumSize];
         }
 
+        // 池中优先：记账块数不变（它本来就是本池拥有的）。
         if (TierBags[tier].TryTake(out var buffered))
         {
-            Interlocked.Decrement(ref TierCounts[tier]);
             return buffered;
         }
 
-        if (Interlocked.Increment(ref TierCounts[tier]) > MaxBuffersPerTier)
+        // 池空：本档拥有块数未达上限时新建记账块，否则直分配。
+        // 两条路径都返回档位尺寸——调用方存在「返回长度必须 ≥ 请求」的依赖
+        // （如 PNG 编码的 MemoryStream(buffer, writable) 不可扩展，压缩输出可达 raw×1.25）。
+        if (Interlocked.Increment(ref TierOwned[tier]) > MaxBuffersPerTier)
         {
-            // 该档位已满：不计入池，直接分配并记溢出。
-            Interlocked.Decrement(ref TierCounts[tier]);
+            Interlocked.Decrement(ref TierOwned[tier]);
             Interlocked.Increment(ref _overflowRentals);
         }
 

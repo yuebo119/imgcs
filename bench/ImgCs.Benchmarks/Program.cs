@@ -271,6 +271,41 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "mem-ab", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 同进程交替 A/B：A 复用池（修复后行为）、B 每轮清空池（模拟旧的「每轮新分配」）。
+            // 用于判定池修复在各格式解码上的耗时影响是否真实（跨批数据会混入机器状态）。
+            const int width = 1920;
+            var stream = File.ReadAllBytes(streamPath);
+            var destination = new byte[width * 1080 * 4];
+            var samplesReuse = new List<double>();
+            var samplesClear = new List<double>();
+            for (var round = 0; round < 9; round++)
+            {
+                foreach (var emptied in new[] { false, true })
+                {
+                    if (emptied) ImgCs.Core.Memory.BufferPool.ClearPool();
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                    watch.Stop();
+                    if (round < 3) continue;
+                    (emptied ? samplesClear : samplesReuse).Add(watch.Elapsed.TotalMilliseconds);
+                }
+            }
+
+            static double Median(List<double> values)
+            {
+                values.Sort();
+                return values[values.Count / 2];
+            }
+
+            ImgCs.Core.Memory.BufferPool.ClearPool();
+            var reuse = Median(samplesReuse);
+            var clear = Median(samplesClear);
+            Console.WriteLine($"{Path.GetFileName(streamPath),-52} 复用池={reuse:F2} ms 清空池={clear:F2} ms 复用/清空={reuse / clear:F3}");
+            return 0;
+        }
+
         if (string.Equals(kernel, "png-dec-ab", StringComparison.Ordinal) && streamPath is not null)
         {
             // 同进程交替 A/B：adam7 交错 pass 的展开路径，A 逐通道通用写入、B 4 字节散射写入。
