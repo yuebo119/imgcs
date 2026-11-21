@@ -8,15 +8,15 @@
 // 生成后内嵌自检：柱数与抽值核对。
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const MAIN = 'bench/results/matrix3-1920x1080-20261121-164350.json'; // 三侧判定批（31 键，六项段级优化落地后）
+const MAIN = 'bench/results/matrix3-1920x1080-20261121-201343.json'; // 三侧判定批（31 键，WebP 无损跨遍复用落地后）
 const DATA = {
-  '256x256': 'bench/results/matrix-256x256-20261121-163121.json',
-  '64x64': 'bench/results/matrix-64x64-20261121-163156.json',
+  '256x256': 'bench/results/matrix-quick-256x256-20261121-201431.json',
+  '64x64': 'bench/results/matrix-quick-64x64-20261121-201445.json',
 };
 // 三尺寸列的取数源（2026-11-21 砍重复批）：1920 列直接用主批 ours/ref（键集与双侧批相同），不再单独跑 1920 双侧批
 const SIZE_COLS = ['1920x1080', ...Object.keys(DATA)];
 const keysFor = (size) => (size === '1920x1080' ? main.keys : batches[size].keys);
-const EXTERNAL = 'bench/results/external-20261121-143046.json';
+const EXTERNAL = 'bench/results/external-20261121-202031.json';
 const ORDER = ['JPEG', 'PNG', 'GIF', 'WebP', 'BMP', 'TIFF', 'TGA', 'PBM', 'QOI'];
 const OUT = 'bench/reports/matrix-allsizes-2026-11-21.html';
 
