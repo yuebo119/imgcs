@@ -596,6 +596,66 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "webp-lossy-token-oracle", StringComparison.Ordinal))
+        {
+            // 独立对拍：Vp8TokenProbe 按 RFC 6386 独立重写 token 解码，与生产实现逐宏块比对起始位偏移。
+            foreach (var size in new[] { 512, 1920 })
+            {
+                var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, size, size, 0xBEEF);
+                using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, size, size);
+                using var stream = new MemoryStream();
+                image.Save(stream, new SixLabors.ImageSharp.Formats.Webp.WebpEncoder { Quality = 75 });
+                var webp = stream.ToArray();
+
+                var destination = new byte[size * size * 4];
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeSnapshotReady = false;
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
+                ImgCs.ImageCodec.TryDecodeInto(webp, destination, size * 4, out _, out var decodeError);
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
+
+                if (!ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeSnapshotReady)
+                {
+                    Console.WriteLine($"{size}x{size} 快照未就绪（err={decodeError}）");
+                    continue;
+                }
+
+                var production = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.MbStartBitLog.ToArray();
+                var (probe, probeFailed) = Vp8TokenProbe.Run(
+                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePayload!,
+                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePartitionOffset,
+                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePartitionLength,
+                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeCoeffProbs!,
+                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbModes,
+                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbColumns);
+
+                // 两边 BitsConsumed 的预读基准差一个字节，用相对偏移比对
+                var diff = -1;
+                var count = Math.Min(production.Length, probe.Length);
+                var baseProd = production[0];
+                var baseProbe = probe[0];
+                for (var i = 0; i < count; i++)
+                {
+                    if (production[i] - baseProd != probe[i] - baseProbe)
+                    {
+                        diff = i;
+                        break;
+                    }
+                }
+
+                Console.WriteLine($"{size}x{size} 宏块 {count} | 生产末位 {production[^1]} | 对拍末位 {probe[^1]} | 对拍 failed={probeFailed}");
+                if (diff < 0)
+                {
+                    Console.WriteLine("   逐宏块起始位偏移完全一致");
+                }
+                else
+                {
+                    Console.WriteLine($"   第一个分歧宏块 {diff}（行 {diff / ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbColumns} 列 {diff % ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbColumns}）：相对偏移 生产 {production[diff] - baseProd} vs 对拍 {probe[diff] - baseProbe}");
+                }
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-lossy-token", StringComparison.Ordinal))
         {
             // token 分区消费对账（缺陷诊断入口）：已消费位数 vs 声明长度。

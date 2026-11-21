@@ -112,6 +112,18 @@ internal sealed partial class Vp8Decoder
     /// <summary>诊断：逐块消费位数 (mbIndex, kind, bits)；kind 0=Y2、1..16=Y、17..20=U、21..24=V。</summary>
     internal static readonly List<(int Mb, int Kind, int Bits)> BlockBitLog = [];
 
+    /// <summary>诊断快照（供独立对拍器重算）：token 分区数据、偏移、长度、系数概率表、逐宏块模式。</summary>
+    internal static byte[]? ProbePayload;
+    internal static int ProbePartitionOffset;
+    internal static int ProbePartitionLength;
+    internal static byte[]? ProbeCoeffProbs;
+    internal static (bool Skip, int YMode, int UvMode)[] ProbeMbModes = [];
+    internal static int ProbeMbColumns;
+    internal static bool ProbeSnapshotReady;
+
+    /// <summary>诊断：生产实现每宏块开始时的 token 位偏移（与独立对拍器逐项比对）。</summary>
+    internal static readonly List<int> MbStartBitLog = [];
+
     /// <summary>诊断：前若干个 Y 块的 (mb, context, plane, firstProb)；用于核对 context 变化后的概率取值。</summary>
     internal static readonly List<(int Mb, int Context, int Plane, int FirstProb)> ProbLog = [];
 
@@ -470,6 +482,7 @@ internal sealed partial class Vp8Decoder
         if (trace)
         {
             BlockBitLog.Clear();
+            MbStartBitLog.Clear();
         }
         for (var mbRow = 0; mbRow < _mbRows; mbRow++)
         {
@@ -487,6 +500,7 @@ internal sealed partial class Vp8Decoder
                 // RFC 6386 9.5 / 20.4：token 分区按宏块行分派（mb_row % num_partitions），不是按宏块序号。
                 // 多分区码流（低熵大图常见 2/4/8）下按序号取会让整段 token 错位。
                 var tokenDecoder = tokens[mbRow % _partitionCount];
+                if (trace) MbStartBitLog.Add(tokenDecoder.BitsConsumed);
                 var hasCoefficients = DecodeMacroblockCoefficients(tokenDecoder, mbIndex);
                 _mbHasCoefficients[mbIndex] = hasCoefficients;
                 long afterCoeff = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -508,6 +522,18 @@ internal sealed partial class Vp8Decoder
         if (trace)
         {
             HeaderUsage = (_headerDecoder.BitsConsumed, _firstPartitionLength * 8);
+            if (!ProbeSnapshotReady && _partitionCount == 1)
+            {
+                ProbePayload = payload;
+                ProbePartitionOffset = _partitionOffsets[0];
+                ProbePartitionLength = _partitionLengths[0];
+                ProbeCoeffProbs = (byte[])_coefficientProbs.Clone();
+                ProbeMbModes = new (bool, int, int)[_mbCount];
+                for (var i = 0; i < _mbCount; i++) ProbeMbModes[i] = (_mbSkip[i], _mbYMode[i], _mbUvMode[i]);
+                ProbeMbColumns = _mbColumns;
+                ProbeSnapshotReady = true;
+            }
+
             PartitionUsage = new (int, int, int, bool)[_partitionCount];
             for (var i = 0; i < _partitionCount; i++)
             {
