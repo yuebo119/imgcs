@@ -31,6 +31,9 @@ internal static class QoiCodec
         var offset = 14;
         var pixel = 0L;
         var total = (long)width * height;
+        // 输出偏移与行内剩余像素全程递推：省掉旧实现每像素两次 64 位除法（pixel / width、pixel % width）
+        var outputOffset = 0;
+        var rowRemaining = width;
 
         while (pixel < total)
         {
@@ -45,7 +48,7 @@ internal static class QoiCodec
                 b = data[offset + 2];
                 offset += 3;
                 index[Hash(r, g, b, a)] = (r, g, b, a);
-                WritePixel(destination, stride, pixel, width, r, g, b, a);
+                WritePixel(destination, stride, width, r, g, b, a, ref outputOffset, ref rowRemaining);
                 pixel++;
             }
             else if (op == 0xFF) // QOI_OP_RGBA
@@ -57,7 +60,7 @@ internal static class QoiCodec
                 a = data[offset + 3];
                 offset += 4;
                 index[Hash(r, g, b, a)] = (r, g, b, a);
-                WritePixel(destination, stride, pixel, width, r, g, b, a);
+                WritePixel(destination, stride, width, r, g, b, a, ref outputOffset, ref rowRemaining);
                 pixel++;
             }
             else
@@ -66,7 +69,7 @@ internal static class QoiCodec
                 {
                     case 0x00: // QOI_OP_INDEX
                         (r, g, b, a) = index[op & 0x3F];
-                        WritePixel(destination, stride, pixel, width, r, g, b, a);
+                        WritePixel(destination, stride, width, r, g, b, a, ref outputOffset, ref rowRemaining);
                         pixel++;
                         break;
 
@@ -75,7 +78,7 @@ internal static class QoiCodec
                         g = (byte)(g + ((op >> 2) & 0x03) - 2);
                         b = (byte)(b + (op & 0x03) - 2);
                         index[Hash(r, g, b, a)] = (r, g, b, a);
-                        WritePixel(destination, stride, pixel, width, r, g, b, a);
+                        WritePixel(destination, stride, width, r, g, b, a, ref outputOffset, ref rowRemaining);
                         pixel++;
                         break;
 
@@ -87,7 +90,7 @@ internal static class QoiCodec
                         g = (byte)(g + dg);
                         b = (byte)(b + dg + (b2 & 0x0F) - 8);
                         index[Hash(r, g, b, a)] = (r, g, b, a);
-                        WritePixel(destination, stride, pixel, width, r, g, b, a);
+                        WritePixel(destination, stride, width, r, g, b, a, ref outputOffset, ref rowRemaining);
                         pixel++;
                         break;
 
@@ -96,7 +99,7 @@ internal static class QoiCodec
                         var run = (op & 0x3F) + 1;
                         for (var i = 0; i < run && pixel < total; i++)
                         {
-                            WritePixel(destination, stride, pixel, width, r, g, b, a);
+                            WritePixel(destination, stride, width, r, g, b, a, ref outputOffset, ref rowRemaining);
                             pixel++;
                         }
 
@@ -250,13 +253,18 @@ internal static class QoiCodec
 
     private static int Hash(byte r, byte g, byte b, byte a) => (r * 3 + g * 5 + b * 7 + a * 11) & 0x3F;
 
-    private static void WritePixel(Span<byte> destination, int stride, long pixel, int width, byte r, byte g, byte b, byte a)
+    /// <summary>写一个像素并推进输出偏移；行末跳过 stride 与行宽的差额（无除法）。</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static void WritePixel(Span<byte> destination, int stride, int width, byte r, byte g, byte b, byte a, ref int outputOffset, ref int rowRemaining)
     {
-        var offset = (int)(pixel / width) * stride + (int)(pixel % width) * 4;
-        destination[offset] = r;
-        destination[offset + 1] = g;
-        destination[offset + 2] = b;
-        destination[offset + 3] = a;
+        destination[outputOffset] = r;
+        destination[outputOffset + 1] = g;
+        destination[outputOffset + 2] = b;
+        destination[outputOffset + 3] = a;
+        outputOffset += 4;
+        if (--rowRemaining != 0) return;
+        rowRemaining = width;
+        outputOffset += stride - width * 4;
     }
 
     private static void WriteInt32BigEndian(Span<byte> destination, ref int position, int value)
