@@ -119,6 +119,9 @@ internal sealed partial class Vp8Decoder
     /// <summary>诊断：系数 token 类别直方图（0..11，11 = EOB）。</summary>
     internal static readonly int[] TokenHistogram = new int[12];
 
+    /// <summary>诊断：band 0 的 EOB 概率（type0/band0 的三个 context 首项 + type3 同位置）。</summary>
+    internal static (int C0, int C1, int C2, int T3C0, int T3C1) EobProbs;
+
     /// <summary>诊断：跳过系数概率表更新（用默认表），隔离「更新值读取」与「解码逻辑」。</summary>
     internal static bool IgnoreCoeffProbUpdates;
 
@@ -550,6 +553,8 @@ internal sealed partial class Vp8Decoder
         if (trace)
         {
             HeaderUsage = (_headerDecoder.BitsConsumed, _firstPartitionLength * 8);
+            EobProbs = (_coefficientProbs[0], _coefficientProbs[11], _coefficientProbs[22],
+                _coefficientProbs[3 * 264], _coefficientProbs[3 * 264 + 11]);
             if (!ProbeSnapshotReady && _partitionCount == 1)
             {
                 ProbePayload = payload;
@@ -668,6 +673,8 @@ internal sealed partial class Vp8Decoder
             {
                 var blockIndex = by * 4 + bx;
                 // VP8 的 4 个 block type：0=Y(有 Y2)、1=Y2、2=色度(U 与 V 共用)、3=Y(无 Y2，B_PRED)。
+                // 实测：把 B_PRED 的 Y 改指 type 0 会使全部语料崩到 6–10 dB（UiLow 49.31→7.09），
+                // 故 type 3 是正确的映射。
                 var plane = hasY2 ? 0 : 3;
                 var first = hasY2 ? 1 : 0;
                 var context = _leftYNonZero[by] + _aboveYNonZero[mbColumn * 4 + bx];

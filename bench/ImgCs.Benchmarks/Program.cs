@@ -590,6 +590,8 @@ public static class Program
                 }
 
                 Console.WriteLine($"   token 类别 0..10 / EOB: {string.Join("/", ImgCs.Codecs.Webp.Vp8.Vp8Decoder.TokenHistogram)}");
+                var ep = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.EobProbs;
+                Console.WriteLine($"   band0 EOB 概率: T0 c0/c1/c2 = {ep.C0}/{ep.C1}/{ep.C2} | T3 c0/c1 = {ep.T3C0}/{ep.T3C1}");
                 var mbBits = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.MbBitsLog;
                 if (mbBits.Count > 0)
                 {
