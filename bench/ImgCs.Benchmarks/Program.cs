@@ -596,6 +596,39 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "webp-lossy-psnr", StringComparison.Ordinal))
+        {
+            // WebP 有损解码的画质回归入口：本库解码 vs 参照解码（黑盒，compliance CR-07 允许位置）。
+            // 已知缺陷：启用 skip 的低熵大图（Gradient）PSNR 约 10 dB，登记见 .ai/perf-ledger.md。
+            const int width = 1920;
+            const int height = 1080;
+            foreach (var profile in new[] { TestCorpusProfile.UiLowEntropy, TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike, TestCorpusProfile.Gradient, TestCorpusProfile.WhiteNoise })
+            {
+                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
+                using var stream = new MemoryStream();
+                image.Save(stream, new SixLabors.ImageSharp.Formats.Webp.WebpEncoder { Quality = 75 });
+                var webp = stream.ToArray();
+
+                var ours = new byte[width * height * 4];
+                if (!ImgCs.ImageCodec.TryDecodeInto(webp, ours, width * 4, out _, out var decodeError))
+                {
+                    Console.WriteLine($"{profile,-14} 解码失败 {decodeError}");
+                    continue;
+                }
+
+                using var refImage = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(new MemoryStream(webp));
+                var reference = new byte[width * height * 4];
+                refImage.CopyPixelDataTo(reference);
+
+                var summary = ImgCs.TestKit.Oracle.Compare(reference, ours);
+                var pass = summary.Psnr >= 38.0 && summary.MaxAbsoluteError <= 10;
+                Console.WriteLine($"{profile,-14} bytes {webp.Length,8} | PSNR {summary.Psnr,6:F2} dB | maxErr {summary.MaxAbsoluteError,3} | {(pass ? "达标" : "不达标")}");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-lossy-dec", StringComparison.Ordinal))
         {
             // VP8 有损解码段归因：宏块头 / 系数解码与逆变换 / 重建（含帧内预测与环路滤波）/ YUV 输出。

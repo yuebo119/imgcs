@@ -30,7 +30,6 @@ internal sealed class Vp8BoolDecoder
 
     public bool Failed { get; private set; }
 
-
     private uint ReadByte()
     {
         if (_position >= _end)
@@ -460,7 +459,9 @@ internal sealed partial class Vp8Decoder
                 long stage = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 ReadMacroblockHeader(headers, mbIndex);
                 long afterHeader = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                var tokenDecoder = tokens[mbIndex % _partitionCount];
+                // RFC 6386 9.5 / 20.4：token 分区按宏块行分派（mb_row % num_partitions），不是按宏块序号。
+                // 多分区码流（低熵大图常见 2/4/8）下按序号取会让整段 token 错位。
+                var tokenDecoder = tokens[mbRow % _partitionCount];
                 var hasCoefficients = DecodeMacroblockCoefficients(tokenDecoder, mbIndex);
                 _mbHasCoefficients[mbIndex] = hasCoefficients;
                 long afterCoeff = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -529,6 +530,7 @@ internal sealed partial class Vp8Decoder
         }
 
         _mbUvMode[mbIndex] = (byte)headers.ReadTree(Vp8Tables.UvModeTree, Vp8Tables.KfUvModeProb);
+
     }
 
     private ReadOnlySpan<byte> BModeProbabilities(int above, int left)
@@ -542,13 +544,17 @@ internal sealed partial class Vp8Decoder
         Array.Clear(_blocks);
         if (_mbSkip[mbIndex])
         {
+            // skip 宏块的所有系数为 0，因此它把自己这一列的 above 上下文与 left 上下文置 0。
+            // above 上下文按宏块列索引且跨行保留，必须只清本列；清整张数组会抹掉其他列的上下文，
+            // 使后续行的系数解码用错概率上下文（表现为首行正确、第二行某列起整幅错）。
+            var skipColumn = mbIndex % _mbColumns;
             Array.Clear(_leftYNonZero);
             Array.Clear(_leftUNonZero);
             Array.Clear(_leftVNonZero);
-            Array.Clear(_aboveYNonZero, 0, _aboveYNonZero.Length);
-            Array.Clear(_aboveUNonZero, 0, _aboveUNonZero.Length);
-            Array.Clear(_aboveVNonZero, 0, _aboveVNonZero.Length);
-            Array.Clear(_aboveY2NonZero, 0, _aboveY2NonZero.Length);
+            Array.Clear(_aboveYNonZero, skipColumn * 4, 4);
+            Array.Clear(_aboveUNonZero, skipColumn * 2, 2);
+            Array.Clear(_aboveVNonZero, skipColumn * 2, 2);
+            Array.Clear(_aboveY2NonZero, skipColumn, 1);
             _leftY2NonZero = 0;
             return false;
         }
