@@ -673,7 +673,14 @@ internal static class Quantizer
 {
     public static (byte R, byte G, byte B)[] Build(ReadOnlySpan<byte> rgba, int width, int height, int stride, int maxColors, bool transparency, byte[] indices, out int usedColors)
     {
+        // 精确颜色统计（≤ ExactColorLimit 时保持「唯一色往返无损」）；超过阈值切 5-5-5 直方图，
+        // 把 MedianCut 的输入规模从「唯一色数」压到 ≤ 32768（WhiteNoise 的 207 万色降到 3 万级）。
+        // 阈值取 5-5-5 桶数上限（32768）：唯一色少于该值时，精确路径的输入规模本来就小于
+        // 直方图路径，切换只会变慢（实测 Gradient 唯一色约数千，切 4096 后反而慢 40%）。
+        const int ExactColorLimit = 32768;
         var counts = new Dictionary<int, int>();
+        var histogram = new int[32768];
+        var useHistogram = false;
         var hasTransparent = false;
 
         for (var y = 0; y < height; y++)
@@ -688,26 +695,70 @@ internal static class Quantizer
                     continue;
                 }
 
-                var key = row[offset] << 16 | row[offset + 1] << 8 | row[offset + 2];
-                counts[key] = counts.GetValueOrDefault(key) + 1;
+                var r = row[offset];
+                var g = row[offset + 1];
+                var b = row[offset + 2];
+                if (!useHistogram)
+                {
+                    var key = r << 16 | g << 8 | b;
+                    System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(counts, key, out _)++;
+                    if (counts.Count > ExactColorLimit)
+                    {
+                        foreach (var pair in counts)
+                        {
+                            var k = pair.Key;
+                            var bin = (((k >> 16) & 0xFF) >> 3) << 10 | (((k >> 8) & 0xFF) >> 3) << 5 | ((k & 0xFF) >> 3);
+                            histogram[bin] += pair.Value;
+                        }
+
+                        counts.Clear();
+                        useHistogram = true;
+                    }
+                }
+                else
+                {
+                    histogram[(r >> 3) << 10 | (g >> 3) << 5 | (b >> 3)]++;
+                }
             }
         }
 
-        var colors = counts.Select(pair => (
-            Key: pair.Key,
-            Count: pair.Value,
-            R: (byte)(pair.Key >> 16),
-            G: (byte)(pair.Key >> 8),
-            B: (byte)pair.Key)).ToList();
+        List<(int Key, int Count, byte R, byte G, byte B)> colors;
+        if (useHistogram)
+        {
+            colors = new List<(int, int, byte, byte, byte)>(4096);
+            for (var bin = 0; bin < histogram.Length; bin++)
+            {
+                var count = histogram[bin];
+                if (count == 0) continue;
+                // 5-5-5 桶中心代表色（±4 偏差），与映射阶段使用的同一量化网格一致
+                var r = (byte)((((bin >> 10) & 31) << 3) | 4);
+                var g = (byte)((((bin >> 5) & 31) << 3) | 4);
+                var b = (byte)(((bin & 31) << 3) | 4);
+                colors.Add((r << 16 | g << 8 | b, count, r, g, b));
+            }
+        }
+        else
+        {
+            colors = counts.Select(pair => (
+                Key: pair.Key,
+                Count: pair.Value,
+                R: (byte)(pair.Key >> 16),
+                G: (byte)(pair.Key >> 8),
+                B: (byte)pair.Key)).ToList();
+        }
 
         var palette = MedianCut(colors, maxColors);
 
         // 精确颜色直映射（唯一色 ≤ 调色板容量时往返无损），其余走 5-5-5 缓存。
-        var exact = new Dictionary<int, byte>(palette.Length);
-        for (var i = 0; i < palette.Length; i++)
+        // 走 5-5-5 直方图路径时唯一色必然远超调色板容量，跳过精确字典以省一次逐像素查找。
+        var exact = useHistogram ? [] : new Dictionary<int, byte>(palette.Length);
+        if (!useHistogram)
         {
-            var key = palette[i].R << 16 | palette[i].G << 8 | palette[i].B;
-            exact.TryAdd(key, (byte)i);
+            for (var i = 0; i < palette.Length; i++)
+            {
+                var key = palette[i].R << 16 | palette[i].G << 8 | palette[i].B;
+                exact.TryAdd(key, (byte)i);
+            }
         }
 
         var cache = new int[32768];
