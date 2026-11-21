@@ -8,7 +8,7 @@
 // 生成后内嵌自检：柱数与抽值核对。
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const MAIN = 'bench/results/matrix3-1920x1080-20261121-141037.json'; // 三侧判定批（31 键，含 TIFF-tiled；PBM 流 P4/P3 形态）
+const MAIN = 'bench/results/matrix3-1920x1080-20261121-151530.json'; // 三侧判定批（31 键，采样下限分级后首个完整批）
 const DATA = {
   '256x256': 'bench/results/matrix-256x256-20261121-141652.json',
   '64x64': 'bench/results/matrix-64x64-20261121-141727.json',
@@ -296,8 +296,8 @@ writeCsv(`comparison-1920-${DATE_TAG}.csv`,
 writeCsv(`comparison-sizes-${DATE_TAG}.csv`,
   ['尺寸', '格式', '基准键', '操作', 'imgcs_ms', '项目B_ms', 'imgcs对项目B'],
   SIZE_COLS.flatMap((size) => {
-    const j = keysFor(size);
-    return ORDER.flatMap((fmt) => j.keys.filter((k) => k.format === fmt).map((k) =>
+    const ks = keysFor(size);
+    return ORDER.flatMap((fmt) => ks.filter((k) => k.format === fmt).map((k) =>
       [size, fmt, k.key.split('@')[0], k.op, fmtTag(k.oursMs), fmtTag(k.refMs), fmtTag(k.oursMs / k.refMs)]));
   }));
 
