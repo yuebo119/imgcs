@@ -23,6 +23,35 @@ internal static class Vp8lEncoder
     /// <summary>逐块预测模式（诊断用）：块行优先的每块模式号。非 null 时记录。</summary>
     internal static int[]? LastPredictorModeGrid;
 
+    /// <summary>内存归因（诊断用）：非 null 时按段记录线程分配字节增量。</summary>
+    internal static List<(string Label, long Bytes)>? AllocTrace;
+
+    /// <summary>双形态共用的编码工作区。两遍都整幅写同一组数组，跨遍复用省掉一整套整帧缓冲。
+    /// 只在预测残差路径上有收益（调色板路径第一遍即短路），因此按需惰性分配。</summary>
+    internal sealed class EncodeScratch
+    {
+        public int[]? HashHead;
+        public int[]? HashPrev;
+        public uint[]? Residual;
+
+        /// <summary>指令流缓冲。第二遍 Clear 后沿用第一遍的容量，省掉整段列表的重复增长。</summary>
+        public List<int>? Instructions;
+    }
+
+    /// <summary>跨遍复用工作区的开关（默认开）。关掉即退回「每遍各分配一整套」的旧行为，
+    /// 用于核对两条路径的产物逐字节一致。</summary>
+    internal static bool ReuseScratch = true;
+
+    private static long AllocNow() => AllocTrace is null ? 0 : GC.GetAllocatedBytesForCurrentThread();
+
+    private static void AllocMark(string label, ref long start)
+    {
+        if (AllocTrace is null) return;
+        var now = GC.GetAllocatedBytesForCurrentThread();
+        AllocTrace.Add((label, now - start));
+        start = now;
+    }
+
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, out int bytesWritten, out EncodeError error)
         => TryEncode(rgba, width, height, stride, destination, hashChainDepth: 1, out bytesWritten, out error);
 
@@ -40,10 +69,14 @@ internal static class Vp8lEncoder
         LiteralTrace = null;
         LastPredictorModeGrid = null;
         var buffer = BufferPool.Rent(checked(width * height * 6) + 1024);
+        var allocStart = AllocNow();
+        var scratch = ReuseScratch ? new EncodeScratch() : null;
         try
         {
             var prepared = PreparePixels(rgba, width, height, stride);
-            var okSparse = EncodeCore(rgba, width, height, stride, prepared, buffer, hashChainDepth, useMatch: false, step: 2, out var sparseBytes, out error, out var usedPredictor, out var sparseModes, null);
+            AllocMark("prepare", ref allocStart);
+            var okSparse = EncodeCore(rgba, width, height, stride, prepared, buffer, hashChainDepth, useMatch: false, step: 2, out var sparseBytes, out error, out var usedPredictor, out var sparseModes, null, scratch);
+            AllocMark("pass-sparse", ref allocStart);
             if (!okSparse) return false; // 尺寸/缓冲类失败与形态无关，临时缓冲按上界租用不会触发 BufferTooSmall
 
             if (!usedPredictor)
@@ -62,7 +95,8 @@ internal static class Vp8lEncoder
 
             LiteralTrace = trace;
             LastPredictorModeGrid = grid;
-            var okDense = EncodeCore(rgba, width, height, stride, prepared, destination, hashChainDepth, useMatch: true, step: 1, out var denseBytes, out error, out _, out _, sparseModes);
+            var okDense = EncodeCore(rgba, width, height, stride, prepared, destination, hashChainDepth, useMatch: true, step: 1, out var denseBytes, out error, out _, out _, sparseModes, scratch);
+            AllocMark("pass-dense", ref allocStart);
             if (okDense && denseBytes <= sparseBytes)
             {
                 bytesWritten = denseBytes;
@@ -128,7 +162,7 @@ internal static class Vp8lEncoder
     private static bool EncodeCore(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, int hashChainDepth, bool useMatch, int step, out int bytesWritten, out EncodeError error, out bool usedPredictor)
         => EncodeCore(rgba, width, height, stride, null, destination, hashChainDepth, useMatch, step, out bytesWritten, out error, out usedPredictor, out _, null);
 
-    private static bool EncodeCore(ReadOnlySpan<byte> rgba, int width, int height, int stride, (uint[] Pixels, bool AlphaUsed, Dictionary<uint, int> ColorToIndex, List<uint> Palette)? prepared, Span<byte> destination, int hashChainDepth, bool useMatch, int step, out int bytesWritten, out EncodeError error, out bool usedPredictor, out int[]? selectedModes, int[]? perBlockHint)
+    private static bool EncodeCore(ReadOnlySpan<byte> rgba, int width, int height, int stride, (uint[] Pixels, bool AlphaUsed, Dictionary<uint, int> ColorToIndex, List<uint> Palette)? prepared, Span<byte> destination, int hashChainDepth, bool useMatch, int step, out int bytesWritten, out EncodeError error, out bool usedPredictor, out int[]? selectedModes, int[]? perBlockHint, EncodeScratch? scratch = null)
     {
         bytesWritten = 0;
         error = EncodeError.None;
@@ -141,7 +175,9 @@ internal static class Vp8lEncoder
             return false;
         }
 
+        var allocStart = AllocNow();
         var preparedPixels = prepared ?? PreparePixels(rgba, width, height, stride);
+        AllocMark("prepare(inner)", ref allocStart);
         var pixels = preparedPixels.Pixels;
         var alphaUsed = preparedPixels.AlphaUsed;
         var colorToIndex = preparedPixels.ColorToIndex;
@@ -183,7 +219,9 @@ internal static class Vp8lEncoder
         else
         {
             // >256 色：应用空间预测变换（残差 = 原图 − 预测，逐 16×16 块按搜索形态选模式）
-            mainPixels = BuildPredictorResidual(pixels, width, height, predictorBits, useMatch, step, perBlockHint, out predictorModes);
+            uint[]? residualBuffer = null;
+            if (scratch is not null) residualBuffer = scratch.Residual ??= new uint[pixels.Length];
+            mainPixels = BuildPredictorResidual(pixels, width, height, predictorBits, useMatch, step, perBlockHint, out predictorModes, residualBuffer);
             mainWidth = width;
             usedPredictor = true;
             selectedModes = new int[predictorModes.Count];
@@ -196,15 +234,25 @@ internal static class Vp8lEncoder
         }
 
         // 距离 1 的行程匹配：先扫一遍产出「字面量/回溯」指令流，再按指令流建频次
+        AllocMark("main-pixels", ref allocStart);
         LastMainPixels = mainPixels;
         LastMainWidth = mainWidth;
-        var instructions = new List<int>(); // 每条 4 项（类型 4 占 8 项）：0=字面量、1=回溯距离 1、2=回溯距离 width、4=回溯任意距离
+        List<int> instructions;
+        if (scratch is null) instructions = new List<int>();
+        else instructions = scratch.Instructions ??= new List<int>();
+        instructions.Clear(); // 每条 4 项（类型 4 占 8 项）：0=字面量、1=回溯距离 1、2=回溯距离 width、4=回溯任意距离
         var position = 0;
-        var hashHead = new int[1 << 18]; // 4 像素前缀 → 链头（LZ4 风格），深度由 hashChainDepth 控制
-        var hashPrev = new int[mainPixels.Length];
+        int[] hashHead = scratch is null
+            ? new int[1 << 18] // 4 像素前缀 → 链头（LZ4 风格），深度由 hashChainDepth 控制
+            : scratch.HashHead ??= new int[1 << 18];
+        var hashPrev = scratch is not null && scratch.HashPrev is { } cachedPrev && cachedPrev.Length >= mainPixels.Length
+            ? cachedPrev
+            : new int[mainPixels.Length];
+        if (scratch is not null && scratch.HashPrev is null) scratch.HashPrev = hashPrev;
         Array.Fill(hashHead, -1);
         Array.Fill(hashPrev, -1);
         var specialDistances = Vp8lDistance.BuildLookup(mainWidth); // 坐标码倒排表（解码端按同一宽度映射）
+        AllocMark("hash-init", ref allocStart);
         while (position < mainPixels.Length)
         {
             var current = mainPixels[position];
@@ -314,6 +362,7 @@ internal static class Vp8lEncoder
         }
 
         // 指令构成统计（诊断用，见 --kernel webp-stat）
+        AllocMark("instr-scan", ref allocStart);
         {
             var l = 0; var rn = 0; var w = 0; var h = 0;
             for (var si = 0; si < instructions.Count; si += instructions[si] == 4 ? 8 : 4)
@@ -363,6 +412,7 @@ internal static class Vp8lEncoder
         var blueCode = CodeTable.Build(blueFreq2);
         var alphaCode = CodeTable.Build(alphaFreq);
         var distanceCode = CodeTable.Build(distanceFreq);
+        AllocMark("code-tables", ref allocStart);
 
         var writer = new BitWriter(BufferPool.Rent(width * height * 6 + 1024));
         try
@@ -526,13 +576,14 @@ internal static class Vp8lEncoder
     internal static uint[] BuildPredictorResidualForProbe(uint[] pixels, int width, int height)
         => BuildPredictorResidual(pixels, width, height, 4, useMatch: true, step: 1, perBlockHint: null, out _);
 
-    private static uint[] BuildPredictorResidual(uint[] pixels, int width, int height, int bits, bool useMatch, int step, int[]? perBlockHint, out List<uint> modes)
+    private static uint[] BuildPredictorResidual(uint[] pixels, int width, int height, int bits, bool useMatch, int step, int[]? perBlockHint, out List<uint> modes, uint[]? residualBuffer = null)
     {
         var blockSize = 1 << bits;
         var blocksWide = (width + blockSize - 1) >> bits;
         var blocksHigh = (height + blockSize - 1) >> bits;
         modes = new List<uint>(blocksWide * blocksHigh);
-        var residual = new uint[pixels.Length];
+        // 每个块的 apply 段都逐像素写满，不存在未覆盖槽位，因此复用旧数组不会读到上一遍的残差。
+        var residual = residualBuffer ?? new uint[pixels.Length];
         Span<int> candidates = [1, 2, 7, 11]; // 默认四模式
         Span<uint> previous = stackalloc uint[blockSize]; // 块宽上限 16，循环外分配（CA2014）
 

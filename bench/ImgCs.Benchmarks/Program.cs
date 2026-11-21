@@ -40,6 +40,22 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(args[0], "--mem", StringComparison.Ordinal))
+        {
+            // 内存维度采集：九格式编解码器自身分配字节（口径见 MemoryProbe 文件头）。
+            return MemoryProbe.Run(args[1..]);
+        }
+
+        if (string.Equals(args[0], "--mem-trace", StringComparison.Ordinal))
+        {
+            return MemoryProbe.RunAllocTrace(args[1..]);
+        }
+
+        if (string.Equals(args[0], "--mem-ab", StringComparison.Ordinal))
+        {
+            return MemoryProbe.RunScratchAb(args[1..]);
+        }
+
         if (string.Equals(args[0], "--kernel", StringComparison.Ordinal))
         {
             return RunKernel(args.Length > 1 ? args[1] : "idct");
