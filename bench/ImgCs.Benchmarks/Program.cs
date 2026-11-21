@@ -1436,6 +1436,30 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "crc32", StringComparison.Ordinal))
+        {
+            // CRC32 段归因：8.3 MB 全量校验的绝对成本，以及切片 by-16 对逐字节的倍数。
+            var sizes = new[] { 1 << 16, 1 << 20, 8299611 };
+            foreach (var size in sizes)
+            {
+                var data = new byte[size];
+                new Random(7).NextBytes(data);
+                var sliced = CaseRunner.MeasureKernel(new ActionKernelCase($"crc.sliced.{size}", () =>
+                {
+                    var value = ImgCs.Core.Crc32.Compute(data);
+                    if (value == uint.MaxValue) Console.WriteLine("巧合");
+                }), warmup: 3, iterations: 21);
+                var bytewise = CaseRunner.MeasureKernel(new ActionKernelCase($"crc.bytewise.{size}", () =>
+                {
+                    var value = ImgCs.Core.Crc32.ComputeBytewise(data);
+                    if (value == uint.MaxValue) Console.WriteLine("巧合");
+                }), warmup: 3, iterations: 21);
+                Console.WriteLine($"crc32 {size,9} B | 切片by16 {sliced,7:F3} ms | 逐字节 {bytewise,8:F3} ms | {bytewise / sliced:F2}x | {size / (sliced * 1e6):F2} GB/s");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "png-dec", StringComparison.Ordinal))
         {
             // PNG dec 段归因（ADR-006 三条启动条件的取证入口）：解析与 CRC / inflate / 反滤波，

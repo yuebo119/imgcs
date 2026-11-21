@@ -470,6 +470,22 @@
       "shareAtRound": "反滤波占 PNG 解码约 66%（2026-11-21 掩码版落地后）",
       "source": "阶段 3 / 2026-11-21",
       "revival": "改用跨像素 16 字节批量（4 像素/Vector128，跨像素复用 a/b/c）时重测；或换到 L2 更大的目标平台"
+    },
+    {
+      "id": "BL-28",
+      "class": "bound",
+      "module": "core",
+      "segment": "checksum.crc32",
+      "technique": "simd-width",
+      "variant": "PCLMULQDQ 折叠法（4 路并行折叠 64 字节/轮，再 4→1、128→64、64→32 收尾），常量按 GF(2) 上 x^n mod P 独立算出",
+      "verdict": "negative",
+      "reason": "正确性不通过：Crc32Tests.Slice16_MatchesBytewiseReference（4096 / 65537 字节）与两例外部 PNG 逐字节比对失败。反射输入与非反射常量域的换算约定比按 x^n mod P 直算复杂（需要 bitrev32 后再拼 33 位，且初值/末归并不对称），我按直算常量实现得到错误结果。段级收益上限已测（8.3 MB 切片 by-16 为 3.329 ms、2.49 GB/s），要拿到 15 GB/s 需正确的折叠实现",
+      "type": "形态",
+      "proofType": "n/a",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "解析段（含 CRC 一遍 8.3 MB）占 PNG 解码热态 3.61/57.91 ms",
+      "source": "阶段 3 / 2026-11-21",
+      "revival": "按 Intel 白皮书「反射输入 + bitrev32 常量」的完整约定重写并先用 3 组已知向量验证时重测"
     }
   ]
 }
