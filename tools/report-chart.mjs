@@ -92,11 +92,11 @@ function barPanel(rows, title, cls = '') {
     // 悬浮明细（全键对照，三柱与键名共用；&#10; 为 title 换行）
     const detail = [
       `${name} ${k.op === 'dec' ? '解码' : '编码'} @1920×1080（五形态 worst-of-5）`,
-      `imgcs：${f2(k.oursMs)}ms（最快者 ${f2(ours)}×${fast(ours) ? '，三者最快' : ''}）`,
-      sdcb != null ? `项目A：${f2(k.sdcbMs)}ms（最快者 ${f2(sdcb)}×${fast(sdcb) ? '，三者最快' : ''}）` : '项目A：不支持该格式',
-      `项目B：${f2(k.refMs)}ms（最快者 ${f2(ref)}×${fast(ref) ? '，三者最快' : ''}）`,
+      `imgcs：${f2(k.oursMs)}ms（最快者 ${f2(ours)}x${fast(ours) ? '，三者最快' : ''}）`,
+      sdcb != null ? `项目A：${f2(k.sdcbMs)}ms（最快者 ${f2(sdcb)}x${fast(sdcb) ? '，三者最快' : ''}）` : '项目A：不支持该格式',
+      `项目B：${f2(k.refMs)}ms（最快者 ${f2(ref)}x${fast(ref) ? '，三者最快' : ''}）`,
       bl != null ? `文档基线：${f2(bl)}ms（静态批，量级参考）` : '文档基线：无该键数据',
-      ...(k.op === 'enc' && k.oursBytes != null ? [`产物体积：imgcs ${humanBytes(k.oursBytes)} / 项目B ${humanBytes(k.refBytes)}（比 ${f2(k.oursBytes / k.refBytes)}×）`] : []),
+      ...(k.op === 'enc' && k.oursBytes != null ? [`产物体积：imgcs ${humanBytes(k.oursBytes)} / 项目B ${humanBytes(k.refBytes)}（比 ${f2(k.oursBytes / k.refBytes)}x）`] : []),
     ].join('&#10;');
     // 基线虚线：基线 ms 换算到倍数坐标系；无基线数据则不画（悬浮明细仍有说明）
     let blLine = '';
@@ -110,7 +110,7 @@ function barPanel(rows, title, cls = '') {
     const sizeLine = k.op === 'enc' && k.oursBytes != null
       ? `<div class="size" title="${detail}">${humanBytes(k.oursBytes)}</div>`
       : '';
-    const mul = (v, cls) => `<span class="mul ${cls}">${f2(v)}×</span>`;
+    const mul = (v, cls) => `<span class="mul ${cls}">${f2(v)}x</span>`;
     return `<div class="grp">
       <div class="cols">
         <div class="col" title="${detail}"><span class="val ${fast(ours)}">${f2(k.oursMs)}ms</span>${mul(ours, fast(ours))}<div class="bar i" style="height:${hPct(ours).toFixed(2)}%"></div></div>
@@ -278,14 +278,14 @@ const writeCsv = (file, header, rows) => {
 // 主表：@1920 逐键三侧（数据源 matrix3 判定批）
 const fmtTag = (v) => v.toFixed(4);
 writeCsv(`comparison-1920-${DATE_TAG}.csv`,
-  ['格式', '基准键', '操作', 'imgcs_ms', '项目A_ms', '项目B_ms', '同批最快', 'imgcs对最快倍数', 'imgcs对项目B', 'imgcs产物B', '项目B产物B', '体积比', '文档基线ms'],
+  ['格式', '基准键', '操作', 'imgcs_ms', '项目A_ms', '项目B_ms', '同批最快', 'imgcs对最快', 'imgcs对项目B', 'imgcs产物B', '项目B产物B', '体积比', '文档基线ms'],
   ORDER.flatMap((fmt) => main.keys.filter((k) => k.format === fmt).map((k) => {
     const name = k.key.split('@')[0];
     const times = [k.oursMs, k.refMs, ...(k.sdcbMs != null ? [k.sdcbMs] : [])];
     const fastest = Math.min(...times);
     const fastestWho = k.sdcbMs === fastest ? '项目A' : k.refMs === fastest ? '项目B' : 'imgcs';
     return [fmt, name, k.op, fmtTag(k.oursMs), k.sdcbMs != null ? fmtTag(k.sdcbMs) : '', fmtTag(k.refMs),
-      fastestWho, fmtTag(k.oursMs / fastest), fmtTag(k.oursMs / k.refMs),
+      fastestWho, fmtTag(k.oursMs / fastest) + 'x', fmtTag(k.oursMs / k.refMs),
       k.oursBytes ?? '', k.refBytes ?? '', k.oursBytes && k.refBytes ? fmtTag(k.oursBytes / k.refBytes) : '',
       BASELINE[name + ':' + k.op] ?? ''];
   })));
@@ -319,7 +319,7 @@ for (const key of ['JPEG-baseline', 'PNG-adam7', 'GIF', 'TIFF-deflate', 'QOI', '
     if (!html.includes(`>${f2(row.oursMs)}ms<`)) failures.push(`抽值失败 ${key}/${op}：缺 imgcs ${f2(row.oursMs)}ms`);
     const times2 = [row.oursMs, row.refMs, ...(row.sdcbMs != null ? [row.sdcbMs] : [])];
     const fastest2 = Math.min(...times2);
-    if (!html.includes(`>${f2(row.oursMs / fastest2)}×<`)) failures.push(`倍数失败 ${key}/${op}：缺 ${f2(row.oursMs / fastest2)}×`);
+    if (!html.includes(`>${f2(row.oursMs / fastest2)}x<`)) failures.push(`倍数失败 ${key}/${op}：缺 ${f2(row.oursMs / fastest2)}x`);
     const bl = BASELINE[key + ':' + op];
     if (bl != null && !html.includes(`>${f2(bl)}ms</span>`)) failures.push(`基线值失败 ${key}/${op}：缺 ${f2(bl)}ms`);
     if (!html.includes(`${key} ${op === 'dec' ? '解码' : '编码'} @1920×1080`)) failures.push(`悬浮明细失败 ${key}/${op}`);
