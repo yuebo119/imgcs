@@ -1,5 +1,6 @@
 // JPEG 熵段的位读取器：MSB 优先，字级 refill（microform 第四层第 8 条），识别 0xFF00 填充与标记边界。
-// 位置跟踪按「未消费的数据字节」维护文件偏移队列（InlineArray，无堆分配），供重启标记定位使用。
+// 位置跟踪只在重启标记处需要，按「已读入数据字节数」在被查询时从段首重扫，
+// 热路径（每符号一次 Consume）不再维护逐字节偏移队列。
 using System.Runtime.CompilerServices;
 
 namespace ImgCs.Core;
@@ -16,12 +17,8 @@ internal ref struct EntropyBitReader
     private int _bitCount;
     private bool _hitMarker;
 
-    /// <summary>未消费数据字节的文件偏移（最多 8 个，缓冲最多容纳 8 字节）。</summary>
-    private ByteOffsets _pendingOffsets;
-    private int _pendingCount;
-
-    /// <summary>当前前导字节尚未消费的位数（1 至 8）。</summary>
-    private int _frontBits;
+    /// <summary>已读入缓冲的数据字节数（不含被跳过的 0x00 填充字节）。</summary>
+    private int _dataBytesRead;
 
     /// <summary>累计消费的位数（含被丢弃的对齐位）。</summary>
     private int _bitsRead;
@@ -33,9 +30,7 @@ internal ref struct EntropyBitReader
         _buffer = 0;
         _bitCount = 0;
         _hitMarker = false;
-        _pendingOffsets = default;
-        _pendingCount = 0;
-        _frontBits = 0;
+        _dataBytesRead = 0;
         _bitsRead = 0;
     }
 
@@ -47,8 +42,28 @@ internal ref struct EntropyBitReader
 
     /// <summary>
     /// 下一个未消费数据字节的文件偏移。缓冲为空时等于已读位置。
+    /// 只在重启标记定位与诊断时读取，因此按需从段首重扫，不维护逐字节队列。
     /// </summary>
-    public readonly int Position => _pendingCount == 0 ? _offset : _pendingOffsets[0];
+    public readonly int Position
+    {
+        get
+        {
+            if (_bitCount == 0) return _offset;
+
+            // 缓冲里仍有 ceil(bitCount / 8) 个数据字节未被消费，其余已消费的字节要跳过（含其后的填充字节）。
+            var bufferedBytes = (_bitCount + 7) >> 3;
+            var skip = _dataBytesRead - bufferedBytes;
+            var offset = 0;
+            for (var i = 0; i < skip; i++)
+            {
+                offset = offset + 1 < _data.Length && _data[offset] == 0xFF && _data[offset + 1] == 0x00
+                    ? offset + 2
+                    : offset + 1;
+            }
+
+            return offset;
+        }
+    }
 
     /// <summary>盘上已到达的标记偏移；未遇到标记时为 -1。</summary>
     public readonly int MarkerOffset => _hitMarker ? _offset : -1;
@@ -90,23 +105,6 @@ internal ref struct EntropyBitReader
         _buffer <<= count;
         _bitCount -= count;
         _bitsRead += count;
-
-        var remaining = count;
-        if (remaining < _frontBits)
-        {
-            _frontBits -= remaining;
-            return;
-        }
-
-        remaining -= _frontBits;
-        PopOffset();
-        while (remaining >= 8)
-        {
-            remaining -= 8;
-            PopOffset();
-        }
-
-        _frontBits = _pendingCount == 0 ? 0 : 8 - remaining;
     }
 
     /// <summary>丢弃当前字节内剩余位（重启标记前与扫描结束前的对齐）。</summary>
@@ -123,15 +121,6 @@ internal ref struct EntropyBitReader
         return Position;
     }
 
-    private void PopOffset()
-    {
-        if (_pendingCount == 0) return;
-
-        for (var i = 1; i < _pendingCount; i++) _pendingOffsets[i - 1] = _pendingOffsets[i];
-        _pendingCount--;
-        if (_pendingCount == 0) _frontBits = 0;
-    }
-
     private bool Refill(int need)
     {
         while (_bitCount <= 64 - 8 && _bitCount < need)
@@ -142,7 +131,6 @@ internal ref struct EntropyBitReader
                 return false;
             }
 
-            var fileOffset = _offset;
             var value = _data[_offset];
             if (value == 0xFF)
             {
@@ -167,19 +155,11 @@ internal ref struct EntropyBitReader
                 _offset++;
             }
 
-            if (_pendingCount == 0) _frontBits = 8;
-            _pendingOffsets[_pendingCount++] = fileOffset;
+            _dataBytesRead++;
             _buffer |= (ulong)value << (64 - 8 - _bitCount);
             _bitCount += 8;
         }
 
         return _bitCount >= need;
-    }
-
-    /// <summary>最多 8 个偏移的栈内队列，避免每次重启都分配数组。</summary>
-    [InlineArray(8)]
-    private struct ByteOffsets
-    {
-        private int _element0;
     }
 }
