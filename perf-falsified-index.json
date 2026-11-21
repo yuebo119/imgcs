@@ -309,6 +309,22 @@
       "shareAtRound": "同 BL-16",
       "source": "2026-11-21 / --kernel png-paeth",
       "revival": "出现可测分支预测失败率（>30%）的语料形态时重测"
+    },
+    {
+      "id": "BL-18",
+      "class": "falsified",
+      "module": "core",
+      "segment": "decode.bitreader",
+      "technique": "restructure",
+      "variant": "EntropyBitReader.Refill 由「只填到 need」改为「填满缓冲」（一次最多 8 字节），以减少 Refill 调用次数",
+      "verdict": "negative",
+      "reason": "沙盒 1M×9bit 5.6182 ms（原 6.00 ms，1.07×，未达 1.3×）；端到端 JPEG 熵解码反而变慢：WhiteNoise 29.55→30.21、PhotoLike 8.89→10.51（+18%）、UiLow 19.64→20.58、TextLike 12.89→14.55 ms。根因是填满后未消费偏移队列常驻 7–8 项，Consume 的 PopOffset 左移循环从 1–2 次涨到 7 次，抵消并超过 Refill 次数减少的收益",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline@1920x1080",
+      "shareAtRound": "熵解码占 JPEG 解码 WhiteNoise 67%",
+      "source": "2026-11-21 / --kernel jpeg-bits 与 jpeg-dec",
+      "revival": "与环形索引队列同时启用（BL-7 的复活条件：pendingCount 常驻 8）时重测"
     }
   ]
 }

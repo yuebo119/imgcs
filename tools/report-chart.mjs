@@ -8,10 +8,10 @@
 // 生成后内嵌自检：柱数与抽值核对。
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const MAIN = 'bench/results/matrix3-1920x1080-20261121-151530.json'; // 三侧判定批（31 键，采样下限分级后首个完整批）
+const MAIN = 'bench/results/matrix3-1920x1080-20261121-164350.json'; // 三侧判定批（31 键，六项段级优化落地后）
 const DATA = {
-  '256x256': 'bench/results/matrix-256x256-20261121-141652.json',
-  '64x64': 'bench/results/matrix-64x64-20261121-141727.json',
+  '256x256': 'bench/results/matrix-256x256-20261121-163121.json',
+  '64x64': 'bench/results/matrix-64x64-20261121-163156.json',
 };
 // 三尺寸列的取数源（2026-11-21 砍重复批）：1920 列直接用主批 ours/ref（键集与双侧批相同），不再单独跑 1920 双侧批
 const SIZE_COLS = ['1920x1080', ...Object.keys(DATA)];
