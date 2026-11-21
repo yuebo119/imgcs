@@ -528,6 +528,74 @@ public static class Program
             return minSpeedup >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "webp-huffman", StringComparison.Ordinal))
+        {
+            // VP8L 规范前缀码解码吞吐回归入口（8 位快表，码长 >8 由生产实现自行回退）。
+            // 合成码长：8×5 位 + 16×6 位 + 32×7 位 + 64×8 位（Kraft = 1.0，满覆盖，共 120 符号）。
+            var lengths = new byte[280];
+            for (var i = 0; i < 8; i++) lengths[i] = 5;
+            for (var i = 8; i < 24; i++) lengths[i] = 6;
+            for (var i = 24; i < 56; i++) lengths[i] = 7;
+            for (var i = 56; i < 120; i++) lengths[i] = 8;
+
+            var table = ImgCs.Codecs.Webp.Vp8lHuffman.Build(lengths);
+            if (table is null)
+            {
+                Console.Error.WriteLine("Huffman 表构造失败");
+                return ExitSelfCheckFailed;
+            }
+
+            var data = new byte[1 << 22];
+            Array.Fill(data, (byte)0x55);
+
+            var symbolSum = 0;
+            var symbolMs = CaseRunner.MeasureKernel(new ActionKernelCase("webp.huffman", () =>
+            {
+                var reader = new ImgCs.Codecs.Webp.Vp8lBitReader(data);
+                var sum = 0;
+                for (var i = 0; i < 1_000_000; i++) sum += table.Decode(ref reader);
+                symbolSum = sum;
+            }));
+
+            Console.WriteLine($"webp.huffman 1M symbols {symbolMs:F4} ms sums={symbolSum}");
+            return 0;
+        }
+
+        if (string.Equals(kernel, "webp-dec", StringComparison.Ordinal))
+        {
+            // VP8L 解码段归因：主图熵解码（含颜色缓存与距离拷贝）/ 逆变换。
+            const int width = 1920;
+            const int height = 1080;
+            foreach (var profile in new[] { TestCorpusProfile.UiLowEntropy, TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike, TestCorpusProfile.Gradient, TestCorpusProfile.WhiteNoise })
+            {
+                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Webp, null);
+                var encoded = new byte[bound];
+                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, encoded, out var written, out _);
+                var stream = encoded.AsSpan(0, written).ToArray();
+                var destination = new byte[width * height * 4];
+                var hot = CaseRunner.MeasureKernel(new ActionKernelCase($"webp-dec.{profile}", () =>
+                {
+                    ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                }), warmup: 3, iterations: 11);
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out var decodeError);
+                var phases = ImgCs.Codecs.Webp.Vp8lDecoder.LastPhaseMs;
+                var modeGrid = ImgCs.Codecs.Webp.Vp8lEncoder.LastPredictorModeGrid;
+                var modeHistogram = "";
+                if (modeGrid is not null)
+                {
+                    var histogram = new int[16];
+                    foreach (var mode in modeGrid) histogram[mode & 0xF]++;
+                    modeHistogram = string.Join("/", Enumerable.Range(0, 14).Select(i => $"{i}:{histogram[i]}"));
+                }
+
+                Console.WriteLine($"{profile,-14} bytes {written,8} | 热态 {hot,7:F2} | 熵+拷贝 {phases.EntropyMs,7:F2} | 逆变换 {phases.InverseMs,6:F2} ms | err={decodeError}");
+                if (modeHistogram.Length > 0) Console.WriteLine($"               mode 直方图 {modeHistogram}");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-stat", StringComparison.Ordinal))
         {
             foreach (var profile in new[] { TestCorpusProfile.UiLowEntropy, TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike })

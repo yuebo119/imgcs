@@ -37,6 +37,30 @@ internal ref struct Vp8lBitReader
 
     public int ReadBits(int count) => TryReadBits(count, out var value) ? value : 0;
 
+    /// <summary>查看接下来的 <paramref name="count"/> 位但不消费（LSB 序，最低位是下一位）。</summary>
+    public bool TryPeekBits(int count, out int value)
+    {
+        value = 0;
+        if (count < 0 || count > 24) return false;
+        while (_bitCount < count)
+        {
+            if (_bytePosition >= _data.Length) return false;
+            _buffer |= (ulong)_data[_bytePosition++] << _bitCount;
+            _bitCount += 8;
+        }
+
+        value = (int)(_buffer & ((1UL << count) - 1));
+        return true;
+    }
+
+    /// <summary>丢弃 <paramref name="count"/> 位。调用方须先确保位足够（通常紧接一次成功的 TryPeekBits）。</summary>
+    public void Consume(int count)
+    {
+        if (count <= 0) return;
+        _buffer >>= count;
+        _bitCount -= count;
+    }
+
     public bool TryReadBit(out int bit)
     {
         bit = 0;
@@ -60,15 +84,24 @@ internal ref struct Vp8lBitReader
     public int BitPosition => (_bytePosition * 8) - _bitCount;
 }
 
-/// <summary>规范前缀码：按码长与符号序构造；单叶子树不消费位。</summary>
+/// <summary>
+/// 规范前缀码：按码长与符号序构造；单叶子树不消费位。
+/// 码长 ≤ 8 的符号走 8 位快表（表按 LSB 原始值索引，运行时无需反转位序），
+/// 码长 9–15 从第 9 位继续逐位，段尾不足 8 位时退回完整逐位路径。
+/// </summary>
 internal sealed class Vp8lHuffman
 {
+    private const uint FastMiss = 0;
+
     private readonly int[] _counts = new int[16];
     private readonly int[] _firstCode = new int[16];
     private readonly int[] _firstSymbol = new int[16];
     private readonly int[] _symbols;
     private readonly bool _single;
     private readonly int _singleSymbol;
+
+    /// <summary>快表项 = symbol | (length &lt;&lt; 16)；0 表示码长 &gt; 8 或非法。</summary>
+    private readonly uint[] _fast = new uint[256];
 
     private Vp8lHuffman(int[] symbols, int[] counts, int singleSymbol)
     {
@@ -86,6 +119,17 @@ internal sealed class Vp8lHuffman
             code += counts[length];
             index += counts[length];
             code <<= 1;
+        }
+
+        if (_single) return;
+
+        for (var raw = 0; raw < 256; raw++)
+        {
+            var (symbol, length) = DecodeUpTo8(Reverse8(raw));
+            if (length is > 0 and <= 8)
+            {
+                _fast[raw] = (uint)symbol | ((uint)length << 16);
+            }
         }
     }
 
@@ -118,25 +162,76 @@ internal sealed class Vp8lHuffman
         return new Vp8lHuffman(symbols, counts, nonzero == 1 ? singleSymbol : -1);
     }
 
-    internal static bool LsbFirst;
-    private static int decoded;
+    /// <summary>把 LSB 序的 8 位反转为 MSB 序：码字按 MSB 布局比较 firstCode。</summary>
+    private static int Reverse8(int value)
+    {
+        value = ((value & 0xF0) >> 4) | ((value & 0x0F) << 4);
+        value = ((value & 0xCC) >> 2) | ((value & 0x33) << 2);
+        value = ((value & 0xAA) >> 1) | ((value & 0x55) << 1);
+        return value;
+    }
+
+    /// <summary>按 MSB 序解释 8 位 look，返回命中的符号与码长；未命中返回 (0, 0)。</summary>
+    private (int Symbol, int Length) DecodeUpTo8(int look)
+    {
+        var code = 0;
+        for (var length = 1; length <= 8; length++)
+        {
+            var bit = (look >> (8 - length)) & 1;
+            code = (code << 1) | bit;
+            var limit = _firstCode[length] + _counts[length];
+            if (code < limit)
+            {
+                var index = _firstSymbol[length] + code - _firstCode[length];
+                return (index < _symbols.Length ? _symbols[index] : 0, length);
+            }
+        }
+
+        return (0, 0);
+    }
 
     public int Decode(ref Vp8lBitReader bits)
     {
         if (_single) return _singleSymbol;
 
-        var code = 0;
-        for (var length = 1; length <= 15; length++)
+        if (bits.TryPeekBits(8, out var raw))
+        {
+            var entry = _fast[raw & 0xFF];
+            if (entry != FastMiss)
+            {
+                bits.Consume((int)(entry >> 16));
+                return (int)(entry & 0xFFFF);
+            }
+
+            // 码长 > 8：前 8 位已确认不满足任何短码，消费后从第 9 位继续。
+            bits.Consume(8);
+            var longCode = Reverse8(raw & 0xFF);
+            for (var length = 9; length <= 15; length++)
+            {
+                var nextBit = bits.ReadBit();
+                longCode = (longCode << 1) | nextBit;
+                var limit = _firstCode[length] + _counts[length];
+                if (longCode < limit)
+                {
+                    var index = _firstSymbol[length] + longCode - _firstCode[length];
+                    return index < _symbols.Length ? _symbols[index] : 0;
+                }
+            }
+
+            return 0;
+        }
+
+        // 段尾不足 8 位：完整逐位路径。
+        var slowCode = 0;
+        for (var slowLength = 1; slowLength <= 15; slowLength++)
         {
             var nextBit = bits.ReadBit();
-            code = LsbFirst ? code | (nextBit << (length - 1)) : (code << 1) | nextBit;
-            var limit = _firstCode[length] + _counts[length];
-            if (code < limit)
+            slowCode = (slowCode << 1) | nextBit;
+            var limit = _firstCode[slowLength] + _counts[slowLength];
+            if (slowCode < limit)
             {
-                var index = _firstSymbol[length] + code - _firstCode[length];
-                var symbol = index < _symbols.Length ? _symbols[index] : 0;
-                if (Vp8lDecoder.Trace && decoded < 20) { Vp8lDecoder.Log.Add($"    decode len={length} code={code} sym={symbol}"); decoded++; }
-                return symbol;
+                var index = _firstSymbol[slowLength] + slowCode - _firstCode[slowLength];
+                return index < _symbols.Length ? _symbols[index] : 0;
             }
         }
 
@@ -148,6 +243,9 @@ internal static class Vp8lDecoder
 {
     internal static bool Trace;
     internal static readonly List<string> Log = [];
+
+    /// <summary>段归因（诊断用）：主图熵解码与像素拷贝 / 逆变换。</summary>
+    internal static (double EntropyMs, double InverseMs) LastPhaseMs;
 
     internal static string FailReason = "";
 
@@ -171,12 +269,17 @@ internal static class Vp8lDecoder
         var state = new DecodeState(width, height);
         if (!ReadTransforms(ref reader, state)) { FailReason = "transforms:" + FailReason; return false; }
 
+        var stageStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var main = DecodeImage(ref reader, state.CurrentWidth, state.CurrentHeight, allowMeta: true, out var ok);
         if (!ok) { FailReason = "main-image:" + FailReason; return false; }
+        var stageMid = System.Diagnostics.Stopwatch.GetTimestamp();
         if (Trace) Log.Add($"main decoded ok={ok} w={state.CurrentWidth} h={state.CurrentHeight} transforms={state.Transforms.Count}");
         if (!ok) return false;
 
         if (!state.ApplyInverseTransforms(main)) { FailReason = "inverse:" + FailReason; return false; }
+        var stageEnd = System.Diagnostics.Stopwatch.GetTimestamp();
+        var ticksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        LastPhaseMs = ((stageMid - stageStart) * ticksToMs, (stageEnd - stageMid) * ticksToMs);
         pixels = state.Pixels;
         width = state.Width;
         height = state.Height;
@@ -338,16 +441,51 @@ internal static class Vp8lDecoder
             var sizeBits = transform.Bits;
             var blockWidth = (width + (1 << sizeBits) - 1) >> sizeBits;
             var modes = transform.Data;
+            var modeCount = modes.Length;
 
+            // 行基址、上邻行基址、mode 行偏移与「有无上邻行」提到内层循环外；
+            // 边界（首行 / 首列 / 末列）一次性分派，避免每像素重复判断。
             for (var y = 0; y < height; y++)
             {
+                var rowStart = y * width;
+                var topStart = rowStart - width;
+                var modeRow = (y >> sizeBits) * blockWidth;
+                var hasTop = y > 0;
+
                 for (var x = 0; x < width; x++)
                 {
-                    var index = y * width + x;
-                    var block = (y >> sizeBits) * blockWidth + (x >> sizeBits);
-                    var mode = block < modes.Length ? (int)((modes[block] >> 8) & 0xFF) : 0;
-                    var prediction = Vp8lPredict.PredictAt(pixels, width, height, x, y, mode);
-                    pixels[index] = Vp8lPredict.Add(pixels[index], prediction);
+                    var index = rowStart + x;
+                    var block = modeRow + (x >> sizeBits);
+                    var mode = block < modeCount ? (int)((modes[block] >> 8) & 0xFF) : 0;
+
+                    uint left, top, topLeft, topRight;
+                    if (!hasTop)
+                    {
+                        // 首行：上邻三个采样退化为不透明黑；模式退化为 left（原点为常量）。
+                        left = x > 0 ? pixels[index - 1] : 0xFF000000u;
+                        top = 0xFF000000u;
+                        topLeft = 0xFF000000u;
+                        topRight = 0xFF000000u;
+                        mode = x == 0 ? 0 : 1;
+                    }
+                    else if (x == 0)
+                    {
+                        // 首列：模式退化为 top；左邻与左上退化为不透明黑。
+                        left = 0xFF000000u;
+                        top = pixels[topStart];
+                        topLeft = 0xFF000000u;
+                        topRight = width > 1 ? pixels[topStart + 1] : 0xFF000000u;
+                        mode = 2;
+                    }
+                    else
+                    {
+                        left = pixels[index - 1];
+                        top = pixels[topStart + x];
+                        topLeft = pixels[topStart + x - 1];
+                        topRight = x + 1 < width ? pixels[topStart + x + 1] : pixels[rowStart];
+                    }
+
+                    pixels[index] = Vp8lPredict.Add(pixels[index], Vp8lPredict.Predict(mode, left, top, topRight, topLeft));
                 }
             }
         }

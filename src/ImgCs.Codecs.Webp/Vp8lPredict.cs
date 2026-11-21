@@ -44,25 +44,23 @@ internal static class Vp8lPredict
         return Predict(mode, left, top, topRight, topLeft);
     }
 
-    /// <summary>逐通道相减（模 256），用于编码端生成残差。</summary>
+    /// <summary>
+    /// 逐通道相减（模 256），用于编码端生成残差。
+    /// SWAR：每字节先抬到 0x80 以上再减低 7 位，高位的差用异或修正，字节间不产生借位。
+    /// </summary>
     public static uint Subtract(uint a, uint b) =>
-        Combine((Channel(a, 3) - Channel(b, 3)) & 0xFF,
-                (Channel(a, 2) - Channel(b, 2)) & 0xFF,
-                (Channel(a, 1) - Channel(b, 1)) & 0xFF,
-                (Channel(a, 0) - Channel(b, 0)) & 0xFF);
+        ((a | 0x80808080u) - (b & 0x7F7F7F7Fu)) ^ ((a ^ ~b) & 0x80808080u);
 
-    /// <summary>逐通道相加（模 256），用于解码端还原。</summary>
+    /// <summary>
+    /// 逐通道相加（模 256），用于解码端还原。
+    /// SWAR：低 7 位相加（每字节最大 0xFE，不跨字节进位），高位用异或修正。
+    /// </summary>
     public static uint Add(uint a, uint b) =>
-        Combine((Channel(a, 3) + Channel(b, 3)) & 0xFF,
-                (Channel(a, 2) + Channel(b, 2)) & 0xFF,
-                (Channel(a, 1) + Channel(b, 1)) & 0xFF,
-                (Channel(a, 0) + Channel(b, 0)) & 0xFF);
+        ((a & 0x7F7F7F7Fu) + (b & 0x7F7F7F7Fu)) ^ ((a ^ b) & 0x80808080u);
 
+    /// <summary>逐通道取平均（向下取整，无进位）。</summary>
     private static uint Average2(uint a, uint b) =>
-        Combine((Channel(a, 3) + Channel(b, 3)) >> 1,
-                (Channel(a, 2) + Channel(b, 2)) >> 1,
-                (Channel(a, 1) + Channel(b, 1)) >> 1,
-                (Channel(a, 0) + Channel(b, 0)) >> 1);
+        (a & b) + (((a ^ b) >> 1) & 0x7F7F7F7Fu);
 
     private static uint Select(uint left, uint top, uint topLeft)
     {

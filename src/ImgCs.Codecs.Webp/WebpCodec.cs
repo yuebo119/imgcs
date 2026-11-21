@@ -1,5 +1,7 @@
 // WebP 编解码入口：容器解析 → VP8 有损解码 / VP8L 无损解码，ALPH 透明通道合成；编码输出 VP8L。
+using System.Runtime.InteropServices;
 using ImgCs.Codecs.Webp.Vp8;
+using ImgCs.Core.Pixels;
 
 namespace ImgCs.Codecs.Webp;
 
@@ -63,18 +65,15 @@ internal static class WebpCodec
                 return false;
             }
 
-            for (var y = 0; y < height; y++)
-            {
-                var row = destination.Slice(y * stride, width * 4);
-                for (var x = 0; x < width; x++)
-                {
-                    var argb = pixels[y * width + x];
-                    row[x * 4] = (byte)(argb >> 16);
-                    row[x * 4 + 1] = (byte)(argb >> 8);
-                    row[x * 4 + 2] = (byte)argb;
-                    row[x * 4 + 3] = (byte)(argb >> 24);
-                }
-            }
+            // pixels 为 ARGB 打包的 uint，小端内存序即 B,G,R,A；目标 RGBA 需要交换首末通道，
+            // 与 PixelOps.RgbaToBgra 的 SwapRedBlue 是同一个置换（Vector128/256 分组 shuffle）。
+            PixelOps.RgbaToBgra(
+                MemoryMarshal.AsBytes(pixels.AsSpan()),
+                width * 4,
+                destination,
+                stride,
+                width,
+                height);
 
             info = new ImageInfo(ImageFormat.Webp, width, height, 8, hasAlpha: true, isInterlaced: false);
             return true;
