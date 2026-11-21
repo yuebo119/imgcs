@@ -52,8 +52,8 @@
 
 | 基准键 | 本库实测 ms（2026-11-21 16:29 批；括号为 16:36 批） | 同批参照比值（16:29 / 16:36） | 基线中位 ms | 对基线比值 | 判定动作 | 复核触发 |
 |---|---|---|---|---|---|---|
-| JPEG-baseline@1920x1080 | 26.82（26.11） | 4.019 / 4.061 | 8.08（noise-max，近似对齐） | 3.65× | structure-limit（R2；但编码段归因显示 **Huffman 写位占 44–57%** 为最大段，R2 的「写位无候选」已作废，见 R2 备注） | Huffman 写位段优化立项时 |
-| JPEG-baseline-444@1920x1080 | 51.04（48.17） | 4.591 / 4.506 | 43.64 | 1.23× | structure-limit（R2；同 JPEG-baseline 的写位段结论） | 采样规范化或写位段变更 |
+| JPEG-baseline@1920x1080 | 24.39（改前 26.82 / 26.11） | 3.646（改前 4.019 / 4.061） | 8.08（noise-max，近似对齐） | 3.02× | structure-limit（R2；**写位段已优化**：64 位累加器 + 码字振幅合并写，段 1.48–1.75×、端到端 -22%（WhiteNoise 74.20→57.83），产物字节不变） | 熵编码形态再变更时 |
+| JPEG-baseline-444@1920x1080 | 44.66（改前 51.04 / 48.17） | 4.325（改前 4.591 / 4.506） | 43.64 | 1.02× | structure-limit（R2；同 JPEG-baseline 的写位段优化，产物字节不变） | 采样规范化变更 |
 | PNG@1920x1080 | 178.85（175.33） | **0.990 / 0.996** | 79.15（Fastest 档，只作方向参考） | 2.26×（跨批仅量级参考） | **stop**（两批同向 <1.00 且不跨 1.00）。段构成：zlib 167.3 ms（93%，BCL 级别由 format-scope 钉死）+ 行滤波 4.9 + CRC 3.6；行滤波已由 276.7 ms 整段向量化 | zlib 自实现复议触发（ADR-006）；基线换 Optimal 档后 |
 | GIF@1920x1080 | 33.49（31.39） | 1.110 / 1.117 | 14.75（低熵，未对齐） | 2.73× | structure-limit（R4：两批同向 >1.00；LZW 字典已换开放寻址） | 量化算法变更 |
 | BMP@1920x1080 | 16.16（2.09；三侧批 2.05） | 1.563 / 0.816（三侧批 0.859） | 4.66 | **0.51×** | stop（16:29 批的 16.16 ms 为该批异常——同批 BMP dec 与 256 尺寸均正常、随后两批复位到 2.09/2.05；按后两批同向 <1.00 判） | 位深自适应变更 |
@@ -139,6 +139,7 @@
 | 2026-11-21 | VP8 有损解码 YUV→RGBA 输出重写（`Vp8Decoder.EmitRgba`）：原每像素两次 `UpsampleChroma`（各 6 次坐标计算 + 4 次 `Math.Min` + 4 次平面读 + 4 次乘加）改为行级色度坐标 + 水平插值行缓存（y0 每 2–3 行推进）+ 垂直插值并入 Vector256 转换 + 两级饱和打包；新增 `--kernel webp-lossy-dec` 段归因（头 / 系数 / 重建 / 输出）。输出段 23.0–26.7 → 7.6–8.2 ms，判定语料 Gradient 热态 38.21 → 23.02；WebP-lossy dec 同批比值 2.816 → 1.799（ref 跨批同步放大，取比值口径） | 行数 37；WebP-lossy dec 由 stop 改判 **structure-limit**（剩余重建段 11.94 ms 占判定语料 52%，表 4 登记 continue 为下一轮目标）；产物逐字节不变 |
 | 2026-11-21 | VP8 重建段内三分归因 + IDCT 向量化证伪：段计时统一改受 `Vp8Decoder.PhaseTrace` 控制（此前每宏块 3 次 GetTimestamp 常驻，约 0.5–0.7 ms 污染热态）。Gradient 重建 13.67 ms = 预测 3.14 + 变换（反量化 + WHT + IDCT）9.57 + 其余 0.96，变换占 70%。块内 Vector128 四路并行 + 两次 Unpack 转置沙盒：131072 块标量 3.04 ms vs 向量 6.39 ms（0.48×），逐值一致但被 pmulld 10 周期延迟吃掉，登记 **BL-20** | 行数 37；重建段由 continue 改判 structure-limit（标量 78 周期/块已接近该手法上限）。顺带登记：`Vp8LoopFilter.cs` 实现完整但 `LoopFilterFrame` 全仓无调用点，VP8 解码实际不做环路滤波，而 task-plan T-M5-02 的 DoD 含该项 |
 
+| 2026-11-21 | JPEG 写位段优化（`JpegBitWriter.WriteBits` 改 64 位累加器 + `EncodeBlock` 码字振幅合并写）：沙盒 2.44× / 3.03×。段级写位 WhiteNoise 43.82→29.70、UiLow 31.89→21.20（1.48–1.50×），端到端 74.20→57.83（-22%）/ 57.92→46.94（-19%）。判定批（18:47）JPEG-baseline enc 4.019→**3.646**、444 enc 4.591→**4.325**；产物字节逐项不变（1578992 / 609835 / 1068185 / 464329 / 1441627） | 行数 37；判定分布不变（两键仍 structure-limit，比值 >1）；写位段本身转 stop |
 ## 8. 多轮变化（本库绝对值）
 
 **采集方式**：`dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix <宽> <高>`；每键五类语料取最差。原始数据：`bench/results/matrix-1920x1080-20261120-055747.json`（当前批）；同键集前批为 `-054836.json`。
@@ -262,6 +263,7 @@
 | WebP / 逆变换同通道运算 | `Add`/`Subtract`/`Average2` 改 SWAR（32 位并行 4 字节，低位掩码 + 高位异或修正） | Gradient 12.09 → 9.24 ms、WhiteNoise 16.48 → 11.47 ms | 1.31× / 1.44× | 已采纳；3 项逐值对照测试锁定（含跨字节进位/借位与 0x7F、0x80 边界） |
 | WebP / 像素写出 | 复用 `PixelOps.RgbaToBgra`（Vector128 分组 shuffle） | UiLow 热态 36.55 → 23.23 ms、TextLike 8.82 → 6.65 ms | — | 已采纳；ARGB uint 小端内存序 = B,G,R,A，与 RGBA 只差首末通道交换 |
 | WebP / VP8 有损 YUV→RGBA 输出 | 行级色度坐标 + 水平插值行缓存 + 垂直插值并入 Vector256 + 两级饱和打包 | 输出段 23.0–26.7 → 7.6–8.2 ms（定长成本，五语料同步下降） | 约 3× | 已采纳；`EmitRgba` 原每像素两次 `UpsampleChroma`（各 4 次边界钳制 + 多组乘法），WebP-lossy dec 比值 2.816 → 1.799 |
+| JPEG / 写位（位写入 + 码字振幅合并） | 逐位循环 → 64 位累加器一次拼接、EncodeBlock 把码字与振幅拼成一次 WriteBits | 沙盒 200 万组：逐位 31.34 ms / 累加器 12.84 ms（2.44×）/ 累加+合并 10.36 ms（3.03×）；段级 WhiteNoise 43.82→29.70（1.48×）、UiLow 31.89→21.20（1.50×） | 2.44× / 3.03× | 已采纳；产物字节逐项不变 |
 | WebP / VP8 有损 IDCT 向量化 | 块内 Vector128 四路并行 + 两次 Unpack 转置 + LoadUnsafe/StoreUnsafe | 131072 块标量 3.04 ms vs 向量 6.39 ms | **0.48×**（慢 2 倍） | 证伪（BL-20）：逐值一致但 `Vector128<int>.Multiply`（pmulld）延迟约 10 周期、标量 imul 仅 3 周期，4 路并行被依赖链抵消 |
 
 采样方法：`dotnet-trace collect --providers Microsoft-DotNetCore-SampleProfiler` 配合 `--profile <格式> <秒> <语料>`（只解码目标格式，避免混入其他格式）。
