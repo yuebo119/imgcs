@@ -546,64 +546,93 @@ internal static class LzwDecoder
 /// <summary>GIF LZW 编码（LSB 优先打包）。</summary>
 internal static class LzwEncoder
 {
+    private const int MaxCodes = 4096;
+    private const int TableSlots = 8192; // 2× 最大码数，开放寻址负载 ≤0.5
+
     public static byte[] Encode(byte[] indices, int minCodeSize)
     {
         var clearCode = 1 << minCodeSize;
         var endCode = clearCode + 1;
-        var output = new List<byte>(indices.Length * 2);
+        var output = new byte[indices.Length * 2 + 16];
+        var outputLength = 0;
         var bitBuffer = 0;
         var bitCount = 0;
         var codeSize = minCodeSize + 1;
         var nextCode = endCode + 1;
-        var table = new Dictionary<int, int>();
+        // 开放寻址表替代 Dictionary<int,int>：每像素一次查找，Dictionary 的哈希与探测占 LZW 编码的大头
+        var keys = System.Buffers.ArrayPool<int>.Shared.Rent(TableSlots);
+        var values = System.Buffers.ArrayPool<int>.Shared.Rent(TableSlots);
+        Array.Fill(keys, -1, 0, TableSlots);
 
-        void WriteCode(int code)
+        try
         {
-            bitBuffer |= code << bitCount;
-            bitCount += codeSize;
-            while (bitCount >= 8)
+            void WriteCode(int code)
             {
-                output.Add((byte)bitBuffer);
-                bitBuffer >>= 8;
-                bitCount -= 8;
+                bitBuffer |= code << bitCount;
+                bitCount += codeSize;
+                while (bitCount >= 8)
+                {
+                    output[outputLength++] = (byte)bitBuffer;
+                    bitBuffer >>= 8;
+                    bitCount -= 8;
+                }
             }
+
+            WriteCode(clearCode);
+
+            var current = indices.Length > 0 ? indices[0] : 0;
+            for (var i = 1; i < indices.Length; i++)
+            {
+                var next = indices[i];
+                var key = (current << 8) | next;
+                // Knuth 乘法哈希（0x9E3779B1）取高 13 位：TableSlots = 8192
+                var slot = (int)((uint)key * 0x9E3779B1u >> 19);
+                var found = false;
+                while (true)
+                {
+                    var existing = keys[slot];
+                    if (existing == key)
+                    {
+                        current = values[slot];
+                        found = true;
+                        break;
+                    }
+
+                    if (existing < 0) break;
+                    slot = (slot + 1) & (TableSlots - 1);
+                }
+
+                if (found) continue;
+
+                WriteCode(current);
+                if (nextCode < MaxCodes)
+                {
+                    keys[slot] = key;
+                    values[slot] = nextCode++;
+                    // 编码端字典比解码端多一条，故在 2^codeSize + 1 处切档；解码端在 2^codeSize 处切档
+                    if (nextCode == (1 << codeSize) + 1 && codeSize < 12) codeSize++;
+                }
+                else
+                {
+                    WriteCode(clearCode);
+                    Array.Fill(keys, -1, 0, TableSlots);
+                    nextCode = endCode + 1;
+                    codeSize = minCodeSize + 1;
+                }
+
+                current = next;
+            }
+
+            if (indices.Length > 0) WriteCode(current);
+            WriteCode(endCode);
+            if (bitCount > 0) output[outputLength++] = (byte)bitBuffer;
+            return output.AsSpan(0, outputLength).ToArray();
         }
-
-        WriteCode(clearCode);
-
-        var current = indices.Length > 0 ? indices[0] : 0;
-        for (var i = 1; i < indices.Length; i++)
+        finally
         {
-            var next = indices[i];
-            var key = (current << 8) | next;
-            if (table.TryGetValue(key, out var code))
-            {
-                current = code;
-                continue;
-            }
-
-            WriteCode(current);
-            if (nextCode < 4096)
-            {
-                table[key] = nextCode++;
-                // 编码端字典比解码端多一条，故在 2^codeSize + 1 处切档；解码端在 2^codeSize 处切档
-                if (nextCode == (1 << codeSize) + 1 && codeSize < 12) codeSize++;
-            }
-            else
-            {
-                WriteCode(clearCode);
-                table.Clear();
-                nextCode = endCode + 1;
-                codeSize = minCodeSize + 1;
-            }
-
-            current = next;
+            System.Buffers.ArrayPool<int>.Shared.Return(keys);
+            System.Buffers.ArrayPool<int>.Shared.Return(values);
         }
-
-        if (indices.Length > 0) WriteCode(current);
-        WriteCode(endCode);
-        if (bitCount > 0) output.Add((byte)bitBuffer);
-        return output.ToArray();
     }
 }
 
