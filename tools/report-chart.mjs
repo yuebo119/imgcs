@@ -8,13 +8,13 @@
 // 生成后内嵌自检：柱数与抽值核对。
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const MAIN = 'bench/results/matrix3-1920x1080-20261121-023304.json'; // 三侧判定批
+const MAIN = 'bench/results/matrix3-1920x1080-20261121-131451.json'; // 三侧判定批
 const DATA = {
-  '1920x1080': 'bench/results/matrix-1920x1080-20261121-082057.json',
-  '256x256': 'bench/results/matrix-256x256-20261121-082213.json',
-  '64x64': 'bench/results/matrix-64x64-20261121-082244.json',
+  '1920x1080': 'bench/results/matrix-1920x1080-20261121-131941.json',
+  '256x256': 'bench/results/matrix-256x256-20261121-132059.json',
+  '64x64': 'bench/results/matrix-64x64-20261121-132133.json',
 };
-const EXTERNAL = 'bench/results/external-20261121-024346.json';
+const EXTERNAL = 'bench/results/external-20261121-133208.json';
 const ORDER = ['JPEG', 'PNG', 'GIF', 'WebP', 'BMP', 'TIFF', 'TGA', 'PBM', 'QOI'];
 const OUT = 'bench/reports/matrix-allsizes-2026-11-21.html';
 
