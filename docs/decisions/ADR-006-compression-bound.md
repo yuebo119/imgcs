@@ -30,6 +30,7 @@ PNG 解码与 TIFF Deflate 解码的热点都在 inflate。NFR-08 限定只用 B
 | 直接自实现 inflate | 未测量即投入，违反「可测量才可优化」 |
 | 引用第三方压缩库 | 违反 NFR-08 无外部运行时依赖 |
 | P/Invoke 调系统 zlib | 引入平台依赖，AOT 分发复杂 |
+| 引用 System.IO.Hashing 做硬件 CRC | 2026-11-22 用户裁决：维持 NFR-08「除 BCL 外不引用第三方运行时包」。该包虽为微软官方（MIT、含 PCLMULQDQ 加速、AOT 兼容），仍属第三方运行时包。代价是 PNG 解码的 CRC 段维持表法 2.55 GB/s（真实解码中 10.30 ms，占该键 26%）；收益是零依赖定位不变 |
 
 ## 后果
 
