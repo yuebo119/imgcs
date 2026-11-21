@@ -507,6 +507,63 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "webp-lossy-matched", StringComparison.Ordinal))
+        {
+            // 同图两流中「同 yMode 且同 skip」的宏块逐块对比 ReadBit 次数。
+            const int width = 1920;
+            const int height = 1080;
+            var raw = File.ReadAllBytes(Path.Combine("tmp", "grad-source.raw"));
+            using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(raw, width, height);
+            using var stream = new MemoryStream();
+            image.Save(stream, new SixLabors.ImageSharp.Formats.Webp.WebpEncoder { Quality = 75 });
+            var sharpWebp = stream.ToArray();
+            var libWebp = File.ReadAllBytes(Path.Combine("tmp", "grad-complex-libwebp.webp"));
+
+            List<(int Mb, int Bits, bool Skip, int YMode, int UvMode)> Capture(byte[] webp)
+            {
+                var destination = new byte[width * height * 4];
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
+                ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out _);
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
+                return [.. ImgCs.Codecs.Webp.Vp8.Vp8Decoder.MbBitsLog];
+            }
+
+            var a = Capture(sharpWebp);
+            var b = Capture(libWebp);
+
+            var matched = 0;
+            var identical = 0;
+            var near = 0;
+            var far = 0;
+            var diffs = new List<(int Mb, int A, int B, int YMode)>();
+            for (var i = 0; i < Math.Min(a.Count, b.Count); i++)
+            {
+                if (a[i].Skip != b[i].Skip || a[i].YMode != b[i].YMode) continue;
+                matched++;
+                var d = a[i].Bits - b[i].Bits;
+                if (d == 0) identical++;
+                else if (Math.Abs(d) <= 5) near++;
+                else
+                {
+                    far++;
+                    diffs.Add((a[i].Mb, a[i].Bits, b[i].Bits, a[i].YMode));
+                }
+            }
+
+            Console.WriteLine($"同 yMode 且同 skip 的宏块：{matched} / {a.Count}");
+            Console.WriteLine($"  ReadBit 完全相同：{identical}（{100.0 * identical / Math.Max(1, matched):F1}%）");
+            Console.WriteLine($"  差 ≤5：{near}；差 >5：{far}");
+            if (diffs.Count > 0)
+            {
+                Console.WriteLine("  差异 >5 的前 12 个 (mb:本库/libwebp, yMode): " + string.Join(" ",
+                    diffs.Take(12).Select(d => $"{d.Mb}:{d.A}/{d.B},y{d.YMode}")));
+                var firstFar = diffs[0].Mb;
+                Console.WriteLine($"  第一个差异 >5 的宏块：{firstFar}（行 {firstFar / 120} 列 {firstFar % 120}）");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-lossy-compare", StringComparison.Ordinal))
         {
             // 同解码器、两种流：ImageSharp（本库解错）vs libwebp（本库解对）的 token 消费比例。
