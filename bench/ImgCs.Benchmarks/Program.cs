@@ -486,9 +486,57 @@ public static class Program
                 return ms;
             }
 
+            var int32Both = CaseRunner.MeasureKernel(new ActionKernelCase("fdct.int32both", () =>
+            {
+                foreach (var b in blocks) ImgCs.Codecs.Jpeg.Kernels.ForwardDct.TransformInt32Both(b, scratch, quantTable);
+            }), warmup: 3, iterations: 21);
+
+            var int32Shared = CaseRunner.MeasureKernel(new ActionKernelCase("fdct.int32shared", () =>
+            {
+                foreach (var b in blocks) ImgCs.Codecs.Jpeg.Kernels.ForwardDct.TransformInt32Shared(b, scratch, quantTable);
+            }), warmup: 3, iterations: 21);
+
+            var full0 = Measure(false);
+            Console.WriteLine($"fdct 当前 {full0:F3} ms | int32+转置 {int32Both:F3} | int32 无转置 {int32Shared:F3} ms | {full0 / int32Shared:F2}x");
+
+            // 数值一致性：同一批块，两种实现量化后的系数逐项对比
+            var maxDiff = 0;
+            var diffCount = 0;
+            var total = 0;
+            foreach (var source in blocks)
+            {
+                var a = (int[])source.Clone();
+                var b = (int[])source.Clone();
+                ImgCs.Codecs.Jpeg.Kernels.ForwardDct.Transform(a, scratch, quantTable);
+                ImgCs.Codecs.Jpeg.Kernels.ForwardDct.TransformInt32Shared(b, scratch, quantTable);
+                for (var i = 0; i < 64; i++)
+                {
+                    var diff = Math.Abs(a[i] - b[i]);
+                    if (diff > maxDiff) maxDiff = diff;
+                    if (diff != 0) diffCount++;
+                    total++;
+                }
+            }
+
+            Console.WriteLine($"量化系数对比：最大差 {maxDiff}，不同项 {diffCount}/{total}（{diffCount * 100.0 / total:F2}%）");
             var full = Measure(false);
             var transformOnly = Measure(true);
-            Console.WriteLine($"fdct 变换+量化 {full:F3} ms | 仅变换 {transformOnly:F3} ms | 量化段 {full - transformOnly:F3} ms（{(full - transformOnly) / full * 100:F1}%）");
+
+            ImgCs.Codecs.Jpeg.Kernels.ForwardDct.Pass1Ticks = 0;
+            ImgCs.Codecs.Jpeg.Kernels.ForwardDct.Pass2Ticks = 0;
+            ImgCs.Codecs.Jpeg.Kernels.ForwardDct.QuantTicks = 0;
+            ImgCs.Codecs.Jpeg.Kernels.ForwardDct.Profile = true;
+            var profiled = CaseRunner.MeasureKernel(new ActionKernelCase("fdct.profile", () =>
+            {
+                foreach (var b in blocks) ImgCs.Codecs.Jpeg.Kernels.ForwardDct.Transform(b, scratch, quantTable);
+            }), warmup: 1, iterations: 1);
+            ImgCs.Codecs.Jpeg.Kernels.ForwardDct.Profile = false;
+            var toMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            var p1 = ImgCs.Codecs.Jpeg.Kernels.ForwardDct.Pass1Ticks * toMs;
+            var p2 = ImgCs.Codecs.Jpeg.Kernels.ForwardDct.Pass2Ticks * toMs;
+            var qt = ImgCs.Codecs.Jpeg.Kernels.ForwardDct.QuantTicks * toMs;
+            Console.WriteLine($"fdct 变换+量化 {full:F3} ms | 仅变换 {transformOnly:F3} ms | 量化调用 {full - transformOnly:F3} ms（{(full - transformOnly) / full * 100:F1}%）");
+            Console.WriteLine($"fdct 内部：一趟 {p1:F3} | 二趟 {p2:F3} | 量化+提取 {qt:F3} ms（单次 {profiled:F3}，含计时开销）");
             return 0;
         }
 
