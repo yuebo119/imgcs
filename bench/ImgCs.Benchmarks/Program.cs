@@ -615,10 +615,14 @@ public static class Program
                 {
                     ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out _);
                 }), warmup: 3, iterations: 11);
+                // 段内归因单独跑一次（PhaseTrace 会引入计时开销，不能混进热态测量）。
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
                 ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var decodeError);
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
                 var phases = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.LastPhaseMs;
+                var breakdown = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ReconstructBreakdown;
                 Console.WriteLine(
-                    $"{profile,-14} bytes {webp.Length,8} | 热态 {hot,7:F2} | 头 {phases.HeaderMs,6:F2} | 系数 {phases.CoeffMs,7:F2} | 重建 {phases.ReconstructMs,7:F2} | 输出 {phases.EmitMs,6:F2} ms | err={decodeError}");
+                    $"{profile,-14} bytes {webp.Length,8} | 热态 {hot,7:F2} | 头 {phases.HeaderMs,6:F2} | 系数 {phases.CoeffMs,7:F2} | 重建 {phases.ReconstructMs,7:F2}（预测 {breakdown.PredictMs,6:F2} / 变换 {breakdown.TransformMs,6:F2}） | 输出 {phases.EmitMs,6:F2} ms | err={decodeError}");
             }
 
             return 0;

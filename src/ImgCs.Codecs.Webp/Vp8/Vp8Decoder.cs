@@ -99,6 +99,15 @@ internal sealed partial class Vp8Decoder
     /// <summary>段归因（诊断用）：宏块头 / 系数解码与逆变换 / 重建 / YUV 输出。</summary>
     internal static (double HeaderMs, double CoeffMs, double ReconstructMs, double EmitMs) LastPhaseMs;
 
+    /// <summary>重建段内归因（诊断用）：帧内预测 / 反量化 + 逆变换。默认关闭，开启时逐宏块计时。</summary>
+    internal static (double PredictMs, double TransformMs) ReconstructBreakdown;
+
+    /// <summary>段内归因开关：只在诊断入口打开，生产路径保持 false（零计时开销）。</summary>
+    internal static bool PhaseTrace;
+
+    private long _reconstructPredictTicks;
+    private long _reconstructTransformTicks;
+
     private static readonly byte[] Scan = [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15];
 
     private readonly int _width;
@@ -404,10 +413,18 @@ internal sealed partial class Vp8Decoder
             if (rgba.Length < required) { error = DecodeError.DestinationTooSmall; return false; }
 
             if (!decoder.DecodeFrame(payload)) { error = DecodeError.InvalidData; return false; }
-            var emitStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            decoder.EmitRgba(rgba, stride);
-            var emitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - emitStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            LastPhaseMs = (LastPhaseMs.HeaderMs, LastPhaseMs.CoeffMs, LastPhaseMs.ReconstructMs, emitMs);
+            if (PhaseTrace)
+            {
+                var emitStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                decoder.EmitRgba(rgba, stride);
+                var emitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - emitStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                LastPhaseMs = (LastPhaseMs.HeaderMs, LastPhaseMs.CoeffMs, LastPhaseMs.ReconstructMs, emitMs);
+            }
+            else
+            {
+                decoder.EmitRgba(rgba, stride);
+            }
+
             return true;
         }
         finally
@@ -429,6 +446,7 @@ internal sealed partial class Vp8Decoder
         long headerTicks = 0;
         long coeffTicks = 0;
         long reconstructTicks = 0;
+        var trace = PhaseTrace;
         for (var mbRow = 0; mbRow < _mbRows; mbRow++)
         {
             Array.Clear(_leftYNonZero);
@@ -439,24 +457,33 @@ internal sealed partial class Vp8Decoder
             for (var mbColumn = 0; mbColumn < _mbColumns; mbColumn++)
             {
                 var mbIndex = mbRow * _mbColumns + mbColumn;
-                var stage = System.Diagnostics.Stopwatch.GetTimestamp();
+                long stage = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 ReadMacroblockHeader(headers, mbIndex);
-                var afterHeader = System.Diagnostics.Stopwatch.GetTimestamp();
+                long afterHeader = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 var tokenDecoder = tokens[mbIndex % _partitionCount];
                 var hasCoefficients = DecodeMacroblockCoefficients(tokenDecoder, mbIndex);
                 _mbHasCoefficients[mbIndex] = hasCoefficients;
-                var afterCoeff = System.Diagnostics.Stopwatch.GetTimestamp();
+                long afterCoeff = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 ReconstructMacroblock(mbRow, mbColumn, mbIndex);
-                var afterReconstruct = System.Diagnostics.Stopwatch.GetTimestamp();
-                headerTicks += afterHeader - stage;
-                coeffTicks += afterCoeff - afterHeader;
-                reconstructTicks += afterReconstruct - afterCoeff;
+                if (trace)
+                {
+                    var afterReconstruct = System.Diagnostics.Stopwatch.GetTimestamp();
+                    headerTicks += afterHeader - stage;
+                    coeffTicks += afterCoeff - afterHeader;
+                    reconstructTicks += afterReconstruct - afterCoeff;
+                }
+
                 if (headers.Failed || tokenDecoder.Failed) return false;
             }
         }
 
         var ticksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         LastPhaseMs = (headerTicks * ticksToMs, coeffTicks * ticksToMs, reconstructTicks * ticksToMs, LastPhaseMs.EmitMs);
+        ReconstructBreakdown = (
+            _reconstructPredictTicks * ticksToMs,
+            _reconstructTransformTicks * ticksToMs);
+        _reconstructPredictTicks = 0;
+        _reconstructTransformTicks = 0;
         return true;
     }
 
@@ -652,6 +679,10 @@ internal sealed partial class Vp8Decoder
 
     private void ReconstructMacroblock(int mbRow, int mbColumn, int mbIndex)
     {
+        // 段内归因：仅在 PhaseTrace 打开时计时（默认关闭，生产路径零开销）。
+        var trace = PhaseTrace;
+        long clockStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+
         ConfigureDequant(MacroblockQuantizer(mbIndex));
         var yMode = _mbYMode[mbIndex];
         var uvMode = _mbUvMode[mbIndex];
@@ -663,6 +694,13 @@ internal sealed partial class Vp8Decoder
             DequantizeBlock(_blocks.AsSpan(0, 16), _dequant[0], _dequant[1], _dequantized);
             InverseWht(_dequantized, _wht);
             Predict16(yMode, x0, y0);
+            if (trace)
+            {
+                var now = System.Diagnostics.Stopwatch.GetTimestamp();
+                _reconstructPredictTicks += now - clockStart;
+                clockStart = now;
+            }
+
             for (var by = 0; by < 4; by++)
             {
                 for (var bx = 0; bx < 4; bx++)
@@ -672,21 +710,37 @@ internal sealed partial class Vp8Decoder
                     IdctAdd(_dequantized, _prediction16, by * 4 * 16 + bx * 4, 16, _y, _yStride, x0 + bx * 4, y0 + by * 4);
                 }
             }
+
+            if (trace) _reconstructTransformTicks += System.Diagnostics.Stopwatch.GetTimestamp() - clockStart;
         }
         else
         {
             ComputeMacroblockTopRight(mbColumn, mbRow);
             var modes = _mbSubModes[mbIndex];
+            long predictTicks = 0;
+            long transformTicks = 0;
             for (var i = 0; i < 16; i++)
             {
                 var bx = i & 3;
                 var by = i >> 2;
                 var px = x0 + bx * 4;
                 var py = y0 + by * 4;
+                long blockStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 Predict4(modes[i], px, py, mbColumn, mbRow);
+                if (trace)
+                {
+                    var afterPredict = System.Diagnostics.Stopwatch.GetTimestamp();
+                    predictTicks += afterPredict - blockStart;
+                    blockStart = afterPredict;
+                }
+
                 DequantizeBlock(_blocks.AsSpan((1 + i) * 16, 16), _dequant[2], _dequant[3], _dequantized);
                 IdctAdd(_dequantized, _prediction4, 0, 4, _y, _yStride, px, py);
+                if (trace) transformTicks += System.Diagnostics.Stopwatch.GetTimestamp() - blockStart;
             }
+
+            _reconstructPredictTicks += predictTicks;
+            _reconstructTransformTicks += transformTicks;
         }
 
         for (var chroma = 0; chroma < 2; chroma++)
@@ -694,7 +748,15 @@ internal sealed partial class Vp8Decoder
             var plane = chroma == 0 ? _u : _v;
             var cx = mbColumn * 8;
             var cy = mbRow * 8;
+            long predictStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             Predict8(uvMode, cx, cy, chroma);
+            if (trace)
+            {
+                var afterPredict = System.Diagnostics.Stopwatch.GetTimestamp();
+                _reconstructPredictTicks += afterPredict - predictStart;
+                predictStart = afterPredict;
+            }
+
             for (var j = 0; j < 4; j++)
             {
                 var bx = j & 1;
@@ -702,6 +764,8 @@ internal sealed partial class Vp8Decoder
                 DequantizeBlock(_blocks.AsSpan((17 + chroma * 4 + j) * 16, 16), _dequant[4], _dequant[5], _dequantized);
                 IdctAdd(_dequantized, _prediction8, by * 4 * 8 + bx * 4, 8, plane, _uvStride, cx + bx * 4, cy + by * 4);
             }
+
+            if (trace) _reconstructTransformTicks += System.Diagnostics.Stopwatch.GetTimestamp() - predictStart;
         }
     }
 
