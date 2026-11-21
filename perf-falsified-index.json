@@ -438,6 +438,22 @@
       "shareAtRound": "反滤波占 PNG 解码 87.5%（2026-11-21 热态同流）",
       "source": "阶段 3 / 2026-11-21",
       "revival": "出现更小的选择器编码（按 16 位分桶或位运算直接判 pa<=pb&&pa<=pc）时重测"
+    },
+    {
+      "id": "BL-26",
+      "class": "bound",
+      "module": "jpeg",
+      "segment": "encode.huffman",
+      "technique": "restructure",
+      "variant": "位写入累加器攒满 32 位后一次落 4 字节（先用零字节检测跳过 0xFF 转义分支）",
+      "verdict": "negative",
+      "reason": "同进程交替 A/B（1920×1080 q85，五语料）：1.00 / 1.00 / 1.00 / 0.94 / 1.01×，产物逐字节一致。WriteBits 平均写约 10 位，每 3 次调用才触发一次落盘，4 次字节写与 4 次分支换成一次零字节检测（取反 + 减法 + 两次按位与）成本相当，无净收益",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline@1920x1080",
+      "shareAtRound": "熵编码段占 JPEG 编码 61.02 ms 中的 30.53 ms（2026-11-21 热态归因）",
+      "source": "阶段 3 / 2026-11-21",
+      "revival": "改成「扫描阶段先收集全部码字，再一次性写 32 位以上」的两阶段形态时重测（当前实现仍是逐符号写）"
     }
   ]
 }
