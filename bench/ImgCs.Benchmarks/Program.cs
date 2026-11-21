@@ -596,6 +596,36 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "webp-lossy-token", StringComparison.Ordinal))
+        {
+            // token 分区消费对账（缺陷诊断入口）：已消费位数 vs 声明长度。
+            // 正常流应接近用满；未用满说明系数解码提前 EOB（WebP 有损大图缺陷的度量手段）。
+            foreach (var size in new[] { 512, 1920 })
+            {
+                var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, size, size, 0xBEEF);
+                using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, size, size);
+                using var stream = new MemoryStream();
+                image.Save(stream, new SixLabors.ImageSharp.Formats.Webp.WebpEncoder { Quality = 75 });
+                var webp = stream.ToArray();
+
+                var destination = new byte[size * size * 4];
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
+                ImgCs.ImageCodec.TryDecodeInto(webp, destination, size * 4, out _, out var decodeError);
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
+
+                var headerUsage = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.HeaderUsage;
+                Console.WriteLine($"{size}x{size} bytes={webp.Length} err={decodeError}");
+                Console.WriteLine($"   头分区（帧头 + 全部宏块头）: {headerUsage.ConsumedBits} / {headerUsage.LengthBits} bits | 差 {headerUsage.LengthBits - headerUsage.ConsumedBits}");
+                foreach (var usage in ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PartitionUsage)
+                {
+                    var pct = usage.LengthBits > 0 ? 100.0 * usage.ConsumedBits / usage.LengthBits : 0;
+                    Console.WriteLine($"   token 分区 {usage.Partition}: {usage.ConsumedBits} / {usage.LengthBits} bits（{pct:F1}%）| 差 {usage.LengthBits - usage.ConsumedBits} | failed={usage.Failed}");
+                }
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-lossy-psnr", StringComparison.Ordinal))
         {
             // WebP 有损解码的画质回归入口：本库解码 vs 参照解码（黑盒，compliance CR-07 允许位置）。

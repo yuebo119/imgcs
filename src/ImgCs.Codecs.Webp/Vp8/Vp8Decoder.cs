@@ -13,6 +13,7 @@ internal sealed class Vp8BoolDecoder
 {
     private readonly byte[] _data;
     private readonly int _end;
+    private readonly int _startOffset;
     private int _position;
     private uint _range;
     private uint _value;
@@ -22,6 +23,7 @@ internal sealed class Vp8BoolDecoder
     {
         _data = data;
         _end = Math.Min(data.Length, offset + Math.Max(0, length));
+        _startOffset = offset;
         _position = offset;
         _range = 255;
         _value = (uint)(ReadByte() << 8);
@@ -29,6 +31,9 @@ internal sealed class Vp8BoolDecoder
     }
 
     public bool Failed { get; private set; }
+
+    /// <summary>已消费位数（含构造时预读的 16 位）：可与分区长度对账，判断 token 流是否错位。</summary>
+    public int BitsConsumed => ((_position - _startOffset) * 8) - _bitCount;
 
     private uint ReadByte()
     {
@@ -97,6 +102,15 @@ internal sealed partial class Vp8Decoder
 
     /// <summary>段归因（诊断用）：宏块头 / 系数解码与逆变换 / 重建 / YUV 输出。</summary>
     internal static (double HeaderMs, double CoeffMs, double ReconstructMs, double EmitMs) LastPhaseMs;
+
+    /// <summary>诊断：每个 token 分区的已消费位数与声明长度（位）。</summary>
+    internal static (int Partition, int ConsumedBits, int LengthBits, bool Failed)[] PartitionUsage = [];
+
+    /// <summary>诊断：头分区（帧头 + 全部宏块头）的已消费位数与声明长度（位）。</summary>
+    internal static (int ConsumedBits, int LengthBits) HeaderUsage;
+
+
+
 
     /// <summary>重建段内归因（诊断用）：帧内预测 / 反量化 + 逆变换。默认关闭，开启时逐宏块计时。</summary>
     internal static (double PredictMs, double TransformMs) ReconstructBreakdown;
@@ -480,6 +494,15 @@ internal sealed partial class Vp8Decoder
 
         var ticksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         LastPhaseMs = (headerTicks * ticksToMs, coeffTicks * ticksToMs, reconstructTicks * ticksToMs, LastPhaseMs.EmitMs);
+        if (trace)
+        {
+            HeaderUsage = (_headerDecoder.BitsConsumed, _firstPartitionLength * 8);
+            PartitionUsage = new (int, int, int, bool)[_partitionCount];
+            for (var i = 0; i < _partitionCount; i++)
+            {
+                PartitionUsage[i] = (i, tokens[i].BitsConsumed, _partitionLengths[i] * 8, tokens[i].Failed);
+            }
+        }
         ReconstructBreakdown = (
             _reconstructPredictTicks * ticksToMs,
             _reconstructTransformTicks * ticksToMs);
@@ -577,6 +600,7 @@ internal sealed partial class Vp8Decoder
             for (var bx = 0; bx < 4; bx++)
             {
                 var blockIndex = by * 4 + bx;
+                // VP8 的 4 个 block type：0=Y(有 Y2)、1=Y2、2=色度(U 与 V 共用)、3=Y(无 Y2，B_PRED)。
                 var plane = hasY2 ? 0 : 3;
                 var first = hasY2 ? 1 : 0;
                 var context = _leftYNonZero[by] + _aboveYNonZero[mbColumn * 4 + bx];
