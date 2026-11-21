@@ -868,7 +868,7 @@ public static class Program
                 var phases = ImgCs.Codecs.Gif.GifCodec.EncodePhaseMs;
                 var sum = phases.AlphaScanMs + phases.QuantizeMs + phases.LzwMs;
                 Console.WriteLine(
-                    $"{profile,-14} bytes {written,8} | 热态 {hot,7:F2} | 透明扫描 {phases.AlphaScanMs,5:F2} | 量化 {phases.QuantizeMs,6:F2} | LZW {phases.LzwMs,6:F2} | 三段和 {sum,6:F2} | 总 {phases.TotalMs,6:F2} ms | err={encodeError}");
+                    $"{profile,-14} bytes {written,8} | 热态 {hot,7:F2} | 透明扫描 {phases.AlphaScanMs,5:F2} | 量化 {phases.QuantizeMs,6:F2}（{(ImgCs.Codecs.Gif.GifCodec.QuantizeDiag.UseHistogram ? "直方图" : "精确 " + ImgCs.Codecs.Gif.GifCodec.QuantizeDiag.UniqueColors + " 色")}：统计 {ImgCs.Codecs.Gif.GifCodec.QuantizeBreakdown.HistogramMs:F1} / 切分 {ImgCs.Codecs.Gif.GifCodec.QuantizeBreakdown.MedianCutMs:F1} / 映射 {ImgCs.Codecs.Gif.GifCodec.QuantizeBreakdown.MapMs:F1}） | LZW {phases.LzwMs,6:F2} | 三段和 {sum,6:F2} | 总 {phases.TotalMs,6:F2} ms | err={encodeError}");
             }
 
             return 0;

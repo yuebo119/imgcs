@@ -11,6 +11,12 @@ internal static class GifCodec
     /// <summary>分段归因开关：只在诊断入口打开，生产路径保持 false（零计时开销）。</summary>
     internal static bool PhaseTrace;
 
+    /// <summary>诊断：量化走的是直方图路径还是精确路径，以及精确路径的唯一色数。</summary>
+    internal static (bool UseHistogram, int UniqueColors) QuantizeDiag;
+
+    /// <summary>诊断：量化内部三段（颜色统计 / MedianCut / 像素映射）的耗时。</summary>
+    internal static (double HistogramMs, double MedianCutMs, double MapMs) QuantizeBreakdown;
+
     /// <summary>编码分段归因（诊断用）：透明扫描 / 量化（统计+MedianCut+映射）/ LZW。</summary>
     internal static (double AlphaScanMs, double QuantizeMs, double LzwMs, double TotalMs) EncodePhaseMs;
 
@@ -689,10 +695,116 @@ internal static class Quantizer
         // 阈值取 5-5-5 桶数上限（32768）：唯一色少于该值时，精确路径的输入规模本来就小于
         // 直方图路径，切换只会变慢（实测 Gradient 唯一色约数千，切 4096 后反而慢 40%）。
         const int ExactColorLimit = 32768;
+        var hasTransparent = false;
+        var phaseWatch = System.Diagnostics.Stopwatch.StartNew();
+
+        // 少色快速路径：先扫前 4096 个不透明像素探测唯一色。若 ≤ FastPathColors，
+        // 全量改用线性小表（无哈希），省掉每像素一次 Dictionary 操作。
+        // 依据：TextLike 类语料只有 2 色，量化 20 ms 里统计 8.6 + 映射 10.8 全是哈希开销。
+        const int FastPathColors = 16;
+        var probeUnique = new int[FastPathColors];
+        var probeCount = 0;
+        var probeOverflow = false;
+        var probeLimit = Math.Min(width * height, 4096);
+        for (var p = 0; p < probeLimit && !probeOverflow; p++)
+        {
+            var offset = p * 4;
+            if (transparency && rgba[offset + 3] < 128) continue;
+            var key = rgba[offset] << 16 | rgba[offset + 1] << 8 | rgba[offset + 2];
+            var found = false;
+            for (var q = 0; q < probeCount; q++)
+            {
+                if (probeUnique[q] == key) { found = true; break; }
+            }
+
+            if (found) continue;
+            if (probeCount >= FastPathColors) { probeOverflow = true; break; }
+            probeUnique[probeCount++] = key;
+        }
+
+        if (!probeOverflow)
+        {
+            // 全量确认并统计：线性小表，最多 16 项
+            Span<int> keys = stackalloc int[FastPathColors];
+            Span<int> countsFast = stackalloc int[FastPathColors];
+            var unique = 0;
+            var overflow = false;
+            for (var y = 0; y < height && !overflow; y++)
+            {
+                var row = rgba.Slice(y * stride, width * 4);
+                for (var x = 0; x < width; x++)
+                {
+                    var offset = x * 4;
+                    if (transparency && row[offset + 3] < 128)
+                    {
+                        hasTransparent = true;
+                        continue;
+                    }
+
+                    var key = row[offset] << 16 | row[offset + 1] << 8 | row[offset + 2];
+                    var slot = -1;
+                    for (var q = 0; q < unique; q++)
+                    {
+                        if (keys[q] == key) { slot = q; break; }
+                    }
+
+                    if (slot < 0)
+                    {
+                        if (unique >= FastPathColors) { overflow = true; break; }
+                        slot = unique++;
+                        keys[slot] = key;
+                    }
+
+                    countsFast[slot]++;
+                }
+            }
+
+            if (!overflow)
+            {
+                var fastPalette = new (byte R, byte G, byte B)[unique];
+                for (var i = 0; i < unique; i++)
+                {
+                    fastPalette[i] = ((byte)(keys[i] >> 16), (byte)(keys[i] >> 8), (byte)keys[i]);
+                }
+
+                for (var y = 0; y < height; y++)
+                {
+                    var row = rgba.Slice(y * stride, width * 4);
+                    for (var x = 0; x < width; x++)
+                    {
+                        var offset = x * 4;
+                        if (transparency && row[offset + 3] < 128)
+                        {
+                            indices[y * width + x] = (byte)unique;
+                            continue;
+                        }
+
+                        var key = row[offset] << 16 | row[offset + 1] << 8 | row[offset + 2];
+                        var slot = 0;
+                        for (var q = 0; q < unique; q++)
+                        {
+                            if (keys[q] == key) { slot = q; break; }
+                        }
+
+                        indices[y * width + x] = (byte)slot;
+                    }
+                }
+
+                phaseWatch.Stop();
+                if (GifCodec.PhaseTrace)
+                {
+                    GifCodec.QuantizeDiag = (false, unique);
+                    GifCodec.QuantizeBreakdown = (0, 0, phaseWatch.Elapsed.TotalMilliseconds);
+                }
+
+                usedColors = unique;
+                return fastPalette;
+            }
+        }
+
         var counts = new Dictionary<int, int>();
         var histogram = new int[32768];
         var useHistogram = false;
-        var hasTransparent = false;
 
         for (var y = 0; y < height; y++)
         {
@@ -733,6 +845,14 @@ internal static class Quantizer
             }
         }
 
+        phaseWatch.Stop();
+        var histogramMs = phaseWatch.Elapsed.TotalMilliseconds;
+        phaseWatch.Restart();
+        if (GifCodec.PhaseTrace)
+        {
+            GifCodec.QuantizeDiag = (useHistogram, useHistogram ? 0 : counts.Count);
+        }
+
         List<(int Key, int Count, byte R, byte G, byte B)> colors;
         if (useHistogram)
         {
@@ -759,6 +879,9 @@ internal static class Quantizer
         }
 
         var palette = MedianCut(colors, maxColors);
+        phaseWatch.Stop();
+        var medianCutMs = phaseWatch.Elapsed.TotalMilliseconds;
+        phaseWatch.Restart();
 
         // 精确颜色直映射（唯一色 ≤ 调色板容量时往返无损），其余走 5-5-5 缓存。
         // 走 5-5-5 直方图路径时唯一色必然远超调色板容量，跳过精确字典以省一次逐像素查找。
@@ -804,6 +927,12 @@ internal static class Quantizer
 
                 indices[y * width + x] = (byte)cached;
             }
+        }
+
+        phaseWatch.Stop();
+        if (GifCodec.PhaseTrace)
+        {
+            GifCodec.QuantizeBreakdown = (histogramMs, medianCutMs, phaseWatch.Elapsed.TotalMilliseconds);
         }
 
         usedColors = palette.Length;
