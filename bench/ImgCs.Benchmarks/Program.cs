@@ -1280,7 +1280,9 @@ public static class Program
 
             File.WriteAllBytes("tmp/prod-y.bin", dump);
             File.WriteAllBytes("tmp/prod-rgba.bin", destination);
+            var fs = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.FilterStats;
             Console.WriteLine($"已导出 {width}x{height} 的 Y 平面到 tmp/prod-y.bin（err={decodeError}）");
+            Console.WriteLine($"滤波：生效宏块 {fs.Active}/{width / 16 * (height / 16)}，最高级别 {fs.Max}，级别和 {fs.Sum}");
             return 0;
         }
 
