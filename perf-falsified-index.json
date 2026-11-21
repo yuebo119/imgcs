@@ -7,7 +7,7 @@
     "maintenance": "每轮收尾新增条目；条目只增不改，结论翻转时新增一条并给原条目加 supersededBy。"
   },
   "project": "imgcs",
-  "updated": "2026-11-21",
+  "updated": "2026-11-22",
   "modules": [
     "jpeg",
     "png",
@@ -486,6 +486,22 @@
       "shareAtRound": "解析段（含 CRC 一遍 8.3 MB）占 PNG 解码热态 3.61/57.91 ms；反滤波优化后该段占 3.6/22.9 ms（约 15.7%）",
       "source": "阶段 3 / 2026-11-21",
       "revival": "**架构约束已关闭该方向**：ADR-006 放弃项明确「引用第三方压缩库违反 NFR-08 无外部运行时依赖」，requirements NFR-08 原文为「除 BCL 外不引用第三方运行时包」。因此 System.IO.Hashing（微软官方、含硬件加速）也需用户先裁决 NFR-08 是否允许官方 BCL 系包。若不放开，CRC 段维持表法 2.55 GB/s 现状"
+    },
+    {
+      "id": "BL-29",
+      "class": "bound",
+      "module": "webp",
+      "segment": "decode.idct-write",
+      "technique": "restructure",
+      "variant": "IdctAdd 的行写出：逐像素算 (y+row+1)*stride+x+column+1 并单字节写 → 行基址递推 + 每行 4 字节合并成一次 BinaryPrimitives.WriteUInt32LittleEndian",
+      "verdict": "negative",
+      "reason": "同进程交替 A/B（1920×1080）：WebP 无损 Gradient 21.11 → 20.53 ms（1.03×）、无损 WhiteNoise 40.63 → 42.00（0.97×）、有损 WhiteNoise 135.63 → 139.33（0.97×）。省下的 12 次乘法与 16 次字节写被 4 次 WriteUInt32LittleEndian 的边界检查与 Span 构造抵消；无损路径受熵解码支配（Gradient 逆变换占 74%），写出占比不足以体现收益",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "WebP-lossless@1920x1080",
+      "shareAtRound": "VP8 重建段 Gradient 14.20 ms（预测 3.07 / 变换 10.20）；WebP 无损 Gradient 逆变换占 74%",
+      "source": "阶段 3 / 2026-11-22",
+      "revival": "改用 ref 直接写（跳过 Span 构造）或把 4 行合并成一次 16 字节 Vector128 写时重测"
     }
   ]
 }
