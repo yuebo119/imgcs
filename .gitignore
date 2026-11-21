@@ -19,9 +19,10 @@ coverage*.xml
 # BenchmarkDotNet 默认输出目录（接入 BDN 后生成，结论摘录进 bench/results/）
 BenchmarkDotNet.Artifacts/
 
-# 基准过程产物（结论报告与日志可再生，数据真源 bench/results/ 入库）
+# 基准过程产物（结论报告与日志可再生，数据真源 bench/results/ 入库；quick 迭代探测批可再生不入库）
 bench/reports/
 bench/logs/
+bench/results/*-quick-*.json
 
 # 本地语料树（登记见 docs/corpus-registry.md；pixels/streams 为可再生产物不入库；外部数据集入库 tests/testdata/<格式>/<来源>/）
 bench/corpus/

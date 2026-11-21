@@ -80,7 +80,7 @@ flowchart LR
 
 | 数据 | 位置 | 入库 | 角色 |
 |---|---|---|---|
-| 矩阵原始数据 | `bench/results/matrix-*.json`、`matrix3-*.json` | 是 | 本库耗时与同批参照比值真源 |
+| 矩阵原始数据 | `bench/results/matrix-*.json`、`matrix3-*.json` | 是（quick 批除外） | 本库耗时与同批参照比值真源；quick 迭代探测批不入库（`.gitignore` 模式 `*-quick-*.json`） |
 | 外部图观察数据 | `bench/results/external-*.json` | 是 | 观察口径真源（不进判定） |
 | 基线表 | `bench/baselines/baseline-*.md` | 是 | 比值分母真源（外部采集，静态批，量级参考） |
 | 测试集与流集 | `bench/corpus-set/`、`bench/corpus/` | 否（可再生） | 生成参数与哈希锚在 corpus-registry；流 manifest 由 MATRIX_DUMP 产 |
