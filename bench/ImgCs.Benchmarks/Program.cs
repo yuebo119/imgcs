@@ -457,6 +457,41 @@ public static class Program
             return upSpeedup >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "jpeg-fdct-quant", StringComparison.Ordinal))
+        {
+            // 分离 FDCT 与量化：同一批 8×8 块，开关 SkipQuantize 前后对比。
+            // 实测结论（2026-11-21）：量化段 <2%（1.291 vs 1.309 ms，差异在噪声内），
+            // 故「FDCT+量化 27.22 ms」里几乎全是 FDCT 本身，量化的 SIMD 化没有意义。
+            var random = new Random(7);
+            var blocks = new List<int[]>();
+            for (var i = 0; i < 4096; i++)
+            {
+                var b = new int[64];
+                for (var k = 0; k < 64; k++) b[k] = random.Next(-512, 512);
+                blocks.Add(b);
+            }
+
+            var quantTable = new byte[64];
+            for (var i = 0; i < 64; i++) quantTable[i] = (byte)Math.Clamp(10 + (i % 7) * 5, 1, 255);
+            var scratch = new int[64];
+
+            double Measure(bool skip)
+            {
+                ImgCs.Codecs.Jpeg.Kernels.ForwardDct.SkipQuantize = skip;
+                var ms = CaseRunner.MeasureKernel(new ActionKernelCase($"fdct.quant.skip={skip}", () =>
+                {
+                    foreach (var b in blocks) ImgCs.Codecs.Jpeg.Kernels.ForwardDct.Transform(b, scratch, quantTable);
+                }), warmup: 3, iterations: 21);
+                ImgCs.Codecs.Jpeg.Kernels.ForwardDct.SkipQuantize = false;
+                return ms;
+            }
+
+            var full = Measure(false);
+            var transformOnly = Measure(true);
+            Console.WriteLine($"fdct 变换+量化 {full:F3} ms | 仅变换 {transformOnly:F3} ms | 量化段 {full - transformOnly:F3} ms（{(full - transformOnly) / full * 100:F1}%）");
+            return 0;
+        }
+
         if (string.Equals(kernel, "jpeg-fdct-magic", StringComparison.Ordinal))
         {
             // FDCT 量化 magic 除法沙盒：基准 = 生产 TransformVector256，候选 = magic 乘法。

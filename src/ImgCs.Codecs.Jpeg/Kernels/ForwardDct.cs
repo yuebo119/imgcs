@@ -70,7 +70,7 @@ internal static class ForwardDct
             {
                 var coefficient = (int)RoundShift(sums[u]);
                 var quant = quantZigZag[NaturalToZigZag[outputRow + u]];
-                block[outputRow + u] = Quantize(coefficient, quant);
+                block[outputRow + u] = SkipQuantize ? coefficient : Quantize(coefficient, quant);
             }
         }
     }
@@ -130,6 +130,9 @@ internal static class ForwardDct
     }
 
     private static long RoundShift(long sum) => sum >= 0 ? (sum + Round) >> Shift : -((-sum + Round) >> Shift);
+
+    /// <summary>诊断：跳过量化（只做变换），用于分离两段耗时。</summary>
+    internal static bool SkipQuantize;
 
     private static int Quantize(int coefficient, int quant)
     {
