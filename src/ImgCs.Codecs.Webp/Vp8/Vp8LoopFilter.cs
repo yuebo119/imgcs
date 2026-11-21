@@ -111,10 +111,15 @@ internal sealed partial class Vp8Decoder
 
     private void FilterEdge(byte[] plane, int stride, int x, int y, int dx, int dy, int length, bool interMacroblock, int interior, int edge, int hevThreshold)
     {
+        // (dx, dy) 是「跨边」方向：垂直边为 (1,0)、水平边为 (0,1)。
+        // 沿边步进必须取它的正交方向，否则会把 16 个采样点铺在跨边方向上（这是此前的缺陷：
+        // 同一组 dx/dy 既当沿边又当跨边，两条边的方向互换，且沿 x 铺 16 点后 ±4 会越过平面右界）。
+        var stepX = dy;
+        var stepY = dx;
         for (var step = 0; step < length; step += 4)
         {
-            var px = x + dx * step;
-            var py = y + dy * step;
+            var px = x + stepX * step;
+            var py = y + stepY * step;
             FilterSegment(plane, stride, px, py, dx, dy, interMacroblock, interior, edge, hevThreshold);
         }
     }
