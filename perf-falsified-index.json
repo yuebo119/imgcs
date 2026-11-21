@@ -7,7 +7,7 @@
     "maintenance": "每轮收尾新增条目；条目只增不改，结论翻转时新增一条并给原条目加 supersededBy。"
   },
   "project": "imgcs",
-  "updated": "2026-11-20",
+  "updated": "2026-11-21",
   "modules": [
     "jpeg",
     "png",
@@ -277,6 +277,38 @@
       "shareAtRound": "UiLow 是 R7 唯一大缺口形态（1.366×）",
       "source": "M5 阶段 3 / 2026-11-20",
       "revival": "语料出现 RGB 通道弱相关且 G 通道低熵的形态（如绿色调照片）时重测"
+    },
+    {
+      "id": "BL-16",
+      "class": "bound",
+      "module": "png",
+      "segment": "decode.paeth",
+      "technique": "restructure",
+      "variant": "Paeth 预测器不查表：以 u=a−c、v=b−c 把三个距离化简为 |v|、|u|、|u+v|，纯算术 + 三元选择",
+      "verdict": "negative",
+      "reason": "沙盒 64 行×7680 B：现有 261 KB 查表 1.1945 ms，无表算术 2.0774 ms（慢 74%），同批分支版 1.5456 ms。261 KB 表在本机 L2 内的命中率高于算术改写省下的指令，表访问不是瓶颈",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "反滤波占 PNG 解码 76%（2026-11-21 --kernel png-dec；1080 行全为滤波类型 4）",
+      "source": "2026-11-21 / --kernel png-paeth",
+      "revival": "目标平台 L2 小于 256 KB（261 KB 表开始溢出）时重测"
+    },
+    {
+      "id": "BL-17",
+      "class": "bound",
+      "module": "png",
+      "segment": "decode.paeth",
+      "technique": "branchless",
+      "variant": "在 BL-16 的无表算术版上把三路选择改为掩码合成（(d−1)>>31 生成全 1 掩码，按位选 a/b/c）",
+      "verdict": "negative",
+      "reason": "沙盒同批：掩码版 1.9985 ms，仍比 261 KB 查表 1.1945 ms 慢 67%，但优于算术分支版 2.0774（5%）。说明白噪下三元链的分支预测惩罚有限，主要成本在算术路径本身",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "同 BL-16",
+      "source": "2026-11-21 / --kernel png-paeth",
+      "revival": "出现可测分支预测失败率（>30%）的语料形态时重测"
     }
   ]
 }

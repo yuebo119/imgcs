@@ -1,8 +1,10 @@
 // PNG 编码（T-M2-07）：逐行自适应滤波（ADR-PNG-FILTER）+ BCL zlib（ADR-006）+ 两段式输出。
 using System.Buffers;
 using System.IO.Compression;
+using ImgCs.Codecs.Png.Kernels;
 using ImgCs.Core;
 using ImgCs.Core.Memory;
+using ImgCs.Core.Pixels;
 
 namespace ImgCs.Codecs.Png;
 
@@ -79,39 +81,42 @@ internal static partial class PngCodec
         var rawBytes = (rowBytes + 1) * height;
         var raw = ArrayPool<byte>.Shared.Rent(rawBytes);
         var previous = new byte[rowBytes];
-        var candidate = new byte[rowBytes];
-        var best = new byte[rowBytes];
+        var current = new byte[rowBytes];
         byte[]? compressed = null;
 
         try
         {
             var filterWatch = System.Diagnostics.Stopwatch.StartNew();
+            // 两个候选缓冲轮换：胜出者原地保留，落选者作为下一轮的写入目标，省掉旧实现「重做一遍」
+            // 的整行重复滤波（每行原为 6 遍，现为 5 遍）。
+            Span<byte> bestRow = new byte[rowBytes];
+            Span<byte> spareRow = new byte[rowBytes];
+
             var rawOffset = 0;
             for (var y = 0; y < height; y++)
             {
                 var row = rgba.Slice(y * sourceStride, width * 4);
-                Array.Clear(candidate);
-                BuildRow(row, format, width, candidate);
+                BuildRow(row, format, width, current);
 
                 var bestFilter = 0;
                 long bestScore = long.MaxValue;
                 for (var filter = 0; filter <= 4; filter++)
                 {
-                    var score = ApplyFilter(filter, filterUnit, candidate, previous, best);
+                    var score = RowFilter.Apply(filter, filterUnit, current, previous, spareRow);
                     if (score < bestScore)
                     {
                         bestScore = score;
                         bestFilter = filter;
+                        var swap = bestRow;
+                        bestRow = spareRow;
+                        spareRow = swap;
                     }
                 }
 
-                // 重新生成选中滤波器的字节（循环里 best 只保留了最后一个候选）。
-                ApplyFilter(bestFilter, filterUnit, candidate, previous, best);
-
                 raw[rawOffset++] = (byte)bestFilter;
-                best.CopyTo(raw, rawOffset);
+                bestRow.CopyTo(raw.AsSpan(rawOffset, rowBytes));
                 rawOffset += rowBytes;
-                candidate.CopyTo(previous); // 下一行的 Up/Paeth 预测要用未滤波的原始行
+                current.CopyTo(previous); // 下一行的 Up/Paeth 预测要用未滤波的原始行
             }
 
             filterWatch.Stop();
@@ -140,22 +145,17 @@ internal static partial class PngCodec
     {
         switch (format.ColorType)
         {
-            case 0: // 灰度
-                for (var x = 0; x < width; x++) row[x] = rgba[x * 4];
+            case 0: // 灰度：取每像素 R 通道
+                PixelOps.RgbaToGray(rgba, width * 4, row, width, width, 1);
                 break;
 
-            case 2: // RGB
-                for (var x = 0; x < width; x++)
-                {
-                    row[x * 3] = rgba[x * 4];
-                    row[x * 3 + 1] = rgba[x * 4 + 1];
-                    row[x * 3 + 2] = rgba[x * 4 + 2];
-                }
-
+            case 2: // RGB：丢 alpha 通道
+                PixelOps.RgbaToRgb(rgba, width * 4, row, width * 3, width, 1);
                 break;
 
             case 3: // 调色板索引（位深不足 8 时 MSB 优先位打包）
                 var bits = format.BitDepth;
+                if (bits < 8) row[..((width * bits + 7) / 8)].Clear(); // 位打包用 |= 累积，先清零
                 for (var x = 0; x < width; x++)
                 {
                     var r = rgba[x * 4];
@@ -185,44 +185,10 @@ internal static partial class PngCodec
 
                 break;
 
-            default: // RGBA
-                for (var x = 0; x < width; x++) rgba.Slice(x * 4, 4).CopyTo(row.Slice(x * 4));
+            default: // RGBA：整行直拷（旧实现逐像素 4 字节拷贝）
+                rgba[..(width * 4)].CopyTo(row);
                 break;
         }
-    }
-
-    private static long ApplyFilter(int filter, int bytesPerPixel, ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output)
-    {
-        long score = 0;
-        for (var i = 0; i < current.Length; i++)
-        {
-            var a = i >= bytesPerPixel ? current[i - bytesPerPixel] : 0;
-            var b = previous[i];
-            var c = i >= bytesPerPixel ? previous[i - bytesPerPixel] : 0;
-            var predictor = filter switch
-            {
-                0 => 0,
-                1 => a,
-                2 => b,
-                3 => (a + b) >> 1,
-                _ => Paeth(a, b, c),
-            };
-
-            var value = (byte)(current[i] - predictor);
-            output[i] = value;
-            score += value < 128 ? value : 256 - value;
-        }
-
-        return score;
-    }
-
-    private static int Paeth(int a, int b, int c)
-    {
-        var p = a + b - c;
-        var pa = Math.Abs(p - a);
-        var pb = Math.Abs(p - b);
-        var pc = Math.Abs(p - c);
-        return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
     }
 
     private readonly record struct ChosenFormat(int ColorType, int BitDepth, byte[]? Palette, byte[]? Transparency, Dictionary<uint, int>? ColorMap);

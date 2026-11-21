@@ -549,6 +549,31 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "png-dec", StringComparison.Ordinal))
+        {
+            // PNG dec 段归因（ADR-006 三条启动条件的取证入口）：解析与 CRC / inflate / 反滤波，
+            // 并给出参照编码器产流的滤波类型分布——它决定反滤波段能否向量化。
+            const int width = 1920;
+            const int height = 1080;
+            foreach (var profile in new[] { TestCorpusProfile.WhiteNoise, TestCorpusProfile.PhotoLike, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.Gradient, TestCorpusProfile.TextLike })
+            {
+                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
+                using var stream = new MemoryStream();
+                image.Save(stream, new SixLabors.ImageSharp.Formats.Png.PngEncoder());
+                var png = stream.ToArray();
+
+                var destination = new byte[width * height * 4];
+                ImgCs.ImageCodec.TryDecodeInto(png, destination, width * 4, out _, out var decodeError);
+                var phases = ImgCs.Codecs.Png.PngDecoder.LastPhaseMs;
+                var histogram = string.Join('/', ImgCs.Codecs.Png.PngDecoder.FilterHistogram);
+                Console.WriteLine(
+                    $"{profile,-14} bytes {png.Length,9} | 解析 {phases.ParseMs,8:F1} | inflate {phases.InflateMs,8:F1} | 反滤波 {phases.UnfilterMs,8:F1} ms | 滤波分布 0/1/2/3/4 = {histogram} | err={decodeError}");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "png-size", StringComparison.Ordinal))
         {
             // PNG enc 体积差距取证（R6：同批 1.189×）：五语料两侧产物字节 + IHDR 色彩形态对照，

@@ -25,7 +25,9 @@ internal static partial class PngCodec
     public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
     {
         info = default;
+        var parseWatch = System.Diagnostics.Stopwatch.StartNew();
         if (!PngParser.TryParse(data, out var file, out error)) return false;
+        parseWatch.Stop();
 
         info = new ImageInfo(
             ImageFormat.Png,
@@ -42,12 +44,19 @@ internal static partial class PngCodec
             return false;
         }
 
-        return PngDecoder.TryDecode(file, data, destination, stride, out error);
+        var decoded = PngDecoder.TryDecode(file, data, destination, stride, out error);
+        var phases = PngDecoder.LastPhaseMs;
+        PngDecoder.LastPhaseMs = (parseWatch.Elapsed.TotalMilliseconds, phases.InflateMs, phases.UnfilterMs);
+        return decoded;
     }
 }
-
 internal static class PngDecoder
 {
+    /// <summary>解码三段耗时（诊断用）：解析与 CRC / inflate / 反滤波，供段归因探针读取。</summary>
+    internal static (double ParseMs, double InflateMs, double UnfilterMs) LastPhaseMs;
+
+    /// <summary>本批各滤波类型的行数分布（诊断用，下标为滤波类型）。</summary>
+    internal static readonly int[] FilterHistogram = new int[5];
 
     private static readonly (int X0, int Y0, int XStep, int YStep)[] Adam7 =
     [
@@ -98,7 +107,9 @@ internal static class PngDecoder
             }
 
             raw = BufferPool.Rent((int)rawSize);
+            var inflateWatch = System.Diagnostics.Stopwatch.StartNew();
             if (!TryInflate(compressed, compressedSize, raw, (int)rawSize, out var produced, out error)) return false;
+            inflateWatch.Stop();
             if (produced < rawSize)
             {
                 error = DecodeError.Truncated;
@@ -115,6 +126,8 @@ internal static class PngDecoder
             }
 
             var zeroRow = BufferPool.Rent(Math.Max(1, maxRowBytes));
+            Array.Clear(FilterHistogram, 0, FilterHistogram.Length);
+            var unfilterWatch = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 foreach (var pass in passes)
@@ -140,6 +153,8 @@ internal static class PngDecoder
                             return false;
                         }
 
+                        FilterHistogram[filter]++;
+
                         // 就地反滤波：解压后的原始行不再被后续读取，上一行仍在 raw 中可直接作为前一行
                         var current = raw.AsSpan(offset, rowBytes);
                         offset += rowBytes;
@@ -163,9 +178,11 @@ internal static class PngDecoder
             }
             finally
             {
+                unfilterWatch.Stop();
                 BufferPool.Return(zeroRow);
             }
 
+            LastPhaseMs = (0, inflateWatch.Elapsed.TotalMilliseconds, unfilterWatch.Elapsed.TotalMilliseconds);
             return true;
         }
         finally
