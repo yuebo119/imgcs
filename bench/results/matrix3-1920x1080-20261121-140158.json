@@ -1,0 +1,18 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "meta": {
+    "collectedAt": "2026-11-21T14:01:52",
+    "quick": false,
+    "fromStreams": true,
+    "cpuCount": 32,
+    "os": "Microsoft Windows NT 10.0.19045.0",
+    "memoryLoadPct": 34,
+    "availPhysicalMb": 21131,
+    "fillBandwidthGBpsStart": 34.3
+  },
+  "keys": [
+    { "key": "TIFF-tiled@1920x1080", "op": "dec", "format": "TIFF", "oursMs": 0.9624, "refMs": 1.0898, "ratio": 0.8831, "reference": "TestKit.TiledTiffWriter", "sdcbMs": 3.8196 }
+  ],
+  "fillBandwidthGBpsEnd": 77.9
+}

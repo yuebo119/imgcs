@@ -8,13 +8,13 @@
 // 生成后内嵌自检：柱数与抽值核对。
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const MAIN = 'bench/results/matrix3-1920x1080-20261121-131451.json'; // 三侧判定批
+const MAIN = 'bench/results/matrix3-1920x1080-20261121-141037.json'; // 三侧判定批（31 键，含 TIFF-tiled；PBM 流 P4/P3 形态）
 const DATA = {
-  '1920x1080': 'bench/results/matrix-1920x1080-20261121-131941.json',
-  '256x256': 'bench/results/matrix-256x256-20261121-132059.json',
-  '64x64': 'bench/results/matrix-64x64-20261121-132133.json',
+  '1920x1080': 'bench/results/matrix-1920x1080-20261121-141529.json',
+  '256x256': 'bench/results/matrix-256x256-20261121-141652.json',
+  '64x64': 'bench/results/matrix-64x64-20261121-141727.json',
 };
-const EXTERNAL = 'bench/results/external-20261121-133208.json';
+const EXTERNAL = 'bench/results/external-20261121-143046.json';
 const ORDER = ['JPEG', 'PNG', 'GIF', 'WebP', 'BMP', 'TIFF', 'TGA', 'PBM', 'QOI'];
 const OUT = 'bench/reports/matrix-allsizes-2026-11-21.html';
 
@@ -345,7 +345,7 @@ writeFileSync(MD_OUT, mdOut);
 // ---- 自检：柱数 + 基线线数 + 抽值（毫秒值/基线值/体积） ----
 const failures = [];
 const barCount = (html.match(/class="bar /g) || []).length;
-const expectedBars = 26 * 3 + 4 * 2 + 9 * 3 * 2; // 面板1/2：26 键三柱 + TGA 4 键两柱（无空槽）；面板3/4：9×3×2
+const expectedBars = 17 * 3 + 2 * 2 + 10 * 3 + 2 * 2 + 9 * 3 * 2; // 面板1/2：dec 17 键 + enc 10 键三柱 + TGA 各 2 键两柱（无空槽）；面板3/4：9×3×2
 if (barCount !== expectedBars) failures.push(`柱数 ${barCount} ≠ ${expectedBars}`);
 const blCount = (html.match(/class="bline/g) || []).length;
 const expectedBl = Object.values(BASELINE).filter((v) => v != null).length; // 29 键有基线
