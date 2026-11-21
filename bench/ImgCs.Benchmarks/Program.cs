@@ -1234,6 +1234,13 @@ public static class Program
                     File.WriteAllBytes(Path.Combine("tmp", "grad-imagesharp.webp"), webp);
                     File.WriteAllBytes(Path.Combine("tmp", "grad-ours.raw"), ours);
                     File.WriteAllBytes(Path.Combine("tmp", "grad-source.raw"), rgba.ToArray());
+                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
+                    ImgCs.ImageCodec.TryDecodeInto(webp, new byte[width * height * 4], width * 4, out _, out _);
+                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
+                    if (ImgCs.Codecs.Webp.Vp8.Vp8Decoder.DumpY is { } yPlane)
+                    {
+                        File.WriteAllBytes(Path.Combine("tmp", "grad-ours-y.raw"), yPlane);
+                    }
                 }
             }
 

@@ -122,7 +122,12 @@ internal sealed partial class Vp8Decoder
     /// <summary>诊断：band 0 的 EOB 概率（type0/band0 的三个 context 首项 + type3 同位置）。</summary>
     internal static (int C0, int C1, int C2, int T3C0, int T3C1) EobProbs;
 
-    /// <summary>诊断：跳过系数概率表更新（用默认表），隔离「更新值读取」与「解码逻辑」。</summary>
+    /// <summary>诊断：导出亮度平面（PhaseTrace 为真时在 EmitRgba 前填充）。</summary>
+    internal static byte[]? DumpY;
+
+    internal static int DumpYStride;
+
+        /// <summary>诊断：跳过系数概率表更新（用默认表），隔离「更新值读取」与「解码逻辑」。</summary>
     internal static bool IgnoreCoeffProbUpdates;
 
     /// <summary>诊断：每宏块的 token 消费位数与模式（PhaseTrace 时填充）。</summary>
@@ -1288,6 +1293,18 @@ internal sealed partial class Vp8Decoder
 
     private void EmitRgba(Span<byte> rgba, int stride)
     {
+        if (PhaseTrace)
+        {
+            DumpYStride = _width;
+            var dump = new byte[_width * _height];
+            for (var y = 0; y < _height; y++)
+            {
+                Array.Copy(_y, (y + 1) * _yStride + 1, dump, y * _width, _width);
+            }
+
+            DumpY = dump;
+        }
+
         var chromaWidth = _mbColumns * 8;
         var chromaHeight = _mbRows * 8;
         // 多留 16 字节，SIMD 载入按 16 字节宽读不越界。
