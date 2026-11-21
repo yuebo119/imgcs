@@ -20,18 +20,28 @@ internal static class TiffDecoder
             if (file.TileOffsets.Length < tileColumns * tileRows) { error = DecodeError.InvalidData; return false; }
             rowBytesPerTile = file.TileWidth * file.SamplesPerPixel * bytesPerSample;
 
-            for (var index = 0; index < file.TileOffsets.Length; index++)
+            // 平铺缓冲在循环外租一次、循环内复用：旧实现在每个 tile 里 new，tile 越多分配越多
+            // （ADR-003 检查方式第 1 条要求单次解码分配 < 1 KB）。
+            var tileBuffer = BufferPool.Rent(rowBytesPerTile * file.TileLength);
+            try
             {
-                var tileX = index % tileColumns;
-                var tileY = index / tileColumns;
-                if (tileY >= tileRows) break;
+                for (var index = 0; index < file.TileOffsets.Length; index++)
+                {
+                    var tileX = index % tileColumns;
+                    var tileY = index / tileColumns;
+                    if (tileY >= tileRows) break;
 
-                var buffer = new byte[rowBytesPerTile * file.TileLength];
-                if (!Decompress(file, data, file.TileOffsets[index], file.TileByteCounts[index], buffer, rowBytesPerTile, file.TileLength, out error)) return false;
-                ApplyPredictor(file, buffer, file.TileWidth, file.TileLength, out error);
-                if (error != DecodeError.None) return false;
+                    var buffer = tileBuffer;
+                    if (!Decompress(file, data, file.TileOffsets[index], file.TileByteCounts[index], buffer, rowBytesPerTile, file.TileLength, out error)) return false;
+                    ApplyPredictor(file, buffer, file.TileWidth, file.TileLength, out error);
+                    if (error != DecodeError.None) return false;
 
-                WriteBlock(file, buffer, file.TileWidth, file.TileLength, tileX * file.TileWidth, tileY * file.TileLength, destination, stride);
+                    WriteBlock(file, buffer, file.TileWidth, file.TileLength, tileX * file.TileWidth, tileY * file.TileLength, destination, stride);
+                }
+            }
+            finally
+            {
+                BufferPool.Return(tileBuffer);
             }
 
             return true;
@@ -40,29 +50,36 @@ internal static class TiffDecoder
         var strips = file.StripOffsets.Length;
         var rowsPerStrip = file.RowsPerStrip;
         var stripRowBytes = file.Width * file.SamplesPerPixel * bytesPerSample;
-        var stripBuffer = new byte[stripRowBytes * Math.Min(rowsPerStrip, file.Height)];
-
-        for (var strip = 0; strip < strips; strip++)
+        // 条带缓冲池化：一次解码租一次、整条带循环复用（ADR-003 检查方式第 1 条 < 1 KB/次）。
+        var stripBuffer = BufferPool.Rent(stripRowBytes * Math.Min(rowsPerStrip, file.Height));
+        try
         {
-            var startRow = strip * rowsPerStrip;
-            if (startRow >= file.Height) break;
-            var rows = Math.Min(rowsPerStrip, file.Height - startRow);
-            var expected = stripRowBytes * rows;
-
-            // 无压缩且无 Predictor：源数据可直接写出，省一次整条带拷贝
-            if (file.Compression == 1 && file.Predictor != 2)
+            for (var strip = 0; strip < strips; strip++)
             {
-                var offset = file.StripOffsets[strip];
-                if (offset + expected > data.Length) { error = DecodeError.Truncated; return false; }
-                WriteBlock(file, data.Slice(offset, expected), file.Width, rows, 0, startRow, destination, stride);
-                continue;
+                var startRow = strip * rowsPerStrip;
+                if (startRow >= file.Height) break;
+                var rows = Math.Min(rowsPerStrip, file.Height - startRow);
+                var expected = stripRowBytes * rows;
+
+                // 无压缩且无 Predictor：源数据可直接写出，省一次整条带拷贝
+                if (file.Compression == 1 && file.Predictor != 2)
+                {
+                    var offset = file.StripOffsets[strip];
+                    if (offset + expected > data.Length) { error = DecodeError.Truncated; return false; }
+                    WriteBlock(file, data.Slice(offset, expected), file.Width, rows, 0, startRow, destination, stride);
+                    continue;
+                }
+
+                if (!Decompress(file, data, file.StripOffsets[strip], file.StripByteCounts[strip], stripBuffer, stripRowBytes, rows, out error)) return false;
+                ApplyPredictor(file, stripBuffer, file.Width, rows, out error);
+                if (error != DecodeError.None) return false;
+
+                WriteBlock(file, stripBuffer.AsSpan(0, expected), file.Width, rows, 0, startRow, destination, stride);
             }
-
-            if (!Decompress(file, data, file.StripOffsets[strip], file.StripByteCounts[strip], stripBuffer, stripRowBytes, rows, out error)) return false;
-            ApplyPredictor(file, stripBuffer, file.Width, rows, out error);
-            if (error != DecodeError.None) return false;
-
-            WriteBlock(file, stripBuffer.AsSpan(0, expected), file.Width, rows, 0, startRow, destination, stride);
+        }
+        finally
+        {
+            BufferPool.Return(stripBuffer);
         }
 
         return true;
@@ -94,18 +111,29 @@ internal static class TiffDecoder
             {
                 try
                 {
-                    using var input = new MemoryStream(raw.ToArray(), writable: false);
-                    using var zlib = new ZLibStream(input, CompressionMode.Decompress);
-                    var total = 0;
-                    while (total < expected)
+                    // BCL 的 ZLibStream 只接受 Stream，而这里拿到的是源缓冲切片；
+                    // 用池化缓冲接一次拷贝（比 raw.ToArray() 每次新分配便宜，且归还后复用）。
+                    var inputBuffer = BufferPool.Rent(byteCount);
+                    try
                     {
-                        var read = zlib.Read(destination, total, expected - total);
-                        if (read == 0) break;
-                        total += read;
-                    }
+                        raw.CopyTo(inputBuffer);
+                        using var input = new MemoryStream(inputBuffer, 0, byteCount, writable: false);
+                        using var zlib = new ZLibStream(input, CompressionMode.Decompress);
+                        var total = 0;
+                        while (total < expected)
+                        {
+                            var read = zlib.Read(destination, total, expected - total);
+                            if (read == 0) break;
+                            total += read;
+                        }
 
-                    if (total < expected) { error = DecodeError.Truncated; return false; }
-                    return true;
+                        if (total < expected) { error = DecodeError.Truncated; return false; }
+                        return true;
+                    }
+                    finally
+                    {
+                        BufferPool.Return(inputBuffer);
+                    }
                 }
                 catch (InvalidDataException)
                 {
@@ -322,10 +350,12 @@ internal static class LzwDecoder
     {
         const int clearCode = 256;
         const int endCode = 257;
-        var prefix = new short[4096];
-        var suffix = new byte[4096];
-        var first = new byte[4096];
-        var stack = new byte[4096];
+        // 四张表按 4096 项固定大小：栈上分配（16 KB + 8 KB，远低于默认栈预算），
+        // 避免每次解码四条新分配（ADR-003 检查方式第 1 条 < 1 KB/次）。
+        Span<short> prefix = stackalloc short[4096];
+        Span<byte> suffix = stackalloc byte[4096];
+        Span<byte> first = stackalloc byte[4096];
+        Span<byte> stack = stackalloc byte[4096];
         for (var i = 0; i < 256; i++)
         {
             prefix[i] = -1;

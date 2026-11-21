@@ -206,6 +206,52 @@ public class BufferPoolTests
         BufferPool.Return(tier);
         Assert.Equal(before, BufferPool.OutstandingRentals);
     }
+
+    [Fact]
+    public void TierBuffer_IsRecycledAfterPoolIsDrained()
+    {
+        // 回归（2026-11-21）：旧「借出计数」记账在池命中一次后转负，归还被 remaining<0 丢弃，
+        // 池被清空一次就再也收不回块——PNG 解码因此每轮重新分配整份中间缓冲。
+        // 判据不是「池非空」（可能被别的用例填充），而是「清空后重新借还一次，池又能收块」。
+        BufferPool.ClearPool();
+        var first = BufferPool.Rent(8 << 20);
+        BufferPool.Return(first);
+        Assert.True(BufferPool.PooledTierBuffers > 0, "首次归还未进池");
+
+        BufferPool.ClearPool();
+        Assert.Equal(0, BufferPool.PooledTierBuffers);
+
+        var second = BufferPool.Rent(8 << 20);
+        BufferPool.Return(second);
+        Assert.True(BufferPool.PooledTierBuffers > 0, "池被清空一次后收不回块（记账缺陷复发）");
+
+        // 同一块必须能再借出：借出后池内少一块，归还后补回。
+        var pooled = BufferPool.PooledTierBuffers;
+        var third = BufferPool.Rent(8 << 20);
+        Assert.Equal(pooled - 1, BufferPool.PooledTierBuffers);
+        BufferPool.Return(third);
+        Assert.Equal(pooled, BufferPool.PooledTierBuffers);
+    }
+
+    [Fact]
+    public void Rent_ReturnsAtLeastRequestedLength_EvenWhenTierIsFull()
+    {
+        // 容量前提回归（2026-11-21）：PNG 编码用不可扩展的 MemoryStream(buffer, writable)，
+        // 依赖「返回长度 ≥ 请求」（压缩输出可达 raw×1.25）。超限路径必须仍返回档位尺寸，
+        // 不能退化成 new byte[minimumSize]。
+        BufferPool.ClearPool();
+        var held = new List<byte[]>();
+        try
+        {
+            for (var i = 0; i < 8; i++) held.Add(BufferPool.Rent(3 << 20));
+            foreach (var buffer in held) Assert.True(buffer.Length >= (3 << 20), "返回长度小于请求");
+        }
+        finally
+        {
+            foreach (var buffer in held) BufferPool.Return(buffer);
+            BufferPool.ClearPool();
+        }
+    }
 }
 
 [Trait("Category", "Core")]

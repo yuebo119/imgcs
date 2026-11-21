@@ -48,6 +48,21 @@ internal static class BufferPool
     public static long Returns => Interlocked.Read(ref _returns);
 
     /// <summary>
+    /// 当前池内可复用的档位块总数（测试与诊断用）。
+    /// 池命中后此值不变、归还后增加，是「池确实在回收」的直接证据：
+    /// 旧记账缺陷下它会在首次清空后永久为 0。
+    /// </summary>
+    public static int PooledTierBuffers
+    {
+        get
+        {
+            var total = 0;
+            for (var i = 0; i < TierBags.Length; i++) total += TierBags[i].Count;
+            return total;
+        }
+    }
+
+    /// <summary>
     /// 租借至少 <paramref name="minimumSize"/> 字节的缓冲。返回的数组长度可能更大。
     /// </summary>
     public static byte[] Rent(int minimumSize)

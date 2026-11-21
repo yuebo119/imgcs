@@ -12,7 +12,12 @@ internal sealed class PngFile
     public int Interlace;
     public byte[]? Palette;     // 调色板，长度 3 至 768
     public byte[]? Transparency;
-    public List<(int Offset, int Length)> IdatSpans = [];
+
+    /// <summary>
+    /// IDAT 段表。容量 8 预分配（覆盖实际文件的段数；超出时 List 自行扩容），
+    /// 相比默认空 List 少两次数组增长（ADR-003 检查方式第 1 条 &lt; 1 KB/次）。
+    /// </summary>
+    public List<(int Offset, int Length)> IdatSpans = new(8);
     public int IdatStart;
     public int IdatEnd;
     public int IendOffset;
