@@ -250,6 +250,8 @@ internal static class MatrixRunner
             new("TIFF-deflate", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.Deflate)), "ImageSharp")),
             new("TIFF-lzw", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.Lzw)), "ImageSharp")),
             new("TIFF-packbits", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.PackBits)), "ImageSharp")),
+            // 平铺流参照编码器产不出（只写条带），由 TestKit 手工构造（未决 19；探针证项目A/项目B 均可读）
+            new("TIFF-tiled", (rgba, w, h) => (TiledTiffWriter.Write(rgba, w, h), "TestKit.TiledTiffWriter")),
             new("WebP-lossless", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Webp(lossless: true)), "ImageSharp")),
             new("WebP-lossy", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Webp(lossless: false)), "ImageSharp")),
             new("QOI", (rgba, w, h) => (ImageSharp(rgba, w, h, ReferenceEncoders.Qoi()), "ImageSharp")),
@@ -285,7 +287,7 @@ internal static class MatrixRunner
                 () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Qoi, null)),
             new("TGA", ImgCs.ImageFormat.Tga, new ImgCs.TgaEncodeOptions { UseRle = true }, () => ReferenceEncoders.Tga(rle: true), null),
             new("TGA-type2", ImgCs.ImageFormat.Tga, new ImgCs.TgaEncodeOptions { UseRle = false }, () => ReferenceEncoders.Tga(rle: false), null),
-            new("PBM", ImgCs.ImageFormat.Pbm, null, ReferenceEncoders.Pbm,
+            new("PBM", ImgCs.ImageFormat.Pbm, null, ReferenceEncoders.PbmGrayBinary,
                 () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Pnm, null)),
         };
 

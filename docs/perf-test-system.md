@@ -30,7 +30,7 @@ flowchart LR
 | 外部数据集 | GB82（25 张照片）+ GB82-SC（10 张截图），CC0-1.0，入库 `tests/testdata/png/`：正确性对拍（`ExternalCorpusTests`）+ 性能观察口径；PngSuite（176 张 PNG 特性图）同层入库供正确性用。登记与净室边界见 `docs/corpus-registry.md` 第二节 |
 | 入库策略 | 可再生产物不入库（`.gitignore`）；外部数据集（许可明确）入库并登记逐文件哈希 |
 
-## 2.5 基准键总表（v1，2026-11-21 统一清单）
+## 2.5 基准键总表（v1.1，2026-11-21 补 TIFF-tiled 与 PBM 流形态定案）
 
 单一事实源是 `MatrixRunner.DefineKeys()`；本表是覆盖对账视图。键分设依据：格式内热点段不同的变体单独设键，共用热点段的并入（明细见 `perf-thresholds.md` 第 1、2 节覆盖对账）。
 
@@ -41,18 +41,17 @@ flowchart LR
 | GIF | GIF | GIF |
 | WebP | lossless、lossy | lossless |
 | BMP | BMP | BMP |
-| TIFF | strips、deflate、lzw、packbits | none、deflate |
+| TIFF | strips、deflate、lzw、packbits、tiled（TestKit.TiledTiffWriter 手工产流） | none、deflate |
 | TGA | TGA（无 RLE 流）、TGA-rle | TGA（RLE）、TGA-type2（无 RLE） |
-| PBM | PBM（二进制）、PBM-ascii | PBM |
+| PBM | PBM（P4 1 位位图流，与基线同形态）、PBM-ascii（P3 彩色 ASCII 流，与基线同形态） | PBM（对照侧灰度 P5，与历史批口径连续） |
 | QOI | QOI | QOI |
 
 | 维度 | 规则 |
 |---|---|
-| 尺寸 | 1920×1080 全 30 键；256×256 与 64×64 跑全键但阈值表只在 JPEG、PNG、QOI 三代表格式设判定行（固定开销由同一门面与池路径承担，三代表覆盖三种数据通路；`--all-sizes` 一条命令跑完三尺寸） |
+| 尺寸 | 1920×1080 全 31 键；256×256 与 64×64 跑全键但阈值表只在 JPEG、PNG、QOI 三代表格式设判定行（固定开销由同一门面与池路径承担，三代表覆盖三种数据通路；`--all-sizes` 一条命令跑完三尺寸） |
 | 语料 | 判定：五形态合成 worst-of-5；观察：GB82/GB82-SC 35 张真实图（`--corpus external`，不进判定） |
-| 已知缺口 | TIFF-tiled dec：`src/ImgCs.Codecs.Tiff` 已实现平铺路径、`format-scope` 2.1 有格，但正确性用例与基准键均缺（平铺流无黑盒产源，需手写最小流构造），待补后入本表 |
 
-命名说明：dec 的 `TGA` 与 enc 的 `TGA-type2` 是同一变体（无 RLE）的两侧，历史命名不一致，保留以维持阈值表与历史数据键名对应。
+命名说明：dec 的 `TGA` 与 enc 的 `TGA-type2` 是同一变体（无 RLE）的两侧，历史命名不一致，保留以维持阈值表与历史数据键名对应。PBM dec 键流由参照编码器按 ColorType 配置产出（P4 = BlackAndWhite + Binary，P3 = Rgb + Plain），enc 键对照单独走 `PbmGrayBinary`（灰度 P5）与 dec 流配置解耦，保持同批比值口径的历史连续性。
 
 ## 3. 采集层
 

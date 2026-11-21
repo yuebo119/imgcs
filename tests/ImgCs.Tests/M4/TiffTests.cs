@@ -141,6 +141,44 @@ public class TiffTests
         Assert.Equal(DecodeError.UnsupportedFeature, error);
     }
 
+    [Theory]
+    [InlineData(64, 64)] // 单 tile，边缘裁剪
+    [InlineData(300, 200)] // 多 tile 非整除边缘
+    [InlineData(512, 512)] // 整除多 tile
+    public void DecodesHandBuiltTiledTiff(int width, int height)
+    {
+        // 平铺流由 TiledTiffWriter 手工构造（参照编码器只写条带），解码产物须与源像素逐字节一致。
+        var rgba = MakeOpaqueRgba(width, height);
+        var tiff = TiledTiffWriter.Write(rgba, width, height);
+
+        var destination = new byte[width * height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(tiff, destination, width * 4, out var info, out var error), $"{width}x{height}: {error}");
+        Assert.Equal(ImageFormat.Tiff, info.Format);
+        Assert.Equal(width, info.Width);
+        Assert.Equal(height, info.Height);
+        Assert.Equal(8, info.BitsPerChannel);
+        Assert.Equal(rgba, destination);
+    }
+
+    [Fact]
+    public void TiledAndStripsOfSamePixelsDecodeIdentically()
+    {
+        // 平铺只改数据组织不改像素：同源像素的平铺流与条带流解码产物须一致。
+        const int width = 96;
+        const int height = 80;
+        var rgba = MakeOpaqueRgba(width, height);
+        using var image = Image.LoadPixelData<Rgba32>(rgba, width, height);
+        using var stream = new MemoryStream();
+        image.Save(stream, new TiffEncoder
+        {
+            Compression = ItiffCompression.None,
+            PhotometricInterpretation = ItiffPhoto.Rgb,
+            BitsPerPixel = ItiffBits.Bit24,
+        });
+        var tiled = TiledTiffWriter.Write(rgba, width, height);
+        Assert.Equal(DecodeWithImageSharp(stream.ToArray()), DecodeWithImageSharp(tiled));
+    }
+
     private static byte[] MakeOpaqueRgba(int width, int height)
     {
         var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 31);

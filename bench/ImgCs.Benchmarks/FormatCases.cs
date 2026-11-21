@@ -216,15 +216,25 @@ internal static class ReferenceEncoders
 
     public static IImageEncoder Qoi() => new SixLabors.ImageSharp.Formats.Qoi.QoiEncoder();
 
-    /// <summary>PBM 二进制形态（P5/P6），用于把 PBM 键的输入流从 ASCII 对齐到「位流直读」大类。</summary>
+    /// <summary>PBM 位图二进制形态（P4，1 位），与基线 PBM 键流形态（1 位 P4）一致（未决 13 处置）。</summary>
     public static IImageEncoder Pbm() => new SixLabors.ImageSharp.Formats.Pbm.PbmEncoder
     {
+        ColorType = SixLabors.ImageSharp.Formats.Pbm.PbmColorType.BlackAndWhite,
         Encoding = SixLabors.ImageSharp.Formats.Pbm.PbmEncoding.Binary,
     };
 
+    /// <summary>PBM 彩色 ASCII 形态（P3），与基线 PBM-ascii 键流形态一致。</summary>
     public static IImageEncoder PbmPlain() => new SixLabors.ImageSharp.Formats.Pbm.PbmEncoder
     {
+        ColorType = SixLabors.ImageSharp.Formats.Pbm.PbmColorType.Rgb,
         Encoding = SixLabors.ImageSharp.Formats.Pbm.PbmEncoding.Plain,
+    };
+
+    /// <summary>PBM 灰度二进制形态（P5），仅编码键对照用：保持与历史批（0.27/0.43 口径）同一对照产物形态，与 dec 键的 P4 流配置解耦。</summary>
+    public static IImageEncoder PbmGrayBinary() => new SixLabors.ImageSharp.Formats.Pbm.PbmEncoder
+    {
+        ColorType = SixLabors.ImageSharp.Formats.Pbm.PbmColorType.Grayscale,
+        Encoding = SixLabors.ImageSharp.Formats.Pbm.PbmEncoding.Binary,
     };
 
     public static IImageEncoder Webp(bool lossless) => new SixLabors.ImageSharp.Formats.Webp.WebpEncoder
