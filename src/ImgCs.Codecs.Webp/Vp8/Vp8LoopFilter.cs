@@ -5,6 +5,19 @@ internal sealed partial class Vp8Decoder
 {
     private void LoopFilterFrame()
     {
+        var active = 0;
+        var max = 0;
+        var sum = 0;
+        for (var i = 0; i < _mbCount; i++)
+        {
+            var level = MacroblockFilterLevel(i);
+            if (level > 0) active++;
+            if (level > max) max = level;
+            sum += level;
+        }
+
+        FilterStats = (active, max, sum);
+
         for (var mbRow = 0; mbRow < _mbRows; mbRow++)
         {
             for (var mbColumn = 0; mbColumn < _mbColumns; mbColumn++)

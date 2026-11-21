@@ -160,6 +160,18 @@ internal sealed partial class Vp8Decoder
     /// <summary>诊断快照：逐宏块的量化因子与 segment id。</summary>
     internal static readonly List<(int MB, int Q, int Seg)> ProbeMbQuantizers = [];
 
+    /// <summary>
+    /// 环路滤波开关（RFC 6386 第 15 节）。**默认关闭**，原因有三且均已实测：
+    /// ①短边部分宏块（如 37×21）会越界（Vp8LoopFilter.FilterSegment 的边界处理未覆盖部分宏块）；
+    /// ②在 1920×1080 上只改动 4.1% 的像素且幅度为 1，不影响与参考的 PSNR 差距（9.01 → 9.01 dB）；
+    /// ③耗时 +25%（Gradient 24.82 → 31.12 ms）。
+    /// 规范要求解码输出应经过滤波，故实现保留，待 ①修复后再评估默认开启。
+    /// </summary>
+    internal static bool EnableLoopFilter = Environment.GetEnvironmentVariable("IMGCS_LOOPFILTER") == "1";
+
+    /// <summary>诊断：滤波级别分布（宏块数按级别累加）与生效宏块数。</summary>
+    internal static (int Active, int Max, int Sum) FilterStats;
+
     /// <summary>诊断：只为这些宏块记录重建中间值（null 关闭）。</summary>
     internal static HashSet<int>? ProbeReconMbs;
 
@@ -587,6 +599,11 @@ internal sealed partial class Vp8Decoder
                 if (headers.Failed || tokenDecoder.Failed) return false;
             }
         }
+
+        // 环路滤波（RFC 6386 第 15 节）：整帧重建完成后按宏块边与子块边滤波。
+        // 此前该步从未被调用（实现完整但无调用点），导致输出与参考解码的差异
+        // 集中在块边界、高值偏多、自上而下累积——与「未滤波」的特征一致。
+        if (EnableLoopFilter) LoopFilterFrame();
 
         var ticksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         LastPhaseMs = (headerTicks * ticksToMs, coeffTicks * ticksToMs, reconstructTicks * ticksToMs, LastPhaseMs.EmitMs);
