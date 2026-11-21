@@ -518,6 +518,22 @@
       "shareAtRound": "反滤波占 PNG 解码 69%（26.84/39.06 ms）",
       "source": "阶段 3 / 2026-11-22",
       "revival": "仅当出现「选择器分布高度集中」的语料集（如纯图形/UI 截图占绝对多数）时，按语料自适应选择形态①——实测该类语料 1.17–1.28×，但仍需先解决如何廉价判别语料"
+    },
+    {
+      "id": "BL-31",
+      "class": "bound",
+      "module": "jpeg",
+      "segment": "encode.sample",
+      "technique": "restructure",
+      "variant": "MCU 级融合采样（4:2:0 单趟读 16×16 RGBA，同时产出亮度 16×16 与 Cb/Cr 各 8×8），消除「每像素 RGB→YCbCr 算三次、RGBA 读三次」；标量与 Vector128 两版",
+      "verdict": "negative",
+      "reason": "同进程交替 A/B（1920×1080，q85）：标量融合 0.81–0.92×（产物逐字节一致）；Vector128 融合 1.00–1.05×（噪声内）且产物**不一致**（数值有偏差）。根因：原三次采样已是 SIMD（LumaSample.Vector128 与 ChromaSample.Vector128），融合的收益只来自「少两次 load+shuffle」，而被融合内核新增的两路色度乘加链（每 group 从 13 条指令涨到 25 条）抵消；采样段本身只占 JPEG 编码约 9%（4.09/45 ms），上限收益约 1.5 ms",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline@1920x1080",
+      "shareAtRound": "采样段 4.09 ms / JPEG-baseline enc 45 ms（约 9%；FDCT 42%、熵编码 48%）",
+      "source": "阶段 3 / 2026-11-22",
+      "revival": "三次采样若改回标量（例如为减少代码体积），融合的 SIMD 版才有相对优势；或采样占比因 FDCT/熵编码进一步优化而升到 20% 以上时重估"
     }
   ]
 }
