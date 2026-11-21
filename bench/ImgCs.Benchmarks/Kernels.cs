@@ -200,3 +200,93 @@ internal sealed class ActionKernelCase(string name, Action action) : IKernelCase
 
     public void Run() => action();
 }
+
+/// <summary>
+/// JPEG 写位内核沙盒的三个变体：A 逐位（现状）、B 64 位累加器、C 64 位累加器 + 码字与振幅合并写。
+/// 负载为真实量级的 AC 符号序列（码长 2–16、振幅 0–10 位），衡量同一输出字节数下的吞吐。
+/// </summary>
+internal static class JpegBitWriterVariants
+{
+    /// <summary>A：逐位累加（生产现状）。</summary>
+    public static int WritePerBit(byte[] buffer, ReadOnlySpan<(int Code, int CodeBits, int Amp, int AmpBits)> symbols)
+    {
+        var position = 0;
+        var accumulator = 0;
+        var bitCount = 0;
+        foreach (var (code, codeBits, amp, ampBits) in symbols)
+        {
+            for (var i = codeBits - 1; i >= 0; i--)
+            {
+                accumulator = (accumulator << 1) | ((code >> i) & 1);
+                if (++bitCount == 8)
+                {
+                    var b = (byte)accumulator;
+                    buffer[position++] = b;
+                    if (b == 0xFF) buffer[position++] = 0x00;
+                    accumulator = 0;
+                    bitCount = 0;
+                }
+            }
+
+            for (var i = ampBits - 1; i >= 0; i--)
+            {
+                accumulator = (accumulator << 1) | ((amp >> i) & 1);
+                if (++bitCount == 8)
+                {
+                    var b = (byte)accumulator;
+                    buffer[position++] = b;
+                    if (b == 0xFF) buffer[position++] = 0x00;
+                    accumulator = 0;
+                    bitCount = 0;
+                }
+            }
+        }
+
+        return position;
+    }
+
+    /// <summary>B：64 位累加器，仍是两次 WriteBits。</summary>
+    public static int WriteAccumulator(byte[] buffer, ReadOnlySpan<(int Code, int CodeBits, int Amp, int AmpBits)> symbols)
+    {
+        var position = 0;
+        ulong accumulator = 0;
+        var bitCount = 0;
+        foreach (var (code, codeBits, amp, ampBits) in symbols)
+        {
+            WriteBits(buffer, ref position, ref accumulator, ref bitCount, code, codeBits);
+            WriteBits(buffer, ref position, ref accumulator, ref bitCount, amp, ampBits);
+        }
+
+        return position;
+    }
+
+    /// <summary>C：把码字与振幅拼成一次写入。</summary>
+    public static int WriteMerged(byte[] buffer, ReadOnlySpan<(int Code, int CodeBits, int Amp, int AmpBits)> symbols)
+    {
+        var position = 0;
+        ulong accumulator = 0;
+        var bitCount = 0;
+        foreach (var (code, codeBits, amp, ampBits) in symbols)
+        {
+            var total = codeBits + ampBits;
+            var merged = (code << ampBits) | (amp & ((1 << ampBits) - 1));
+            WriteBits(buffer, ref position, ref accumulator, ref bitCount, merged, total);
+        }
+
+        return position;
+    }
+
+    private static void WriteBits(byte[] buffer, ref int position, ref ulong accumulator, ref int bitCount, int value, int count)
+    {
+        if (count == 0) return;
+        accumulator = (accumulator << count) | ((uint)value & ((1u << count) - 1));
+        bitCount += count;
+        while (bitCount >= 8)
+        {
+            bitCount -= 8;
+            var b = (byte)(accumulator >> bitCount);
+            buffer[position++] = b;
+            if (b == 0xFF) buffer[position++] = 0x00;
+        }
+    }
+}

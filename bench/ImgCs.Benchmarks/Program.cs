@@ -348,6 +348,39 @@ public static class Program
             return upSpeedup >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "jpeg-writebits", StringComparison.Ordinal))
+        {
+            // 写位内核沙盒：真实量级的 AC 符号序列（码长 2–16、振幅 0–10 位），共 200 万组。
+            var random = new Random(971);
+            const int groupCount = 2_000_000;
+            var symbols = new (int Code, int CodeBits, int Amp, int AmpBits)[groupCount];
+            for (var i = 0; i < groupCount; i++)
+            {
+                var codeBits = 2 + random.Next(15);
+                var ampBits = random.Next(11);
+                symbols[i] = (random.Next(1 << codeBits), codeBits, random.Next(1 << ampBits), ampBits);
+            }
+
+            var buffer = new byte[groupCount * 8];
+            var perBit = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.writebits.perbit", () =>
+            {
+                Volatile.Write(ref _sink, JpegBitWriterVariants.WritePerBit(buffer, symbols));
+            }));
+            var accumulator = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.writebits.accumulator", () =>
+            {
+                Volatile.Write(ref _sink, JpegBitWriterVariants.WriteAccumulator(buffer, symbols));
+            }));
+            var merged = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.writebits.merged", () =>
+            {
+                Volatile.Write(ref _sink, JpegBitWriterVariants.WriteMerged(buffer, symbols));
+            }));
+
+            Console.WriteLine($"jpeg.writebits {groupCount} groups | perbit {perBit:F4} ms | accumulator {accumulator:F4} ms（{perBit / accumulator:F2}x）| merged {merged:F4} ms（{perBit / merged:F2}x）");
+            var best = Math.Min(perBit / accumulator, perBit / merged);
+            Console.WriteLine(best >= 1.3 ? "阶段 2 准入：达标（≥1.3×）" : "阶段 2 准入：未达标");
+            return best >= 1.3 ? 0 : 1;
+        }
+
         if (string.Equals(kernel, "jpeg-enc-dec", StringComparison.Ordinal))
         {
             // JPEG 编码段归因：色彩采样 / FDCT 与量化 / Huffman 写位。
