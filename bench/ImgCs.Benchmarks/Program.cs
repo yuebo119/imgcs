@@ -920,7 +920,25 @@ public static class Program
                     ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
                 }), warmup: 3, iterations: 11);
                 ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out var decodeError);
+                ImgCs.Codecs.Webp.Vp8lDecoder.PhaseTrace = true;
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                ImgCs.Codecs.Webp.Vp8lDecoder.PhaseTrace = false;
+                var hist = ImgCs.Codecs.Webp.Vp8lDecoder.PredictModeHistogram;
+                var modeCount = hist[0];
+                var totalMode = 0;
+                for (var i = 1; i <= 14; i++) totalMode += hist[i];
+
                 var phases = ImgCs.Codecs.Webp.Vp8lDecoder.LastPhaseMs;
+                if (profile == TestCorpusProfile.Gradient || profile == TestCorpusProfile.UiLowEntropy)
+                {
+                    var parts = Enumerable.Range(0, 14)
+                        .Select(i => (Mode: i, Count: hist[1 + i]))
+                        .Where(x => x.Count > 0)
+                        .OrderByDescending(x => x.Count)
+                        .Select(x => $"m{x.Mode}:{100.0 * x.Count / Math.Max(1, totalMode):F1}%");
+                    Console.WriteLine($"   mode 分布（{modeCount} 个 tile，{totalMode} 像素）：{string.Join(" ", parts)}");
+                }
+
                 var modeGrid = ImgCs.Codecs.Webp.Vp8lEncoder.LastPredictorModeGrid;
                 var modeHistogram = "";
                 if (modeGrid is not null)

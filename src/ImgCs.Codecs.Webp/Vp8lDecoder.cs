@@ -249,6 +249,12 @@ internal static class Vp8lDecoder
 
     internal static string FailReason = "";
 
+    /// <summary>诊断开关：统计逆预测的 mode 分布（[0] 存 modeCount，[1..14] 存 0..13 的计数）。</summary>
+    internal static bool PhaseTrace;
+
+    /// <summary>诊断：逆预测 mode 直方图。</summary>
+    internal static readonly int[] PredictModeHistogram = new int[15];
+
     public static bool TryDecode(ReadOnlySpan<byte> data, out int width, out int height, out uint[] pixels)
     {
         width = 0;
@@ -442,6 +448,7 @@ internal static class Vp8lDecoder
             var blockWidth = (width + (1 << sizeBits) - 1) >> sizeBits;
             var modes = transform.Data;
             var modeCount = modes.Length;
+            if (Vp8lDecoder.PhaseTrace) Vp8lDecoder.PredictModeHistogram[0] = modeCount;
 
             // 行基址、上邻行基址、mode 行偏移与「有无上邻行」提到内层循环外；
             // 边界（首行 / 首列 / 末列）一次性分派，避免每像素重复判断。
@@ -452,11 +459,43 @@ internal static class Vp8lDecoder
                 var modeRow = (y >> sizeBits) * blockWidth;
                 var hasTop = y > 0;
 
-                for (var x = 0; x < width; x++)
+                // 按 tile 分派：mode 每 16×16 像素读一次。m1（V_PRED，预测值 = 左邻）
+                // 实测占 UiLow 100%、Gradient 97%，单独走一条只含「读左邻 + Add + 写」的循环，
+                // 消除每像素的 4 次邻域读取与 14 路 switch（BL-22 证伪 tile 提级后锁定的瓶颈）。
+                var tileX = 0;
+                while (tileX < width)
                 {
+                    var tileBlock = modeRow + (tileX >> sizeBits);
+                    var tileMode = tileBlock < modeCount ? (int)((modes[tileBlock] >> 8) & 0xFF) : 0;
+                    if (Vp8lDecoder.PhaseTrace) Vp8lDecoder.PredictModeHistogram[1 + Math.Min(tileMode, 13)]++;
+                    var tileEnd = Math.Min(((tileX >> sizeBits) + 1) << sizeBits, width);
+
+                    if (tileMode == 1)
+                    {
+                        var start = tileX;
+                        if (start == 0)
+                        {
+                            // 首列：mode 退化为 2（有上邻取 top）或 0（原点取常量）
+                            pixels[rowStart] = Vp8lPredict.Add(
+                                pixels[rowStart],
+                                hasTop ? pixels[topStart] : 0xFF000000u);
+                            start = 1;
+                        }
+
+                        for (var i = start; i < tileEnd; i++)
+                        {
+                            var index = rowStart + i;
+                            pixels[index] = Vp8lPredict.Add(pixels[index], pixels[index - 1]);
+                        }
+
+                        tileX = tileEnd;
+                        continue;
+                    }
+
+                    for (var x = tileX; x < tileEnd; x++)
+                    {
                     var index = rowStart + x;
-                    var block = modeRow + (x >> sizeBits);
-                    var mode = block < modeCount ? (int)((modes[block] >> 8) & 0xFF) : 0;
+                    var mode = tileMode;
 
                     uint left, top, topLeft, topRight;
                     if (!hasTop)
@@ -486,6 +525,8 @@ internal static class Vp8lDecoder
                     }
 
                     pixels[index] = Vp8lPredict.Add(pixels[index], Vp8lPredict.Predict(mode, left, top, topRight, topLeft));
+                    }
+                    tileX = tileEnd;
                 }
             }
         }
