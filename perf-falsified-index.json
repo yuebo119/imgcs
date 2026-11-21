@@ -454,6 +454,22 @@
       "shareAtRound": "熵编码段占 JPEG 编码 61.02 ms 中的 30.53 ms（2026-11-21 热态归因）",
       "source": "阶段 3 / 2026-11-21",
       "revival": "改成「扫描阶段先收集全部码字，再一次性写 32 位以上」的两阶段形态时重测（当前实现仍是逐符号写）"
+    },
+    {
+      "id": "BL-27",
+      "class": "bound",
+      "module": "png",
+      "segment": "filter.paeth",
+      "technique": "unroll",
+      "variant": "RGBA 一次处理一个像素的 4 个通道（每条链独立查表 + 掩码选择），四个输出字节合并成一次 32 位小端写",
+      "verdict": "negative",
+      "reason": "同进程交替 A/B（同流真实数据）：PNG-noninterlaced 24.34 → 33.65 ms（0.72×）、PNG-adam7 25.38 → 31.04 ms（0.82×）。合并 32 位写省下的 3 次字节写被 4 倍展开的寄存器压力与打包移位抵消；每通道依赖链长度未变（仍是 x-4），查表延迟无法跨链隐藏。与 BL-3（0.95×）同向",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "反滤波占 PNG 解码约 66%（2026-11-21 掩码版落地后）",
+      "source": "阶段 3 / 2026-11-21",
+      "revival": "改用跨像素 16 字节批量（4 像素/Vector128，跨像素复用 a/b/c）时重测；或换到 L2 更大的目标平台"
     }
   ]
 }
