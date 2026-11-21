@@ -534,6 +534,22 @@
       "shareAtRound": "采样段 4.09 ms / JPEG-baseline enc 45 ms（约 9%；FDCT 42%、熵编码 48%）",
       "source": "阶段 3 / 2026-11-22",
       "revival": "三次采样若改回标量（例如为减少代码体积），融合的 SIMD 版才有相对优势；或采样占比因 FDCT/熵编码进一步优化而升到 20% 以上时重估"
+    },
+    {
+      "id": "BL-32",
+      "class": "bound",
+      "module": "jpeg",
+      "segment": "encode.fdct",
+      "technique": "algorithm",
+      "variant": "AAN 8 点蝶形分离（定点 13 位，每次乘后舍入回单位尺度），归一化系数 r[k]=1/(2√2)（k∈{0,4}）与 0.5（其余）按数值反推确认；标量 2-D 实现（行变换 + 列变换）",
+      "verdict": "negative",
+      "reason": "同进程沙盒（4096 块）：标量 AAN 2-D 仅变换 1.529 ms，而现有向量矩阵「含量化」全流程 0.775 ms —— **AAN 慢 1.97×**。数值层面 AAN 实现正确（归一化后与现有系数最大绝对差 1.05，参考最大幅值 307，相对 0.34%，属定点舍入量级），所以不是实现缺陷而是形态劣势：现有实现每趟 64 条 Vector256 乘加（8 通道并行）即完成 8×8 矩阵乘；AAN 每趟 8 行 × 约 26 条标量指令，指令数虽少但单发射且蝶形不规则，无法向量化（各输出索引的乘法路径不同）。此外 AAN 的归一化含无理因子 2√2，折进量化表需把表扩到 int 且引入 0.75% 量级的取整误差",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline@1920x1080",
+      "shareAtRound": "FDCT 占 JPEG 编码 42%（重做后 18–21 ms / 43–46 ms）",
+      "source": "阶段 3 / 2026-11-22",
+      "revival": "若能把 AAN 蝶形向量化（例如把 8 行变换组织成 lane 并行的 shuffle 网络），或出现 16 位 pmaddwd 可批量化的变体时重测"
     }
   ]
 }
