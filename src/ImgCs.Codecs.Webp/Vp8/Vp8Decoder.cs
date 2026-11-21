@@ -109,6 +109,12 @@ internal sealed partial class Vp8Decoder
     /// <summary>诊断：头分区（帧头 + 全部宏块头）的已消费位数与声明长度（位）。</summary>
     internal static (int ConsumedBits, int LengthBits) HeaderUsage;
 
+    /// <summary>诊断：逐块消费位数 (mbIndex, kind, bits)；kind 0=Y2、1..16=Y、17..20=U、21..24=V。</summary>
+    internal static readonly List<(int Mb, int Kind, int Bits)> BlockBitLog = [];
+
+    /// <summary>诊断：前若干个 Y 块的 (mb, context, plane, firstProb)；用于核对 context 变化后的概率取值。</summary>
+    internal static readonly List<(int Mb, int Context, int Plane, int FirstProb)> ProbLog = [];
+
 
 
 
@@ -117,6 +123,7 @@ internal sealed partial class Vp8Decoder
 
     /// <summary>段内归因开关：只在诊断入口打开，生产路径保持 false（零计时开销）。</summary>
     internal static bool PhaseTrace;
+
 
     private long _reconstructPredictTicks;
     private long _reconstructTransformTicks;
@@ -460,6 +467,10 @@ internal sealed partial class Vp8Decoder
         long coeffTicks = 0;
         long reconstructTicks = 0;
         var trace = PhaseTrace;
+        if (trace)
+        {
+            BlockBitLog.Clear();
+        }
         for (var mbRow = 0; mbRow < _mbRows; mbRow++)
         {
             Array.Clear(_leftYNonZero);
@@ -589,7 +600,8 @@ internal sealed partial class Vp8Decoder
         if (hasY2)
         {
             var context = _leftY2NonZero + _aboveY2NonZero[mbColumn];
-            var nonzero = DecodeBlock(tokens, plane: 1, firstCoefficient: 0, context, _blocks.AsSpan(0, 16));
+            var nonzero = DecodeBlock(tokens, plane: 1, firstCoefficient: 0, context, _blocks.AsSpan(0, 16), out var y2Bits);
+            if (PhaseTrace) BlockBitLog.Add((mbIndex, 0, y2Bits));
             _leftY2NonZero = nonzero ? (byte)1 : (byte)0;
             _aboveY2NonZero[mbColumn] = nonzero ? (byte)1 : (byte)0;
             any |= nonzero;
@@ -604,7 +616,8 @@ internal sealed partial class Vp8Decoder
                 var plane = hasY2 ? 0 : 3;
                 var first = hasY2 ? 1 : 0;
                 var context = _leftYNonZero[by] + _aboveYNonZero[mbColumn * 4 + bx];
-                var nonzero = DecodeBlock(tokens, plane, first, context, _blocks.AsSpan((1 + blockIndex) * 16, 16));
+                var nonzero = DecodeBlock(tokens, plane, first, context, _blocks.AsSpan((1 + blockIndex) * 16, 16), out var yBits);
+                if (PhaseTrace) BlockBitLog.Add((mbIndex, 1 + blockIndex, yBits));
                 _leftYNonZero[by] = nonzero ? (byte)1 : (byte)0;
                 _aboveYNonZero[mbColumn * 4 + bx] = nonzero ? (byte)1 : (byte)0;
                 any |= nonzero;
@@ -620,7 +633,8 @@ internal sealed partial class Vp8Decoder
                 var bx = j & 1;
                 var by = j >> 1;
                 var context = left[by] + above[mbColumn * 2 + bx];
-                var nonzero = DecodeBlock(tokens, 2, 0, context, _blocks.AsSpan((17 + chroma * 4 + j) * 16, 16));
+                var nonzero = DecodeBlock(tokens, 2, 0, context, _blocks.AsSpan((17 + chroma * 4 + j) * 16, 16), out var cBits);
+                if (PhaseTrace) BlockBitLog.Add((mbIndex, 17 + chroma * 4 + j, cBits));
                 left[by] = nonzero ? (byte)1 : (byte)0;
                 above[mbColumn * 2 + bx] = nonzero ? (byte)1 : (byte)0;
                 any |= nonzero;
@@ -630,11 +644,13 @@ internal sealed partial class Vp8Decoder
         return any;
     }
 
-    private bool DecodeBlock(Vp8BoolDecoder tokens, int plane, int firstCoefficient, int context, Span<int> destination)
+    private bool DecodeBlock(Vp8BoolDecoder tokens, int plane, int firstCoefficient, int context, Span<int> destination, out int bitsUsed)
     {
+        var startBits = PhaseTrace ? tokens.BitsConsumed : 0;
         var hasCoefficients = false;
         var previousWasZero = false;
         var baseIndex = _dequantOffsets[plane] + context * 11;
+
         for (var position = firstCoefficient; position < 16; position++)
         {
             var band = Vp8Tables.CoeffBands[position];
@@ -670,6 +686,7 @@ internal sealed partial class Vp8Decoder
             previousWasZero = value == 0;
         }
 
+        bitsUsed = PhaseTrace ? tokens.BitsConsumed - startBits : 0;
         return hasCoefficients;
     }
 

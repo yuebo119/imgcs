@@ -613,6 +613,10 @@ public static class Program
                 ImgCs.ImageCodec.TryDecodeInto(webp, destination, size * 4, out _, out var decodeError);
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
 
+                // 容器结构：确认 VP8 载荷长度与是否带 ALPH（分区长度虚高的常见来源）
+                ImgCs.Codecs.Webp.WebpContainer.TryParse(webp, [], out var container, out _);
+                Console.WriteLine($"   容器: lossless={container.HasLossless} lossy={container.LossyPayload.Length} alpha={container.AlphaPayload.Length} 文件={webp.Length}");
+
                 var headerUsage = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.HeaderUsage;
                 Console.WriteLine($"{size}x{size} bytes={webp.Length} err={decodeError}");
                 Console.WriteLine($"   头分区（帧头 + 全部宏块头）: {headerUsage.ConsumedBits} / {headerUsage.LengthBits} bits | 差 {headerUsage.LengthBits - headerUsage.ConsumedBits}");
@@ -620,6 +624,20 @@ public static class Program
                 {
                     var pct = usage.LengthBits > 0 ? 100.0 * usage.ConsumedBits / usage.LengthBits : 0;
                     Console.WriteLine($"   token 分区 {usage.Partition}: {usage.ConsumedBits} / {usage.LengthBits} bits（{pct:F1}%）| 差 {usage.LengthBits - usage.ConsumedBits} | failed={usage.Failed}");
+                }
+
+                // 逐块对账：第 0 行与第 1 行的前 3 个宏块，Y2 / Y×16 / U×4 / V×4 各自消费位数
+                var cols = size / 16;
+                var blockLog = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.BlockBitLog;
+                foreach (var mb in new[] { 0, 1, 2, cols, cols + 1, cols + 2 })
+                {
+                    var entries = blockLog.Where(e => e.Mb == mb).ToList();
+                    if (entries.Count == 0) continue;
+                    var y2 = entries.Where(e => e.Kind == 0).Sum(e => e.Bits);
+                    var y = entries.Where(e => e.Kind is >= 1 and <= 16).Sum(e => e.Bits);
+                    var u = entries.Where(e => e.Kind is >= 17 and <= 20).Sum(e => e.Bits);
+                    var v = entries.Where(e => e.Kind is >= 21 and <= 24).Sum(e => e.Bits);
+                    Console.WriteLine($"   mb {mb,5}（行 {mb / cols} 列 {mb % cols}）: Y2 {y2,4} | Y×16 {y,5} | U×4 {u,4} | V×4 {v,4}");
                 }
             }
 
