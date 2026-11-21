@@ -348,6 +348,36 @@ public static class Program
             return upSpeedup >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "jpeg-enc-dec", StringComparison.Ordinal))
+        {
+            // JPEG 编码段归因：色彩采样 / FDCT 与量化 / Huffman 写位。
+            const int width = 1920;
+            const int height = 1080;
+            foreach (var profile in new[] { TestCorpusProfile.WhiteNoise, TestCorpusProfile.PhotoLike, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.Gradient, TestCorpusProfile.TextLike })
+            {
+                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                var options = new ImgCs.JpegEncodeOptions { Quality = 85 };
+                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Jpeg, options);
+                var destination = new byte[Math.Max(bound, 1024)];
+
+                var hot = CaseRunner.MeasureKernel(new ActionKernelCase($"jpeg-enc.{profile}", () =>
+                {
+                    ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Jpeg, options, destination, out _, out _);
+                }), warmup: 3, iterations: 11);
+
+                // 归因单独跑一次（PhaseTrace 引入计时开销，不能混进热态测量）
+                ImgCs.Codecs.Jpeg.JpegEncoder.PhaseTrace = true;
+                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Jpeg, options, destination, out var written, out var encodeError);
+                ImgCs.Codecs.Jpeg.JpegEncoder.PhaseTrace = false;
+                var phases = ImgCs.Codecs.Jpeg.JpegEncoder.EncodePhaseMs;
+                var sum = phases.SampleMs + phases.DctMs + phases.HuffmanMs;
+                Console.WriteLine(
+                    $"{profile,-14} bytes {written,8} | 热态 {hot,7:F2} | 采样 {phases.SampleMs,6:F2} | FDCT+量化 {phases.DctMs,7:F2} | 写位 {phases.HuffmanMs,6:F2} | 三段和 {sum,7:F2} | 总 {phases.TotalMs,7:F2} ms | err={encodeError}");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "jpeg-small", StringComparison.Ordinal))
         {
             // 小图固定开销：256×256 的编码/解码在无 GC 屏障下的真实成本（矩阵每迭代前有 gen2 回收）

@@ -5,6 +5,15 @@ namespace ImgCs.Codecs.Jpeg;
 
 internal static class JpegEncoder
 {
+    /// <summary>分段归因开关：只在诊断入口打开，生产路径保持 false（零计时开销）。</summary>
+    internal static bool PhaseTrace;
+
+    /// <summary>编码分段归因（诊断用）：色彩采样 / FDCT 与量化 / Huffman 写位 / 总耗时。</summary>
+    internal static (double SampleMs, double DctMs, double HuffmanMs, double TotalMs) EncodePhaseMs;
+
+    private static long _sampleTicks;
+    private static long _dctTicks;
+    private static long _huffmanTicks;
     // T.81 Annex K.1 量化表（自然顺序，行优先）
     private static readonly byte[] LuminanceQuantZigZag =
     [
@@ -152,6 +161,8 @@ internal static class JpegEncoder
         var cbBlock = new int[64];
         var crBlock = new int[64];
         var scratch = new int[128];
+        var traceEncode = PhaseTrace;
+        var encodeStart = traceEncode ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 
         for (var mcuRow = 0; mcuRow < mcuRows; mcuRow++)
         {
@@ -160,7 +171,7 @@ internal static class JpegEncoder
                 if (gray)
                 {
                     EncodeLuminanceBlock(rgba, stride, width, height, mcuX * 8, mcuRow * 8, yBlock, luminanceQuant, scratch);
-                    EncodeBlock(ref bitWriter, yBlock, luminanceDc, luminanceAc, ref dcPredictors[0]);
+                    EncodeBlockTimed(ref bitWriter, yBlock, luminanceDc, luminanceAc, ref dcPredictors[0]);
                     continue;
                 }
 
@@ -170,20 +181,33 @@ internal static class JpegEncoder
                     for (var bx = 0; bx < hMax; bx++)
                     {
                         EncodeLuminanceBlock(rgba, stride, width, height, mcuX * mcuWidth + bx * 8, mcuRow * mcuHeight + by * 8, yBlock, luminanceQuant, scratch);
-                        EncodeBlock(ref bitWriter, yBlock, luminanceDc, luminanceAc, ref dcPredictors[0]);
+                        EncodeBlockTimed(ref bitWriter, yBlock, luminanceDc, luminanceAc, ref dcPredictors[0]);
                     }
                 }
 
                 EncodeChromaBlock(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, hMax, vMax, chroma: 0, cbBlock, chrominanceQuant, scratch);
-                EncodeBlock(ref bitWriter, cbBlock, chrominanceDc, chrominanceAc, ref dcPredictors[1]);
+                EncodeBlockTimed(ref bitWriter, cbBlock, chrominanceDc, chrominanceAc, ref dcPredictors[1]);
                 EncodeChromaBlock(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, hMax, vMax, chroma: 1, crBlock, chrominanceQuant, scratch);
-                EncodeBlock(ref bitWriter, crBlock, chrominanceDc, chrominanceAc, ref dcPredictors[2]);
+                EncodeBlockTimed(ref bitWriter, crBlock, chrominanceDc, chrominanceAc, ref dcPredictors[2]);
             }
         }
 
         bitWriter.Flush();
         position = bitWriter.Position;
         WriteMarker(buffer, ref position, 0xD9);
+
+        if (traceEncode)
+        {
+            var ticksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            EncodePhaseMs = (
+                _sampleTicks * ticksToMs,
+                _dctTicks * ticksToMs,
+                _huffmanTicks * ticksToMs,
+                (System.Diagnostics.Stopwatch.GetTimestamp() - encodeStart) * ticksToMs);
+            _sampleTicks = 0;
+            _dctTicks = 0;
+            _huffmanTicks = 0;
+        }
 
         if (destination.Length < position)
         {
@@ -199,12 +223,22 @@ internal static class JpegEncoder
 
     private static void EncodeLuminanceBlock(ReadOnlySpan<byte> rgba, int stride, int width, int height, int x0, int y0, int[] block, byte[] quant, int[] scratch)
     {
+        var trace = PhaseTrace;
+        var sampleStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+
         // 块完整落在图内时走无边界检查路径（绝大多数 MCU）
         if (x0 + 8 <= width && y0 + 8 <= height)
         {
             // 亮度采样已 SIMD 化：沙盒 1.85× 于逐像素标量（--kernel jpeg-sample）
             LumaSample.SampleBlockAuto(rgba[(y0 * stride + x0 * 4)..], stride, block);
+            var dctStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             ForwardDct.Transform(block, scratch, quant);
+            if (trace)
+            {
+                _sampleTicks += dctStart - sampleStart;
+                _dctTicks += System.Diagnostics.Stopwatch.GetTimestamp() - dctStart;
+            }
+
             return;
         }
 
@@ -221,7 +255,13 @@ internal static class JpegEncoder
             }
         }
 
+        var tailDctStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         ForwardDct.Transform(block, scratch, quant);
+        if (trace)
+        {
+            _sampleTicks += tailDctStart - sampleStart;
+            _dctTicks += System.Diagnostics.Stopwatch.GetTimestamp() - tailDctStart;
+        }
     }
 
     private static void EncodeChromaBlock(ReadOnlySpan<byte> rgba, int stride, int width, int height, int mcuX, int mcuY, int hMax, int vMax, int chroma, int[] block, byte[] quant, int[] scratch)
@@ -229,6 +269,8 @@ internal static class JpegEncoder
         var chromaScaleX = hMax == 2 ? 2 : 1;
         var chromaScaleY = vMax == 2 ? 2 : 1;
         var samples = chromaScaleX * chromaScaleY;
+        var trace = PhaseTrace;
+        var sampleStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 
         // 色度块覆盖区域完整落在图内时走无边界检查路径
         if (mcuX + 8 * chromaScaleX <= width && mcuY + 8 * chromaScaleY <= height)
@@ -272,7 +314,14 @@ internal static class JpegEncoder
                 }
             }
 
+            var fastDctStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             ForwardDct.Transform(block, scratch, quant);
+            if (trace)
+            {
+                _sampleTicks += fastDctStart - sampleStart;
+                _dctTicks += System.Diagnostics.Stopwatch.GetTimestamp() - fastDctStart;
+            }
+
             return;
         }
 
@@ -304,7 +353,27 @@ internal static class JpegEncoder
             }
         }
 
+        var chromaDctStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         ForwardDct.Transform(block, scratch, quant);
+        if (trace)
+        {
+            _sampleTicks += chromaDctStart - sampleStart;
+            _dctTicks += System.Diagnostics.Stopwatch.GetTimestamp() - chromaDctStart;
+        }
+    }
+
+    /// <summary>带分段归因的写位入口（PhaseTrace 关闭时直接转发，无额外开销）。</summary>
+    private static void EncodeBlockTimed(ref JpegBitWriter writer, int[] block, HuffmanEncodeTable dcTable, HuffmanEncodeTable acTable, ref int dcPredictor)
+    {
+        if (!PhaseTrace)
+        {
+            EncodeBlock(ref writer, block, dcTable, acTable, ref dcPredictor);
+            return;
+        }
+
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        EncodeBlock(ref writer, block, dcTable, acTable, ref dcPredictor);
+        _huffmanTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
     }
 
     private static void EncodeBlock(ref JpegBitWriter writer, int[] block, HuffmanEncodeTable dcTable, HuffmanEncodeTable acTable, ref int dcPredictor)
