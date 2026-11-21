@@ -207,3 +207,37 @@ public class BufferPoolTests
         Assert.Equal(before, BufferPool.OutstandingRentals);
     }
 }
+
+[Trait("Category", "Core")]
+public class Crc32Tests
+{
+    [Fact]
+    public void MatchesKnownCheckVector()
+    {
+        // CRC-32/ISO-HDLC 的标准检验值："123456789" 必须得 0xCBF43926
+        Assert.Equal(0xCBF43926u, Crc32.Compute("123456789"u8));
+        Assert.Equal(0u, Crc32.Compute(ReadOnlySpan<byte>.Empty));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(15)]
+    [InlineData(16)]
+    [InlineData(17)]
+    [InlineData(4096)]
+    [InlineData(65537)]
+    public void Slice16_MatchesBytewiseReference(int length)
+    {
+        // 长度覆盖 16 字节块边界与尾部余量
+        var data = new byte[length];
+        var state = 0x9E3779B9u;
+        for (var i = 0; i < length; i++)
+        {
+            state = state * 1664525 + 1013904223;
+            data[i] = (byte)(state >> 24);
+        }
+
+        Assert.Equal(Crc32.ComputeBytewise(data), Crc32.Compute(data));
+    }
+}
