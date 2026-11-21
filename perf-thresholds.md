@@ -264,6 +264,7 @@
 | WebP / 逆变换同通道运算 | `Add`/`Subtract`/`Average2` 改 SWAR（32 位并行 4 字节，低位掩码 + 高位异或修正） | Gradient 12.09 → 9.24 ms、WhiteNoise 16.48 → 11.47 ms | 1.31× / 1.44× | 已采纳；3 项逐值对照测试锁定（含跨字节进位/借位与 0x7F、0x80 边界） |
 | WebP / 像素写出 | 复用 `PixelOps.RgbaToBgra`（Vector128 分组 shuffle） | UiLow 热态 36.55 → 23.23 ms、TextLike 8.82 → 6.65 ms | — | 已采纳；ARGB uint 小端内存序 = B,G,R,A，与 RGBA 只差首末通道交换 |
 | WebP / VP8 有损 YUV→RGBA 输出 | 行级色度坐标 + 水平插值行缓存 + 垂直插值并入 Vector256 + 两级饱和打包 | 输出段 23.0–26.7 → 7.6–8.2 ms（定长成本，五语料同步下降） | 约 3× | 已采纳；`EmitRgba` 原每像素两次 `UpsampleChroma`（各 4 次边界钳制 + 多组乘法），WebP-lossy dec 比值 2.816 → 1.799 |
+| WebP / 无损逆预测 tile 提级 | 遍历改「tile 行 → 行 → tile 列 → 像素」，mode 查表每 tile 一次 | 五语料：UiLow 10.65→10.99、WhiteNoise 11.47→**13.11**、Gradient 9.24→9.35、Text 4.91→4.59 | 净负 | 证伪（BL-22）：mode 查表仅约 3 条指令，四层遍历的 `Math.Min` 与索引计算抵消收益；真正开销是 `Predict` 的 14 路 switch 跳转 |
 | GIF / 量化统计双路径 | 唯一色 ≤ 32768 走精确统计（逐字节不变），超阈值切 5-5-5 直方图 + `CollectionsMarshal` 一次查找 | WhiteNoise 量化 746.14→45.91 ms、编码 768.71→63.72（12×）；UiLow 126.87→41.18、136.96→51.14 | 12× / 2.7× | 已采纳；WhiteNoise 产物 +0.3%、UiLow +0.02%，其余语料字节不变 |
 | JPEG / FDCT 量化 magic 除法 | `/ quant` → `(c * m) >> 20`（m 逐 q 搜索，|n|<2048 全范围精确，构建期 0 失败） | 20000 块：生产 7.3161 ms vs magic 10.0102 ms | **0.73×**（慢 1.37×） | 证伪（BL-21）：64 次除法彼此独立可流水（idiv 吞吐约 6 周期），magic 反而多一次表访问与 64 位乘法 |
 | JPEG / 写位（位写入 + 码字振幅合并） | 逐位循环 → 64 位累加器一次拼接、EncodeBlock 把码字与振幅拼成一次 WriteBits | 沙盒 200 万组：逐位 31.34 ms / 累加器 12.84 ms（2.44×）/ 累加+合并 10.36 ms（3.03×）；段级 WhiteNoise 43.82→29.70（1.48×）、UiLow 31.89→21.20（1.50×） | 2.44× / 3.03× | 已采纳；产物字节逐项不变 |

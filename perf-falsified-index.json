@@ -373,6 +373,22 @@
       "shareAtRound": "FDCT 与量化段占 JPEG 编码 45–47%（WhiteNoise 25.91/57.83、UiLow 21.99/46.94）",
       "source": "2026-11-21 / --kernel jpeg-fdct-magic",
       "revival": "改用 AAN 8 点分离（把 128 次矩阵乘降到约 20 次乘法）时重测；注意该路线会改变产物字节"
+    },
+    {
+      "id": "BL-22",
+      "class": "falsified",
+      "module": "webp",
+      "segment": "decode.vp8l-inverse-predictor",
+      "technique": "restructure",
+      "variant": "逆预测按 tile 分派：遍历改为「tile 行 → 行 → tile 列 → 像素」四层，mode 的查表与 tile 边界每 16×16 像素摊一次，rowStart/topStart/hasTop 仍在行级只算一次",
+      "verdict": "negative",
+      "reason": "逆变换五语料：UiLow 10.65→10.99、Photo 10.16→10.49、Gradient 9.24→9.35、WhiteNoise 11.47→13.11（+14%）、Text 4.91→4.59（-7%），净效果为负。根因：mode 查表本身只是一次数组访问加一次移位（约 3 条指令），而四层遍历新增的 Math.Min 与内层索引计算抵消了收益；真正的开销在 `Vp8lPredict.Predict` 的 14 路 switch 跳转，仅把遍历重排无法消除它",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "WebP-lossless@1920x1080",
+      "shareAtRound": "逆变换占判定语料 Gradient 解码的 74%（9.24/12.50）",
+      "source": "2026-11-21 / --kernel webp-dec",
+      "revival": "把 14 路 switch 分派到 tile 级专用内层循环（每 tile 一次跳转替代每像素一次）时重测；预计 1.3–1.5×，但需约 14 个专用函数"
     }
   ]
 }
