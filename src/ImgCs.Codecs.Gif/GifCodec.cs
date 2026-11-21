@@ -325,47 +325,58 @@ internal static class GifCodec
             var lzwData = CollectSubBlocks(data, ref position, out error);
             if (lzwData is null) return false;
 
-            var indices = new byte[(long)width * height];
-            if (!LzwDecoder.TryDecode(lzwData, minCodeSize, indices, out error)) return false;
-
-            var interlaced = (imageFlags & 0x40) != 0;
-            var rowOrder = interlaced ? InterlacedRows(height) : null;
-            var sourceIndex = 0;
-            for (var row = 0; row < height; row++)
+            // 索引平面池化：GIF 的 LZW 需要整帧索引才能按交错行序散射，
+            // 但缓冲本身可复用（ADR-003 检查方式第 1 条：分配不得随尺寸增长）。
+            // 池化块的 Length 大于 width×height，而 LZW 以「写满输出」作为完整性判据，
+            // 因此必须显式传实际像素数，不能依赖 output.Length。
+            var indices = BufferPool.Rent(width * height);
+            try
             {
-                var y = top + (rowOrder is null ? row : rowOrder[row]);
-                if (y < 0 || y >= header.Height) { sourceIndex += width; continue; }
-                var destinationRow = destination.Slice(y * stride, header.Width * 4);
-                var x = 0;
+                if (!LzwDecoder.TryDecode(lzwData, minCodeSize, indices, width * height, out error)) return false;
 
-                // 常见形态（无透明、无偏移、尺寸与画布一致）走调色板查表展开；其余走逐像素
-                if (left == 0 && width == header.Width && transparentIndex < 0)
+                var interlaced = (imageFlags & 0x40) != 0;
+                var rowOrder = interlaced ? InterlacedRows(height) : null;
+                var sourceIndex = 0;
+                for (var row = 0; row < height; row++)
                 {
-                    ref byte dstRef = ref MemoryMarshal.GetReference(destinationRow);
-                    var tablePixels = MemoryMarshal.Cast<byte, uint>(paletteTable.AsSpan());
-                    for (; x < width; x++)
+                    var y = top + (rowOrder is null ? row : rowOrder[row]);
+                    if (y < 0 || y >= header.Height) { sourceIndex += width; continue; }
+                    var destinationRow = destination.Slice(y * stride, header.Width * 4);
+                    var x = 0;
+
+                    // 常见形态（无透明、无偏移、尺寸与画布一致）走调色板查表展开；其余走逐像素
+                    if (left == 0 && width == header.Width && transparentIndex < 0)
                     {
-                        Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, x * 4), tablePixels[indices[sourceIndex++]]);
+                        ref byte dstRef = ref MemoryMarshal.GetReference(destinationRow);
+                        var tablePixels = MemoryMarshal.Cast<byte, uint>(paletteTable.AsSpan());
+                        for (; x < width; x++)
+                        {
+                            Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, x * 4), tablePixels[indices[sourceIndex++]]);
+                        }
+
+                        continue;
                     }
 
-                    continue;
-                }
+                    for (; x < width; x++)
+                    {
+                        var targetX = left + x;
+                        var index = indices[sourceIndex++];
+                        if (targetX < 0 || targetX >= header.Width) continue;
+                        if (index == transparentIndex) continue; // 透明像素保留画布底色
 
-                for (; x < width; x++)
-                {
-                    var targetX = left + x;
-                    var index = indices[sourceIndex++];
-                    if (targetX < 0 || targetX >= header.Width) continue;
-                    if (index == transparentIndex) continue; // 透明像素保留画布底色
-
-                    var colorOffset = index * 3;
-                    if (colorOffset + 2 >= localPalette.Length) continue;
-                    var offset = targetX * 4;
-                    destinationRow[offset] = localPalette[colorOffset];
-                    destinationRow[offset + 1] = localPalette[colorOffset + 1];
-                    destinationRow[offset + 2] = localPalette[colorOffset + 2];
-                    destinationRow[offset + 3] = 255;
+                        var colorOffset = index * 3;
+                        if (colorOffset + 2 >= localPalette.Length) continue;
+                        var offset = targetX * 4;
+                        destinationRow[offset] = localPalette[colorOffset];
+                        destinationRow[offset + 1] = localPalette[colorOffset + 1];
+                        destinationRow[offset + 2] = localPalette[colorOffset + 2];
+                        destinationRow[offset + 3] = 255;
+                    }
                 }
+            }
+            finally
+            {
+                BufferPool.Return(indices);
             }
 
             return true; // 只解首帧
@@ -456,7 +467,7 @@ internal static class GifCodec
 /// <summary>GIF LZW 解码（LSB 优先打包，码长随字典增长）。</summary>
 internal static class LzwDecoder
 {
-    public static bool TryDecode(byte[] data, int minCodeSize, byte[] output, out DecodeError error)
+    public static bool TryDecode(byte[] data, int minCodeSize, byte[] output, int outputLength, out DecodeError error)
     {
         error = DecodeError.None;
         var clearCode = 1 << minCodeSize;
@@ -487,7 +498,7 @@ internal static class LzwDecoder
             {
                 if (position >= data.Length)
                 {
-                    if (written == output.Length) return true;
+                    if (written == outputLength) return true;
                     error = DecodeError.Truncated;
                     return false;
                 }
@@ -513,7 +524,7 @@ internal static class LzwDecoder
             if (previous == -1)
             {
                 if (code >= clearCode) { error = DecodeError.InvalidData; return false; }
-                if (written >= output.Length) { error = DecodeError.InvalidData; return false; }
+                if (written >= outputLength) { error = DecodeError.InvalidData; return false; }
                 output[written++] = (byte)code;
                 previous = code;
                 continue;
@@ -547,13 +558,13 @@ internal static class LzwDecoder
             var firstChar = stack[stackSize - 1];
             for (var i = stackSize - 1; i >= 0; i--)
             {
-                if (written >= output.Length) { error = DecodeError.InvalidData; return false; }
+                if (written >= outputLength) { error = DecodeError.InvalidData; return false; }
                 output[written++] = stack[i];
             }
 
             if (current == -1)
             {
-                if (written >= output.Length) { error = DecodeError.InvalidData; return false; }
+                if (written >= outputLength) { error = DecodeError.InvalidData; return false; }
                 output[written++] = firstChar;
             }
 
@@ -570,7 +581,7 @@ internal static class LzwDecoder
             previous = code;
         }
 
-        if (written != output.Length) { error = DecodeError.Incomplete; return false; }
+        if (written != outputLength) { error = DecodeError.Incomplete; return false; }
         return true;
     }
 }

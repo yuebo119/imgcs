@@ -60,7 +60,7 @@ public class GifTests
 
         var encoded = LzwEncoder.Encode(indices, minCodeSize);
         var decoded = new byte[length];
-        Assert.True(LzwDecoder.TryDecode(encoded, minCodeSize, decoded, out var error), error.ToString());
+        Assert.True(LzwDecoder.TryDecode(encoded, minCodeSize, decoded, decoded.Length, out var error), error.ToString());
         Assert.Equal(indices, decoded);
     }
 
@@ -176,7 +176,7 @@ public class GifTests
             for (var i = 0; i < size; i++) indices[i] &= 0x0F; // 4 位调色板
             var encoded = LzwEncoder.Encode(indices, 4);
             var decoded = new byte[size];
-            if (!LzwDecoder.TryDecode(encoded, 4, decoded, out var error))
+            if (!LzwDecoder.TryDecode(encoded, 4, decoded, decoded.Length, out var error))
             {
                 Assert.Fail($"size={size} error={error} data={Convert.ToHexString(encoded)} first16={string.Join(",", indices.Take(16))}");
             }

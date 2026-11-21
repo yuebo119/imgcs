@@ -32,9 +32,9 @@ public class DecodeAllocationTests
         [ImgCs.ImageFormat.Pbm] = 632,
         [ImgCs.ImageFormat.Qoi] = 912,
         [ImgCs.ImageFormat.Tiff] = 2120,
-        [ImgCs.ImageFormat.Png] = 11184,
+        [ImgCs.ImageFormat.Png] = 10408,
         [ImgCs.ImageFormat.Jpeg] = 14776,
-        [ImgCs.ImageFormat.Gif] = 110903,
+        [ImgCs.ImageFormat.Gif] = 33336,
     };
 
     private const double RegressionTolerance = 1.10;
