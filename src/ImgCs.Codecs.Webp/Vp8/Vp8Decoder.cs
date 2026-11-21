@@ -195,6 +195,11 @@ internal sealed partial class Vp8Decoder
     /// <summary>重建段内归因（诊断用）：帧内预测 / 反量化 + 逆变换。默认关闭，开启时逐宏块计时。</summary>
     internal static (double PredictMs, double TransformMs) ReconstructBreakdown;
 
+    /// <summary>诊断：强制指定宏块使用某个 16×16 预测模式（仅重建，不动位流；-1 关闭）。</summary>
+    internal static int ForcedYModeMb = -1;
+
+    internal static int ForcedYMode;
+
     /// <summary>段内归因开关：只在诊断入口打开，生产路径保持 false（零计时开销）。</summary>
     internal static bool PhaseTrace;
 
@@ -859,6 +864,7 @@ internal sealed partial class Vp8Decoder
 
         ConfigureDequant(MacroblockQuantizer(mbIndex));
         var yMode = _mbYMode[mbIndex];
+        if (mbIndex == ForcedYModeMb && yMode != BModePred) yMode = (byte)ForcedYMode;
         var uvMode = _mbUvMode[mbIndex];
         var x0 = mbColumn * 16;
         var y0 = mbRow * 16;

@@ -1302,10 +1302,15 @@ public static class Program
                 ? (info.Width, info.Height)
                 : (1920, 1080);
             var destination = new byte[width * height * 4];
+            var dumpForcedMb = int.TryParse(Environment.GetEnvironmentVariable("IMGCS_FORCE_MODE_MB"), out var dumpMb) ? dumpMb : -1;
+            var dumpForcedMode = int.TryParse(Environment.GetEnvironmentVariable("IMGCS_FORCE_MODE"), out var dumpMode) ? dumpMode : 0;
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ForcedYModeMb = dumpForcedMb;
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ForcedYMode = dumpForcedMode;
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.DumpY = null;
             ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var decodeError);
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ForcedYModeMb = -1;
             var dump = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.DumpY;
             if (dump is null)
             {
@@ -1333,6 +1338,10 @@ public static class Program
                 : (1920, 1080);
             var destination = new byte[width * height * 4];
 
+            var forcedMb = int.TryParse(Environment.GetEnvironmentVariable("IMGCS_FORCE_MODE_MB"), out var forcedMbValue) ? forcedMbValue : -1;
+            var forcedMode = int.TryParse(Environment.GetEnvironmentVariable("IMGCS_FORCE_MODE"), out var forcedModeValue) ? forcedModeValue : 0;
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ForcedYModeMb = forcedMb;
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ForcedYMode = forcedMode;
             var reconMb = int.TryParse(Environment.GetEnvironmentVariable("IMGCS_RECON_MB"), out var reconValue) ? reconValue : -1;
             if (reconMb >= 0) ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeReconMbs = [reconMb];
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeSnapshotReady = false;
