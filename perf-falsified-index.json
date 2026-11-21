@@ -325,6 +325,22 @@
       "shareAtRound": "熵解码占 JPEG 解码 WhiteNoise 67%",
       "source": "2026-11-21 / --kernel jpeg-bits 与 jpeg-dec",
       "revival": "与环形索引队列同时启用（BL-7 的复活条件：pendingCount 常驻 8）时重测"
+    },
+    {
+      "id": "BL-19",
+      "class": "falsified",
+      "module": "jpeg",
+      "segment": "decode.bitreader",
+      "technique": "restructure",
+      "variant": "在偏移队列已删除的前提下（BL-18 的否决理由随之消失），Refill 改为一次补 4 字节：BinaryPrimitives 大端读 + SWAR 查 0xFF，命中则退回逐字节",
+      "verdict": "negative",
+      "reason": "沙盒 1M×9bit 3.72→10.90 ms（0.34×，严重退化）、变长消费 1M 符号 3.61→2.90 ms（1.24×，未达 1.3×）。语义正确（交叉检查 0 差异）、路径分布正常（批量 279k 次 / 逐字节 9k 次，SWAR 无误报）。根因：批量补位使 _bitCount 在 1..33 间无规律跳变，`_bitCount < need` 的分支预测命中率下降；逐字节版的 _bitCount 呈固定周期（+8 补、−9 消费、净 −1），预测器可学",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline@1920x1080",
+      "shareAtRound": "熵解码占 JPEG 解码 WhiteNoise 62%（位读取器去队列后）",
+      "source": "2026-11-21 / --kernel jpeg-bits-bulk",
+      "revival": "换成分支预测友好的恒定补位粒度（如固定补 16 位且消费模式固定）时重测"
     }
   ]
 }

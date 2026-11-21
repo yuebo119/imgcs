@@ -1042,7 +1042,7 @@ public static class Program
 
         if (string.Equals(kernel, "jpeg-bits", StringComparison.Ordinal))
         {
-            // 8 MB 全零熵数据（无 0xFF 填充），每轮读 9 位：测位读取器与偏移队列吞吐
+            // 8 MB 全零熵数据（无 0xFF 填充），每轮读 9 位：位读取器吞吐回归入口
             var entropy = new byte[1 << 23];
             var bitsRead = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.bits.read", () =>
             {
