@@ -650,7 +650,10 @@ public static class Program
                     }
                 }
 
+                var partOff = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePartitionOffset;
+                var partLen = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePartitionLength;
                 Console.WriteLine($"{size}x{size} 宏块 {count} | 生产末位 {production[^1]} | 对拍末位 {probe[^1]} | 对拍 failed={probeFailed}");
+                Console.WriteLine($"   分区: offset={partOff} len={partLen} 结束={partOff + partLen} 载荷={ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePayload!.Length} | 未覆盖尾部 {ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePayload.Length - (partOff + partLen)} 字节");
                 if (diff < 0)
                 {
                     Console.WriteLine("   逐宏块起始位偏移完全一致");

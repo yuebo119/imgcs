@@ -30,7 +30,7 @@ internal static class Vp8TokenProbe
 
         public bool Failed { get; private set; }
 
-        public int BitsConsumed => _consumed;
+        public int BitsConsumed => ((_position - _start) * 8) - _bitsLeft;
 
         private uint Next()
         {
@@ -120,6 +120,16 @@ internal static class Vp8TokenProbe
 
         for (var mb = 0; mb < mbModes.Length; mb++)
         {
+            // 生产 DecodeFrame 在每个宏块行开始时清 left 上下文（RFC 6386 13.3 的行首重置）。
+            // 对拍器最初漏了这一步，导致第 1 行起上下文继承上一行末尾值，消费量偏大。
+            if (mb % mbColumns == 0)
+            {
+                Array.Clear(leftY);
+                Array.Clear(leftU);
+                Array.Clear(leftV);
+                leftY2 = 0;
+            }
+
             startBits[mb] = reader.BitsConsumed;
             var column = mb % mbColumns;
             var (skip, yMode, _) = mbModes[mb];
@@ -202,6 +212,16 @@ internal static class Vp8TokenProbe
 
         for (var mb = 0; mb < mbModes.Length; mb++)
         {
+            // 生产 DecodeFrame 在每个宏块行开始时清 left 上下文（RFC 6386 13.3 的行首重置）。
+            // 对拍器最初漏了这一步，导致第 1 行起上下文继承上一行末尾值，消费量偏大。
+            if (mb % mbColumns == 0)
+            {
+                Array.Clear(leftY);
+                Array.Clear(leftU);
+                Array.Clear(leftV);
+                leftY2 = 0;
+            }
+
             startBits[mb] = reader.BitsConsumed;
             var column = mb % mbColumns;
             var (skip, yMode, _) = mbModes[mb];
