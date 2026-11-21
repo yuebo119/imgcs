@@ -35,6 +35,12 @@ internal sealed class Vp8BoolDecoder
     /// <summary>已消费位数（含构造时预读的 16 位）：可与分区长度对账，判断 token 流是否错位。</summary>
     public int BitsConsumed => ((_position - _startOffset) * 8) - _bitCount;
 
+    /// <summary>
+    /// `ReadBit` 调用次数：单调递增且无归一化抖动，用于逐块精确对账
+    /// （`BitsConsumed` 在读字节时会跳变 ±8）。
+    /// </summary>
+    public int ReadCount { get; private set; }
+
     private uint ReadByte()
     {
         if (_position >= _end)
@@ -48,6 +54,7 @@ internal sealed class Vp8BoolDecoder
 
     public int ReadBit(int probability)
     {
+        ReadCount++;
         var split = 1 + (((_range - 1) * (uint)probability) >> 8);
         var bigSplit = split << 8;
         int bit;
@@ -111,6 +118,9 @@ internal sealed partial class Vp8Decoder
 
     /// <summary>诊断：系数 token 类别直方图（0..11，11 = EOB）。</summary>
     internal static readonly int[] TokenHistogram = new int[12];
+
+    /// <summary>诊断：跳过系数概率表更新（用默认表），隔离「更新值读取」与「解码逻辑」。</summary>
+    internal static bool IgnoreCoeffProbUpdates;
 
     /// <summary>诊断：每宏块的 token 消费位数与模式（PhaseTrace 时填充）。</summary>
     internal static readonly List<(int Mb, int Bits, bool Skip, int YMode, int UvMode)> MbBitsLog = [];
@@ -324,7 +334,8 @@ internal sealed partial class Vp8Decoder
             var index = ((i * 8 + j) * 3 + k) * 11 + l;
             if (header.ReadBit(Vp8Tables.CoeffUpdateProbs[index]) != 0)
             {
-                _coefficientProbs[index] = (byte)header.ReadLiteral(8);
+                var updated = (byte)header.ReadLiteral(8);
+                if (!IgnoreCoeffProbUpdates) _coefficientProbs[index] = updated;
             }
         }
 
@@ -516,10 +527,10 @@ internal sealed partial class Vp8Decoder
                 // 多分区码流（低熵大图常见 2/4/8）下按序号取会让整段 token 错位。
                 var tokenDecoder = tokens[mbRow % _partitionCount];
                 if (trace) MbStartBitLog.Add(tokenDecoder.BitsConsumed);
-                var bitsBefore = trace ? tokenDecoder.BitsConsumed : 0;
+                var readsBefore = trace ? tokenDecoder.ReadCount : 0;
                 var hasCoefficients = DecodeMacroblockCoefficients(tokenDecoder, mbIndex);
                 _mbHasCoefficients[mbIndex] = hasCoefficients;
-                if (trace) MbBitsLog.Add((mbIndex, tokenDecoder.BitsConsumed - bitsBefore, _mbSkip[mbIndex], _mbYMode[mbIndex], _mbUvMode[mbIndex]));
+                if (trace) MbBitsLog.Add((mbIndex, tokenDecoder.ReadCount - readsBefore, _mbSkip[mbIndex], _mbYMode[mbIndex], _mbUvMode[mbIndex]));
                 long afterCoeff = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 ReconstructMacroblock(mbRow, mbColumn, mbIndex);
                 if (trace)

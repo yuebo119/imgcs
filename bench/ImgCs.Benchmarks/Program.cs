@@ -456,6 +456,57 @@ public static class Program
             return best >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "webp-lossy-sameimage", StringComparison.Ordinal))
+        {
+            // 同一张图的两种编码器流：mb 0–20 的逐块 ReadBit 次数对比（无归一化抖动）。
+            const int width = 1920;
+            const int height = 1080;
+            var raw = File.ReadAllBytes(Path.Combine("tmp", "grad-source.raw"));
+            using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(raw, width, height);
+            using var stream = new MemoryStream();
+            image.Save(stream, new SixLabors.ImageSharp.Formats.Webp.WebpEncoder { Quality = 75 });
+            var sharpWebp = stream.ToArray();
+            var libWebp = File.ReadAllBytes(Path.Combine("tmp", "grad-complex-libwebp.webp"));
+
+            foreach (var (name, webp) in new[] { ("ImageSharp", sharpWebp), ("libwebp", libWebp) })
+            foreach (var defProbs in new[] { false, true })
+            {
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.IgnoreCoeffProbUpdates = defProbs;
+                var destination = new byte[width * height * 4];
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
+                var ok = ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var decodeError);
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
+
+                var parts = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PartitionUsage;
+                var mbBits = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.MbBitsLog;
+                Console.WriteLine($"{name} defProbs={defProbs}: bytes={webp.Length} ok={ok} err={decodeError}");
+                foreach (var pu in parts)
+                {
+                    Console.WriteLine($"   token {pu.ConsumedBits}/{pu.LengthBits}（{100.0 * pu.ConsumedBits / pu.LengthBits:F1}%）");
+                }
+
+                Console.WriteLine("   mb 0–20 ReadBit 次数 (mb:reads/skip/y/uv):");
+                Console.WriteLine("     " + string.Join(" ", mbBits.Where(e => e.Mb <= 20).Select(e => $"{e.Mb}:{e.Bits}{(e.Skip ? "S" : "")}/{e.YMode}/{e.UvMode}")));
+                var low = mbBits.Count(e => !e.Skip && e.Bits <= 0);
+                var tiny = mbBits.Where(e => !e.Skip && e.Bits < 20).ToList();
+                Console.WriteLine($"   非 skip 且 ReadBit=0：{low} 个；ReadBit<20：{tiny.Count} 个 / {mbBits.Count}");
+                if (tiny.Count > 0)
+                {
+                    Console.WriteLine("   前 16 个 ReadBit<20 的宏块 (mb:reads/skip/y/uv): " + string.Join(" ",
+                        tiny.Take(16).Select(e => $"{e.Mb}:{e.Bits}{(e.Skip ? "S" : "")}/{e.YMode}/{e.UvMode}")));
+                }
+
+                // 按宏块行的平均 reads，看消费量在哪一行开始崩
+                var perRow = mbBits.GroupBy(e => e.Mb / 120).OrderBy(g => g.Key)
+                    .Select(g => (Row: g.Key, Avg: g.Average(e => e.Bits))).ToList();
+                Console.WriteLine("   每宏块行平均 ReadBit（r0..r9, r30, r60）: " + string.Join(" ",
+                    perRow.Where(r => r.Row <= 9 || r.Row == 30 || r.Row == 60).Select(r => $"r{r.Row}:{r.Avg:F0}")));
+            }
+
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.IgnoreCoeffProbUpdates = false;
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-lossy-compare", StringComparison.Ordinal))
         {
             // 同解码器、两种流：ImageSharp（本库解错）vs libwebp（本库解对）的 token 消费比例。
@@ -985,6 +1036,7 @@ public static class Program
                     Directory.CreateDirectory("tmp");
                     File.WriteAllBytes(Path.Combine("tmp", "grad-imagesharp.webp"), webp);
                     File.WriteAllBytes(Path.Combine("tmp", "grad-ours.raw"), ours);
+                    File.WriteAllBytes(Path.Combine("tmp", "grad-source.raw"), rgba.ToArray());
                 }
             }
 
