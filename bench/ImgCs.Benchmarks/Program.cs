@@ -507,6 +507,77 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "webp-lossy-divergence", StringComparison.Ordinal))
+        {
+            // 找「同 yMode + 同 skip 但 ReadBit 差 >10」的第一个宏块：那是 token 流破位点。
+            const int width = 1920;
+            const int height = 1080;
+            var raw = File.ReadAllBytes(Path.Combine("tmp", "grad-source.raw"));
+            using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(raw, width, height);
+            using var stream = new MemoryStream();
+            image.Save(stream, new SixLabors.ImageSharp.Formats.Webp.WebpEncoder { Quality = 75 });
+            var sharpWebp = stream.ToArray();
+            var libWebP = File.ReadAllBytes(Path.Combine("tmp", "grad-complex-libwebp.webp"));
+
+            List<(int Mb, int Bits, bool Skip, int YMode, int UvMode)> Capture(byte[] webp)
+            {
+                var destination = new byte[width * height * 4];
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
+                ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out _);
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
+                return [.. ImgCs.Codecs.Webp.Vp8.Vp8Decoder.MbBitsLog];
+            }
+
+            var a = Capture(sharpWebp);
+            var b = Capture(libWebP);
+            var firstDiv = -1;
+            for (var i = 0; i < Math.Min(a.Count, b.Count); i++)
+            {
+                if (a[i].Skip != b[i].Skip || a[i].YMode != b[i].YMode || a[i].UvMode != b[i].UvMode) continue;
+                if (Math.Abs(a[i].Bits - b[i].Bits) > 10)
+                {
+                    firstDiv = i;
+                    break;
+                }
+            }
+
+            Console.WriteLine($"同 yMode + 同 uvMode + 同 skip 且 ReadBit 差 >10 的第一个宏块：{(firstDiv < 0 ? "无" : firstDiv.ToString())}");
+            if (firstDiv >= 0)
+            {
+                // 该宏块内部逐块对比（Y2=0、Y=1..16、U=17..20、V=21..24）
+                var dstA = new byte[width * height * 4];
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
+                ImgCs.ImageCodec.TryDecodeInto(sharpWebp, dstA, width * 4, out _, out _);
+                var blocksA = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.BlockBitLog.Where(e => e.Mb == firstDiv).ToList();
+                ImgCs.ImageCodec.TryDecodeInto(libWebP, dstA, width * 4, out _, out _);
+                var blocksB = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.BlockBitLog.Where(e => e.Mb == firstDiv).ToList();
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
+
+                Console.WriteLine($"  mb {firstDiv} 逐块 ReadBit（kind 本库/libwebp）：");
+                for (var k = 0; k <= 24; k++)
+                {
+                    var va = blocksA.FirstOrDefault(e => e.Kind == k).Bits;
+                    var vb = blocksB.FirstOrDefault(e => e.Kind == k).Bits;
+                    var label = k == 0 ? "Y2" : k <= 16 ? $"Y{k - 1}" : k <= 20 ? $"U{k - 17}" : $"V{k - 21}";
+                    var mark = va != vb ? " *" : "";
+                    Console.WriteLine($"    {label,-4} {va,4}/{vb,-4}{mark}");
+                }
+            }
+            if (firstDiv >= 0)
+            {
+                Console.WriteLine($"  mb {firstDiv}（行 {firstDiv / 120} 列 {firstDiv % 120}）：本库 {a[firstDiv].Bits} / libwebp {b[firstDiv].Bits}，yMode {a[firstDiv].YMode} uvMode {a[firstDiv].UvMode}");
+                var lo = Math.Max(0, firstDiv - 6);
+                Console.WriteLine("  前后各 6 个宏块 (mb 本库/libwebp, y/uv):");
+                for (var i = lo; i < Math.Min(lo + 13, a.Count); i++)
+                {
+                    var mark = a[i].YMode == b[i].YMode && !a[i].Skip == !b[i].Skip ? " " : "*";
+                    Console.WriteLine($"    {mark} {i,5}: {a[i].Bits,5}/{b[i].Bits,-5} y{a[i].YMode}/y{b[i].YMode} uv{a[i].UvMode}/uv{b[i].UvMode}{(a[i].Skip ? " S" : "")}");
+                }
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-lossy-matched", StringComparison.Ordinal))
         {
             // 同图两流中「同 yMode 且同 skip」的宏块逐块对比 ReadBit 次数。

@@ -708,7 +708,7 @@ internal sealed partial class Vp8Decoder
 
     private bool DecodeBlock(Vp8BoolDecoder tokens, int plane, int firstCoefficient, int context, Span<int> destination, out int bitsUsed)
     {
-        var startBits = PhaseTrace ? tokens.BitsConsumed : 0;
+        var startBits = PhaseTrace ? tokens.ReadCount : 0;
         var hasCoefficients = false;
         var previousWasZero = false;
         var baseIndex = _dequantOffsets[plane] + context * 11;
@@ -754,7 +754,7 @@ internal sealed partial class Vp8Decoder
             previousWasZero = value == 0;
         }
 
-        bitsUsed = PhaseTrace ? tokens.BitsConsumed - startBits : 0;
+        bitsUsed = PhaseTrace ? tokens.ReadCount - startBits : 0;
         return hasCoefficients;
     }
 
