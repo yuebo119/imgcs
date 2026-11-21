@@ -479,13 +479,13 @@
       "technique": "simd-width",
       "variant": "PCLMULQDQ 折叠法（4 路并行折叠 64 字节/轮，再 4→1、128→64、64→32 收尾），常量按 GF(2) 上 x^n mod P 独立算出",
       "verdict": "negative",
-      "reason": "正确性不通过（两轮）。第一轮：常量按 GF(2) 上 x^n mod P 直算（未做 bitrev33），4096/65537 字节对照失败。第二轮：反推出常量语义（k1=bitrev33(x^545 mod P)<<1、k2=bitrev33(x^481)<<1、k3=161、k4=96、k5=65、k6=bitrev33(P)=0x1DB710641，与 Intel 白皮书表一致），并按白皮书改正 128→64（low×k4 后 XOR 原值）与 64→32（psrldq 4 字节即右移 32 位）两处公式，仍失败；对 16 字节输入穷举 4 种 128→64 形式 × 2 种 64→32 形式 × 2 个取半，无一匹配 bytewise 结果——说明反射表示的初值位置或 barrett 约化的细节与我的推导不同，需要白皮书原文的精确伪码",
+      "reason": "正确性不通过（三轮）。第一轮：常量按 x^n mod P 直算未做 bitrev32。第二轮：反推常量语义并改正 128→64/64→32 两处公式，穷举 4×2×2 组合无命中。第三轮：用 GF(2) 精确重算常量（x^32=0xEDB88320、x^64=0xB1E6B092、x^96=0x6655004F、x^128=0xA06A2517 的 bitrev32 形式），折叠与并行 CRC 合并两种形态都不匹配 bytewise——反射域的位序与常量摆放约定无法凭推导确定。按停止条件纪律（同一方向三轮未收敛）终止自行推导。另：并行 CRC 的合并公式（refl_mul(ca, x^(8·len(B))) ^ cb）同样不一致",
       "type": "形态",
       "proofType": "n/a",
       "baselineKey": "PNG-noninterlaced@1920x1080",
       "shareAtRound": "解析段（含 CRC 一遍 8.3 MB）占 PNG 解码热态 3.61/57.91 ms；反滤波优化后该段占 3.6/22.9 ms（约 15.7%）",
       "source": "阶段 3 / 2026-11-21",
-      "revival": "获得 Intel 白皮书《Fast CRC Computation for Generic Polynomials Using PCLMULQDQ》原文的 reflected 版伪码，或引入 System.IO.Hashing（Microsoft 官方实现，内部已含硬件加速；代价是 src 从零外部依赖变为 1 个包）时重测"
+      "revival": "**架构约束已关闭该方向**：ADR-006 放弃项明确「引用第三方压缩库违反 NFR-08 无外部运行时依赖」，requirements NFR-08 原文为「除 BCL 外不引用第三方运行时包」。因此 System.IO.Hashing（微软官方、含硬件加速）也需用户先裁决 NFR-08 是否允许官方 BCL 系包。若不放开，CRC 段维持表法 2.55 GB/s 现状"
     }
   ]
 }
