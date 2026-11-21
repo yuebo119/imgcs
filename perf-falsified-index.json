@@ -357,6 +357,22 @@
       "shareAtRound": "Gradient 重建段 13.67 ms 中变换 9.57 ms（占 70%）",
       "source": "2026-11-21 / --kernel vp8-idct",
       "revival": "改用 16 位乘法组合（pmullw/pmulhw 模拟 32 位乘，延迟约 5 周期）或跨块批处理（8 块一批，列位置作 lane）时重测"
+    },
+    {
+      "id": "BL-21",
+      "class": "falsified",
+      "module": "jpeg",
+      "segment": "encode.fdct-quantize",
+      "technique": "restructure",
+      "variant": "FDCT 量化把 `/ quant` 换成 magic 乘法 `(c * m) >> 20`，m 按「|n| < 2048 全范围精确」逐 q 搜索（构建期验证 0 失败）",
+      "verdict": "negative",
+      "reason": "沙盒 20000 块（PhotoLike 真实块）：生产 TransformVector256 7.3161 ms，magic 10.0102 ms（0.73×，慢 1.37×）；逐值一致（mismatches=0）。根因：量化除法不是瓶颈——64 次除法彼此独立，x86 idiv 吞吐约 6 周期可流水；magic 版反而多一次 Magic 表访问与 64 位乘法，在已 SIMD 的 FDCT 里属于净增开销。估算的「313 万次除法 × 25 周期 ≈ 24 ms」用的是延迟而非吞吐，把并行度算漏了",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline@1920x1080",
+      "shareAtRound": "FDCT 与量化段占 JPEG 编码 45–47%（WhiteNoise 25.91/57.83、UiLow 21.99/46.94）",
+      "source": "2026-11-21 / --kernel jpeg-fdct-magic",
+      "revival": "改用 AAN 8 点分离（把 128 次矩阵乘降到约 20 次乘法）时重测；注意该路线会改变产物字节"
     }
   ]
 }

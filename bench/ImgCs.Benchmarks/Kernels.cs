@@ -290,3 +290,120 @@ internal static class JpegBitWriterVariants
         }
     }
 }
+
+/// <summary>
+/// JPEG FDCT 量化的 magic 除法沙盒：把 `/ quant` 换成 `(c * m) >> shift`，
+/// m 按「对 |n| &lt; 2048 全范围精确」搜索得到（DCT 系数 8 位输入下 |c| &lt; ~1100）。
+/// </summary>
+internal static class JpegFdctMagic
+{
+    private const int Shift = 20;
+    private const int ProbeLimit = 2048;
+
+    /// <summary>m[q] 使 (n * m) >> Shift == n / q 对所有 |n| &lt; ProbeLimit 成立。</summary>
+    public static readonly int[] Magic = BuildMagic();
+
+    /// <summary>构建期的精确性缺陷计数（应为 0）。</summary>
+    public static readonly int BuildFailures = CheckMagic();
+
+    private static int[] BuildMagic()
+    {
+        var table = new int[256];
+        for (var q = 1; q <= 255; q++)
+        {
+            var m = (1 << Shift) / q + 1;
+            while (!IsExact(m, q)) m++;
+            table[q] = m;
+        }
+
+        return table;
+    }
+
+    private static bool IsExact(int m, int q)
+    {
+        for (var n = 0; n < ProbeLimit; n++)
+        {
+            if (((long)n * m >> Shift) != n / q) return false;
+        }
+
+        return true;
+    }
+
+    private static int CheckMagic()
+    {
+        var failures = 0;
+        for (var q = 1; q <= 255; q++)
+        {
+            for (var n = 0; n < ProbeLimit; n++)
+            {
+                if (((long)n * Magic[q] >> Shift) != n / q) failures++;
+            }
+        }
+
+        return failures;
+    }
+
+    /// <summary>与生产 TransformVector256 相同，仅量化改为 magic 乘法。</summary>
+    public static void Transform(int[] block, int[] scratch, byte[] quantZigZag)
+    {
+        Span<int> lanes = stackalloc int[8];
+        Span<long> sums = stackalloc long[8];
+        Span<long> lowLanes = stackalloc long[4];
+        Span<long> highLanes = stackalloc long[4];
+
+        for (var y = 0; y < 8; y++)
+        {
+            var rowBase = y * 8;
+            var accumulators = System.Runtime.Intrinsics.Vector256<int>.Zero;
+            for (var x = 0; x < 8; x++)
+            {
+                var value = System.Runtime.Intrinsics.Vector256.Create(block[rowBase + x]);
+                var matrixRow = System.Runtime.Intrinsics.Vector256.Create<int>(ImgCs.Codecs.Jpeg.Kernels.ForwardDct.Matrix.AsSpan(x * 8, 8));
+                accumulators = System.Runtime.Intrinsics.Vector256.Add(accumulators, System.Runtime.Intrinsics.Vector256.Multiply(value, matrixRow));
+            }
+
+            System.Runtime.Intrinsics.Vector256.StoreUnsafe(accumulators, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(lanes));
+            for (var u = 0; u < 8; u++) scratch[rowBase + u] = lanes[u];
+        }
+
+        for (var v = 0; v < 8; v++)
+        {
+            var lowSum = System.Runtime.Intrinsics.Vector256<long>.Zero;
+            var highSum = System.Runtime.Intrinsics.Vector256<long>.Zero;
+            for (var y = 0; y < 8; y++)
+            {
+                var row = System.Runtime.Intrinsics.Vector256.Create<int>(scratch.AsSpan(y * 8, 8));
+                var factor = System.Runtime.Intrinsics.Vector256.Create((long)ImgCs.Codecs.Jpeg.Kernels.ForwardDct.Matrix[y * 8 + v]);
+                lowSum = System.Runtime.Intrinsics.Vector256.Add(lowSum, System.Runtime.Intrinsics.Vector256.Multiply(System.Runtime.Intrinsics.Vector256.WidenLower(row), factor));
+                highSum = System.Runtime.Intrinsics.Vector256.Add(highSum, System.Runtime.Intrinsics.Vector256.Multiply(System.Runtime.Intrinsics.Vector256.WidenUpper(row), factor));
+            }
+
+            System.Runtime.Intrinsics.Vector256.StoreUnsafe(lowSum, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(lowLanes));
+            System.Runtime.Intrinsics.Vector256.StoreUnsafe(highSum, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(highLanes));
+            for (var i = 0; i < 4; i++)
+            {
+                sums[i] = lowLanes[i];
+                sums[4 + i] = highLanes[i];
+            }
+
+            var outputRow = v * 8;
+            for (var u = 0; u < 8; u++)
+            {
+                var coefficient = RoundShift(sums[u]);
+                var q = quantZigZag[ImgCs.Codecs.Jpeg.Kernels.ForwardDct.NaturalToZigZag[outputRow + u]];
+                block[outputRow + u] = QuantizeMagic(coefficient, q);
+            }
+        }
+    }
+
+    private static int RoundShift(long sum) => sum >= 0 ? (int)((sum + (1L << 33)) >> 34) : -(int)((-sum + (1L << 33)) >> 34);
+
+    private static int QuantizeMagic(int coefficient, int quant)
+    {
+        if (quant == 0) return coefficient;
+        var m = Magic[quant];
+        return coefficient >= 0
+            ? (int)(((long)(coefficient + quant / 2) * m) >> Shift)
+            : -(int)(((long)(-coefficient + quant / 2) * m) >> Shift);
+    }
+}

@@ -348,6 +348,81 @@ public static class Program
             return upSpeedup >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "jpeg-fdct-magic", StringComparison.Ordinal))
+        {
+            // FDCT 量化 magic 除法沙盒：基准 = 生产 TransformVector256，候选 = magic 乘法。
+            Console.WriteLine($"magic 表构建期验证失败数 {JpegFdctMagic.BuildFailures}（应为 0）");
+
+            // 用真实图像内容构块：从 Photo/WhiteNoise 语料取样块，保证系数范围贴近生产
+            const int width = 1920;
+            const int height = 1080;
+            var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 0xBEEF);
+            var quant = new byte[64];
+            for (var i = 0; i < 64; i++) quant[i] = (byte)(4 + i % 12);
+
+            var blocks = new List<int[]>();
+            for (var by = 0; by + 8 <= height && blocks.Count < 20000; by += 8)
+            {
+                for (var bx = 0; bx + 8 <= width && blocks.Count < 20000; bx += 8)
+                {
+                    var block = new int[64];
+                    for (var y = 0; y < 8; y++)
+                    {
+                        for (var x = 0; x < 8; x++)
+                        {
+                            var o = ((by + y) * width + bx + x) * 4;
+                            var luma = (19595 * rgba[o] + 38470 * rgba[o + 1] + 7471 * rgba[o + 2] + 32768) >> 16;
+                            block[y * 8 + x] = luma - 128;
+                        }
+                    }
+
+                    blocks.Add(block);
+                }
+            }
+
+            var scratch = new int[128];
+            var baseline = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.fdct.baseline", () =>
+            {
+                var sum = 0;
+                foreach (var block in blocks)
+                {
+                    ImgCs.Codecs.Jpeg.Kernels.ForwardDct.TransformVector256(block, scratch, quant);
+                    sum += block[0];
+                }
+
+                Volatile.Write(ref _sink, sum);
+            }), warmup: 3, iterations: 11);
+
+            var magic = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.fdct.magic", () =>
+            {
+                var sum = 0;
+                foreach (var block in blocks)
+                {
+                    JpegFdctMagic.Transform(block, scratch, quant);
+                    sum += block[0];
+                }
+
+                Volatile.Write(ref _sink, sum);
+            }), warmup: 3, iterations: 11);
+
+            // 逐值等价：同一批块分别跑两条路径，比较 64 个系数
+            var mismatches = 0;
+            foreach (var source in blocks.Take(2000))
+            {
+                var a = (int[])source.Clone();
+                var b = (int[])source.Clone();
+                ImgCs.Codecs.Jpeg.Kernels.ForwardDct.TransformVector256(a, scratch, quant);
+                JpegFdctMagic.Transform(b, scratch, quant);
+                for (var i = 0; i < 64; i++) if (a[i] != b[i]) mismatches++;
+            }
+
+            var fdctSpeedup = baseline / magic;
+            Console.WriteLine($"jpeg.fdct {blocks.Count} blocks baseline={baseline:F4} magic={magic:F4} ms speedup={fdctSpeedup:F2}x mismatches={mismatches}");
+            var pass = mismatches == 0 && JpegFdctMagic.BuildFailures == 0 && fdctSpeedup >= 1.3;
+            Console.WriteLine(pass ? "阶段 2 准入：达标（≥1.3× 且逐值一致）" : "阶段 2 准入：未达标");
+            return pass ? 0 : 1;
+        }
+
         if (string.Equals(kernel, "jpeg-writebits", StringComparison.Ordinal))
         {
             // 写位内核沙盒：真实量级的 AC 符号序列（码长 2–16、振幅 0–10 位），共 200 万组。

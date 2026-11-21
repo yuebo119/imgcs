@@ -263,6 +263,7 @@
 | WebP / 逆变换同通道运算 | `Add`/`Subtract`/`Average2` 改 SWAR（32 位并行 4 字节，低位掩码 + 高位异或修正） | Gradient 12.09 → 9.24 ms、WhiteNoise 16.48 → 11.47 ms | 1.31× / 1.44× | 已采纳；3 项逐值对照测试锁定（含跨字节进位/借位与 0x7F、0x80 边界） |
 | WebP / 像素写出 | 复用 `PixelOps.RgbaToBgra`（Vector128 分组 shuffle） | UiLow 热态 36.55 → 23.23 ms、TextLike 8.82 → 6.65 ms | — | 已采纳；ARGB uint 小端内存序 = B,G,R,A，与 RGBA 只差首末通道交换 |
 | WebP / VP8 有损 YUV→RGBA 输出 | 行级色度坐标 + 水平插值行缓存 + 垂直插值并入 Vector256 + 两级饱和打包 | 输出段 23.0–26.7 → 7.6–8.2 ms（定长成本，五语料同步下降） | 约 3× | 已采纳；`EmitRgba` 原每像素两次 `UpsampleChroma`（各 4 次边界钳制 + 多组乘法），WebP-lossy dec 比值 2.816 → 1.799 |
+| JPEG / FDCT 量化 magic 除法 | `/ quant` → `(c * m) >> 20`（m 逐 q 搜索，|n|<2048 全范围精确，构建期 0 失败） | 20000 块：生产 7.3161 ms vs magic 10.0102 ms | **0.73×**（慢 1.37×） | 证伪（BL-21）：64 次除法彼此独立可流水（idiv 吞吐约 6 周期），magic 反而多一次表访问与 64 位乘法 |
 | JPEG / 写位（位写入 + 码字振幅合并） | 逐位循环 → 64 位累加器一次拼接、EncodeBlock 把码字与振幅拼成一次 WriteBits | 沙盒 200 万组：逐位 31.34 ms / 累加器 12.84 ms（2.44×）/ 累加+合并 10.36 ms（3.03×）；段级 WhiteNoise 43.82→29.70（1.48×）、UiLow 31.89→21.20（1.50×） | 2.44× / 3.03× | 已采纳；产物字节逐项不变 |
 | WebP / VP8 有损 IDCT 向量化 | 块内 Vector128 四路并行 + 两次 Unpack 转置 + LoadUnsafe/StoreUnsafe | 131072 块标量 3.04 ms vs 向量 6.39 ms | **0.48×**（慢 2 倍） | 证伪（BL-20）：逐值一致但 `Vector128<int>.Multiply`（pmulld）延迟约 10 周期、标量 imul 仅 3 周期，4 路并行被依赖链抵消 |
 

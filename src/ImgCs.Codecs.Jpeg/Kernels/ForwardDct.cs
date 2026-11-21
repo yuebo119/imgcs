@@ -6,7 +6,7 @@ internal static class ForwardDct
     private const long Round = 1L << 33;
     private const int Shift = 34;
 
-    private static readonly int[] Matrix =
+    internal static readonly int[] Matrix =
     [
         46341, 64277, 60547, 54491, 46341, 36410, 25080, 12785,
         46341, 54491, 25080, -12785, -46341, -64277, -60547, -36410,
@@ -18,7 +18,7 @@ internal static class ForwardDct
         46341, -64277, 60547, -54491, 46341, -36410, 25080, -12785,
     ];
 
-    private static readonly byte[] NaturalToZigZag = BuildNaturalToZigZag();
+    internal static readonly byte[] NaturalToZigZag = BuildNaturalToZigZag();
 
     private static byte[] BuildNaturalToZigZag()
     {
