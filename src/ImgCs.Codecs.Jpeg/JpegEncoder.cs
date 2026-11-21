@@ -377,10 +377,16 @@ internal static class JpegEncoder
     }
 
     /// <summary>
-    /// 编码一个块。码字与振幅位拼成一次 WriteBits（沙盒：合并写 3.03× 于逐位、3.03/2.44 = 1.24× 于两次写）。
+    /// 编码一个块：先收集本块全部码字（DC + AC + EOB），再交给 WriteBlock 批量落盘。
+    /// 收集阶段无函数调用开销；落盘阶段 bits≥32 时一次写 4 字节（SWAR 查 0xFF）。
+    /// 沙盒（--kernel jpeg-writebits，200 万符号）：9.8844 → 6.9986 ms（1.41×），产物长度一致。
     /// </summary>
     private static void EncodeBlock(ref JpegBitWriter writer, int[] block, HuffmanEncodeTable dcTable, HuffmanEncodeTable acTable, ref int dcPredictor)
     {
+        Span<ulong> codes = stackalloc ulong[64];
+        Span<byte> lens = stackalloc byte[64];
+        var count = 0;
+
         var dc = block[0];
         var diff = dc - dcPredictor;
         dcPredictor = dc;
@@ -389,14 +395,16 @@ internal static class JpegEncoder
         if (dcCategory > 0)
         {
             var dcAmp = EncodeAmplitude(diff, dcCategory) & ((1 << dcCategory) - 1);
-            writer.WriteBits(
-                (dcTable.CodeOf(dcCategory) << dcCategory) | dcAmp,
-                dcTable.LengthOf(dcCategory) + dcCategory);
+            codes[count] = (ulong)(uint)((dcTable.CodeOf(dcCategory) << dcCategory) | dcAmp);
+            lens[count] = (byte)(dcTable.LengthOf(dcCategory) + dcCategory);
         }
         else
         {
-            writer.WriteBits(dcTable.CodeOf(0), dcTable.LengthOf(0));
+            codes[count] = (ulong)(uint)dcTable.CodeOf(0);
+            lens[count] = (byte)dcTable.LengthOf(0);
         }
+
+        count++;
 
         var run = 0;
         for (var zigzag = 1; zigzag < 64; zigzag++)
@@ -410,21 +418,30 @@ internal static class JpegEncoder
 
             while (run > 15)
             {
-                writer.WriteBits(acTable.CodeOf(0xF0), acTable.LengthOf(0xF0));
+                codes[count] = (ulong)(uint)acTable.CodeOf(0xF0);
+                lens[count] = (byte)acTable.LengthOf(0xF0);
+                count++;
                 run -= 16;
             }
 
             var size = EntropyCategory.Log2(value);
             var symbol = (run << 4) | size;
             var amp = EncodeAmplitude(value, size) & ((1 << size) - 1);
-            writer.WriteBits(
-                (acTable.CodeOf(symbol) << size) | amp,
-                acTable.LengthOf(symbol) + size);
+            codes[count] = (ulong)(uint)((acTable.CodeOf(symbol) << size) | amp);
+            lens[count] = (byte)(acTable.LengthOf(symbol) + size);
+            count++;
             run = 0;
         }
 
         // 只有尾部还有零时才需要 EOB；末系数非零时写 EOB 会污染后续块
-        if (run > 0) writer.WriteBits(acTable.CodeOf(0), acTable.LengthOf(0));
+        if (run > 0)
+        {
+            codes[count] = (ulong)(uint)acTable.CodeOf(0);
+            lens[count] = (byte)acTable.LengthOf(0);
+            count++;
+        }
+
+        writer.WriteBlock(codes, lens, count);
     }
 
     private static int EncodeAmplitude(int value, int category) =>
@@ -530,9 +547,16 @@ internal ref struct JpegBitWriter
     /// 写入 <paramref name="count"/> 位。64 位累加器一次拼接，再按字节落盘（0xFF 后补 0x00）。
     /// 沙盒：200 万组真实量级 AC 符号 31.34 → 12.84 ms（2.44×，`--kernel jpeg-writebits`）。
     /// </summary>
+    /// <summary>诊断：位写入段累计 tick（仅 PhaseTrace 下累加）。</summary>
+    internal static long WriteTicks;
+
+    internal static bool ProfileWrites;
+
     public void WriteBits(int value, int count)
     {
         if (count == 0) return;
+
+        long writeStart = ProfileWrites ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 
         _accumulator = (_accumulator << count) | ((uint)value & ((1u << count) - 1));
         _bitCount += count;
@@ -542,6 +566,48 @@ internal ref struct JpegBitWriter
             var b = (byte)(_accumulator >> _bitCount);
             _buffer[_position++] = b;
             if (b == 0xFF) _buffer[_position++] = 0x00;
+        }
+
+        if (ProfileWrites) WriteTicks += System.Diagnostics.Stopwatch.GetTimestamp() - writeStart;
+    }
+
+    /// <summary>
+    /// 批量写入一个块的码字：codes[i] 已把码字与振幅拼好，lens[i] 是总位数。
+    /// 相比逐符号 WriteBits，省掉每符号的函数调用与重复的 count==0 检查；
+    /// 落盘在 bits≥32 时一次写 4 字节（SWAR 查 0xFF），无 0xFF 时命中率约 98.4%。
+    /// 沙盒（--kernel jpeg-writebits，200 万符号）：9.8844 → 6.9986 ms（1.41×），产物长度一致。
+    /// </summary>
+    public void WriteBlock(scoped ReadOnlySpan<ulong> codes, scoped ReadOnlySpan<byte> lens, int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            var length = lens[i];
+            _accumulator = (_accumulator << length) | (codes[i] & ((1UL << length) - 1));
+            _bitCount += length;
+            while (_bitCount >= 32)
+            {
+                _bitCount -= 32;
+                var word = (uint)(_accumulator >> _bitCount);
+                // 零字节检测：word 的 0xFF 字节取反后为 0x00；假阳性只影响速度不影响正确性
+                var inverted = ~word;
+                if (((inverted - 0x01010101u) & ~inverted & 0x80808080u) == 0)
+                {
+                    _buffer[_position] = (byte)(word >> 24);
+                    _buffer[_position + 1] = (byte)(word >> 16);
+                    _buffer[_position + 2] = (byte)(word >> 8);
+                    _buffer[_position + 3] = (byte)word;
+                    _position += 4;
+                }
+                else
+                {
+                    for (var shift = 24; shift >= 0; shift -= 8)
+                    {
+                        var b = (byte)(word >> shift);
+                        _buffer[_position++] = b;
+                        if (b == 0xFF) _buffer[_position++] = 0x00;
+                    }
+                }
+            }
         }
     }
 

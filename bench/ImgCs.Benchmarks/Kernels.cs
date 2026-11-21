@@ -328,6 +328,77 @@ internal static class JpegBitWriterVariants
         return position;
     }
 
+    /// <summary>
+    /// D（BL-26 复活形态）：整块先收集码字与长度，再用紧凑循环批量落盘。
+    /// 收集阶段无函数调用开销，落盘阶段 bits≥32 时一次写 4 字节（SWAR 查 0xFF）。
+    /// </summary>
+    public static int WriteBatchedBlocks(byte[] buffer, ReadOnlySpan<(int Code, int CodeBits, int Amp, int AmpBits)> symbols)
+    {
+        var position = 0;
+        ulong accumulator = 0;
+        var bitCount = 0;
+        Span<ulong> merged = stackalloc ulong[64];
+        Span<byte> lens = stackalloc byte[64];
+
+        var index = 0;
+        while (index < symbols.Length)
+        {
+            // 收集一个"块"：最多 64 个符号
+            var count = 0;
+            var limit = Math.Min(64, symbols.Length - index);
+            for (var i = 0; i < limit; i++)
+            {
+                var (code, codeBits, amp, ampBits) = symbols[index + i];
+                merged[count] = ((ulong)(uint)code << ampBits) | (uint)(amp & ((1 << ampBits) - 1));
+                lens[count] = (byte)(codeBits + ampBits);
+                count++;
+            }
+
+            index += limit;
+
+            // 落盘：紧凑循环，bits>=32 时批量写 4 字节
+            for (var i = 0; i < count; i++)
+            {
+                accumulator = (accumulator << lens[i]) | (merged[i] & ((1UL << lens[i]) - 1));
+                bitCount += lens[i];
+                while (bitCount >= 32)
+                {
+                    bitCount -= 32;
+                    var word = (uint)(accumulator >> bitCount);
+                    // 零字节检测：word 的 0xFF 字节取反后为 0x00
+                    var inverted = ~word;
+                    if (((inverted - 0x01010101u) & ~inverted & 0x80808080u) == 0)
+                    {
+                        buffer[position] = (byte)(word >> 24);
+                        buffer[position + 1] = (byte)(word >> 16);
+                        buffer[position + 2] = (byte)(word >> 8);
+                        buffer[position + 3] = (byte)word;
+                        position += 4;
+                    }
+                    else
+                    {
+                        for (var shift = 24; shift >= 0; shift -= 8)
+                        {
+                            var b = (byte)(word >> shift);
+                            buffer[position++] = b;
+                            if (b == 0xFF) buffer[position++] = 0x00;
+                        }
+                    }
+                }
+            }
+        }
+
+        while (bitCount >= 8)
+        {
+            bitCount -= 8;
+            var b = (byte)(accumulator >> bitCount);
+            buffer[position++] = b;
+            if (b == 0xFF) buffer[position++] = 0x00;
+        }
+
+        return position;
+    }
+
     private static void WriteBits(byte[] buffer, ref int position, ref ulong accumulator, ref int bitCount, int value, int count)
     {
         if (count == 0) return;

@@ -642,7 +642,12 @@ public static class Program
                 Volatile.Write(ref _sink, JpegBitWriterVariants.WriteMerged(buffer, symbols));
             }));
 
-            Console.WriteLine($"jpeg.writebits {groupCount} groups | perbit {perBit:F4} ms | accumulator {accumulator:F4} ms（{perBit / accumulator:F2}x）| merged {merged:F4} ms（{perBit / merged:F2}x）");
+            var batched = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.writebits.batched", () =>
+            {
+                Volatile.Write(ref _sink, JpegBitWriterVariants.WriteBatchedBlocks(buffer, symbols));
+            }));
+            Console.WriteLine($"jpeg.writebits {groupCount} groups | perbit {perBit:F4} | accumulator {accumulator:F4}（{perBit / accumulator:F2}x）| merged {merged:F4}（{perBit / merged:F2}x）| batched {batched:F4} ms（{merged / batched:F2}x vs merged）");
+            Console.WriteLine($"   产物一致性：merged={JpegBitWriterVariants.WriteMerged(buffer, symbols)} batched={JpegBitWriterVariants.WriteBatchedBlocks(buffer, symbols)}");
             var best = Math.Min(perBit / accumulator, perBit / merged);
             Console.WriteLine(best >= 1.3 ? "阶段 2 准入：达标（≥1.3×）" : "阶段 2 准入：未达标");
             return best >= 1.3 ? 0 : 1;
@@ -945,8 +950,13 @@ public static class Program
                 ImgCs.Codecs.Jpeg.JpegEncoder.PhaseTrace = false;
                 var phases = ImgCs.Codecs.Jpeg.JpegEncoder.EncodePhaseMs;
                 var sum = phases.SampleMs + phases.DctMs + phases.HuffmanMs;
+                ImgCs.Codecs.Jpeg.JpegBitWriter.WriteTicks = 0;
+                ImgCs.Codecs.Jpeg.JpegBitWriter.ProfileWrites = true;
+                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Jpeg, options, destination, out _, out _);
+                ImgCs.Codecs.Jpeg.JpegBitWriter.ProfileWrites = false;
+                var writeMs = ImgCs.Codecs.Jpeg.JpegBitWriter.WriteTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 Console.WriteLine(
-                    $"{profile,-14} bytes {written,8} | 热态 {hot,7:F2} | 采样 {phases.SampleMs,6:F2} | FDCT+量化 {phases.DctMs,7:F2} | 写位 {phases.HuffmanMs,6:F2} | 三段和 {sum,7:F2} | 总 {phases.TotalMs,7:F2} ms | err={encodeError}");
+                    $"{profile,-14} bytes {written,8} | 热态 {hot,7:F2} | 采样 {phases.SampleMs,6:F2} | FDCT {phases.DctMs,7:F2} | 熵编码 {phases.HuffmanMs,6:F2}（其中位写 {writeMs:F2}，占熵段 {writeMs * 100 / Math.Max(0.01, phases.HuffmanMs):F0}%） | 三段和 {sum,7:F2} | 总 {phases.TotalMs,7:F2} ms | err={encodeError}");
             }
 
             return 0;
