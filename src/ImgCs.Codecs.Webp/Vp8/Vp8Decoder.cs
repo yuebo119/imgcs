@@ -147,6 +147,26 @@ internal sealed partial class Vp8Decoder
     internal static int ProbePartitionLength;
     internal static byte[]? ProbeCoeffProbs;
     internal static (bool Skip, int YMode, int UvMode)[] ProbeMbModes = [];
+
+    /// <summary>诊断快照：B_PRED 宏块的 16 个子模式（非 B_PRED 宏块为空数组）。</summary>
+    internal static byte[][] ProbeMbSubModes = [];
+
+    /// <summary>诊断快照：前 N 个宏块的解码后系数（顺序 Y2、Y×16、U×4、V×4，每块 16 个自然序值）。</summary>
+    internal static readonly List<List<int[]>> ProbeMbCoeffs = [];
+
+    /// <summary>系数快照的宏块上限（0 关闭）。</summary>
+    internal static int ProbeCoeffLimit;
+
+    /// <summary>诊断快照：逐宏块的量化因子与 segment id。</summary>
+    internal static readonly List<(int MB, int Q, int Seg)> ProbeMbQuantizers = [];
+
+    /// <summary>诊断：只为这些宏块记录重建中间值（null 关闭）。</summary>
+    internal static HashSet<int>? ProbeReconMbs;
+
+    /// <summary>诊断快照：指定宏块的重建中间值（预测块、反量化系数、WHT 输出、最终平面）。</summary>
+    internal static readonly Dictionary<int, (byte[] Prediction, byte[] Pred16, int[] Wht, byte[] Above, byte[] Left)> ProbeRecon = [];
+
+    private static bool hasY2Snapshot(int yMode) => yMode != BModePred;
     internal static int ProbeMbColumns;
     internal static bool ProbeSnapshotReady;
 
@@ -513,6 +533,8 @@ internal sealed partial class Vp8Decoder
         if (trace)
         {
             BlockBitLog.Clear();
+            ProbeMbCoeffs.Clear();
+            ProbeMbQuantizers.Clear();
             MbStartBitLog.Clear();
             Array.Clear(TokenHistogram);
             BigTokenLog.Clear();
@@ -538,7 +560,20 @@ internal sealed partial class Vp8Decoder
                 var readsBefore = trace ? tokenDecoder.ReadCount : 0;
                 var hasCoefficients = DecodeMacroblockCoefficients(tokenDecoder, mbIndex);
                 _mbHasCoefficients[mbIndex] = hasCoefficients;
-                if (trace) MbBitsLog.Add((mbIndex, tokenDecoder.ReadCount - readsBefore, _mbSkip[mbIndex], _mbYMode[mbIndex], _mbUvMode[mbIndex]));
+                if (trace && ProbeCoeffLimit > 0 && mbIndex < ProbeCoeffLimit)
+                {
+                    // 系数快照：Y2（仅非 B_PRED）、Y×16、U×4、V×4，每块 16 个自然序值。
+                    var snapshot = new List<int[]>(hasY2Snapshot(_mbYMode[mbIndex]) ? 25 : 24);
+                    if (hasY2Snapshot(_mbYMode[mbIndex])) snapshot.Add(_blocks.AsSpan(0, 16).ToArray());
+                    for (var b = 1; b <= 16; b++) snapshot.Add(_blocks.AsSpan(b * 16, 16).ToArray());
+                    for (var b = 17; b <= 24; b++) snapshot.Add(_blocks.AsSpan(b * 16, 16).ToArray());
+                    ProbeMbCoeffs.Add([.. snapshot]);
+                }
+                if (trace)
+                {
+                    MbBitsLog.Add((mbIndex, tokenDecoder.ReadCount - readsBefore, _mbSkip[mbIndex], _mbYMode[mbIndex], _mbUvMode[mbIndex]));
+                    ProbeMbQuantizers.Add((mbIndex, MacroblockQuantizer(mbIndex), _mbSegment[mbIndex]));
+                }
                 long afterCoeff = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 ReconstructMacroblock(mbRow, mbColumn, mbIndex);
                 if (trace)
@@ -568,6 +603,8 @@ internal sealed partial class Vp8Decoder
                 ProbeCoeffProbs = (byte[])_coefficientProbs.Clone();
                 ProbeMbModes = new (bool, int, int)[_mbCount];
                 for (var i = 0; i < _mbCount; i++) ProbeMbModes[i] = (_mbSkip[i], _mbYMode[i], _mbUvMode[i]);
+                ProbeMbSubModes = new byte[_mbCount][];
+                for (var i = 0; i < _mbCount; i++) ProbeMbSubModes[i] = _mbSubModes[i];
                 ProbeMbColumns = _mbColumns;
                 ProbeSnapshotReady = true;
             }
@@ -819,6 +856,25 @@ internal sealed partial class Vp8Decoder
                 var now = System.Diagnostics.Stopwatch.GetTimestamp();
                 _reconstructPredictTicks += now - clockStart;
                 clockStart = now;
+            }
+
+            if (ProbeReconMbs is not null && ProbeReconMbs.Contains(mbIndex))
+            {
+                var above = new byte[17];
+                var left = new byte[17];
+                for (var i = 0; i < 17; i++)
+                {
+                    above[i] = _y[(y0) * _yStride + x0 + i];
+                    left[i] = _y[(y0 + i) * _yStride + x0];
+                }
+
+                var plane16 = new byte[256];
+                for (var r = 0; r < 16; r++)
+                {
+                    for (var c = 0; c < 16; c++) plane16[r * 16 + c] = _prediction16[r * 16 + c];
+                }
+
+                ProbeRecon[mbIndex] = ((byte[])_prediction16.Clone(), plane16, (int[])_wht.Clone(), above, left);
             }
 
             for (var by = 0; by < 4; by++)
