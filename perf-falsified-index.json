@@ -132,7 +132,8 @@
       "baselineKey": "PNG-noninterlaced@1920x1080",
       "shareAtRound": "Paeth 段占解码主线程 38.8%",
       "source": "M2 阶段 2 / 2026-11-19",
-      "revival": "改用 8 像素批量的查表（256 项 paeth 表）方案时重测"
+      "revival": "改用 8 像素批量的查表（256 项 paeth 表）方案时重测",
+      "supersededBy": "BL-24"
     },
     {
       "id": "BL-7",
@@ -405,6 +406,38 @@
       "shareAtRound": "WhiteNoise 的熵+拷贝 37.72 ms 占该语料解码 75%，其中 Huffman 4 符号/像素约 33 ms",
       "source": "2026-11-21 / --kernel webp-huffman-wide + --kernel webp-dec",
       "revival": "出现码长分布整体右移（短码占比大幅下降）的新语料形态时重测"
+    },
+    {
+      "id": "BL-24",
+      "class": "bound",
+      "module": "png",
+      "segment": "filter.paeth",
+      "technique": "branchless",
+      "variant": "保留差值查表得选择器，把三态选择改为掩码拼接（maskB=-(sel&1)、maskC=-((sel>>1)&1)、maskA=~(maskB|maskC)）",
+      "verdict": "positive-partial",
+      "reason": "生产形态（1080 行真实 WhiteNoise 流）同进程交替 A/B 1.98×（总耗时 59.24 → 29.90 ms）；64 行各异的核内 A/B 2.34×（3.8381 → 1.6387 ms）。而同一行重复 64 次时 0.85×（1.4031 → 1.6558 ms）——与 BL-6 的 0.95× 同向。差异全部来自沙盒形态：复用同一行让分支预测器记住选择器序列，误预测成本被测成零；真实流的选择器在 0/1/2 间随机，每次误预测约 15 周期",
+      "type": "形态",
+      "proofType": "n/a",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "反滤波占 PNG 解码 87.5%（2026-11-21 热态同流：50.69/57.91 ms）",
+      "source": "阶段 3 / 2026-11-21",
+      "revival": "非 WhiteNoise 语料的选择器若高度可预测（如 TextLike），掩码版可能反超，需按语料分形态复测"
+    },
+    {
+      "id": "BL-25",
+      "class": "bound",
+      "module": "png",
+      "segment": "filter.paeth",
+      "technique": "restructure",
+      "variant": "去掉 261 KB 差值选择表，改纯算术 Paeth（p=a+b-c、三次 abs、两次比较）",
+      "verdict": "negative",
+      "reason": "微基准 1.3538 → 2.0683 ms（0.65×）；生产形态 67.57 → 68.46 ms 量级（0.74×）。算术版每次多 4 次 ALU 且依赖链更长；差值索引 (a-c, b-c) 在真实流上分布集中，查表的 L1 命中好于按随机性预估，「261 KB 表必然 miss L1」的推断不成立",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "反滤波占 PNG 解码 87.5%（2026-11-21 热态同流）",
+      "source": "阶段 3 / 2026-11-21",
+      "revival": "出现更小的选择器编码（按 16 位分桶或位运算直接判 pa<=pb&&pa<=pc）时重测"
     }
   ]
 }

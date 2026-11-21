@@ -124,12 +124,16 @@ internal sealed class FdctVector256Kernel : IKernelCase
     }
 }
 
-/// <summary>PNG Paeth：分支版 vs 差值查表版，64 行 × 7680 B。</summary>
+/// <summary>
+/// PNG Paeth 形态对照：64 行各不相同的数据（491 KB 工作集），A 三态分支查表、B 生产掩码混合。
+/// 每行数据必须不同——复用同一行会让分支预测器学会选择器分布，把误预测成本测成零（历史 4 次证伪即此形态）。
+/// </summary>
 internal sealed class PngPaethBranchKernel : IKernelCase
 {
-    private readonly byte[] _current = new byte[7680];
-    private readonly byte[] _previous = new byte[7680];
-    private readonly byte[] _output = new byte[7680];
+    private const int RowBytes = 7680;
+    private readonly byte[] _current = new byte[64 * RowBytes];
+    private readonly byte[] _previous = new byte[64 * RowBytes];
+    private readonly byte[] _output = new byte[64 * RowBytes];
 
     public PngPaethBranchKernel() => PngPaethSeed.Fill(_previous, _current);
 
@@ -139,16 +143,21 @@ internal sealed class PngPaethBranchKernel : IKernelCase
     {
         for (var row = 0; row < 64; row++)
         {
-            ImgCs.Codecs.Png.Kernels.Unfilter.Scalar(4, 4, _current, _previous, _output);
+            var previous = row == 0
+                ? _previous.AsSpan(0, RowBytes)
+                : _output.AsSpan((row - 1) * RowBytes, RowBytes);
+            ImgCs.Codecs.Png.Kernels.Unfilter.PaethTableBranch(
+                _current.AsSpan(row * RowBytes, RowBytes), previous, _output.AsSpan(row * RowBytes, RowBytes));
         }
     }
 }
 
 internal sealed class PngPaethTableKernel : IKernelCase
 {
-    private readonly byte[] _current = new byte[7680];
-    private readonly byte[] _previous = new byte[7680];
-    private readonly byte[] _output = new byte[7680];
+    private const int RowBytes = 7680;
+    private readonly byte[] _current = new byte[64 * RowBytes];
+    private readonly byte[] _previous = new byte[64 * RowBytes];
+    private readonly byte[] _output = new byte[64 * RowBytes];
 
     public PngPaethTableKernel() => PngPaethSeed.Fill(_previous, _current);
 
@@ -158,7 +167,50 @@ internal sealed class PngPaethTableKernel : IKernelCase
     {
         for (var row = 0; row < 64; row++)
         {
-            ImgCs.Codecs.Png.Kernels.Unfilter.PaethTable(_current, _previous, _output);
+            var previous = row == 0
+                ? _previous.AsSpan(0, RowBytes)
+                : _output.AsSpan((row - 1) * RowBytes, RowBytes);
+            ImgCs.Codecs.Png.Kernels.Unfilter.Scalar(
+                4, 4, _current.AsSpan(row * RowBytes, RowBytes), previous, _output.AsSpan(row * RowBytes, RowBytes));
+        }
+    }
+}
+
+/// <summary>形态对照：同一行重复 64 次（旧沙盒形态）——分支预测器会学会选择器分布。</summary>
+internal sealed class PngPaethBranchReuseKernel : IKernelCase
+{
+    private readonly byte[] _current = new byte[7680];
+    private readonly byte[] _previous = new byte[7680];
+    private readonly byte[] _output = new byte[7680];
+
+    public PngPaethBranchReuseKernel() => PngPaethSeed.Fill(_previous, _current);
+
+    public string KernelName => "png.paeth.branch.reuse";
+
+    public void Run()
+    {
+        for (var row = 0; row < 64; row++)
+        {
+            ImgCs.Codecs.Png.Kernels.Unfilter.PaethTableBranch(_current, _previous, _output);
+        }
+    }
+}
+
+internal sealed class PngPaethMaskReuseKernel : IKernelCase
+{
+    private readonly byte[] _current = new byte[7680];
+    private readonly byte[] _previous = new byte[7680];
+    private readonly byte[] _output = new byte[7680];
+
+    public PngPaethMaskReuseKernel() => PngPaethSeed.Fill(_previous, _current);
+
+    public string KernelName => "png.paeth.mask.reuse";
+
+    public void Run()
+    {
+        for (var row = 0; row < 64; row++)
+        {
+            ImgCs.Codecs.Png.Kernels.Unfilter.Scalar(4, 4, _current, _previous, _output);
         }
     }
 }

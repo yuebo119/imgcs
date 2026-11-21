@@ -58,6 +58,15 @@ internal static class PngDecoder
     /// <summary>本批各滤波类型的行数分布（诊断用，下标为滤波类型）。</summary>
     internal static readonly int[] FilterHistogram = new int[5];
 
+    /// <summary>最近一次解码里「行展开/散射写入」的累计耗时（诊断用，含在反滤波段内）。</summary>
+    internal static double LastExpandMs;
+
+    /// <summary>最近一次解码里各 pass 的反滤波耗时（诊断用，下标为 pass 序号）。</summary>
+    internal static readonly double[] LastPassUnfilterMs = new double[7];
+
+    /// <summary>RGBA8 交错 pass 的 4 字节散射展开开关（可变，供同进程交替 A/B）。</summary>
+    internal static bool RowCastEnabled = Environment.GetEnvironmentVariable("IMGCS_PNG_ROWCAST") != "0";
+
     private static readonly (int X0, int Y0, int XStep, int YStep)[] Adam7 =
     [
         (0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2),
@@ -127,14 +136,18 @@ internal static class PngDecoder
 
             var zeroRow = BufferPool.Rent(Math.Max(1, maxRowBytes));
             Array.Clear(FilterHistogram, 0, FilterHistogram.Length);
+            LastExpandMs = 0;
+            Array.Clear(LastPassUnfilterMs, 0, LastPassUnfilterMs.Length);
             var unfilterWatch = System.Diagnostics.Stopwatch.StartNew();
             try
             {
+                var passIndex = 0;
                 foreach (var pass in passes)
                 {
                     var passWidth = PassSize(file.Width, pass.X0, pass.XStep);
                     var passHeight = PassSize(file.Height, pass.Y0, pass.YStep);
-                    if (passWidth == 0 || passHeight == 0) continue;
+                    if (passWidth == 0 || passHeight == 0) { passIndex++; continue; }
+                    var passWatch = System.Diagnostics.Stopwatch.StartNew();
 
                     var rowBytes = (passWidth * bitsPerPixel + 7) / 8;
                     Array.Clear(zeroRow, 0, rowBytes);
@@ -142,6 +155,8 @@ internal static class PngDecoder
 
                     // 8 位 RGBA 且非水平交错：反滤波直接写入目标行，省掉整行拷贝与展开
                     var directToDestination = bitsPerPixel == 32 && pass.XStep == 1 && pass.X0 == 0 && stride >= file.Width * 4;
+                    // 形态对照开关：IMGCS_PNG_NO_DIRECT=1 时连非交错也走「就地反滤波 + 展开」，用于分离形态差异。
+                    if (Environment.GetEnvironmentVariable("IMGCS_PNG_NO_DIRECT") == "1") directToDestination = false;
                     var previousDirect = Span<byte>.Empty;
 
                     for (var row = 0; row < passHeight; row++)
@@ -170,10 +185,17 @@ internal static class PngDecoder
                         else
                         {
                             Unfilter.Vector256(filter, bytesPerPixel, current, previous, current);
+                            var expandWatch = System.Diagnostics.Stopwatch.StartNew();
                             ExpandRow(file, current, passWidth, pass.X0, pass.XStep, pass.Y0 + row * pass.YStep, destination, stride, bitsPerPixel);
+                            expandWatch.Stop();
+                            LastExpandMs += expandWatch.Elapsed.TotalMilliseconds;
                             previous = current;
                         }
                     }
+
+                    passWatch.Stop();
+                    LastPassUnfilterMs[passIndex] = passWatch.Elapsed.TotalMilliseconds;
+                    passIndex++;
                 }
             }
             finally
@@ -287,6 +309,16 @@ internal static class PngDecoder
 
                 return;
             }
+        }
+
+        // RGBA8 的交错 pass：按 4 字节单元散射写，省掉每像素一次类型分派与 4 次字节写。
+        // A/B 开关 IMGCS_PNG_ROWCAST=0 时退回通用逐通道路径。
+        if (file.BitDepth == 8 && file.ColorType == 6 && transparency is null && RowCastEnabled)
+        {
+            var source = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(row[..(passWidth * 4)]);
+            var target = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(destinationRow[(x0 * 4)..]);
+            for (var i = 0; i < passWidth; i++) target[i * xStep] = source[i];
+            return;
         }
 
         for (var i = 0; i < passWidth; i++)

@@ -58,7 +58,7 @@ public static class Program
 
         if (string.Equals(args[0], "--kernel", StringComparison.Ordinal))
         {
-            return RunKernel(args.Length > 1 ? args[1] : "idct");
+            return RunKernel(args.Length > 1 ? args[1] : "idct", args.Length > 2 ? args[2] : null);
         }
 
         if (string.Equals(args[0], "--fuzz", StringComparison.Ordinal))
@@ -205,7 +205,7 @@ public static class Program
         return ok ? 0 : ExitSelfCheckFailed;
     }
 
-    private static int RunKernel(string kernel)
+    private static int RunKernel(string kernel, string? streamPath = null)
     {
         static double EntropyFromHistogram(ReadOnlySpan<int> hist, int total)
         {
@@ -256,6 +256,64 @@ public static class Program
             Console.WriteLine($"png.paeth branch={branch:F4} ms table={table:F4} ms speedup={ratio:F2}x");
             Console.WriteLine(ratio >= 1.3 ? "阶段 2 准入：达标（≥1.3×）" : "阶段 2 准入：未达标（<1.3×）");
             return ratio >= 1.3 ? 0 : 1;
+        }
+
+        if (string.Equals(kernel, "png-paeth-shape", StringComparison.Ordinal))
+        {
+            // 形态对照：同一行重复（分支可被预测器学会）vs 64 行各异（生产形态）。
+            // 用来复核 BL-6「掩码更慢」的结论是否只成立于重复行形态。
+            var branchReuse = CaseRunner.MeasureKernel(new PngPaethBranchReuseKernel(), warmup: 3, iterations: 21);
+            var maskReuse = CaseRunner.MeasureKernel(new PngPaethMaskReuseKernel(), warmup: 3, iterations: 21);
+            var branchDistinct = CaseRunner.MeasureKernel(new PngPaethBranchKernel(), warmup: 3, iterations: 21);
+            var maskDistinct = CaseRunner.MeasureKernel(new PngPaethTableKernel(), warmup: 3, iterations: 21);
+            Console.WriteLine($"重复行: 分支 {branchReuse:F4} / 掩码 {maskReuse:F4} ms = {branchReuse / maskReuse:F2}x");
+            Console.WriteLine($"各异行: 分支 {branchDistinct:F4} / 掩码 {maskDistinct:F4} ms = {branchDistinct / maskDistinct:F2}x");
+            return 0;
+        }
+
+        if (string.Equals(kernel, "png-dec-ab", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 同进程交替 A/B：adam7 交错 pass 的展开路径，A 逐通道通用写入、B 4 字节散射写入。
+            // 跨进程对照会混入整批漂移，故两种形态背靠背交错。
+            const int width = 1920;
+            var stream = File.ReadAllBytes(streamPath);
+            var destination = new byte[width * 1080 * 4];
+            var samplesA = new List<double>();
+            var samplesB = new List<double>();
+            for (var round = 0; round < 9; round++)
+            {
+                foreach (var enabled in new[] { false, true })
+                {
+                    ImgCs.Codecs.Png.PngDecoder.RowCastEnabled = enabled;
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                    watch.Stop();
+                    if (round < 3) continue;
+                    (enabled ? samplesB : samplesA).Add(watch.Elapsed.TotalMilliseconds);
+                }
+            }
+
+            static double Median(List<double> values)
+            {
+                values.Sort();
+                return values[values.Count / 2];
+            }
+
+            ImgCs.Codecs.Png.PngDecoder.RowCastEnabled = true;
+            var a = Median(samplesA);
+            var b = Median(samplesB);
+            Console.WriteLine($"png.expand.ab perChannel={a:F2} ms rowCast={b:F2} ms speedup={a / b:F2}x");
+            return 0;
+        }
+
+        if (string.Equals(kernel, "png-paeth-ab", StringComparison.Ordinal))
+        {
+            // 内核级 A/B：64 行各异数据，A 三态分支查表、B 生产掩码混合。
+            // 生产形态（1080 行真实流，同进程交替）的对照结果登记在 perf-thresholds §9。
+            var branch = CaseRunner.MeasureKernel(new PngPaethBranchKernel(), warmup: 3, iterations: 21);
+            var branchless = CaseRunner.MeasureKernel(new PngPaethTableKernel(), warmup: 3, iterations: 21);
+            Console.WriteLine($"png.paeth branch={branch:F4} ms branchless={branchless:F4} ms speedup={branch / branchless:F2}x");
+            return 0;
         }
 
         if (string.Equals(kernel, "idct-fast", StringComparison.Ordinal))
@@ -1347,22 +1405,77 @@ public static class Program
         {
             // PNG dec 段归因（ADR-006 三条启动条件的取证入口）：解析与 CRC / inflate / 反滤波，
             // 并给出参照编码器产流的滤波类型分布——它决定反滤波段能否向量化。
+            // 参数 `--kernel png-dec <流路径>` 时只测该流，且预热 3 次后取 5 次中位（冷态会混入 JIT，比例失真）。
             const int width = 1920;
             const int height = 1080;
-            foreach (var profile in new[] { TestCorpusProfile.WhiteNoise, TestCorpusProfile.PhotoLike, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.Gradient, TestCorpusProfile.TextLike })
+            var sources = new List<(string Name, byte[] Stream)>();
+            if (streamPath is not null)
             {
-                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
-                using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
-                using var stream = new MemoryStream();
-                image.Save(stream, new SixLabors.ImageSharp.Formats.Png.PngEncoder());
-                var png = stream.ToArray();
+                sources.Add((Path.GetFileName(streamPath), File.ReadAllBytes(streamPath)));
+            }
+            else
+            {
+                foreach (var profile in new[] { TestCorpusProfile.WhiteNoise, TestCorpusProfile.PhotoLike, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.Gradient, TestCorpusProfile.TextLike })
+                {
+                    var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                    using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
+                    using var stream = new MemoryStream();
+                    image.Save(stream, new SixLabors.ImageSharp.Formats.Png.PngEncoder());
+                    sources.Add((profile.ToString(), stream.ToArray()));
+                }
+            }
 
-                var destination = new byte[width * height * 4];
-                ImgCs.ImageCodec.TryDecodeInto(png, destination, width * 4, out _, out var decodeError);
-                var phases = ImgCs.Codecs.Png.PngDecoder.LastPhaseMs;
-                var histogram = string.Join('/', ImgCs.Codecs.Png.PngDecoder.FilterHistogram);
+            var destination = new byte[width * height * 4];
+            foreach (var source in sources)
+            {
+                var warm = streamPath is not null;
+                var parseSamples = new List<double>();
+                var inflateSamples = new List<double>();
+                var unfilterSamples = new List<double>();
+                var totalSamples = new List<double>();
+                var rounds = warm ? 8 : 1;
+                var histogram = string.Empty;
+                var decodeError = ImgCs.DecodeError.None;
+                var expandMs = 0.0;
+                var passes = string.Empty;
+                var passRounds = new List<double[]>();
+                for (var round = 0; round < rounds; round++)
+                {
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    ImgCs.ImageCodec.TryDecodeInto(source.Stream, destination, width * 4, out _, out decodeError);
+                    watch.Stop();
+                    var phases = ImgCs.Codecs.Png.PngDecoder.LastPhaseMs;
+                    histogram = string.Join('/', ImgCs.Codecs.Png.PngDecoder.FilterHistogram);
+                    if (round >= 3 || !warm)
+                    {
+                        expandMs = ImgCs.Codecs.Png.PngDecoder.LastExpandMs;
+                        passRounds.Add((double[])ImgCs.Codecs.Png.PngDecoder.LastPassUnfilterMs.Clone());
+                    }
+                    if (round >= 3 || !warm)
+                    {
+                        parseSamples.Add(phases.ParseMs);
+                        inflateSamples.Add(phases.InflateMs);
+                        unfilterSamples.Add(phases.UnfilterMs);
+                        totalSamples.Add(watch.Elapsed.TotalMilliseconds);
+                    }
+                }
+
+                static double Med(List<double> values)
+                {
+                    values.Sort();
+                    return values[values.Count / 2];
+                }
+
+                // pass 计时与总耗时必须在同一轮，否则两者来自不同热态，不能相减。
+                var medianTotal = totalSamples[totalSamples.Count / 2];
+                var medianIndex = totalSamples.IndexOf(medianTotal);
+                if (passRounds.Count > medianIndex)
+                {
+                    passes = string.Join('/', passRounds[medianIndex].Select(v => v.ToString("F1")));
+                }
+
                 Console.WriteLine(
-                    $"{profile,-14} bytes {png.Length,9} | 解析 {phases.ParseMs,8:F1} | inflate {phases.InflateMs,8:F1} | 反滤波 {phases.UnfilterMs,8:F1} ms | 滤波分布 0/1/2/3/4 = {histogram} | err={decodeError}");
+                    $"{source.Name,-48} bytes {source.Stream.Length,9} | 总 {Med(totalSamples),7:F2} | 解析 {Med(parseSamples),6:F2} | inflate {Med(inflateSamples),6:F2} | 反滤波 {Med(unfilterSamples),6:F2}（其中展开 {expandMs:F2}） ms | pass {passes} | err={decodeError}");
             }
 
             return 0;
