@@ -179,6 +179,165 @@ internal static class Vp8TokenProbe
         return (startBits, reader.Failed);
     }
 
+    /// <summary>隔离实验：用生产的布尔解码器 + 本对拍器的系数块解码，判断差异在解码器还是块解码。</summary>
+    public static (int[] StartBits, bool Failed) RunWithProductionDecoder(
+        byte[] payload,
+        int partitionOffset,
+        int partitionLength,
+        byte[] coeffProbs,
+        (bool Skip, int YMode, int UvMode)[] mbModes,
+        int mbColumns)
+    {
+        var reader = new ImgCs.Codecs.Webp.Vp8.Vp8BoolDecoder(payload, partitionOffset, partitionLength);
+        var startBits = new int[mbModes.Length];
+
+        var leftY = new byte[4];
+        var leftU = new byte[2];
+        var leftV = new byte[2];
+        var aboveY = new byte[mbColumns * 4];
+        var aboveU = new byte[mbColumns * 2];
+        var aboveV = new byte[mbColumns * 2];
+        var aboveY2 = new byte[mbColumns];
+        byte leftY2 = 0;
+
+        for (var mb = 0; mb < mbModes.Length; mb++)
+        {
+            startBits[mb] = reader.BitsConsumed;
+            var column = mb % mbColumns;
+            var (skip, yMode, _) = mbModes[mb];
+
+            if (skip)
+            {
+                Array.Clear(leftY);
+                Array.Clear(leftU);
+                Array.Clear(leftV);
+                Array.Clear(aboveY, column * 4, 4);
+                Array.Clear(aboveU, column * 2, 2);
+                Array.Clear(aboveV, column * 2, 2);
+                Array.Clear(aboveY2, column, 1);
+                leftY2 = 0;
+                continue;
+            }
+
+            var hasY2 = yMode != 4;
+            if (hasY2)
+            {
+                var nonzero = DecodeBlockProd(reader, coeffProbs, 1, 0, leftY2 + aboveY2[column]);
+                leftY2 = nonzero ? (byte)1 : (byte)0;
+                aboveY2[column] = leftY2;
+            }
+
+            for (var by = 0; by < 4; by++)
+            {
+                for (var bx = 0; bx < 4; bx++)
+                {
+                    var plane = hasY2 ? 0 : 3;
+                    var first = hasY2 ? 1 : 0;
+                    var context = leftY[by] + aboveY[column * 4 + bx];
+                    var nonzero = DecodeBlockProd(reader, coeffProbs, plane, first, context);
+                    leftY[by] = nonzero ? (byte)1 : (byte)0;
+                    aboveY[column * 4 + bx] = leftY[by];
+                }
+            }
+
+            for (var chroma = 0; chroma < 2; chroma++)
+            {
+                var left = chroma == 0 ? leftU : leftV;
+                var above = chroma == 0 ? aboveU : aboveV;
+                for (var j = 0; j < 4; j++)
+                {
+                    var bx = j & 1;
+                    var by = j >> 1;
+                    var context = left[by] + above[column * 2 + bx];
+                    var nonzero = DecodeBlockProd(reader, coeffProbs, 2, 0, context);
+                    left[by] = nonzero ? (byte)1 : (byte)0;
+                    above[column * 2 + bx] = left[by];
+                }
+            }
+
+            if (reader.Failed) break;
+        }
+
+        return (startBits, reader.Failed);
+    }
+
+    private static bool DecodeBlockProd(ImgCs.Codecs.Webp.Vp8.Vp8BoolDecoder reader, byte[] coeffProbs, int blockType, int firstCoefficient, int context)
+    {
+        var hasCoefficients = false;
+        var previousWasZero = false;
+        var baseIndex = blockType * 264 + context * 11;
+
+        for (var position = firstCoefficient; position < 16; position++)
+        {
+            var band = Vp8Tables.CoeffBands[position];
+            var probabilities = coeffProbs.AsSpan(baseIndex + band * 33, 11);
+            int token;
+            if (previousWasZero)
+            {
+                var index = 2;
+                while (true)
+                {
+                    index = Vp8Tables.CoeffTree[index + reader.ReadBit(probabilities[index >> 1])];
+                    if (index <= 0)
+                    {
+                        token = -index;
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                token = ReadTreeProd(reader, Vp8Tables.CoeffTree, probabilities);
+            }
+
+            if (token == 11) break;
+
+            var value = 0;
+            if (token != 0)
+            {
+                hasCoefficients = true;
+                value = token switch
+                {
+                    1 => 1,
+                    2 => 2,
+                    3 => 3,
+                    4 => 4,
+                    5 => 5 + ReadExtraProd(reader, Vp8Tables.Pcat1),
+                    6 => 7 + ReadExtraProd(reader, Vp8Tables.Pcat2),
+                    7 => 11 + ReadExtraProd(reader, Vp8Tables.Pcat3),
+                    8 => 19 + ReadExtraProd(reader, Vp8Tables.Pcat4),
+                    9 => 35 + ReadExtraProd(reader, Vp8Tables.Pcat5),
+                    _ => 67 + ReadExtraProd(reader, Vp8Tables.Pcat6),
+                };
+
+                if (reader.ReadBit(128) != 0) value = -value;
+            }
+
+            context = Math.Min(Math.Abs(value), 2);
+            baseIndex = blockType * 264 + context * 11;
+            previousWasZero = value == 0;
+        }
+
+        return hasCoefficients;
+    }
+
+    private static int ReadTreeProd(ImgCs.Codecs.Webp.Vp8.Vp8BoolDecoder reader, ReadOnlySpan<sbyte> tree, ReadOnlySpan<byte> probabilities)
+    {
+        var index = 0;
+        while (true)
+        {
+            index = tree[index + reader.ReadBit(probabilities[index >> 1])];
+            if (index <= 0) return -index;
+        }
+    }
+
+    private static int ReadExtraProd(ImgCs.Codecs.Webp.Vp8.Vp8BoolDecoder reader, ReadOnlySpan<byte> probabilities)
+    {
+        var value = 0;
+        foreach (var probability in probabilities) value += value + reader.ReadBit(probability);
+        return value;
+    }
+
     /// <summary>解一个系数块，返回是否存在非零系数。与生产实现独立，按 RFC 6386 13.3 直译。</summary>
     private static bool DecodeBlock(ProbeBoolDecoder reader, byte[] coeffProbs, int blockType, int firstCoefficient, int context)
     {

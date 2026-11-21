@@ -620,6 +620,14 @@ public static class Program
                 }
 
                 var production = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.MbStartBitLog.ToArray();
+                var (probeProdDecoder, probeProdFailed) = Vp8TokenProbe.RunWithProductionDecoder(
+                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePayload!,
+                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePartitionOffset,
+                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePartitionLength,
+                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeCoeffProbs!,
+                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbModes,
+                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbColumns);
+                Console.WriteLine($"   变体（对拍块解码 + 生产 bool 解码器）末位 {probeProdDecoder[^1]} failed={probeProdFailed}");
                 var (probe, probeFailed) = Vp8TokenProbe.Run(
                     ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePayload!,
                     ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePartitionOffset,
