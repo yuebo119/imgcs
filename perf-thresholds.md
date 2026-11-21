@@ -34,7 +34,7 @@
 | TIFF-lzw@1920x1080 | 95.92（12.50） | 1.275 / 1.189 | 71.84 | **0.18×** | stop（对基线两批同向达标；同批比值两批同向 >1.00，按 R1 记入复核） | LZW 字典形态变更 |
 | TIFF-packbits@1920x1080 | 4.27（0.50） | 0.680 / 0.537 | 18.75（基线建议取最小 6.32） | **0.03×**（最小口径 0.09×） | stop | 行程解码形态变更 |
 | WebP-lossless@1920x1080 | 19.42（20.39 / 18.27） | 2.262（2.413 / 2.071） | 48.93 | 0.40× | structure-limit（R7：Huffman 8 位快表、逆变换同通道 SWAR、写出 SIMD 三处已落地，判定语料 Gradient 由 2.354 降到 2.071；逆变换仍占该语料解码 74%，剩余为 Predict 的 14 路分派与 Select/Clamp 模式） | 预测器按 tile 分派或逆变换出现 SIMD 分解时 |
-| WebP-lossy@1920x1080 | 42.56（39.41） | 2.937 / 2.961 | 103.31 | **0.40×** | stop（对基线达标；同批比值两批同向 >1.00） | 熵解码形态变更 |
+| WebP-lossy@1920x1080 | 44.88（另批 38.43 为同代码更早批） | 1.799（2.816） | 103.31 | 0.43× | structure-limit（YUV→RGBA 输出重写：`EmitRgba` 每像素两次 `UpsampleChroma`（各 4 次边界钳制 + 多组乘）改为行级坐标 + 水平插值行缓存 + 垂直插值并入 SIMD；输出段 23.0–26.7 → 7.6–8.2 ms，判定语料 Gradient 热态 38.21 → 23.02。剩余最大段 = 重建 11.94 ms） | 帧内预测 / IDCT / 环路滤波出现可分解方案时 |
 | QOI@1920x1080 | 4.28（2.66） | **0.775 / 0.438** | 5.33 | 1.69× | **stop**（两批同向 <1.00 且不跨 1.00；输出偏移递推消除每像素两次 64 位除法） | 操作码分派变更 |
 | TGA@1920x1080 | 0.35（0.39） | 0.370 / 0.369 | 0.32 | 1.16× | stop（R5 直写类：基线 0.32 ms 对应纯写 8.29 MB ≈ 26 GB/s；同批比值两批同向 0.37） | RLE 路径变更 |
 | TGA-rle@1920x1080 | 2.15（2.18） | 0.163 / 0.157 | 5.92（最难语料对齐） | 1.05×（改动前 3.53×） | stop（同批比值两批同向 ≤1.00） | 段形态或位深变更 |
@@ -136,6 +136,7 @@
 | 2026-11-21 | 六项段级优化落地后完整重测（两批 16:29 / 16:36，31 键逐行核对）：PNG 编码行滤波整段向量化（276.7→4.9 ms）、CRC32 切片 by-16（15.07→3.62 ms）、JPEG 上采样与色彩真 SIMD（行写出 12.2→6.0 ms）、QOI 输出偏移递推（消除每像素两次 64 位除法）、GIF LZW 开放寻址字典；位读取器填满方案证伪（BL-18）。27 键两批同向，4 键跨 1.00（BMP enc、TGA enc、TIFF-deflate dec、TIFF-tiled dec，均改判 review）。判定变化：PNG enc 与 QOI dec 转 stop | 行数 37；**stop 19 行、structure-limit 13 行、review 5 行、continue 0**。新增段级判定落 `.ai/perf-ledger.md` 表 4 | 
 | 2026-11-21 | JPEG 熵位读取器去偏移队列（`src/ImgCs.Core/EntropyBitReader.cs`）：热路径每消费一个字节的队列搬移删除，`Position` 改按需从段首重扫（只在重启标记定位读）。沙盒 1M×9bit 1.48×、变长消费 1M 符号 1.52×，102 步交叉检查 0 差异。同代码三批（16:59 / 17:00 / 17:05 全量 31 键，均 fromStreams=true）：JPEG-baseline dec 2.495 / 2.486 / 2.477、progressive 2.634 / 2.600 / 2.873、444 dec 2.448 / 2.376 / 2.278，绝对耗时 baseline dec 21.95–26.11 → 20.44–20.57 ms；其余 28 键无回归 | 行数 37；判定分布不变（stop 19 / structure-limit 13 / review 5 / continue 0）。JPEG 三行维持 structure-limit（R2），熵段在 WhiteNoise 仍占 62%，下一轮方向 = 多符号批量解码 |
 | 2026-11-21 | WebP 无损解码三处段级优化：①Huffman 8 位快表（原逐位循环 1–15 次 ReadBit，热路径还留 Trace 分支与未用 `LsbFirst` 字段）沙盒 1M 符号 2.67×；②逆变换 `Add`/`Subtract`/`Average2` 改同通道 SWAR，Gradient 逆变换 12.09→9.24 ms；③像素写出复用 `PixelOps.RgbaToBgra`，UiLow 热态 36.55→23.23 ms。判定语料 Gradient 的解码比值 2.354 → 2.071（两批稳态 2.413 / 2.262，改前 2.928 / 2.965）；WebP-lossless enc 0.851 → 0.721（`Subtract` 编码端同步受益），产物字节不变（1624 B） | 行数 37；判定分布不变（WebP-lossless dec 维持 structure-limit R7，逆变换占判定语料 74%）。WebP-lossy dec 2.675–2.725 未动（VP8 解码器，下一轮目标） |
+| 2026-11-21 | VP8 有损解码 YUV→RGBA 输出重写（`Vp8Decoder.EmitRgba`）：原每像素两次 `UpsampleChroma`（各 6 次坐标计算 + 4 次 `Math.Min` + 4 次平面读 + 4 次乘加）改为行级色度坐标 + 水平插值行缓存（y0 每 2–3 行推进）+ 垂直插值并入 Vector256 转换 + 两级饱和打包；新增 `--kernel webp-lossy-dec` 段归因（头 / 系数 / 重建 / 输出）。输出段 23.0–26.7 → 7.6–8.2 ms，判定语料 Gradient 热态 38.21 → 23.02；WebP-lossy dec 同批比值 2.816 → 1.799（ref 跨批同步放大，取比值口径） | 行数 37；WebP-lossy dec 由 stop 改判 **structure-limit**（剩余重建段 11.94 ms 占判定语料 52%，表 4 登记 continue 为下一轮目标）；产物逐字节不变 |
 
 ## 8. 多轮变化（本库绝对值）
 
@@ -259,6 +260,7 @@
 | WebP / Huffman 解码 | 8 位快表，按 LSB 原始值索引（构建期位反转，运行时零反转） | 1M 符号 10.60 → 3.97 ms | **2.67×** | 已采纳；码长 >8 从第 9 位续解、段尾退回完整逐位；累加和一致 |
 | WebP / 逆变换同通道运算 | `Add`/`Subtract`/`Average2` 改 SWAR（32 位并行 4 字节，低位掩码 + 高位异或修正） | Gradient 12.09 → 9.24 ms、WhiteNoise 16.48 → 11.47 ms | 1.31× / 1.44× | 已采纳；3 项逐值对照测试锁定（含跨字节进位/借位与 0x7F、0x80 边界） |
 | WebP / 像素写出 | 复用 `PixelOps.RgbaToBgra`（Vector128 分组 shuffle） | UiLow 热态 36.55 → 23.23 ms、TextLike 8.82 → 6.65 ms | — | 已采纳；ARGB uint 小端内存序 = B,G,R,A，与 RGBA 只差首末通道交换 |
+| WebP / VP8 有损 YUV→RGBA 输出 | 行级色度坐标 + 水平插值行缓存 + 垂直插值并入 Vector256 + 两级饱和打包 | 输出段 23.0–26.7 → 7.6–8.2 ms（定长成本，五语料同步下降） | 约 3× | 已采纳；`EmitRgba` 原每像素两次 `UpsampleChroma`（各 4 次边界钳制 + 多组乘法），WebP-lossy dec 比值 2.816 → 1.799 |
 
 采样方法：`dotnet-trace collect --providers Microsoft-DotNetCore-SampleProfiler` 配合 `--profile <格式> <秒> <语料>`（只解码目标格式，避免混入其他格式）。
 

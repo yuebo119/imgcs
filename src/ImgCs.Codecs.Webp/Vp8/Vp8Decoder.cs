@@ -1,6 +1,9 @@
 ﻿// VP8 有损解码（RFC 6386）：WebP 静态图恒为关键帧，因此只实现关键帧路径。
 // 覆盖：帧头、分段、滤波参数、令牌分区、帧内预测（16x16 与 4x4）、WHT/DCT 逆变换、
 // 环路滤波（见 Vp8LoopFilter.cs）、YUV420 输出。不做帧间预测、缩放与多帧状态。
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using ImgCs.Core.Memory;
 
 namespace ImgCs.Codecs.Webp.Vp8;
@@ -92,6 +95,9 @@ internal sealed partial class Vp8Decoder
 {
     private const int MaxDimension = 16383;
     private const int BModePred = 4;
+
+    /// <summary>段归因（诊断用）：宏块头 / 系数解码与逆变换 / 重建 / YUV 输出。</summary>
+    internal static (double HeaderMs, double CoeffMs, double ReconstructMs, double EmitMs) LastPhaseMs;
 
     private static readonly byte[] Scan = [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15];
 
@@ -398,7 +404,10 @@ internal sealed partial class Vp8Decoder
             if (rgba.Length < required) { error = DecodeError.DestinationTooSmall; return false; }
 
             if (!decoder.DecodeFrame(payload)) { error = DecodeError.InvalidData; return false; }
+            var emitStart = System.Diagnostics.Stopwatch.GetTimestamp();
             decoder.EmitRgba(rgba, stride);
+            var emitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - emitStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            LastPhaseMs = (LastPhaseMs.HeaderMs, LastPhaseMs.CoeffMs, LastPhaseMs.ReconstructMs, emitMs);
             return true;
         }
         finally
@@ -417,6 +426,9 @@ internal sealed partial class Vp8Decoder
             tokens[i] = new Vp8BoolDecoder(payload, _partitionOffsets[i], _partitionLengths[i]);
         }
 
+        long headerTicks = 0;
+        long coeffTicks = 0;
+        long reconstructTicks = 0;
         for (var mbRow = 0; mbRow < _mbRows; mbRow++)
         {
             Array.Clear(_leftYNonZero);
@@ -427,16 +439,24 @@ internal sealed partial class Vp8Decoder
             for (var mbColumn = 0; mbColumn < _mbColumns; mbColumn++)
             {
                 var mbIndex = mbRow * _mbColumns + mbColumn;
+                var stage = System.Diagnostics.Stopwatch.GetTimestamp();
                 ReadMacroblockHeader(headers, mbIndex);
+                var afterHeader = System.Diagnostics.Stopwatch.GetTimestamp();
                 var tokenDecoder = tokens[mbIndex % _partitionCount];
                 var hasCoefficients = DecodeMacroblockCoefficients(tokenDecoder, mbIndex);
                 _mbHasCoefficients[mbIndex] = hasCoefficients;
+                var afterCoeff = System.Diagnostics.Stopwatch.GetTimestamp();
                 ReconstructMacroblock(mbRow, mbColumn, mbIndex);
+                var afterReconstruct = System.Diagnostics.Stopwatch.GetTimestamp();
+                headerTicks += afterHeader - stage;
+                coeffTicks += afterCoeff - afterHeader;
+                reconstructTicks += afterReconstruct - afterCoeff;
                 if (headers.Failed || tokenDecoder.Failed) return false;
             }
         }
 
-
+        var ticksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        LastPhaseMs = (headerTicks * ticksToMs, coeffTicks * ticksToMs, reconstructTicks * ticksToMs, LastPhaseMs.EmitMs);
         return true;
     }
 
@@ -1089,51 +1109,186 @@ internal sealed partial class Vp8Decoder
 
     private void EmitRgba(Span<byte> rgba, int stride)
     {
-        for (var y = 0; y < _height; y++)
+        var chromaWidth = _mbColumns * 8;
+        var chromaHeight = _mbRows * 8;
+        // 多留 16 字节，SIMD 载入按 16 字节宽读不越界。
+        var uRow0 = System.Buffers.ArrayPool<byte>.Shared.Rent(_width + 16);
+        var uRow1 = System.Buffers.ArrayPool<byte>.Shared.Rent(_width + 16);
+        var vRow0 = System.Buffers.ArrayPool<byte>.Shared.Rent(_width + 16);
+        var vRow1 = System.Buffers.ArrayPool<byte>.Shared.Rent(_width + 16);
+        try
         {
-            var row = rgba.Slice(y * stride, _width * 4);
-            var lumaRow = (y + 1) * _yStride;
-            for (var x = 0; x < _width; x++)
+            var cachedChromaRow = int.MinValue;
+            for (var y = 0; y < _height; y++)
             {
-                var luma = _y[lumaRow + x + 1];
-                var u = UpsampleChroma(_u, x, y);
-                var v = UpsampleChroma(_v, x, y);
-                var c = luma - 16;
-                var d = u - 128;
-                var e = v - 128;
-                row[x * 4] = Clamp((298 * c + 409 * e + 128) >> 8);
-                row[x * 4 + 1] = Clamp((298 * c - 100 * d - 208 * e + 128) >> 8);
-                row[x * 4 + 2] = Clamp((298 * c + 516 * d + 128) >> 8);
-                row[x * 4 + 3] = 255;
+                // 行级色度坐标：cy = 2y-1，y0/fy/y1 整行不变；y0 每两到三行才推进一次。
+                var cy = 2 * y - 1;
+                var y0 = cy >= 0 ? cy >> 2 : 0;
+                var fy = cy >= 0 ? cy & 3 : 0;
+                var y1 = Math.Min(y0 + 1, chromaHeight - 1);
+                y0 = Math.Min(y0, chromaHeight - 1);
+
+                if (y0 != cachedChromaRow)
+                {
+                    HorizontalUpsample(_u, (y0 + 1) * _uvStride + 1, uRow0, _width, chromaWidth);
+                    HorizontalUpsample(_u, (y1 + 1) * _uvStride + 1, uRow1, _width, chromaWidth);
+                    HorizontalUpsample(_v, (y0 + 1) * _uvStride + 1, vRow0, _width, chromaWidth);
+                    HorizontalUpsample(_v, (y1 + 1) * _uvStride + 1, vRow1, _width, chromaWidth);
+                    cachedChromaRow = y0;
+                }
+
+                var lumaRow = (y + 1) * _yStride + 1;
+                var row = rgba.Slice(y * stride, _width * 4);
+                YuvToRgba(
+                    _y.AsSpan(lumaRow, _width),
+                    uRow0.AsSpan(0, _width),
+                    uRow1.AsSpan(0, _width),
+                    vRow0.AsSpan(0, _width),
+                    vRow1.AsSpan(0, _width),
+                    fy,
+                    row,
+                    _width);
             }
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(uRow0);
+            System.Buffers.ArrayPool<byte>.Shared.Return(uRow1);
+            System.Buffers.ArrayPool<byte>.Shared.Return(vRow0);
+            System.Buffers.ArrayPool<byte>.Shared.Return(vRow1);
         }
     }
 
-    /// <summary>色度双线性上采样：亮度像素中心映射到色度采样网格后按 1/4 步长插值。</summary>
-    private int UpsampleChroma(byte[] plane, int x, int y)
+    /// <summary>
+    /// 色度水平插值（1/4 步长，双线性）：cx = 2x-1 ⇒ x0 = (x-1)>>1、fx 在 1/3 间交替，x=0 特例为 0/0。
+    /// 结果只依赖色度行与 x，按行缓存后垂直插值每行只做一次乘加。
+    /// </summary>
+    private static void HorizontalUpsample(byte[] plane, int rowBase, byte[] destination, int width, int chromaWidth)
     {
-        var width = _mbColumns * 8;
-        var height = _mbRows * 8;
-        var cx = 2 * x - 1; // 以 1/4 采样间距为单位的坐标：(x/2 - 1/4) * 4
-        var cy = 2 * y - 1;
-        var x0 = cx >= 0 ? cx >> 2 : 0;
-        var y0 = cy >= 0 ? cy >> 2 : 0;
-        var fx = cx >= 0 ? cx & 3 : 0;
-        var fy = cy >= 0 ? cy & 3 : 0;
-        var x1 = Math.Min(x0 + 1, width - 1);
-        var y1 = Math.Min(y0 + 1, height - 1);
-        x0 = Math.Min(x0, width - 1);
-        y0 = Math.Min(y0, height - 1);
-
-        var p00 = plane[(y0 + 1) * _uvStride + x0 + 1];
-        var p10 = plane[(y0 + 1) * _uvStride + x1 + 1];
-        var p01 = plane[(y1 + 1) * _uvStride + x0 + 1];
-        var p11 = plane[(y1 + 1) * _uvStride + x1 + 1];
-
-        var top = (p00 * (4 - fx) + p10 * fx + 2) >> 2;
-        var bottom = (p01 * (4 - fx) + p11 * fx + 2) >> 2;
-        return (top * (4 - fy) + bottom * fy + 2) >> 2;
+        for (var x = 0; x < width; x++)
+        {
+            var x0 = x == 0 ? 0 : (x - 1) >> 1;
+            var fx = x == 0 ? 0 : (x & 1) != 0 ? 1 : 3;
+            var x1 = Math.Min(x0 + 1, chromaWidth - 1);
+            if (x0 >= chromaWidth) x0 = chromaWidth - 1;
+            destination[x] = (byte)((plane[rowBase + x0] * (4 - fx) + plane[rowBase + x1] * fx + 2) >> 2);
+        }
     }
+
+    /// <summary>
+    /// VP8 的 YUV → RGBA（BT.601 TV 范围，8 位定点：298/409/100/208/516，含 Y-16 偏移）。
+    /// 垂直色度插值在向量域内完成（省掉中间行缓冲的写回与重读），
+    /// Vector256 算 8 像素，两级 Narrow 饱和打包，4 像素一组交织。
+    /// </summary>
+    private static void YuvToRgba(
+        ReadOnlySpan<byte> y,
+        ReadOnlySpan<byte> uTop,
+        ReadOnlySpan<byte> uBottom,
+        ReadOnlySpan<byte> vTop,
+        ReadOnlySpan<byte> vBottom,
+        int fy,
+        Span<byte> destination,
+        int pixelCount)
+    {
+        var interleave = Vector128.Create<byte>((ReadOnlySpan<byte>)[0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15]);
+        var offset16 = Vector256.Create(16);
+        var mid = Vector256.Create(128);
+        var k298 = Vector256.Create(298);
+        var k409 = Vector256.Create(409);
+        var k100 = Vector256.Create(100);
+        var k208 = Vector256.Create(208);
+        var k516 = Vector256.Create(516);
+        var round = Vector256.Create(128);
+        var roundChroma = Vector256.Create(2);
+        var zero = Vector256<int>.Zero;
+        var max = Vector256.Create(255);
+        var alpha = Vector128.Create(255);
+        var topWeight = Vector256.Create(4 - fy);
+        var bottomWeight = Vector256.Create(fy);
+        ref var dstRef = ref MemoryMarshal.GetReference(destination);
+
+        var i = 0;
+        // 宽读按 16 字节取，故要求 i + 16 <= pixelCount。
+        for (; i + 16 <= pixelCount; i += 8)
+        {
+            var c = Vector256.Subtract(Load8ToInt32(y, i), offset16);
+
+            var u = Vector256.ShiftRightArithmetic(
+                Vector256.Add(
+                    Vector256.Add(
+                        Vector256.Multiply(Load8ToInt32(uTop, i), topWeight),
+                        Vector256.Multiply(Load8ToInt32(uBottom, i), bottomWeight)),
+                    roundChroma),
+                2);
+            var v = Vector256.ShiftRightArithmetic(
+                Vector256.Add(
+                    Vector256.Add(
+                        Vector256.Multiply(Load8ToInt32(vTop, i), topWeight),
+                        Vector256.Multiply(Load8ToInt32(vBottom, i), bottomWeight)),
+                    roundChroma),
+                2);
+
+            var d = Vector256.Subtract(u, mid);
+            var e = Vector256.Subtract(v, mid);
+
+            var yTerm = Vector256.Multiply(c, k298);
+            var r = Vector256.ShiftRightArithmetic(
+                Vector256.Add(Vector256.Add(yTerm, Vector256.Multiply(e, k409)), round), 8);
+            var g = Vector256.ShiftRightArithmetic(
+                Vector256.Subtract(
+                    Vector256.Subtract(Vector256.Add(yTerm, round), Vector256.Multiply(d, k100)),
+                    Vector256.Multiply(e, k208)),
+                8);
+            var b = Vector256.ShiftRightArithmetic(
+                Vector256.Add(Vector256.Add(yTerm, Vector256.Multiply(d, k516)), round), 8);
+
+            r = Vector256.Min(Vector256.Max(r, zero), max);
+            g = Vector256.Min(Vector256.Max(g, zero), max);
+            b = Vector256.Min(Vector256.Max(b, zero), max);
+
+            StoreRgba4(r.GetLower(), g.GetLower(), b.GetLower(), interleave, alpha, ref dstRef, i * 4);
+            StoreRgba4(r.GetUpper(), g.GetUpper(), b.GetUpper(), interleave, alpha, ref dstRef, (i + 4) * 4);
+        }
+
+        for (; i < pixelCount; i++)
+        {
+            var u = (uTop[i] * (4 - fy) + uBottom[i] * fy + 2) >> 2;
+            var v = (vTop[i] * (4 - fy) + vBottom[i] * fy + 2) >> 2;
+            var c = y[i] - 16;
+            var d = u - 128;
+            var e = v - 128;
+            var offset = i * 4;
+            destination[offset] = ScalarClamp((298 * c + 409 * e + 128) >> 8);
+            destination[offset + 1] = ScalarClamp((298 * c - 100 * d - 208 * e + 128) >> 8);
+            destination[offset + 2] = ScalarClamp((298 * c + 516 * d + 128) >> 8);
+            destination[offset + 3] = 255;
+        }
+    }
+
+    /// <summary>读 8 字节扩为 8 个 int32；要求 offset + 16 落在源范围内（一次 16 字节载入）。</summary>
+    private static Vector256<int> Load8ToInt32(ReadOnlySpan<byte> source, int offset)
+    {
+        ref var srcRef = ref MemoryMarshal.GetReference(source);
+        var bytes = Vector128.LoadUnsafe(ref srcRef, (nuint)offset);
+        if (Avx2.IsSupported) return Avx2.ConvertToVector256Int32(bytes);
+
+        return Vector256.Create(
+            bytes.GetElement(0), bytes.GetElement(1), bytes.GetElement(2), bytes.GetElement(3),
+            bytes.GetElement(4), bytes.GetElement(5), bytes.GetElement(6), bytes.GetElement(7));
+    }
+
+    /// <summary>4 个已 clamp 到 0..255 的 int32 lane → 交织的 RGBA 字节组。</summary>
+    private static void StoreRgba4(Vector128<int> r, Vector128<int> g, Vector128<int> b, Vector128<byte> interleave, Vector128<int> alpha, ref byte destination, int byteOffset)
+    {
+        var rg = Vector128.Narrow(r, g);
+        var ba = Vector128.Narrow(b, alpha);
+        Vector128.StoreUnsafe(
+            Vector128.Shuffle(Vector128.Narrow(rg.AsUInt16(), ba.AsUInt16()), interleave),
+            ref destination,
+            (nuint)byteOffset);
+    }
+
+    private static byte ScalarClamp(int value) => (byte)(value < 0 ? 0 : value > 255 ? 255 : value);
 
     private void Dispose()
     {

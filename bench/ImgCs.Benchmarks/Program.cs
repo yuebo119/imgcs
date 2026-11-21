@@ -596,6 +596,34 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "webp-lossy-dec", StringComparison.Ordinal))
+        {
+            // VP8 有损解码段归因：宏块头 / 系数解码与逆变换 / 重建（含帧内预测与环路滤波）/ YUV 输出。
+            // 本库不做有损编码（D-07），流由对照编码器黑盒产生（compliance CR-07 允许位置）。
+            const int width = 1920;
+            const int height = 1080;
+            foreach (var profile in new[] { TestCorpusProfile.UiLowEntropy, TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike, TestCorpusProfile.Gradient, TestCorpusProfile.WhiteNoise })
+            {
+                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
+                using var stream = new MemoryStream();
+                image.Save(stream, new SixLabors.ImageSharp.Formats.Webp.WebpEncoder { Quality = 75 });
+                var webp = stream.ToArray();
+
+                var destination = new byte[width * height * 4];
+                var hot = CaseRunner.MeasureKernel(new ActionKernelCase($"webp-lossy-dec.{profile}", () =>
+                {
+                    ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out _);
+                }), warmup: 3, iterations: 11);
+                ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var decodeError);
+                var phases = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.LastPhaseMs;
+                Console.WriteLine(
+                    $"{profile,-14} bytes {webp.Length,8} | 热态 {hot,7:F2} | 头 {phases.HeaderMs,6:F2} | 系数 {phases.CoeffMs,7:F2} | 重建 {phases.ReconstructMs,7:F2} | 输出 {phases.EmitMs,6:F2} ms | err={decodeError}");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-stat", StringComparison.Ordinal))
         {
             foreach (var profile in new[] { TestCorpusProfile.UiLowEntropy, TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike })
