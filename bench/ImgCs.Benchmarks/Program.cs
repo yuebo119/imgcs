@@ -1705,7 +1705,7 @@ public static class Program
                 }
 
                 Console.WriteLine(
-                    $"{source.Name,-48} bytes {source.Stream.Length,9} | 总 {Med(totalSamples),7:F2} | 解析 {Med(parseSamples),6:F2} | inflate {Med(inflateSamples),6:F2} | 反滤波 {Med(unfilterSamples),6:F2}（其中展开 {expandMs:F2}） ms | pass {passes} | err={decodeError}");
+                    $"{source.Name,-46} {source.Stream.Length,8}B | 总 {Med(totalSamples),6:F2} | 解析 {Med(parseSamples),5:F2}（CRC {ImgCs.Codecs.Png.PngParser.LastCrcMs,5:F2}/{ImgCs.Codecs.Png.PngParser.LastCrcBytes}B） | inflate {Med(inflateSamples),5:F2} | 反滤波 {Med(unfilterSamples),5:F2}（展开 {expandMs:F2}） | 其余 {Med(totalSamples) - Med(parseSamples) - Med(inflateSamples) - Med(unfilterSamples),5:F2} | pass {passes}");
             }
 
             return 0;

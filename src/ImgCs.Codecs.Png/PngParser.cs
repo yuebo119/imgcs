@@ -25,8 +25,15 @@ internal sealed class PngFile
 
 internal static class PngParser
 {
+    /// <summary>诊断：最近一次解析里 CRC 段的累计耗时与校验字节数。</summary>
+    internal static double LastCrcMs;
+
+    internal static long LastCrcBytes;
+
     public static bool TryParse(ReadOnlySpan<byte> data, out PngFile file, out DecodeError error)
     {
+        LastCrcMs = 0;
+        LastCrcBytes = 0;
         file = new PngFile();
         error = DecodeError.None;
 
@@ -59,7 +66,11 @@ internal static class PngParser
             var type = ChunkId(data.Slice(position + 4, 4));
             var payload = data.Slice(position + 8, length);
             var crc = ReadUInt32(data, position + 8 + length);
+            var crcWatch = System.Diagnostics.Stopwatch.StartNew();
             var expected = Crc32.Compute(data.Slice(position + 4, 4 + length));
+            crcWatch.Stop();
+            LastCrcMs += crcWatch.Elapsed.TotalMilliseconds;
+            LastCrcBytes += length + 4;
             if (crc != expected)
             {
                 error = DecodeError.InvalidData; // CRC 不符
