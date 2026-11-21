@@ -711,8 +711,19 @@ internal sealed partial class Vp8Decoder
             Array.Clear(_aboveYNonZero, skipColumn * 4, 4);
             Array.Clear(_aboveUNonZero, skipColumn * 2, 2);
             Array.Clear(_aboveVNonZero, skipColumn * 2, 2);
-            Array.Clear(_aboveY2NonZero, skipColumn, 1);
-            _leftY2NonZero = 0;
+
+            // RFC 6386 20.4 reset_mb_context：Y2 上下文（第 8 项）只在「本宏块本应有 Y2」时清零。
+            // B_PRED 宏块没有 Y2 块，其 skip 不清第 8 项 —— 无条件清零会让后续非 B_PRED 宏块
+            // 读到错误的 Y2 上下文，表现为「首行正确、B_PRED skip 之后整幅错」。
+            // RFC 6386 20.4 reset_mb_context：Y2 上下文（第 8 项）只在「本宏块本应有 Y2」时清零。
+            // B_PRED 宏块没有 Y2 块，其 skip 不清第 8 项 —— 无条件清零会让后续非 B_PRED 宏块
+            // 读到错误的 Y2 上下文，表现为「首行正确、B_PRED skip 之后整幅错」。
+            if (_mbYMode[mbIndex] != BModePred)
+            {
+                Array.Clear(_aboveY2NonZero, skipColumn, 1);
+                _leftY2NonZero = 0;
+            }
+
             return false;
         }
 

@@ -33,6 +33,15 @@ public class WebpLossyTests
         Assert.True(summary.MaxAbsoluteError <= 10, $"{width}x{height} q{quality} 最大误差 {summary.MaxAbsoluteError} 超过 10 LSB");
     }
 
+    // 已知测试缺口（2026-11-22 登记）：Y2 上下文在 B_PRED skip 时的清理（RFC 6386 20.4
+    // reset_mb_context 的第 8 项只在 mode != B_PRED 时清）曾长期错误，表现为 1920×1080 渐变图
+    // PSNR 9.01 dB（首行 43.81 dB 完全正确、首个 B_PRED skip 之后整幅错）。
+    // 修复已生效（同图 44.87 dB），但**无法用程序内构造锁定**：该缺陷只在「存在 B_PRED 且 skip」
+    // 的流上暴露，而 ImageSharp 在测试可用尺寸下不产出该组合（已试 128×256、512×512、
+    // 1920×192 与五种语料）。锁定手段是 bench 的 tmp/grad-imagesharp.webp（229 个 B_PRED skip，
+    // 由对照编码器产出），但它 39.6 KB 且属外部产物，未入库。
+    // 未写「会通过但不检查该缺陷」的测试，以免造成假绿。
+
     [Fact]
     public void LossyWebpWithAlpha_KeepsAlpha()
     {
