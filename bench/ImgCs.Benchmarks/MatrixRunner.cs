@@ -353,8 +353,8 @@ internal static class MatrixRunner
                 referenceName = encoded.Value.Reference;
                 if (dumpDir is not null)
                 {
-                    // 按格式分目录落盘（语料集中的 streams 形态），manifest 批末统一写
-                    var relative = Path.Combine(FormatOf(name), $"{name}-{profile}.bin");
+                    // 按格式分目录落盘（语料集中的 streams 形态），manifest 批末统一写；文件名含尺寸段（多尺寸共存不互覆）
+                    var relative = Path.Combine(FormatOf(name), $"{name}-{profile}-{width}x{height}.bin");
                     Directory.CreateDirectory(Path.Combine(dumpDir, FormatOf(name)));
                     File.WriteAllBytes(Path.Combine(dumpDir, relative), encodedBytes);
                     dumpEntries.Add(new DumpEntry(name, profile.ToString(), width, height, FormatOf(name), referenceName,
