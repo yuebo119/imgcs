@@ -1259,6 +1259,130 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "webp-dumpy", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 导出本库解码后的亮度平面（原始 Y，非 RGB 反算），供与参考解码逐像素比对。
+            var webp = File.ReadAllBytes(streamPath);
+            var (width, height) = ImgCs.Codecs.Webp.WebpCodec.TryReadInfo(webp, out var info, out _)
+                ? (info.Width, info.Height)
+                : (1920, 1080);
+            var destination = new byte[width * height * 4];
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.DumpY = null;
+            ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var decodeError);
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
+            var dump = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.DumpY;
+            if (dump is null)
+            {
+                Console.WriteLine($"DumpY 未生成（err={decodeError}）");
+                return 1;
+            }
+
+            File.WriteAllBytes("tmp/prod-y.bin", dump);
+            File.WriteAllBytes("tmp/prod-rgba.bin", destination);
+            Console.WriteLine($"已导出 {width}x{height} 的 Y 平面到 tmp/prod-y.bin（err={decodeError}）");
+            return 0;
+        }
+
+        if (string.Equals(kernel, "webp-lossy-modes", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 头分区模式对拍：把生产解码器解出的 (skip, ymode, uvmode, B_PRED 子模式) 写成 JSON，
+            // 与 tmp/vp8_oracle.py --modes 的独立结果逐宏块比对。
+            // 此前只对拍过 token 分区的位消耗，头分区的模式值从未被独立实现验证。
+            var webp = File.ReadAllBytes(streamPath);
+            var coeffLimit = int.TryParse(Environment.GetEnvironmentVariable("IMGCS_COEFF_LIMIT"), out var limitValue) ? limitValue : 0;
+            var (width, height) = ImgCs.Codecs.Webp.WebpCodec.TryReadInfo(webp, out var info, out _)
+                ? (info.Width, info.Height)
+                : (1920, 1080);
+            var destination = new byte[width * height * 4];
+
+            var reconMb = int.TryParse(Environment.GetEnvironmentVariable("IMGCS_RECON_MB"), out var reconValue) ? reconValue : -1;
+            if (reconMb >= 0) ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeReconMbs = [reconMb];
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeSnapshotReady = false;
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeCoeffLimit = coeffLimit;
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
+            ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var decodeError);
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeCoeffLimit = 0;
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeReconMbs = null;
+
+            if (!ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeSnapshotReady)
+            {
+                Console.WriteLine($"快照未就绪（err={decodeError}）");
+                return 1;
+            }
+
+            var modes = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbModes;
+            var subs = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbSubModes;
+            var cols = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbColumns;
+            var json = new System.Text.StringBuilder();
+            json.Append("{\"cols\":").Append(cols).Append(",\"rows\":[");
+            for (var i = 0; i < modes.Length; i++)
+            {
+                if (i > 0) json.Append(',');
+                var sub = subs.Length > i ? subs[i] : [];
+                json.Append("{\"mb\":").Append(i)
+                    .Append(",\"yMode\":").Append(modes[i].YMode)
+                    .Append(",\"uvMode\":").Append(modes[i].UvMode)
+                    .Append(",\"skip\":").Append(modes[i].Skip ? "true" : "false")
+                    .Append(",\"q\":").Append(i < ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbQuantizers.Count ? ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbQuantizers[i].Q : 0)
+                    .Append(",\"seg\":").Append(i < ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbQuantizers.Count ? ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbQuantizers[i].Seg : 0)
+                    .Append(",\"subModes\":[");
+                for (var k = 0; k < sub.Length; k++)
+                {
+                    if (k > 0) json.Append(',');
+                    json.Append(sub[k]);
+                }
+
+                json.Append(']');
+                if (coeffLimit > 0 && i < ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbCoeffs.Count)
+                {
+                    json.Append(",\"coeffs\":[");
+                    var blocksOfMb = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbCoeffs[i];
+                    for (var b = 0; b < blocksOfMb.Count; b++)
+                    {
+                        if (b > 0) json.Append(',');
+                        json.Append('[');
+                        var values = blocksOfMb[b];
+                        for (var k = 0; k < values.Length; k++)
+                        {
+                            if (k > 0) json.Append(',');
+                            json.Append(values[k]);
+                        }
+
+                        json.Append(']');
+                    }
+
+                    json.Append(']');
+                }
+
+                json.Append('}');
+            }
+
+            json.Append("]}");
+            File.WriteAllText("tmp/vp8-prod-modes.json", json.ToString());
+            var yDist = modes.GroupBy(m => m.YMode).OrderBy(g => g.Key).Select(g => $"{g.Key}:{g.Count()}");
+            var uvDist = modes.GroupBy(m => m.UvMode).OrderBy(g => g.Key).Select(g => $"{g.Key}:{g.Count()}");
+            Console.WriteLine($"已导出 {modes.Length} 个宏块（{width}x{height}, cols={cols}, err={decodeError}）");
+            Console.WriteLine($"y_mode 分布：{string.Join(", ", yDist)}");
+            Console.WriteLine($"uv_mode 分布：{string.Join(", ", uvDist)}");
+            if (reconMb >= 0 && ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeRecon.TryGetValue(reconMb, out var recon))
+            {
+                Console.WriteLine($"mb {reconMb} 模式 y={modes[reconMb].YMode} uv={modes[reconMb].UvMode} q={ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbQuantizers[reconMb].Q}");
+                Console.WriteLine($"  above(17) = {string.Join(",", recon.Above)}");
+                Console.WriteLine($"  left(17)  = {string.Join(",", recon.Left)}");
+                Console.WriteLine($"  WHT(16)   = {string.Join(",", recon.Wht)}");
+                var row0 = new int[16];
+                for (var c = 0; c < 16; c++) row0[c] = recon.Pred16[c];
+                Console.WriteLine($"  pred row0 = {string.Join(",", row0)}");
+                var row1 = new int[16];
+                for (var c = 0; c < 16; c++) row1[c] = recon.Pred16[16 + c];
+                Console.WriteLine($"  pred row1 = {string.Join(",", row1)}");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-lossy-token", StringComparison.Ordinal))
         {
             // token 分区消费对账（缺陷诊断入口）：已消费位数 vs 声明长度。
