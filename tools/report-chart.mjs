@@ -304,6 +304,44 @@ writeCsv(`comparison-external-${DATE_TAG}.csv`,
   ['数据集', '文件', '图像尺寸', '格式', '操作', 'imgcs_ms', '项目B_ms', 'imgcs对项目B'],
   external.keys.map((k) => [k.dataset, k.file, k.size, k.format, k.op, fmtTag(k.oursMs), fmtTag(k.refMs), fmtTag(k.ratio)]));
 
+// ---- Markdown 数据表（回复/文档直接可用，格式与 CSV 主表同口径） ----
+const ratio = (v) => f2(v) + 'x';
+const ms2 = (v) => v.toFixed(2);
+const bold = (s) => `**${s}**`;
+const mdRow = (k) => {
+  const name = k.key.split('@')[0];
+  const times = [k.oursMs, k.refMs, ...(k.sdcbMs != null ? [k.sdcbMs] : [])];
+  const fastest = Math.min(...times);
+  const ours = ratio(k.oursMs / fastest);
+  const sizeCols = k.op === 'enc' && k.oursBytes != null ? ` ${ratio(k.oursBytes / k.refBytes)} |` : '';
+  return `| ${k.format} | ${name} | ${ms2(k.oursMs)} | ${k.sdcbMs != null ? ms2(k.sdcbMs) : '不支持'} | ${ms2(k.refMs)} | ${k.oursMs === fastest ? bold(ours) : ours} |${sizeCols}`;
+};
+const mdTable = (op) => {
+  const keys = orderedKeys(op);
+  const hasSize = op === 'enc';
+  const head = `| 格式 | 键 | imgcs ms | 项目A ms | 项目B ms | 对最快 |${hasSize ? ' 体积比 |' : ''}`;
+  const sep = `|---|---|---:|---:|---:|---:|${hasSize ? '---:|' : ''}`;
+  return [head, sep, ...keys.map(mdRow)].join('\n');
+};
+const mdOut = [
+  `# 性能对比数据表（${DATE_TAG} 判定批 @1920×1080）`,
+  '',
+  '> 项目对照说明（仅此一处）：**imgcs** = 本库（Release JIT）；**项目A** = Sdcb.SimdCodecs 2.0.0；**项目B** = ImageSharp 3.1.12（bench 树黑盒公开 API，版本锁定）。项目A 不支持 TGA 家族。',
+  '> 对最快 = imgcs ÷ 同批三者最快（1.00x = imgcs 最快，粗体）；体积比 = imgcs ÷ 项目B 产物。',
+  '',
+  `## 解码 ${main.keys.filter((k) => k.op === 'dec').length} 键`,
+  '',
+  mdTable('dec'),
+  '',
+  `## 编码 ${main.keys.filter((k) => k.op === 'enc').length} 键`,
+  '',
+  mdTable('enc'),
+  '',
+  `数据真源：${MAIN.split('/').pop()}；可再生：node tools/report-chart.mjs。`,
+].join('\n');
+const MD_OUT = `bench/reports/comparison-tables-${DATE_TAG}.md`;
+writeFileSync(MD_OUT, mdOut);
+
 // ---- 自检：柱数 + 基线线数 + 抽值（毫秒值/基线值/体积） ----
 const failures = [];
 const barCount = (html.match(/class="bar /g) || []).length;
@@ -331,5 +369,5 @@ for (const [key, expect] of [['WebP-lossless', '1.6KB'], ['QOI', '910.8KB'], ['G
   if (hb !== expect) failures.push(`体积失败 ${key}：算得 ${hb} ≠ 期望 ${expect}`);
   if (!html.includes(`>${hb}<`)) failures.push(`体积缺失 ${key}：${hb}`);
 }
-console.log(failures.length === 0 ? `自检 PASS：柱数 ${barCount}、基线线 ${blCount}、抽值全对、y 上限 ${Y_MAX}。已写入 ${OUT} 与 3 份 comparison-*.csv` : '自检 FAIL：\n' + failures.join('\n'));
+console.log(failures.length === 0 ? `自检 PASS：柱数 ${barCount}、基线线 ${blCount}、抽值全对、y 上限 ${Y_MAX}。已写入 ${OUT}、${MD_OUT} 与 3 份 comparison-*.csv` : '自检 FAIL：\n' + failures.join('\n'));
 process.exit(failures.length === 0 ? 0 : 1);
