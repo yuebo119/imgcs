@@ -502,6 +502,22 @@
       "shareAtRound": "VP8 重建段 Gradient 14.20 ms（预测 3.07 / 变换 10.20）；WebP 无损 Gradient 逆变换占 74%",
       "source": "阶段 3 / 2026-11-22",
       "revival": "改用 ref 直接写（跳过 Span 构造）或把 4 行合并成一次 16 字节 Vector128 写时重测"
+    },
+    {
+      "id": "BL-30",
+      "class": "bound",
+      "module": "png",
+      "segment": "filter.paeth",
+      "technique": "restructure",
+      "variant": "两种无表形态：①三元表达式算 selector（可能生成分支）+ 掩码选值；②纯位运算无分支（(x-y)>>31 取符号位实现 <=）",
+      "verdict": "negative",
+      "reason": "同进程交替 A/B（1920×1080 真实流，全为滤波类型 4）：形态① WhiteNoise 23.54 → 71.95 ms（0.33×）、PhotoLike 18.82 → 16.09（1.17×）、Gradient 17.08 → 13.53（1.26×）、TextLike 17.28 → 13.48（1.28×）、UiLow 22.43 → 22.75（0.99×）—— 语料相关，WhiteNoise 因选择器随机而分支误预测惨败；形态② 改纯位运算后 WhiteNoise 0.43×、PhotoLike 0.87×、TextLike 1.07×，反而比形态①更差。根因：查表版只需一次 261 KB 表索引（差值索引在真实流上集中、L1/L2 命中好），无表版要算两次 abs + 两到三次符号位比较，ALU 压力超过一次内存访问",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "反滤波占 PNG 解码 69%（26.84/39.06 ms）",
+      "source": "阶段 3 / 2026-11-22",
+      "revival": "仅当出现「选择器分布高度集中」的语料集（如纯图形/UI 截图占绝对多数）时，按语料自适应选择形态①——实测该类语料 1.17–1.28×，但仍需先解决如何廉价判别语料"
     }
   ]
 }
