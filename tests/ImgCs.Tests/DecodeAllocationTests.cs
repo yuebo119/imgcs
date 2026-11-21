@@ -33,7 +33,7 @@ public class DecodeAllocationTests
         [ImgCs.ImageFormat.Qoi] = 912,
         [ImgCs.ImageFormat.Tiff] = 2120,
         [ImgCs.ImageFormat.Png] = 10408,
-        [ImgCs.ImageFormat.Jpeg] = 14776,
+        [ImgCs.ImageFormat.Jpeg] = 12080,
         [ImgCs.ImageFormat.Gif] = 33336,
     };
 

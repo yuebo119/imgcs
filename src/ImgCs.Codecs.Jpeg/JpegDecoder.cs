@@ -138,7 +138,9 @@ internal static class JpegBaselineDecoder
         if (!ValidateTables(scan, out error)) return false;
 
         var planes = new ComponentPlane[frame.ComponentCount];
-        var scratch = new int[512];
+        // 变换暂存走栈（2 KB，远低于默认栈预算）：原 new int[512] 是每次解码的固定分配
+        // （ADR-003 检查方式第 1 条）。
+        Span<int> scratch = stackalloc int[512];
         var dcPredictors = new int[frame.ComponentCount];
 
         try
@@ -372,7 +374,7 @@ internal static class JpegBaselineDecoder
         return true;
     }
 
-    private static void TransformMcuRow(JpegFrame frame, ComponentPlane[] planes, int mcuRow, int[] scratch)
+    private static void TransformMcuRow(JpegFrame frame, ComponentPlane[] planes, int mcuRow, Span<int> scratch)
     {
         for (var c = 0; c < frame.ComponentCount; c++)
         {
