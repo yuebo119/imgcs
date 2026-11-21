@@ -27,7 +27,9 @@ internal static class JpegCodec
     public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
     {
         info = default;
+        var parseWatch = System.Diagnostics.Stopwatch.StartNew();
         if (!JpegParser.TryParse(data, out var file, out error)) return false;
+        parseWatch.Stop();
 
         var frame = file.Frame;
         info = new ImageInfo(ImageFormat.Jpeg, frame.Width, frame.Height, bitsPerChannel: 8, hasAlpha: false, isInterlaced: frame.Progressive);
@@ -39,9 +41,12 @@ internal static class JpegCodec
             return false;
         }
 
-        return frame.Progressive
+        var decoded = frame.Progressive
             ? JpegProgressiveDecoder.TryDecode(file, data, destination, stride, out error)
             : JpegBaselineDecoder.TryDecode(file, data, destination, stride, out error);
+        var phases = JpegBaselineDecoder.LastPhaseMs;
+        JpegBaselineDecoder.LastPhaseMs = (parseWatch.Elapsed.TotalMilliseconds, phases.EntropyMs, phases.TransformMs, phases.WriteMs);
+        return decoded;
     }
 }
 
@@ -107,6 +112,9 @@ internal sealed class ComponentPlane : IDisposable
 /// <summary>基线（SOF0）与扩展顺序（SOF1）解码；两者共用本路径，仅段标记与表选择不同。</summary>
 internal static class JpegBaselineDecoder
 {
+    /// <summary>解码各段耗时（诊断用）：解析 / 熵解码 / 反量化与 IDCT / 行写出（含上采样与色彩转换）。</summary>
+    internal static (double ParseMs, double EntropyMs, double TransformMs, double WriteMs) LastPhaseMs;
+
     public static bool TryDecode(JpegFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error)
     {
         error = DecodeError.None;
@@ -148,8 +156,12 @@ internal static class JpegBaselineDecoder
             var mcuSinceRestart = 0;
             var mcuIndex = 0;
 
+            long entropyTicks = 0;
+            long transformTicks = 0;
+            long writeTicks = 0;
             for (var mcuRow = 0; mcuRow < frame.McuRows; mcuRow++)
             {
+                var entropyStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 for (var mcuX = 0; mcuX < frame.McuColumns; mcuX++)
                 {
                     if (scan.RestartInterval > 0 && mcuIndex > 0 && mcuIndex % scan.RestartInterval == 0)
@@ -163,21 +175,35 @@ internal static class JpegBaselineDecoder
                     mcuSinceRestart++;
                 }
 
+                var transformStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                entropyTicks += transformStart - entropyStart;
                 _ = mcuSinceRestart;
                 TransformMcuRow(frame, planes, mcuRow, scratch);
 
+                var writeStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                transformTicks += writeStart - transformStart;
                 if (mcuRow >= 1)
                 {
                     writer.WriteRows(mcuRow - 1, destination, stride);
                     writer.SaveLastRow(mcuRow - 1);
                 }
+
+                writeTicks += System.Diagnostics.Stopwatch.GetTimestamp() - writeStart;
             }
 
             if (frame.McuRows >= 1)
             {
+                var tailStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 writer.WriteRows(frame.McuRows - 1, destination, stride);
+                writeTicks += System.Diagnostics.Stopwatch.GetTimestamp() - tailStart;
             }
 
+            var title = System.Diagnostics.Stopwatch.Frequency;
+            LastPhaseMs = (
+                0,
+                entropyTicks * 1000.0 / title,
+                transformTicks * 1000.0 / title,
+                writeTicks * 1000.0 / title);
             return true;
         }
         finally

@@ -549,6 +549,33 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "jpeg-dec", StringComparison.Ordinal))
+        {
+            // JPEG dec 段归因：解析 / 熵解码 / 反量化与 IDCT / 行写出（上采样与色彩转换）。
+            const int width = 1920;
+            const int height = 1080;
+            foreach (var profile in new[] { TestCorpusProfile.WhiteNoise, TestCorpusProfile.PhotoLike, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.Gradient, TestCorpusProfile.TextLike })
+            {
+                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
+                using var stream = new MemoryStream();
+                image.Save(stream, new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = 85 });
+                var jpeg = stream.ToArray();
+
+                var destination = new byte[width * height * 4];
+                var hot = CaseRunner.MeasureKernel(new ActionKernelCase($"jpeg-dec.{profile}", () =>
+                {
+                    ImgCs.ImageCodec.TryDecodeInto(jpeg, destination, width * 4, out _, out _);
+                }), warmup: 3, iterations: 11);
+                ImgCs.ImageCodec.TryDecodeInto(jpeg, destination, width * 4, out var info, out var decodeError);
+                var phases = ImgCs.Codecs.Jpeg.JpegBaselineDecoder.LastPhaseMs;
+                Console.WriteLine(
+                    $"{profile,-14} bytes {jpeg.Length,8} | 热态 {hot,7:F2} | 解析 {phases.ParseMs,6:F2} | 熵 {phases.EntropyMs,7:F2} | IDCT {phases.TransformMs,7:F2} | 写出 {phases.WriteMs,6:F2} ms | {info.Width}x{info.Height} err={decodeError}");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "png-dec", StringComparison.Ordinal))
         {
             // PNG dec 段归因（ADR-006 三条启动条件的取证入口）：解析与 CRC / inflate / 反滤波，
@@ -860,11 +887,15 @@ public static class Program
             var data = new byte[1 << 23];
             new Random(41).NextBytes(data);
             uint crcSink = 0;
-            var current = CaseRunner.MeasureKernel(new ActionKernelCase("crc32.current", () =>
+            var slice = CaseRunner.MeasureKernel(new ActionKernelCase("crc32.slice16", () =>
             {
                 crcSink = ImgCs.Core.Crc32.Compute(data);
             }));
-            Console.WriteLine($"crc32 8MB {current:F4} ms（{(8.0 * 1024 * 1024) / (current * 1e6):F2} GB/s）result=0x{crcSink:X8}");
+            var bytewise = CaseRunner.MeasureKernel(new ActionKernelCase("crc32.bytewise", () =>
+            {
+                crcSink = ImgCs.Core.Crc32.ComputeBytewise(data);
+            }));
+            Console.WriteLine($"crc32 8MB slice16 {slice:F4} ms（{(8.0 * 1024 * 1024) / (slice * 1e6):F2} GB/s）| bytewise {bytewise:F4} ms（{(8.0 * 1024 * 1024) / (bytewise * 1e6):F2} GB/s）| 加速 {bytewise / slice:F2}x | 结果一致={ImgCs.Core.Crc32.Compute(data) == ImgCs.Core.Crc32.ComputeBytewise(data)} result=0x{crcSink:X8}");
             return 0;
         }
 

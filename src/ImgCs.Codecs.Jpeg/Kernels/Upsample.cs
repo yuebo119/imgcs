@@ -38,33 +38,54 @@ internal static class Upsample
         }
     }
 
-    /// <summary>水平 2 倍三角滤波（Vector256，8 像素一批）。</summary>
-    public static void Horizontal2Vector256(ReadOnlySpan<byte> source, Span<byte> destination)
+    /// <summary>取每个 ushort 的低字节到低 8 字节位，其余置零（结果值 ≤255，低字节即原值）。</summary>
+    private static readonly Vector128<byte> PickLowBytes = Vector128.Create<byte>(
+        (ReadOnlySpan<byte>)[0, 2, 4, 6, 8, 10, 12, 14, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
+
+    /// <summary>同 PickLowBytes，但落到高 8 字节位，便于与另一组的低 8 字节合并。</summary>
+    private static readonly Vector128<byte> PickLowBytesHigh = Vector128.Create<byte>(
+        (ReadOnlySpan<byte>)[0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0, 2, 4, 6, 8, 10, 12, 14]);
+
+    /// <summary>[e0..e7, o0..o7] → [e0,o0,e1,o1,…]。</summary>
+    private static readonly Vector128<byte> InterleaveEvenOdd = Vector128.Create<byte>(
+        (ReadOnlySpan<byte>)[0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15]);
+
+    /// <summary>8 个字节零扩展为 8 个 ushort：字节落到各 lane 的低位（小端即原值）。</summary>
+    private static readonly Vector128<byte> ByteToUshort = Vector128.Create<byte>(
+        (ReadOnlySpan<byte>)[0, 0x80, 1, 0x80, 2, 0x80, 3, 0x80, 4, 0x80, 5, 0x80, 6, 0x80, 7, 0x80]);
+
+    /// <summary>4 个字节零扩展为 4 个 int32。</summary>
+    private static readonly Vector128<byte> ByteToInt = Vector128.Create<byte>(
+        (ReadOnlySpan<byte>)[0, 0x80, 0x80, 0x80, 1, 0x80, 0x80, 0x80, 2, 0x80, 0x80, 0x80, 3, 0x80, 0x80, 0x80]);
+
+    /// <summary>水平 2 倍三角滤波（与 Vector128 档同一实现：ushort 域 8 像素一批已足够，AVX2 跨通道 shuffle 无额外收益）。</summary>
+    public static void Horizontal2Vector256(ReadOnlySpan<byte> source, Span<byte> destination) =>
+        Horizontal2Vector128(source, destination);
+
+    /// <summary>水平 2 倍三角滤波（Vector128，8 像素一批）。</summary>
+    public static void Horizontal2Vector128(ReadOnlySpan<byte> source, Span<byte> destination)
     {
         var width = source.Length;
-        Span<int> evenLanes = stackalloc int[8];
-        Span<int> oddLanes = stackalloc int[8];
-        // i=0 的左侧邻居需要复制延拓，向量装载无法表达，先标量处理首像素。
         destination[0] = source[0];
         destination[1] = (byte)((3 * source[0] + source[1 >= width ? width - 1 : 1] + 2) >> 2);
+        ref var srcRef = ref MemoryMarshal.GetReference(source);
+        ref var dstRef = ref MemoryMarshal.GetReference(destination);
+        var three = Vector128.Create((ushort)3);
+        var two = Vector128.Create((ushort)2);
         var i = 1;
 
         for (; i + 9 <= width; i += 8)
         {
-            var current = Load8(source, i);
-            var left = Load8(source, i == 0 ? 0 : i - 1);
-            var right = Load8(source, i + 1 >= width ? width - 1 : i + 1);
-
-            var even = Vector256.ShiftRightArithmetic(Vector256.Add(Vector256.Add(Vector256.Multiply(current, Vector256.Create(3)), left), Vector256.Create(2)), 2);
-            var odd = Vector256.ShiftRightArithmetic(Vector256.Add(Vector256.Add(Vector256.Multiply(current, Vector256.Create(3)), right), Vector256.Create(2)), 2);
-            even.CopyTo(evenLanes);
-            odd.CopyTo(oddLanes);
-
-            for (var lane = 0; lane < 8; lane++)
-            {
-                destination[(i + lane) * 2] = (byte)evenLanes[lane];
-                destination[(i + lane) * 2 + 1] = (byte)oddLanes[lane];
-            }
+            var current = Load8Wide(ref srcRef, i);
+            var left = Load8Wide(ref srcRef, i - 1);
+            var right = Load8Wide(ref srcRef, i + 1);
+            var even = Vector128.ShiftRightLogical(Vector128.Add(Vector128.Add(Vector128.Multiply(current, three), left), two), 2);
+            var odd = Vector128.ShiftRightLogical(Vector128.Add(Vector128.Add(Vector128.Multiply(current, three), right), two), 2);
+            // 两列各取 ushort 低字节（分子 ≤1022，右移后 ≤255），拼成 [e0..e7, o0..o7] 后一次 shuffle 交错落盘
+            var packed = Vector128.BitwiseOr(
+                Vector128.Shuffle(even.AsByte(), PickLowBytes),
+                Vector128.Shuffle(odd.AsByte(), PickLowBytesHigh));
+            Vector128.StoreUnsafe(Vector128.Shuffle(packed, InterleaveEvenOdd), ref dstRef, (nuint)(i * 2));
         }
 
         for (; i < width; i++)
@@ -77,42 +98,11 @@ internal static class Upsample
         }
     }
 
-    /// <summary>水平 2 倍三角滤波（Vector128，4 像素一批）。</summary>
-    public static void Horizontal2Vector128(ReadOnlySpan<byte> source, Span<byte> destination)
+    /// <summary>从偏移处取 8 个字节并零扩展为 8 个 ushort lane。</summary>
+    private static Vector128<ushort> Load8Wide(ref byte source, int offset)
     {
-        var width = source.Length;
-        Span<int> evenLanes = stackalloc int[4];
-        Span<int> oddLanes = stackalloc int[4];
-        destination[0] = source[0];
-        destination[1] = (byte)((3 * source[0] + source[1 >= width ? width - 1 : 1] + 2) >> 2);
-        var i = 1;
-
-        for (; i + 5 <= width; i += 4)
-        {
-            var current = Load4(source, i);
-            var left = Load4(source, i == 0 ? 0 : i - 1);
-            var right = Load4(source, i + 1 >= width ? width - 1 : i + 1);
-
-            var even = Vector128.ShiftRightArithmetic(Vector128.Add(Vector128.Add(Vector128.Multiply(current, Vector128.Create(3)), left), Vector128.Create(2)), 2);
-            var odd = Vector128.ShiftRightArithmetic(Vector128.Add(Vector128.Add(Vector128.Multiply(current, Vector128.Create(3)), right), Vector128.Create(2)), 2);
-            even.CopyTo(evenLanes);
-            odd.CopyTo(oddLanes);
-
-            for (var lane = 0; lane < 4; lane++)
-            {
-                destination[(i + lane) * 2] = (byte)evenLanes[lane];
-                destination[(i + lane) * 2 + 1] = (byte)oddLanes[lane];
-            }
-        }
-
-        for (; i < width; i++)
-        {
-            var current = source[i];
-            var left = source[i == 0 ? 0 : i - 1];
-            var right = source[i + 1 >= width ? width - 1 : i + 1];
-            destination[2 * i] = (byte)((3 * current + left + 2) >> 2);
-            destination[2 * i + 1] = (byte)((3 * current + right + 2) >> 2);
-        }
+        var raw = Vector128.Create(Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref source, offset))).AsByte();
+        return Vector128.Shuffle(raw, ByteToUshort).AsUInt16();
     }
 
     /// <summary>
@@ -128,58 +118,63 @@ internal static class Upsample
         }
     }
 
-    /// <summary>垂直 2 倍一行（8 像素一批）。</summary>
+    /// <summary>垂直 2 倍一行（16 字节一批，ushort 域算完取低字节落盘）。</summary>
     public static void VerticalRowVector256(ReadOnlySpan<byte> above, ReadOnlySpan<byte> current, ReadOnlySpan<byte> below, bool evenRow, Span<byte> destination)
     {
         var neighbour = evenRow ? above : below;
-        Span<int> lanes = stackalloc int[8];
+        var length = current.Length;
+        ref var curRef = ref MemoryMarshal.GetReference(current);
+        ref var nbRef = ref MemoryMarshal.GetReference(neighbour);
+        ref var dstRef = ref MemoryMarshal.GetReference(destination);
+        var three = Vector128.Create((ushort)3);
+        var two = Vector128.Create((ushort)2);
         var i = 0;
 
-        for (; i + 8 <= current.Length; i += 8)
+        for (; i + 16 <= length; i += 16)
         {
-            var value = Vector256.ShiftRightArithmetic(
-                Vector256.Add(Vector256.Add(Vector256.Multiply(Load8(current, i), Vector256.Create(3)), Load8(neighbour, i)), Vector256.Create(2)), 2);
-            value.CopyTo(lanes);
-            for (var lane = 0; lane < 8; lane++) destination[i + lane] = (byte)lanes[lane];
+            var cLo = Load8Wide(ref curRef, i);
+            var cHi = Load8Wide(ref curRef, i + 8);
+            var nLo = Load8Wide(ref nbRef, i);
+            var nHi = Load8Wide(ref nbRef, i + 8);
+            var low = Vector128.ShiftRightLogical(
+                Vector128.Add(Vector128.Add(Vector128.Multiply(cLo, three), nLo), two), 2);
+            var high = Vector128.ShiftRightLogical(
+                Vector128.Add(Vector128.Add(Vector128.Multiply(cHi, three), nHi), two), 2);
+            var packed = Vector128.BitwiseOr(
+                Vector128.Shuffle(low.AsByte(), PickLowBytes),
+                Vector128.Shuffle(high.AsByte(), PickLowBytesHigh));
+            Vector128.StoreUnsafe(packed, ref dstRef, (nuint)i);
         }
 
-        for (; i < current.Length; i++)
+        for (; i < length; i++)
         {
             destination[i] = (byte)((3 * current[i] + neighbour[i] + 2) >> 2);
         }
     }
 
-    /// <summary>垂直 2 倍一行（4 像素一批）。</summary>
+    /// <summary>垂直 2 倍一行（8 字节一批）。</summary>
     public static void VerticalRowVector128(ReadOnlySpan<byte> above, ReadOnlySpan<byte> current, ReadOnlySpan<byte> below, bool evenRow, Span<byte> destination)
     {
         var neighbour = evenRow ? above : below;
-        Span<int> lanes = stackalloc int[4];
+        var length = current.Length;
+        ref var curRef = ref MemoryMarshal.GetReference(current);
+        ref var nbRef = ref MemoryMarshal.GetReference(neighbour);
+        ref var dstRef = ref MemoryMarshal.GetReference(destination);
+        var three = Vector128.Create((ushort)3);
+        var two = Vector128.Create((ushort)2);
         var i = 0;
 
-        for (; i + 4 <= current.Length; i += 4)
+        for (; i + 8 <= length; i += 8)
         {
-            var value = Vector128.ShiftRightArithmetic(
-                Vector128.Add(Vector128.Add(Vector128.Multiply(Load4(current, i), Vector128.Create(3)), Load4(neighbour, i)), Vector128.Create(2)), 2);
-            value.CopyTo(lanes);
-            for (var lane = 0; lane < 4; lane++) destination[i + lane] = (byte)lanes[lane];
+            var value = Vector128.ShiftRightLogical(
+                Vector128.Add(Vector128.Add(Vector128.Multiply(Load8Wide(ref curRef, i), three), Load8Wide(ref nbRef, i)), two), 2);
+            Vector64.StoreUnsafe(Vector128.Shuffle(value.AsByte(), PickLowBytes).GetLower(), ref dstRef, (nuint)i);
         }
 
-        for (; i < current.Length; i++)
+        for (; i < length; i++)
         {
             destination[i] = (byte)((3 * current[i] + neighbour[i] + 2) >> 2);
         }
-    }
-
-    private static Vector256<int> Load8(ReadOnlySpan<byte> source, int offset)
-    {
-        var span = source.Slice(offset, 8);
-        return Vector256.Create(span[0], span[1], span[2], span[3], span[4], span[5], span[6], span[7]);
-    }
-
-    private static Vector128<int> Load4(ReadOnlySpan<byte> source, int offset)
-    {
-        var span = source.Slice(offset, 4);
-        return Vector128.Create(span[0], span[1], span[2], span[3]);
     }
 }
 
@@ -382,15 +377,18 @@ internal static class ColorConvert
     private static Vector128<int> ClampVector128(Vector128<int> value) =>
         Vector128.Min(Vector128.Max(value, Vector128<int>.Zero), Vector128.Create(255));
 
-    private static Vector256<int> Load8(ReadOnlySpan<byte> source, int offset)
-    {
-        var span = source.Slice(offset, 8);
-        return Vector256.Create(span[0], span[1], span[2], span[3], span[4], span[5], span[6], span[7]);
-    }
+    /// <summary>4 个字节零扩展为 4 个 int32（字节落各 lane 低位，小端即原值）。</summary>
+    private static readonly Vector128<byte> ByteToInt = Vector128.Create<byte>(
+        (ReadOnlySpan<byte>)[0, 0x80, 0x80, 0x80, 1, 0x80, 0x80, 0x80, 2, 0x80, 0x80, 0x80, 3, 0x80, 0x80, 0x80]);
+
+    /// <summary>装载 8 个字节并零扩展为 8 个 int lane（两次四字节扩展后合并）。</summary>
+    private static Vector256<int> Load8(ReadOnlySpan<byte> source, int offset) =>
+        Vector256.Create(Load4(source, offset), Load4(source, offset + 4));
 
     private static Vector128<int> Load4(ReadOnlySpan<byte> source, int offset)
     {
-        var span = source.Slice(offset, 4);
-        return Vector128.Create(span[0], span[1], span[2], span[3]);
+        ref var srcRef = ref MemoryMarshal.GetReference(source);
+        var raw = Vector128.Create(Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref srcRef, offset))).AsByte();
+        return Vector128.Shuffle(raw, ByteToInt).AsInt32();
     }
 }
