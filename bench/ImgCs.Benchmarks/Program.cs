@@ -1327,6 +1327,7 @@ public static class Program
                     .Append(",\"yMode\":").Append(modes[i].YMode)
                     .Append(",\"uvMode\":").Append(modes[i].UvMode)
                     .Append(",\"skip\":").Append(modes[i].Skip ? "true" : "false")
+                    .Append(",\"reads\":").Append(i < ImgCs.Codecs.Webp.Vp8.Vp8Decoder.MbBitsLog.Count ? ImgCs.Codecs.Webp.Vp8.Vp8Decoder.MbBitsLog[i].Bits : 0)
                     .Append(",\"q\":").Append(i < ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbQuantizers.Count ? ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbQuantizers[i].Q : 0)
                     .Append(",\"seg\":").Append(i < ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbQuantizers.Count ? ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbQuantizers[i].Seg : 0)
                     .Append(",\"subModes\":[");
