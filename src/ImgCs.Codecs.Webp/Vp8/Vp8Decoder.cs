@@ -109,6 +109,14 @@ internal sealed partial class Vp8Decoder
     /// <summary>诊断：头分区（帧头 + 全部宏块头）的已消费位数与声明长度（位）。</summary>
     internal static (int ConsumedBits, int LengthBits) HeaderUsage;
 
+    /// <summary>诊断：系数 token 类别直方图（0..11，11 = EOB）。</summary>
+    internal static readonly int[] TokenHistogram = new int[12];
+
+    /// <summary>诊断：类别 ≥8（大额外位）出现的位置 (宏块, 类别, 分区位偏移)。</summary>
+    internal static readonly List<(int Mb, int Token, int BitPos)> BigTokenLog = [];
+
+    private static int _diagMbIndex;
+
     /// <summary>诊断：逐块消费位数 (mbIndex, kind, bits)；kind 0=Y2、1..16=Y、17..20=U、21..24=V。</summary>
     internal static readonly List<(int Mb, int Kind, int Bits)> BlockBitLog = [];
 
@@ -484,6 +492,8 @@ internal sealed partial class Vp8Decoder
         {
             BlockBitLog.Clear();
             MbStartBitLog.Clear();
+            Array.Clear(TokenHistogram);
+            BigTokenLog.Clear();
         }
         for (var mbRow = 0; mbRow < _mbRows; mbRow++)
         {
@@ -621,6 +631,7 @@ internal sealed partial class Vp8Decoder
         }
 
         var mbColumn = mbIndex % _mbColumns;
+        _diagMbIndex = mbIndex;
         var hasY2 = _mbYMode[mbIndex] != BModePred;
         var any = false;
 
@@ -685,6 +696,12 @@ internal sealed partial class Vp8Decoder
             var token = previousWasZero
                 ? ReadTokenWithoutEob(tokens, probabilities)
                 : tokens.ReadTree(Vp8Tables.CoeffTree, probabilities);
+            if (PhaseTrace)
+            {
+                TokenHistogram[token]++;
+                if (token is >= 8 and <= 10 && BigTokenLog.Count < 40) BigTokenLog.Add((_diagMbIndex, token, tokens.BitsConsumed));
+            }
+
             if (token == 11) break;
 
             var value = 0;

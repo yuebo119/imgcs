@@ -456,6 +456,61 @@ public static class Program
             return best >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "webp-lossy-compare", StringComparison.Ordinal))
+        {
+            // 同解码器、两种流：ImageSharp（本库解错）vs libwebp（本库解对）的 token 消费比例。
+            foreach (var (path, w, h) in new[]
+            {
+                ("tmp/grad-imagesharp.webp", 1920, 1080),
+                ("tmp/grad-pillow.webp", 1920, 1920),
+            })
+            {
+                if (!File.Exists(path)) { Console.WriteLine($"{path} 不存在"); continue; }
+                var webp = File.ReadAllBytes(path);
+                var destination = new byte[w * h * 4];
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
+                var ok = ImgCs.ImageCodec.TryDecodeInto(webp, destination, w * 4, out _, out var decodeError);
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
+
+                var header = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.HeaderUsage;
+                var parts = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PartitionUsage;
+                Console.WriteLine($"{path} ok={ok} err={decodeError}");
+                Console.WriteLine($"   头分区 {header.ConsumedBits}/{header.LengthBits}（{100.0 * header.ConsumedBits / header.LengthBits:F1}%）");
+                foreach (var pu in parts)
+                {
+                    Console.WriteLine($"   token 分区 {pu.Partition}: {pu.ConsumedBits}/{pu.LengthBits}（{100.0 * pu.ConsumedBits / pu.LengthBits:F1}%）failed={pu.Failed}");
+                }
+
+                Console.WriteLine($"   token 类别 0..10 / EOB: {string.Join("/", ImgCs.Codecs.Webp.Vp8.Vp8Decoder.TokenHistogram)}");
+                var big = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.BigTokenLog;
+                Console.WriteLine($"   类别≥8 位置 (mb,token,bit): {string.Join(" ", big.Select(e => $"({e.Mb},{e.Token},{e.BitPos})"))}");
+            }
+
+            return 0;
+        }
+
+        if (string.Equals(kernel, "webp-lossy-pillow", StringComparison.Ordinal))
+        {
+            // 分叉实验：libwebp（Pillow）编码的流，本库解码与 libwebp 解码逐像素对比。
+            // 若这里 PSNR 正常，说明缺陷只在特定编码器产出的流上，与解码器本身无关。
+            var webp = File.ReadAllBytes(Path.Combine("tmp", "grad-pillow.webp"));
+            var reference = File.ReadAllBytes(Path.Combine("tmp", "grad-pillow-ref.raw"));
+            const int width = 1920;
+            const int height = 1920;
+            var destination = new byte[width * height * 4];
+
+            if (!ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out var info, out var decodeError))
+            {
+                Console.WriteLine($"解码失败 {decodeError}");
+                return ExitSelfCheckFailed;
+            }
+
+            var summary = ImgCs.TestKit.Oracle.Compare(reference, destination);
+            Console.WriteLine($"libwebp 流 bytes {webp.Length} | 本库解码 {info.Width}x{info.Height} | PSNR {summary.Psnr:F2} | maxErr {summary.MaxAbsoluteError}");
+            Console.WriteLine(summary.Psnr >= 38 ? "对照通过：本库可正确解码 libwebp 流" : "对照失败：本库解码 libwebp 流同样异常");
+            return 0;
+        }
+
         if (string.Equals(kernel, "gif-enc-dec", StringComparison.Ordinal))
         {
             // GIF 编码段归因：透明扫描 / 量化（统计 + MedianCut + 映射）/ LZW。
@@ -913,6 +968,14 @@ public static class Program
                 var summary = ImgCs.TestKit.Oracle.Compare(reference, ours);
                 var pass = summary.Psnr >= 38.0 && summary.MaxAbsoluteError <= 10;
                 Console.WriteLine($"{profile,-14} bytes {webp.Length,8} | PSNR {summary.Psnr,6:F2} dB | maxErr {summary.MaxAbsoluteError,3} | {(pass ? "达标" : "不达标")}");
+
+                // 导出流与两侧解码结果，供 libwebp 交叉验证（P0 缺陷定位）
+                if (profile == TestCorpusProfile.Gradient && width == 1920)
+                {
+                    Directory.CreateDirectory("tmp");
+                    File.WriteAllBytes(Path.Combine("tmp", "grad-imagesharp.webp"), webp);
+                    File.WriteAllBytes(Path.Combine("tmp", "grad-ours.raw"), ours);
+                }
             }
 
             return 0;
