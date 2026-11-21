@@ -482,6 +482,16 @@ public static class Program
                 }
 
                 Console.WriteLine($"   token 类别 0..10 / EOB: {string.Join("/", ImgCs.Codecs.Webp.Vp8.Vp8Decoder.TokenHistogram)}");
+                var mbBits = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.MbBitsLog;
+                if (mbBits.Count > 0)
+                {
+                    Console.WriteLine("   mb 125–155 消费位数 (mb:bits/skip/y/uv):");
+                    var slice = mbBits.Where(e => e.Mb >= 125 && e.Mb <= 155).ToList();
+                    Console.WriteLine("     " + string.Join(" ", slice.Select(e => $"{e.Mb}:{e.Bits}{(e.Skip ? "S" : "")}/{e.YMode}/{e.UvMode}")));
+                    var zeroBits = mbBits.Count(e => !e.Skip && e.Bits <= 0);
+                    Console.WriteLine($"   非 skip 但消费≤0 位的宏块数：{zeroBits}");
+                }
+
                 var big = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.BigTokenLog;
                 Console.WriteLine($"   类别≥8 位置 (mb,token,bit): {string.Join(" ", big.Select(e => $"({e.Mb},{e.Token},{e.BitPos})"))}");
             }

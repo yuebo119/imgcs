@@ -112,6 +112,9 @@ internal sealed partial class Vp8Decoder
     /// <summary>诊断：系数 token 类别直方图（0..11，11 = EOB）。</summary>
     internal static readonly int[] TokenHistogram = new int[12];
 
+    /// <summary>诊断：每宏块的 token 消费位数与模式（PhaseTrace 时填充）。</summary>
+    internal static readonly List<(int Mb, int Bits, bool Skip, int YMode, int UvMode)> MbBitsLog = [];
+
     /// <summary>诊断：类别 ≥8（大额外位）出现的位置 (宏块, 类别, 分区位偏移)。</summary>
     internal static readonly List<(int Mb, int Token, int BitPos)> BigTokenLog = [];
 
@@ -494,6 +497,7 @@ internal sealed partial class Vp8Decoder
             MbStartBitLog.Clear();
             Array.Clear(TokenHistogram);
             BigTokenLog.Clear();
+            MbBitsLog.Clear();
         }
         for (var mbRow = 0; mbRow < _mbRows; mbRow++)
         {
@@ -512,8 +516,10 @@ internal sealed partial class Vp8Decoder
                 // 多分区码流（低熵大图常见 2/4/8）下按序号取会让整段 token 错位。
                 var tokenDecoder = tokens[mbRow % _partitionCount];
                 if (trace) MbStartBitLog.Add(tokenDecoder.BitsConsumed);
+                var bitsBefore = trace ? tokenDecoder.BitsConsumed : 0;
                 var hasCoefficients = DecodeMacroblockCoefficients(tokenDecoder, mbIndex);
                 _mbHasCoefficients[mbIndex] = hasCoefficients;
+                if (trace) MbBitsLog.Add((mbIndex, tokenDecoder.BitsConsumed - bitsBefore, _mbSkip[mbIndex], _mbYMode[mbIndex], _mbUvMode[mbIndex]));
                 long afterCoeff = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 ReconstructMacroblock(mbRow, mbColumn, mbIndex);
                 if (trace)
