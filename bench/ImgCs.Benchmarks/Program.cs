@@ -456,6 +456,34 @@ public static class Program
             return best >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "gif-enc-dec", StringComparison.Ordinal))
+        {
+            // GIF 编码段归因：透明扫描 / 量化（统计 + MedianCut + 映射）/ LZW。
+            const int width = 1920;
+            const int height = 1080;
+            foreach (var profile in new[] { TestCorpusProfile.WhiteNoise, TestCorpusProfile.PhotoLike, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.Gradient, TestCorpusProfile.TextLike })
+            {
+                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Gif, null);
+                var destination = new byte[bound];
+
+                var hot = CaseRunner.MeasureKernel(new ActionKernelCase($"gif-enc.{profile}", () =>
+                {
+                    ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Gif, null, destination, out _, out _);
+                }), warmup: 3, iterations: 11);
+
+                ImgCs.Codecs.Gif.GifCodec.PhaseTrace = true;
+                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Gif, null, destination, out var written, out var encodeError);
+                ImgCs.Codecs.Gif.GifCodec.PhaseTrace = false;
+                var phases = ImgCs.Codecs.Gif.GifCodec.EncodePhaseMs;
+                var sum = phases.AlphaScanMs + phases.QuantizeMs + phases.LzwMs;
+                Console.WriteLine(
+                    $"{profile,-14} bytes {written,8} | 热态 {hot,7:F2} | 透明扫描 {phases.AlphaScanMs,5:F2} | 量化 {phases.QuantizeMs,6:F2} | LZW {phases.LzwMs,6:F2} | 三段和 {sum,6:F2} | 总 {phases.TotalMs,6:F2} ms | err={encodeError}");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "jpeg-enc-dec", StringComparison.Ordinal))
         {
             // JPEG 编码段归因：色彩采样 / FDCT 与量化 / Huffman 写位。

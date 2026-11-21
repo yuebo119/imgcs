@@ -8,6 +8,16 @@ namespace ImgCs.Codecs.Gif;
 
 internal static class GifCodec
 {
+    /// <summary>分段归因开关：只在诊断入口打开，生产路径保持 false（零计时开销）。</summary>
+    internal static bool PhaseTrace;
+
+    /// <summary>编码分段归因（诊断用）：透明扫描 / 量化（统计+MedianCut+映射）/ LZW。</summary>
+    internal static (double AlphaScanMs, double QuantizeMs, double LzwMs, double TotalMs) EncodePhaseMs;
+
+    private static long _alphaTicks;
+    private static long _quantizeTicks;
+    private static long _lzwTicks;
+
     public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error)
     {
         info = default;
@@ -41,15 +51,22 @@ internal static class GifCodec
         bytesWritten = 0;
         error = EncodeError.None;
 
+        var trace = PhaseTrace;
+        var encodeStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+
         var hasTransparency = false;
         for (var i = 3; i < width * height * 4 && !hasTransparency; i += 4)
         {
             if (rgba[i] < 128) hasTransparency = options.Transparency;
         }
 
+        var afterAlphaScan = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+
         var paletteSize = hasTransparency ? 255 : 256;
         var indices = new byte[width * height];
         var palette = Quantizer.Build(rgba, width, height, sourceStride, paletteSize, hasTransparency, indices, out var usedColors);
+
+        var afterQuantize = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 
         var logicalPaletteSize = 2;
         while (logicalPaletteSize < Math.Max(2, usedColors + (hasTransparency ? 1 : 0))) logicalPaletteSize <<= 1;
@@ -101,6 +118,7 @@ internal static class GifCodec
             rented[position++] = 0; // 无局部颜色表、无交错
 
             var lzw = LzwEncoder.Encode(indices, 8);
+            var afterLzw = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             rented[position++] = 8; // 最小码长
             position += WriteSubBlocks(rented.AsSpan(position), lzw);
             rented[position++] = 0x3B;
@@ -114,6 +132,20 @@ internal static class GifCodec
 
             rented.AsSpan(0, position).CopyTo(destination);
             bytesWritten = position;
+
+            if (trace)
+            {
+                var ticksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                _alphaTicks = afterAlphaScan - encodeStart;
+                _quantizeTicks = afterQuantize - afterAlphaScan;
+                _lzwTicks = afterLzw - afterQuantize;
+                EncodePhaseMs = (
+                    _alphaTicks * ticksToMs,
+                    _quantizeTicks * ticksToMs,
+                    _lzwTicks * ticksToMs,
+                    (System.Diagnostics.Stopwatch.GetTimestamp() - encodeStart) * ticksToMs);
+            }
+
             return true;
         }
         finally
