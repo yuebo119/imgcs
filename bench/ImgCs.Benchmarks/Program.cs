@@ -902,6 +902,46 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "webp-huffman-wide", StringComparison.Ordinal))
+        {
+            // 快表位宽容度：同一码表与位流，8 / 12 / 16 位对比。
+            // 码长分布模拟真实 VP8L：大量短码 + 少量长码（含 9–12 位）。
+            var lengths = new byte[280];
+            for (var i = 0; i < 64; i++) lengths[i] = 5;
+            for (var i = 64; i < 128; i++) lengths[i] = 7;
+            for (var i = 128; i < 192; i++) lengths[i] = 9;
+            for (var i = 192; i < 240; i++) lengths[i] = 11;
+            for (var i = 240; i < 264; i++) lengths[i] = 12;
+
+            var data = new byte[1 << 22];
+            Array.Fill(data, (byte)0x55);
+            const int symbolCount = 1_000_000;
+
+            var results = new List<(int Bits, double Ms, int Sum)>();
+            foreach (var bits in new[] { 8, 12, 16 })
+            {
+                var table = Vp8lHuffmanWide.Build(lengths, bits);
+                var sum = 0;
+                var ms = CaseRunner.MeasureKernel(new ActionKernelCase($"webp.huffman.wide{bits}", () =>
+                {
+                    sum = Vp8lHuffmanWide.Decode(table, data, symbolCount);
+                }), warmup: 3, iterations: 11);
+                results.Add((bits, ms, sum));
+            }
+
+            foreach (var (bits, ms, sum) in results)
+            {
+                Console.WriteLine($"webp.huffman {bits,2} 位快表：{ms:F4} ms（sum={sum}）{(bits == 8 ? "" : $" 相对 8 位 {results[0].Ms / ms:F2}x")}");
+            }
+
+            var consistent = results.All(r => r.Sum == results[0].Sum);
+            var best = results.Max(r => results[0].Ms / r.Ms);
+            Console.WriteLine($"符号和一致：{consistent}；最佳加速 {best:F2}x");
+            var pass = consistent && best >= 1.3;
+            Console.WriteLine(pass ? "阶段 2 准入：达标（≥1.3× 且符号一致）" : "阶段 2 准入：未达标");
+            return pass ? 0 : 1;
+        }
+
         if (string.Equals(kernel, "webp-dec", StringComparison.Ordinal))
         {
             // VP8L 解码段归因：主图熵解码（含颜色缓存与距离拷贝）/ 逆变换。
@@ -921,8 +961,17 @@ public static class Program
                 }), warmup: 3, iterations: 11);
                 ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out var decodeError);
                 ImgCs.Codecs.Webp.Vp8lDecoder.PhaseTrace = true;
+                ImgCs.Codecs.Webp.Vp8lDecoder.HuffmanHitCount = 0;
+                ImgCs.Codecs.Webp.Vp8lDecoder.HuffmanMissCount = 0;
                 ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
                 ImgCs.Codecs.Webp.Vp8lDecoder.PhaseTrace = false;
+                var hits = ImgCs.Codecs.Webp.Vp8lDecoder.HuffmanHitCount;
+                var misses = ImgCs.Codecs.Webp.Vp8lDecoder.HuffmanMissCount;
+                var total = hits + misses;
+                if (total > 0)
+                {
+                    Console.WriteLine($"   Huffman 快表：命中 {hits} / 回退 {misses}（{100.0 * misses / total:F2}% 未覆盖）");
+                }
                 var hist = ImgCs.Codecs.Webp.Vp8lDecoder.PredictModeHistogram;
                 var modeCount = hist[0];
                 var totalMode = 0;

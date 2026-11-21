@@ -407,3 +407,124 @@ internal static class JpegFdctMagic
             : -(int)(((long)(-coefficient + quant / 2) * m) >> Shift);
     }
 }
+
+/// <summary>
+/// VP8L 前缀码快表「位宽容度」沙盒：同一码表与位流，对比 8 / 12 / 16 位快表的解码吞吐。
+/// 16 位覆盖 VP8L 最长码（15 位）即完全消除慢路径；12 位是内存与命中率的折中。
+/// </summary>
+internal static class Vp8lHuffmanWide
+{
+    public sealed class Table
+    {
+        public int[] Counts = new int[16];
+        public int[] FirstCode = new int[16];
+        public int[] FirstSymbol = new int[16];
+        public int[] Symbols = [];
+        public uint[] Fast = [];
+        public int FastBits;
+    }
+
+    public static Table Build(byte[] codeLengths, int fastBits)
+    {
+        var counts = new int[16];
+        foreach (var length in codeLengths)
+        {
+            if (length != 0) counts[length]++;
+        }
+
+        var firstCode = new int[16];
+        var firstSymbol = new int[16];
+        var code = 0;
+        var index = 0;
+        for (var length = 1; length <= 15; length++)
+        {
+            firstCode[length] = code;
+            firstSymbol[length] = index;
+            code = (code + counts[length]) << 1;
+            index += counts[length];
+        }
+
+        var symbols = new List<int>(index);
+        for (var length = 1; length <= 15; length++)
+        {
+            for (var s = 0; s < codeLengths.Length; s++)
+            {
+                if (codeLengths[s] == length) symbols.Add(s);
+            }
+        }
+
+        var fast = new uint[1 << fastBits];
+        var next = new int[16];
+        Array.Copy(firstCode, next, 16);
+        for (var s = 0; s < codeLengths.Length; s++)
+        {
+            var length = codeLengths[s];
+            if (length == 0 || length > fastBits) continue;
+            var canonical = next[length]++;
+            var reversed = Reverse(canonical, length);
+            var entry = (uint)s | ((uint)length << 16);
+            for (var fill = 0; fill < (1 << (fastBits - length)); fill++)
+            {
+                fast[reversed | (fill << length)] = entry;
+            }
+        }
+
+        return new Table
+        {
+            Counts = counts,
+            FirstCode = firstCode,
+            FirstSymbol = firstSymbol,
+            Symbols = [.. symbols],
+            Fast = fast,
+            FastBits = fastBits,
+        };
+    }
+
+    private static int Reverse(int value, int bits)
+    {
+        var result = 0;
+        for (var i = 0; i < bits; i++)
+        {
+            result = (result << 1) | (value & 1);
+            value >>= 1;
+        }
+
+        return result;
+    }
+
+    public static int Decode(Table table, byte[] data, int count)
+    {
+        var reader = new ImgCs.Codecs.Webp.Vp8lBitReader(data);
+        var sum = 0;
+        for (var i = 0; i < count; i++)
+        {
+            if (!reader.TryPeekBits(table.FastBits, out var raw)) break;
+            var entry = table.Fast[raw];
+            if (entry != 0)
+            {
+                reader.Consume((int)(entry >> 16));
+                sum += (int)(entry & 0xFFFF);
+                continue;
+            }
+
+            var acc = 0;
+            var hit = 0;
+            for (var length = 1; length <= 15; length++)
+            {
+                if (!reader.TryReadBit(out var bit)) break;
+                acc = (acc << 1) | bit;
+                var limit = table.FirstCode[length] + table.Counts[length];
+                if (acc < limit)
+                {
+                    var idx = table.FirstSymbol[length] + acc - table.FirstCode[length];
+                    if (idx < table.Symbols.Length) hit = table.Symbols[idx];
+                    break;
+                }
+            }
+
+            sum += hit;
+        }
+
+        return sum;
+    }
+}

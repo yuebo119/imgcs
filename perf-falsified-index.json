@@ -389,6 +389,22 @@
       "shareAtRound": "逆变换占判定语料 Gradient 解码的 74%（9.24/12.50）",
       "source": "2026-11-21 / --kernel webp-dec",
       "revival": "把 14 路 switch 分派到 tile 级专用内层循环（每 tile 一次跳转替代每像素一次）时重测；预计 1.3–1.5×，但需约 14 个专用函数"
+    },
+    {
+      "id": "BL-23",
+      "class": "falsified",
+      "module": "webp",
+      "segment": "decode.vp8l-huffman",
+      "technique": "restructure",
+      "variant": "VP8L 前缀码快表从 8 位加宽到 12 / 16 位（16 位可覆盖最长 15 位码，理论上消除慢路径）",
+      "verdict": "negative",
+      "reason": "沙盒（同一码表与 0x55 位流，100 万符号）8 位 2.2052 ms、12 位 2.2299（0.99×）、16 位 2.2616（0.98×），符号和一致。真实流回退率实测（新增 HuffmanHit/Miss 计数）：WhiteNoise **0.00%**（830 万次全命中）、Gradient 0.00%、TextLike 0.20%、UiLow 0.30%、PhotoLike 1.18%。8 位表已覆盖全部实际符号，加宽只增加表体积与访存，无收益",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "WebP-lossless@1920x1080",
+      "shareAtRound": "WhiteNoise 的熵+拷贝 37.72 ms 占该语料解码 75%，其中 Huffman 4 符号/像素约 33 ms",
+      "source": "2026-11-21 / --kernel webp-huffman-wide + --kernel webp-dec",
+      "revival": "出现码长分布整体右移（短码占比大幅下降）的新语料形态时重测"
     }
   ]
 }

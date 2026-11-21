@@ -199,9 +199,12 @@ internal sealed class Vp8lHuffman
             var entry = _fast[raw & 0xFF];
             if (entry != FastMiss)
             {
+                if (Vp8lDecoder.PhaseTrace) Vp8lDecoder.HuffmanHitCount++;
                 bits.Consume((int)(entry >> 16));
                 return (int)(entry & 0xFFFF);
             }
+
+            if (Vp8lDecoder.PhaseTrace) Vp8lDecoder.HuffmanMissCount++;
 
             // 码长 > 8：前 8 位已确认不满足任何短码，消费后从第 9 位继续。
             bits.Consume(8);
@@ -254,6 +257,11 @@ internal static class Vp8lDecoder
 
     /// <summary>诊断：逆预测 mode 直方图。</summary>
     internal static readonly int[] PredictModeHistogram = new int[15];
+
+    /// <summary>诊断：Huffman 8 位快表命中 / 回退次数（测真实流的短码覆盖率）。</summary>
+    internal static int HuffmanHitCount;
+
+    internal static int HuffmanMissCount;
 
     public static bool TryDecode(ReadOnlySpan<byte> data, out int width, out int height, out uint[] pixels)
     {
