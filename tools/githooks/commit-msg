@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# NR-06 提交信息门禁（git commit-msg 钩子）：消息正文出现对照实现名称即拒绝提交。
+#
+# 安装：git config core.hooksPath tools/githooks
+# 名单：tools/forbidden-names.txt（与 tools/name-scan.sh 共用，单一事实源）
+# 依据：docs/compliance.md CR-07（允许位置不含提交信息）、NR-06
+set -uo pipefail
+
+MSG_FILE="${1:-}"
+[ -n "$MSG_FILE" ] && [ -f "$MSG_FILE" ] || exit 0
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+LIST="$ROOT/tools/forbidden-names.txt"
+[ -f "$LIST" ] || exit 0
+
+PATTERN="$(grep -vE '^[[:space:]]*(#|$)' "$LIST" | paste -sd'|' -)"
+[ -n "$PATTERN" ] || exit 0
+
+if grep -inE "$PATTERN" "$MSG_FILE" >/dev/null 2>&1; then
+    echo "提交被拒绝：提交信息含对照实现名称（NR-06）。" >&2
+    grep -inE "$PATTERN" "$MSG_FILE" | sed 's/^/  命中行 /' >&2
+    echo "改用代称：对照实现 / 外部真值解码器 / 真值工具 / 对照库 / 基准项目。" >&2
+    echo "代称表：docs/compliance.md 1.1；允许出现名称的位置：同文件 CR-07。" >&2
+    exit 1
+fi
+
+exit 0

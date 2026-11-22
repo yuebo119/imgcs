@@ -5,7 +5,7 @@
 # 语料来源登记（docs/corpus-registry.md）、bench 树、tests 对拍、tools/aot-probe、
 # 报告图表的一次性代称映射（tools/report-chart.mjs）。
 # 例外：docs/compliance-log.md 是违规事件记录，名称是被记录的对象本身；
-# tools/name-scan.sh 自身持有名称清单（检测器的规则表，属必需自引用）。
+# tools/forbidden-names.txt 是名单单一事实源（检测器的规则表，属必需自引用）。
 #
 # 用法：bash tools/name-scan.sh    退出码 0 = 零命中
 # 历史：2026-11-22 之前靠人工 grep，三次漏扫（范围锚在近期提交、只看 subject、只看 src/），
@@ -15,7 +15,23 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 1
 
-NAMES='ImageSharp|SixLabors|Sdcb|libwebp|Pillow|libjpeg-turbo|libtiff|Skia|stb_image'
+LIST="tools/forbidden-names.txt"
+if [ ! -f "$LIST" ]; then
+    echo "缺少名单文件 $LIST" >&2
+    exit 2
+fi
+NAMES="$(grep -vE '^[[:space:]]*(#|$)' "$LIST" | paste -sd'|' -)"
+if [ -z "$NAMES" ]; then
+    echo "名单文件 $LIST 为空" >&2
+    exit 2
+fi
+
+# 预防层自检：提交时钩子是否已安装（未装则只有事后扫描，拦不住新提交）。
+HOOKS_PATH="$(git config --get core.hooksPath 2>/dev/null || true)"
+if [ "$HOOKS_PATH" != "tools/githooks" ]; then
+    echo "警告：core.hooksPath 未指向 tools/githooks，提交时无拦截（安装：git config core.hooksPath tools/githooks）"
+fi
+
 FAIL=0
 
 echo "== 提交信息（全历史，含正文）=="
@@ -35,7 +51,7 @@ echo "== 源码与文档正文 =="
 BODY_HITS=$(git grep -nEI "$NAMES" -- \
     src docs tools perf-thresholds.md README.md AGENTS.md \
     ':!THIRD-PARTY-NOTICES.md' ':!docs/corpus-registry.md' ':!docs/compliance-log.md' \
-    ':!tools/aot-probe' ':!tools/report-chart.mjs' ':!tools/name-scan.sh' || true)
+    ':!tools/aot-probe' ':!tools/report-chart.mjs' ':!tools/forbidden-names.txt' || true)
 if [ -n "$BODY_HITS" ]; then
     echo "$BODY_HITS"
     FAIL=1

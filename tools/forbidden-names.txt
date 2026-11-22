@@ -1,0 +1,15 @@
+# NR-06 禁用名称清单（单一事实源）
+#
+# 由 tools/name-scan.sh（全历史扫描）与 tools/githooks/commit-msg（提交时拦截）共用，
+# 新增对照库时只改这里，避免两份名单漂移。
+# 一行一个，大小写不敏感；# 开头为注释。
+# 允许出现的位置见 docs/compliance.md CR-07，代称表见 docs/compliance.md 1.1。
+ImageSharp
+SixLabors
+Sdcb
+libwebp
+Pillow
+libjpeg-turbo
+libtiff
+Skia
+stb_image

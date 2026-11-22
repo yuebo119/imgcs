@@ -17,6 +17,26 @@
 
 违反任一条的记录进 `docs/compliance-log.md`，并在当轮交付报告中披露。
 
+### 1.1 代称表（写文档、注释、提交信息时直接用）
+
+需要指向对照侧时，从下表取词，不要写库名。名称清单的单一事实源是 `tools/forbidden-names.txt`。
+
+| 场景 | 代称 |
+|---|---|
+| 与基线或对照实现做耗时/体积比较 | 基线、对照实现、项目A、项目B（映射见报告图表顶部的一次性说明） |
+| 用外部工具产位流或像素真值做分叉实验 | 外部真值解码器、真值工具 |
+| 指某一类第三方实现（不特指某一个） | 对照库 |
+| 指本项目自己的历史基线 | 基准项目 |
+
+**两级机械载体**（缺一即漏）：
+
+| 层 | 载体 | 时机 |
+|---|---|---|
+| 写时拦截 | `tools/githooks/commit-msg`（名单读 `tools/forbidden-names.txt`） | `git commit` 提交信息含名称即拒绝，提交不产生 |
+| 事后全量 | `tools/name-scan.sh`（接入 `tools/verify.sh` 第 7 步） | 扫 `git log --all` 全历史正文与 `src/`、`docs/`、`tools/` 正文 |
+
+钩子需一次性安装：`git config core.hooksPath tools/githooks`（`name-scan.sh` 会检查并提示未安装）。
+
 ## 2. 允许阅读的规范
 
 | 格式 | 规范来源 |

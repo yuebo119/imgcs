@@ -25,6 +25,8 @@
 | NR-05 | 用采样器观察对照实现的内部调用栈并据此改写本库 |
 | NR-06 | 在文档、注释、提交信息中写对照实现名称（允许位置见 `docs/compliance.md` CR-07：许可声明、语料来源登记、专利排除清单、对照黑盒基础设施的包引用与用例标识（bench 树、tests 对拍、aot-probe 脚本）；多对照性能呈现已按 ADR-008 退役） |
 
+NR-06 的机械载体（缺一即漏）：写时由 `tools/githooks/commit-msg` 拒绝含名称的提交信息（名单单一事实源 `tools/forbidden-names.txt`），事后由 `tools/name-scan.sh` 扫全历史与正文（已接入 `tools/verify.sh` 第 7 步）。写文档或提交信息需要指对照侧时，直接用 `docs/compliance.md` 1.1 的代称表。
+
 允许：阅读公开规范正文；调用对照实现公开 API 做黑盒对比。
 
 ## 性能工程
@@ -67,6 +69,7 @@
 - 性能提交必须附四项：基准键、改动前后的同批比值、产物哈希是否变化、是否触达阈值
 - 单次提交只做一件事；架构级改动与微形态改动不得同提交
 - 改动 `src/` 的提交必须说明依据的规范章节或 ADR 编号
+- 提交信息不得写对照库名，指对照侧用 `docs/compliance.md` 1.1 的代称表；`tools/githooks/commit-msg` 会拒绝含名称的提交（安装一次：`git config core.hooksPath tools/githooks`）
 
 ## 文档同步
 
