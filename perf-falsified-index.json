@@ -582,6 +582,38 @@
       "shareAtRound": "解压段 85%，其中 refill 无独立可测份额",
       "source": "2026-11-22 --kernel tiff-dec",
       "revival": "若改为多符号并行解码（需先打破字典项的串行依赖）再议"
+    },
+    {
+      "id": "BL-35",
+      "class": "bound",
+      "module": "png",
+      "segment": "decode.crc",
+      "technique": "restructure",
+      "variant": "127 块 × 65535 B 的独立 Crc32.Compute 调用合并为单函数内循环（表缓存到局部变量），另测扁平单表 uint[16*256] 消 jagged 二次解引用",
+      "verdict": "negative",
+      "reason": "合并后 3.195 → 2.807 ms（1.14×，扁平表 2.799 ms 同值），未达 1.3× 采纳门槛。原假设「每块一次调用的固定开销占大头」不成立：加 300 ms 频率预热后 127 次独立调用本身就是 3.20 ms；`--kernel png-dec` 报的 10.39 ms 是分层编译前（第 9 轮才 tier1）的读数",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "稳态 CRC 3.42 ms，占 PNG 解码 23.45 ms 的 14.5%",
+      "source": "2026-11-22 --kernel crc-chunked / crc-shape",
+      "revival": "若 CRC 占比回升到 25% 以上（需新的段构变化）再议；合并形态本身可留作复评基线"
+    },
+    {
+      "id": "BL-36",
+      "class": "bound",
+      "module": "png",
+      "segment": "decode.crc",
+      "technique": "prefetch-and-multistream",
+      "variant": "①Crc32.Compute 内嵌 Sse.Prefetch0 提前 512/1024 字节；②分 4 段各用独立初始值计算再按 zlib combine 合并；③冷态假设本身（每次测量前冲刷 96 MB）",
+      "verdict": "negative",
+      "reason": "冷态未能复现 10.3 ms（冷 2.897 / 热 3.036 ms，冷热比 0.95×）——本机 L2 = 16 MB，8.3 MB 流全程可驻留，不存在跨块冷读；预取 512 B 1.04×、1024 B 1.05×、4 段并行 0.96×（均未达门槛）。原「CRC 硬件化可省 9.75 ms」的结论随之前提一并作废",
+      "type": "方向",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "稳态 CRC 3.42 ms（14.5%）",
+      "source": "2026-11-22 --kernel crc32-cold",
+      "revival": "若判定批尺寸升到 4K（单块数据超过 L2）则冷读假设重新成立，届时优先试预取"
     }
   ]
 }

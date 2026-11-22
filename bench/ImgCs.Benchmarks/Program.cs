@@ -1784,11 +1784,12 @@ public static class Program
             foreach (var source in sources)
             {
                 var warm = streamPath is not null;
+                var roundTrace = new List<string>();
                 var parseSamples = new List<double>();
                 var inflateSamples = new List<double>();
                 var unfilterSamples = new List<double>();
                 var totalSamples = new List<double>();
-                var rounds = warm ? 8 : 1;
+                var rounds = warm ? 24 : 1;
                 var histogram = string.Empty;
                 var decodeError = ImgCs.DecodeError.None;
                 var expandMs = 0.0;
@@ -1801,12 +1802,17 @@ public static class Program
                     watch.Stop();
                     var phases = ImgCs.Codecs.Png.PngDecoder.LastPhaseMs;
                     histogram = string.Join('/', ImgCs.Codecs.Png.PngDecoder.FilterHistogram);
-                    if (round >= 3 || !warm)
+                    if (round >= rounds - 6 || !warm)
                     {
                         expandMs = ImgCs.Codecs.Png.PngDecoder.LastExpandMs;
                         passRounds.Add((double[])ImgCs.Codecs.Png.PngDecoder.LastPassUnfilterMs.Clone());
                     }
-                    if (round >= 3 || !warm)
+                    if (warm)
+                    {
+                        roundTrace.Add($"{round}:{phases.ParseMs:F2}/{phases.UnfilterMs:F1}/{watch.Elapsed.TotalMilliseconds:F1}");
+                    }
+
+                    if (round >= rounds - 6 || !warm)
                     {
                         parseSamples.Add(phases.ParseMs);
                         inflateSamples.Add(phases.InflateMs);
@@ -1831,6 +1837,7 @@ public static class Program
 
                 Console.WriteLine(
                     $"{source.Name,-46} {source.Stream.Length,8}B | 总 {Med(totalSamples),6:F2} | 解析 {Med(parseSamples),5:F2}（CRC {ImgCs.Codecs.Png.PngParser.LastCrcMs,5:F2}/{ImgCs.Codecs.Png.PngParser.LastCrcBytes}B） | inflate {Med(inflateSamples),5:F2} | 反滤波 {Med(unfilterSamples),5:F2}（展开 {expandMs:F2}） | 其余 {Med(totalSamples) - Med(parseSamples) - Med(inflateSamples) - Med(unfilterSamples),5:F2} | pass {passes}");
+                if (roundTrace.Count > 0) Console.WriteLine($"  逐轮（轮:解析/反滤波/总 ms）  {string.Join("  ", roundTrace)}");
             }
 
             return 0;
@@ -2132,6 +2139,31 @@ public static class Program
             }));
             Console.WriteLine($"crc32 8MB slice16 {slice:F4} ms（{(8.0 * 1024 * 1024) / (slice * 1e6):F2} GB/s）| bytewise {bytewise:F4} ms（{(8.0 * 1024 * 1024) / (bytewise * 1e6):F2} GB/s）| 加速 {bytewise / slice:F2}x | 结果一致={ImgCs.Core.Crc32.Compute(data) == ImgCs.Core.Crc32.ComputeBytewise(data)} result=0x{crcSink:X8}");
             return 0;
+        }
+
+        if (string.Equals(kernel, "crc32-cold", StringComparison.Ordinal))
+        {
+            return CrcColdProbe.Run();
+        }
+
+        if (string.Equals(kernel, "crc-shape", StringComparison.Ordinal))
+        {
+            return CrcShapeProbe.Run(streamPath);
+        }
+
+        if (string.Equals(kernel, "crc-chunked", StringComparison.Ordinal))
+        {
+            return CrcChunkProbe.Run(streamPath);
+        }
+
+        if (string.Equals(kernel, "zlib-levels", StringComparison.Ordinal))
+        {
+            return ZlibLevelProbe.Run();
+        }
+
+        if (string.Equals(kernel, "deflate-gate", StringComparison.Ordinal))
+        {
+            return DeflateGateProbe.Run();
         }
 
         if (string.Equals(kernel, "jpeg-category", StringComparison.Ordinal))

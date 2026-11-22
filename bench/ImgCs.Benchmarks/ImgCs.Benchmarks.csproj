@@ -1,10 +1,11 @@
-<!-- 基准工程：自制 harness（ADR-004）。被测库与语料实现由 ProjectReference 接入，对照实现在 T-M0-16 后按锁定版本打开。 -->
+﻿<!-- 基准工程：自制 harness（ADR-004）。被测库与语料实现由 ProjectReference 接入，对照实现在 T-M0-16 后按锁定版本打开。 -->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <Optimize>true</Optimize>

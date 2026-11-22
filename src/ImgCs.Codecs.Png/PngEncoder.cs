@@ -1,6 +1,5 @@
 // PNG 编码（T-M2-07）：逐行自适应滤波（ADR-PNG-FILTER）+ BCL zlib（ADR-006）+ 两段式输出。
 using System.Buffers;
-using System.IO.Compression;
 using ImgCs.Codecs.Png.Kernels;
 using ImgCs.Core;
 using ImgCs.Core.Memory;
@@ -10,6 +9,10 @@ namespace ImgCs.Codecs.Png;
 
 internal static partial class PngCodec
 {
+    /// <summary>
+    /// 与对照默认等价的 zlib 级别（可压缩内容用此档）。
+    /// 不可压缩内容改走 stored block，判据与共用实现见 <see cref="ZlibCompressor"/>（ADR-006 追加决策）。
+    /// </summary>
     public const int CompressionLevelEquivalent = 6;
 
     /// <summary>编码三段耗时（诊断用）：色彩扫描 / 行构建与滤波 / zlib 压缩，供段归因探针读取。</summary>
@@ -290,15 +293,7 @@ internal static partial class PngCodec
 
     private static byte[] Compress(ReadOnlySpan<byte> raw, out int length)
     {
-        var buffer = BufferPool.Rent(raw.Length + 1024);
-        using var output = new MemoryStream(buffer, writable: true);
-        using (var zlib = new ZLibStream(output, CompressionLevel.Optimal, leaveOpen: true))
-        {
-            zlib.Write(raw);
-        }
-
-        length = (int)output.Position;
-        return buffer;
+        return ZlibCompressor.Compress(raw, out length);
     }
 
     private static void WriteSignature(Span<byte> destination)

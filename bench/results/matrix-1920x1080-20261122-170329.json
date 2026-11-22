@@ -1,0 +1,24 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "meta": {
+    "collectedAt": "2026-11-22T17:02:54",
+    "quick": false,
+    "fromStreams": true,
+    "cpuCount": 32,
+    "os": "Microsoft Windows NT 10.0.19045.0",
+    "memoryLoadPct": 36,
+    "availPhysicalMb": 20499,
+    "fillBandwidthGBpsStart": 80.6
+  },
+  "keys": [
+    { "key": "TIFF-strips@1920x1080", "op": "dec", "format": "TIFF", "oursMs": 0.3200, "refMs": 0.9766, "ratio": 0.3277, "reference": "ImageSharp" },
+    { "key": "TIFF-deflate@1920x1080", "op": "dec", "format": "TIFF", "oursMs": 3.7741, "refMs": 4.2118, "ratio": 0.8961, "reference": "ImageSharp" },
+    { "key": "TIFF-lzw@1920x1080", "op": "dec", "format": "TIFF", "oursMs": 13.6646, "refMs": 10.1222, "ratio": 1.3500, "reference": "ImageSharp" },
+    { "key": "TIFF-packbits@1920x1080", "op": "dec", "format": "TIFF", "oursMs": 0.5016, "refMs": 0.9651, "ratio": 0.5197, "reference": "ImageSharp" },
+    { "key": "TIFF-tiled@1920x1080", "op": "dec", "format": "TIFF", "oursMs": 0.6411, "refMs": 1.0873, "ratio": 0.5896, "reference": "TestKit.TiledTiffWriter" },
+    { "key": "TIFF-none@1920x1080", "op": "enc", "format": "TIFF", "oursMs": 0.5333, "refMs": 2.6971, "ratio": 0.1977, "oursBytes": 6220940, "refBytes": 6229656, "reference": "ImageSharp" },
+    { "key": "TIFF-deflate@1920x1080", "op": "enc", "format": "TIFF", "oursMs": 30.7441, "refMs": 64.2678, "ratio": 0.4784, "oursBytes": 6221896, "refBytes": 6232896, "reference": "ImageSharp" }
+  ],
+  "fillBandwidthGBpsEnd": 55.9
+}

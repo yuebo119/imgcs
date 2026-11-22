@@ -2,7 +2,7 @@
 // Orientation 2 至 8、BigTIFF、多页显式拒绝（format-scope 2.1）。
 using System.Buffers;
 using System.Buffers.Binary;
-using System.IO.Compression;
+using ImgCs.Core;
 using ImgCs.Core.Memory;
 using ImgCs.Core.Pixels;
 
@@ -111,18 +111,7 @@ internal static class TiffCodec
         }
     }
 
-    private static byte[] Deflate(ReadOnlySpan<byte> raw, out int length)
-    {
-        var buffer = BufferPool.Rent(raw.Length + 1024);
-        using var output = new MemoryStream(buffer, writable: true);
-        using (var zlib = new ZLibStream(output, CompressionLevel.Optimal, leaveOpen: true))
-        {
-            zlib.Write(raw);
-        }
-
-        length = (int)output.Position;
-        return buffer;
-    }
+    private static byte[] Deflate(ReadOnlySpan<byte> raw, out int length) => ZlibCompressor.Compress(raw, out length);
 
     private static int WriteEntry(Span<byte> data, int offset, ushort tag, ushort type, int count, int value)
     {
