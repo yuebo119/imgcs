@@ -394,6 +394,11 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "jpeg-huffman-batch", StringComparison.Ordinal) && streamPath is not null)
+        {
+            return JpegHuffmanBatchProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "crc-multistream", StringComparison.Ordinal))
         {
             return CrcMultistreamProbe.Run(streamPath);
@@ -1950,7 +1955,7 @@ public static class Program
                 }
 
                 Console.WriteLine(
-                    $"{source.Name,-46} {source.Stream.Length,8}B | 总 {Med(totalSamples),6:F2} | 解析 {Med(parseSamples),5:F2}（CRC {ImgCs.Codecs.Png.PngParser.LastCrcMs,5:F2}/{ImgCs.Codecs.Png.PngParser.LastCrcBytes}B） | inflate {Med(inflateSamples),5:F2} | 反滤波 {Med(unfilterSamples),5:F2}（展开 {expandMs:F2}） | 其余 {Med(totalSamples) - Med(parseSamples) - Med(inflateSamples) - Med(unfilterSamples),5:F2} | pass {passes}");
+                    $"{source.Name,-46} {source.Stream.Length,8}B | 总 {Med(totalSamples),6:F2} | 解析 {Med(parseSamples),5:F2}（CRC {ImgCs.Codecs.Png.PngParser.LastCrcMs,5:F2}/{ImgCs.Codecs.Png.PngParser.LastCrcBytes}B） | inflate {Med(inflateSamples),5:F2} | 反滤波 {Med(unfilterSamples),5:F2}（展开 {expandMs:F2}） | 其余 {Med(totalSamples) - Med(parseSamples) - Med(inflateSamples) - Med(unfilterSamples),5:F2} | pass {passes} | 滤波 0:{ImgCs.Codecs.Png.PngDecoder.FilterHistogram[0]} 1:{ImgCs.Codecs.Png.PngDecoder.FilterHistogram[1]} 2:{ImgCs.Codecs.Png.PngDecoder.FilterHistogram[2]} 3:{ImgCs.Codecs.Png.PngDecoder.FilterHistogram[3]} 4:{ImgCs.Codecs.Png.PngDecoder.FilterHistogram[4]}");
                 if (roundTrace.Count > 0) Console.WriteLine($"  逐轮（轮:解析/反滤波/总 ms）  {string.Join("  ", roundTrace)}");
             }
 

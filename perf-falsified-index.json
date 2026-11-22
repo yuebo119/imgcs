@@ -662,6 +662,22 @@
       "shareAtRound": "反滤波边际 17.69 ms，占完整解码 76.8%",
       "source": "2026-11-22 --kernel png-paeth-modes",
       "revival": "若出现能缩短依赖链而非增加并行的重排（例如按通道做前缀和并以校验回退），或 ISA 提供逐字节 abs/min/select 的低延迟组合"
+    },
+    {
+      "id": "BL-40",
+      "class": "falsified",
+      "module": "jpeg",
+      "segment": "decode.huffman",
+      "technique": "restructure",
+      "variant": "多符号批量：TryDecodeTwo 先 peek 到 len1+9 位，两个符号都在 9 位快表命中才一次提交（省每 2 符号一次 peek + 一次 consume + 一次跨程序集调用），第二个未命中时只提交第一个",
+      "verdict": "negative",
+      "reason": "快表必然命中的构造位流上：短码档（len=3）A 1.15 ns/符号、B 1.03 ns/符号 = 1.11×；中码档（len=7）1.10×。均低于 1.3× 准入线。省下的只是每 2 符号约 5 条指令，而跨程序集调用（JpegHuffmanTable 在 Core、JpegDecoder 在 Jpeg，JIT 不做跨模块内联）与表查找这两项未变，故每符号成本只降 9–10%。R2 的「估算不足 1.3×」由此得到实测支撑",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline-444@1920x1080",
+      "shareAtRound": "熵段占 Gradient 解码 3.62/16.36 ms（22%）",
+      "source": "2026-11-22 --kernel jpeg-huffman-batch",
+      "revival": "若把 Huffman 表与位读取器迁到 Jpeg 程序集使 JIT 可内联（架构改动），或判定形态改为 AOT（ILC 可跨程序集内联）时再议"
     }
   ]
 }

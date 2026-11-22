@@ -134,6 +134,44 @@ internal sealed class JpegHuffmanTable
         return false;
     }
 
+    /// <summary>
+    /// 一次解两个符号：先 peek 不消费，两个都能在快表命中才一起提交；
+    /// 第二个未命中时只提交第一个。返回实际解出的符号数（0/1/2）。
+    /// 用于评估「多符号批量」是否值得接入（R2 唯一标注未实测的方向）。
+    /// </summary>
+    public int TryDecodeTwo(ref EntropyBitReader bits, out int first, out int second)
+    {
+        first = 0;
+        second = 0;
+
+        if (!bits.TryPeekBits(FastBits, out var look1)) return 0;
+        var v1 = _fastSymbol[look1];
+        if (v1 < 0) return 0;
+        var len1 = _fastLength[look1];
+
+        // 需要同时看到第二个符号的 9 位；位不够就退回单符号（不额外 refill 更多字节）
+        if (!bits.TryPeekBits(len1 + FastBits, out var wide))
+        {
+            bits.Consume(len1);
+            first = v1;
+            return 1;
+        }
+
+        var look2 = wide & 0x1FF;
+        var v2 = _fastSymbol[look2];
+        if (v2 < 0)
+        {
+            bits.Consume(len1);
+            first = v1;
+            return 1;
+        }
+
+        bits.Consume(len1 + _fastLength[look2]);
+        first = v1;
+        second = v2;
+        return 2;
+    }
+
     /// <summary>接受任意长度的位串（用于禁止码测试）。</summary>
     public bool IsEmpty => _values.Length == 0;
 
