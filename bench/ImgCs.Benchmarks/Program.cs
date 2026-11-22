@@ -2166,6 +2166,11 @@ public static class Program
             return DeflateGateProbe.Run();
         }
 
+        if (string.Equals(kernel, "jpeg-fdct-pmaddwd", StringComparison.Ordinal))
+        {
+            return JpegFdctPmaddwdProbe.Run();
+        }
+
         if (string.Equals(kernel, "jpeg-category", StringComparison.Ordinal))
         {
             // 典型 JPEG 量化后系数分布：1M 次类别计算

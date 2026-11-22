@@ -614,6 +614,22 @@
       "shareAtRound": "稳态 CRC 3.42 ms（14.5%）",
       "source": "2026-11-22 --kernel crc32-cold",
       "revival": "若判定批尺寸升到 4K（单块数据超过 L2）则冷读假设重新成立，届时优先试预取"
+    },
+    {
+      "id": "BL-37",
+      "class": "falsified",
+      "module": "jpeg",
+      "segment": "encode.fdct",
+      "technique": "simd-width",
+      "variant": "矩阵缩到 Q13 后把相邻两列系数交错成 16 位对，用 Avx2.MultiplyAddAdjacent（pmaddwd）一次得 8 个 u 的「两项之和」：每行 4 次广播 + 4 次 pmaddwd + 3 次 add（11 条）替代 8 次广播 + 8 次 pmulld + 7 次 add（23 条）",
+      "verdict": "negative",
+      "reason": "三形态沙盒均无收益：白噪 0.650 → 0.652 ms（1.00×）、平滑 0.650 → 0.648（1.00×）、混合 0.654 → 0.640（1.02×）。根因是 FDCT 的瓶颈不在乘法指令数：8 次 vbroadcastss 与 scratch 的 store/load 往返在两种形态下相同，省下的 4 条 pmulld 被抵消。这与「矩阵/scratch 行预装载能拿到 1.40×」互为佐证——该优化的收益来自消除循环内的重复装载，而非减少算术",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline@1920x1080",
+      "shareAtRound": "FDCT 占 Gradient 编码 9.54/15.66 ms（61%）",
+      "source": "2026-11-22 --kernel jpeg-fdct-pmaddwd",
+      "revival": "若出现能同时消除广播与 scratch 往返的重排（例如两趟合并为单趟直写），或 ARM64 上 MultiplyAddLongPairwise 的吞吐显著优于 pmulld 时"
     }
   ]
 }
