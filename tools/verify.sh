@@ -133,7 +133,19 @@ if [ $BUILD_EXIT -eq 0 ]; then
     [ $SC_EXIT -eq 0 ] && step_end OK || step_end FAIL
 fi
 
-# 7) AOT 产物跑 bench 自检：2026-11-20 处置为不适用
+# 7) NR-06 名称扫描（确定性检查：提交信息全历史正文 + 源码/文档正文；允许位置见 CR-07）
+step_start "NR-06 名称扫描"
+bash tools/name-scan.sh >"$LOG_DIR/verify-namescan-$STAMP.log" 2>&1
+NS_EXIT=$?
+if [ $NS_EXIT -eq 0 ]; then
+    grep -E "零命中|扫描通过" "$LOG_DIR/verify-namescan-$STAMP.log" | tail -3
+    step_end OK
+else
+    tail -20 "$LOG_DIR/verify-namescan-$STAMP.log"
+    step_end FAIL
+fi
+
+# 8) AOT 产物跑 bench 自检：2026-11-20 处置为不适用
 # bench 工程依赖 BenchmarkDotNet 及其诊断器（System.Management / TraceEvent / Capstone），
 # 这些包不满足 AOT 分析器要求（IL3000/IL2104/IL3053），无法 AOT 发布。
 # AOT 产物的功能验证由第 4 步的探针工程承担：它已覆盖 9 格式（JPEG/PNG/GIF/BMP/TIFF/TGA/QOI/PBM/WebP）
