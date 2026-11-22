@@ -166,6 +166,41 @@ internal static class MemoryProbe
         return elapsed * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
     }
 
+    /// <summary>GIF 编码的内存分段归因（GifCodec.AllocTrace）。</summary>
+    public static int RunGifAllocTrace(string[] args)
+    {
+        var width = args.Length > 0 && int.TryParse(args[0], out var w) ? w : 1024;
+        var height = args.Length > 1 && int.TryParse(args[1], out var h) ? h : 768;
+        var pixels = (double)width * height;
+        var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Gif, null);
+        var destination = new byte[bound];
+
+        foreach (var (name, profile) in Corpora)
+        {
+            var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+            for (var i = 0; i < 3; i++)
+            {
+                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Gif, null, destination, out _, out _);
+            }
+
+            var trace = new List<(string Label, long Bytes)>();
+            ImgCs.Codecs.Gif.GifCodec.AllocTrace = trace;
+            ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Gif, null, destination, out var written, out _);
+            ImgCs.Codecs.Gif.GifCodec.AllocTrace = null;
+
+            var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(destination.AsSpan(0, written)));
+            var total = trace.Sum(e => e.Bytes);
+            Console.WriteLine($"== {name} {width}x{height}  合计 {total} 字节（{total / pixels:F2} B/px）产物 {written} 字节 sha256 {digest[..16]}");
+            foreach (var group in trace.GroupBy(e => e.Label).OrderByDescending(g => g.Sum(e => e.Bytes)))
+            {
+                var sum = group.Sum(e => e.Bytes);
+                Console.WriteLine($"   {group.Key,-16} {sum,11} {sum / pixels,8:F2} B/px  ×{group.Count()}");
+            }
+        }
+
+        return 0;
+    }
+
     /// <summary>WebP 无损编码的内存分段归因（Vp8lEncoder.AllocTrace）。</summary>
     public static int RunAllocTrace(string[] args)
     {

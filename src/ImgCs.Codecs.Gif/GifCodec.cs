@@ -20,6 +20,19 @@ internal static class GifCodec
     /// <summary>编码分段归因（诊断用）：透明扫描 / 量化（统计+MedianCut+映射）/ LZW。</summary>
     internal static (double AlphaScanMs, double QuantizeMs, double LzwMs, double TotalMs) EncodePhaseMs;
 
+    /// <summary>内存归因（诊断用）：非 null 时按段记录线程分配字节增量。</summary>
+    internal static List<(string Label, long Bytes)>? AllocTrace;
+
+    internal static long AllocNow() => AllocTrace is null ? 0 : GC.GetAllocatedBytesForCurrentThread();
+
+    internal static void AllocMark(string label, ref long start)
+    {
+        if (AllocTrace is null) return;
+        var now = GC.GetAllocatedBytesForCurrentThread();
+        AllocTrace.Add((label, now - start));
+        start = now;
+    }
+
     private static long _alphaTicks;
     private static long _quantizeTicks;
     private static long _lzwTicks;
@@ -69,19 +82,24 @@ internal static class GifCodec
         var afterAlphaScan = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 
         var paletteSize = hasTransparency ? 255 : 256;
-        var indices = new byte[width * height];
-        var palette = Quantizer.Build(rgba, width, height, sourceStride, paletteSize, hasTransparency, indices, out var usedColors);
-
-        var afterQuantize = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-
-        var logicalPaletteSize = 2;
-        while (logicalPaletteSize < Math.Max(2, usedColors + (hasTransparency ? 1 : 0))) logicalPaletteSize <<= 1;
-        logicalPaletteSize = Math.Min(256, logicalPaletteSize);
-
+        var allocStart = AllocNow();
+        // indices 与输出缓冲都走池租借（ADR-003）。池返回的数组可能大于请求，indices 的有效长度是像素数
+        var pixelCount = width * height;
+        var indices = BufferPool.Rent(pixelCount);
         var bound = GetMaxEncodedSize(width, height);
         var rented = BufferPool.Rent(bound);
         try
         {
+            AllocMark("indices", ref allocStart);
+            var palette = Quantizer.Build(rgba, width, height, sourceStride, paletteSize, hasTransparency, indices.AsSpan(0, pixelCount), out var usedColors);
+            AllocMark("quantize", ref allocStart);
+
+            var afterQuantize = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+
+            var logicalPaletteSize = 2;
+            while (logicalPaletteSize < Math.Max(2, usedColors + (hasTransparency ? 1 : 0))) logicalPaletteSize <<= 1;
+            logicalPaletteSize = Math.Min(256, logicalPaletteSize);
+
             var position = 0;
             WriteAscii(rented, ref position, "GIF89a");
             rented[position++] = (byte)width;
@@ -123,10 +141,18 @@ internal static class GifCodec
             rented[position++] = (byte)(height >> 8);
             rented[position++] = 0; // 无局部颜色表、无交错
 
-            var lzw = LzwEncoder.Encode(indices, 8);
+            var lzw = LzwEncoder.Encode(indices.AsSpan(0, pixelCount), 8, out var lzwLength);
+            AllocMark("lzw", ref allocStart);
             var afterLzw = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-            rented[position++] = 8; // 最小码长
-            position += WriteSubBlocks(rented.AsSpan(position), lzw);
+            try
+            {
+                rented[position++] = 8; // 最小码长
+                position += WriteSubBlocks(rented.AsSpan(position), lzw.AsSpan(0, lzwLength));
+            }
+            finally
+            {
+                BufferPool.Return(lzw);
+            }
             rented[position++] = 0x3B;
 
             if (destination.Length < position)
@@ -157,6 +183,7 @@ internal static class GifCodec
         finally
         {
             BufferPool.Return(rented);
+            BufferPool.Return(indices);
         }
     }
 
@@ -598,11 +625,29 @@ internal static class LzwEncoder
     private const int MaxCodes = 4096;
     private const int TableSlots = 8192; // 2× 最大码数，开放寻址负载 ≤0.5
 
+    /// <summary>精确长度版（测试与探针用）：内部走池租借，返回裁剪后的独立数组。</summary>
     public static byte[] Encode(byte[] indices, int minCodeSize)
     {
+        var buffer = Encode(indices.AsSpan(), minCodeSize, out var length);
+        try
+        {
+            return buffer.AsSpan(0, length).ToArray();
+        }
+        finally
+        {
+            BufferPool.Return(buffer);
+        }
+    }
+
+    /// <summary>池租借版（生产路径）：返回的缓冲由调用方用 BufferPool.Return 归还，<paramref name="length"/> 为有效字节数。</summary>
+    internal static byte[] Encode(ReadOnlySpan<byte> indices, int minCodeSize, out int length)
+    {
+        length = 0;
         var clearCode = 1 << minCodeSize;
         var endCode = clearCode + 1;
-        var output = new byte[indices.Length * 2 + 16];
+        var allocStart = GifCodec.AllocNow();
+        var output = BufferPool.Rent(indices.Length * 2 + 16);
+        GifCodec.AllocMark("lzw-output", ref allocStart);
         var outputLength = 0;
         var bitBuffer = 0;
         var bitCount = 0;
@@ -675,7 +720,14 @@ internal static class LzwEncoder
             if (indices.Length > 0) WriteCode(current);
             WriteCode(endCode);
             if (bitCount > 0) output[outputLength++] = (byte)bitBuffer;
-            return output.AsSpan(0, outputLength).ToArray();
+            GifCodec.AllocMark("lzw-rest", ref allocStart);
+            length = outputLength;
+            return output;
+        }
+        catch
+        {
+            BufferPool.Return(output);
+            throw;
         }
         finally
         {
@@ -688,7 +740,7 @@ internal static class LzwEncoder
 /// <summary>中位切分量化（ADR-GIF-QUANT）：唯一色统计 + 盒子切分 + 5-5-5 映射缓存。</summary>
 internal static class Quantizer
 {
-    public static (byte R, byte G, byte B)[] Build(ReadOnlySpan<byte> rgba, int width, int height, int stride, int maxColors, bool transparency, byte[] indices, out int usedColors)
+    public static (byte R, byte G, byte B)[] Build(ReadOnlySpan<byte> rgba, int width, int height, int stride, int maxColors, bool transparency, Span<byte> indices, out int usedColors)
     {
         // 精确颜色统计（≤ ExactColorLimit 时保持「唯一色往返无损」）；超过阈值切 5-5-5 直方图，
         // 把 MedianCut 的输入规模从「唯一色数」压到 ≤ 32768（WhiteNoise 的 207 万色降到 3 万级）。
@@ -696,6 +748,7 @@ internal static class Quantizer
         // 直方图路径，切换只会变慢（实测 Gradient 唯一色约数千，切 4096 后反而慢 40%）。
         const int ExactColorLimit = 32768;
         var hasTransparent = false;
+        var allocStart = GifCodec.AllocNow();
         var phaseWatch = System.Diagnostics.Stopwatch.StartNew();
 
         // 少色快速路径：先扫前 4096 个不透明像素探测唯一色。若 ≤ FastPathColors，
@@ -798,87 +851,139 @@ internal static class Quantizer
                 }
 
                 usedColors = unique;
+                GifCodec.AllocMark("q-fast", ref allocStart);
                 return fastPalette;
             }
         }
 
-        var counts = new Dictionary<int, int>();
-        var histogram = new int[32768];
+        // 精确统计改开放寻址表（2×上限槽位，负载 ≤0.5），替代 Dictionary 的逐项扩容；
+        // scanOrder 记录插入顺序，复现 Dictionary 枚举顺序，MedianCut 输入顺序与产物字节不变。
+        const int ScanSlots = 1 << 16;
+        (int Key, int Count, byte R, byte G, byte B)[] colors;
         var useHistogram = false;
-
-        for (var y = 0; y < height; y++)
+        var histogramMs = 0.0;
+        var scanKeys = System.Buffers.ArrayPool<int>.Shared.Rent(ScanSlots);
+        var scanCounts = System.Buffers.ArrayPool<int>.Shared.Rent(ScanSlots);
+        var scanOrder = System.Buffers.ArrayPool<int>.Shared.Rent(ExactColorLimit + 1);
+        var histogram = System.Buffers.ArrayPool<int>.Shared.Rent(32768);
+        try
         {
-            var row = rgba.Slice(y * stride, width * 4);
-            for (var x = 0; x < width; x++)
-            {
-                var offset = x * 4;
-                if (transparency && row[offset + 3] < 128)
-                {
-                    hasTransparent = true;
-                    continue;
-                }
+            Array.Fill(scanKeys, -1, 0, ScanSlots);
+            Array.Clear(histogram, 0, 32768);
+            var scanUnique = 0;
 
-                var r = row[offset];
-                var g = row[offset + 1];
-                var b = row[offset + 2];
-                if (!useHistogram)
+            for (var y = 0; y < height; y++)
+            {
+                var row = rgba.Slice(y * stride, width * 4);
+                for (var x = 0; x < width; x++)
                 {
-                    var key = r << 16 | g << 8 | b;
-                    System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(counts, key, out _)++;
-                    if (counts.Count > ExactColorLimit)
+                    var offset = x * 4;
+                    if (transparency && row[offset + 3] < 128)
                     {
-                        foreach (var pair in counts)
+                        hasTransparent = true;
+                        continue;
+                    }
+
+                    var r = row[offset];
+                    var g = row[offset + 1];
+                    var b = row[offset + 2];
+                    if (!useHistogram)
+                    {
+                        var key = r << 16 | g << 8 | b;
+                        var slot = (int)((uint)key * 0x9E3779B1u >> 16) & (ScanSlots - 1);
+                        while (true)
                         {
-                            var k = pair.Key;
-                            var bin = (((k >> 16) & 0xFF) >> 3) << 10 | (((k >> 8) & 0xFF) >> 3) << 5 | ((k & 0xFF) >> 3);
-                            histogram[bin] += pair.Value;
+                            var existing = scanKeys[slot];
+                            if (existing == key)
+                            {
+                                scanCounts[slot]++;
+                                break;
+                            }
+
+                            if (existing < 0)
+                            {
+                                scanKeys[slot] = key;
+                                scanCounts[slot] = 1;
+                                scanOrder[scanUnique++] = slot;
+                                break;
+                            }
+
+                            slot = (slot + 1) & (ScanSlots - 1);
                         }
 
-                        counts.Clear();
-                        useHistogram = true;
+                        if (scanUnique > ExactColorLimit)
+                        {
+                            // 越界：按插入顺序把精确计数并入 5-5-5 直方图，后续走桶统计
+                            for (var i = 0; i < scanUnique; i++)
+                            {
+                                var s = scanOrder[i];
+                                var k = scanKeys[s];
+                                var bin = (((k >> 16) & 0xFF) >> 3) << 10 | (((k >> 8) & 0xFF) >> 3) << 5 | ((k & 0xFF) >> 3);
+                                histogram[bin] += scanCounts[s];
+                            }
+
+                            useHistogram = true;
+                        }
+                    }
+                    else
+                    {
+                        histogram[(r >> 3) << 10 | (g >> 3) << 5 | (b >> 3)]++;
                     }
                 }
-                else
+            }
+
+            phaseWatch.Stop();
+            histogramMs = phaseWatch.Elapsed.TotalMilliseconds;
+            GifCodec.AllocMark("q-scan", ref allocStart);
+            phaseWatch.Restart();
+            if (GifCodec.PhaseTrace)
+            {
+                GifCodec.QuantizeDiag = (useHistogram, useHistogram ? 0 : scanUnique);
+            }
+
+            if (useHistogram)
+            {
+                var filled = 0;
+                for (var bin = 0; bin < 32768; bin++)
                 {
-                    histogram[(r >> 3) << 10 | (g >> 3) << 5 | (b >> 3)]++;
+                    if (histogram[bin] != 0) filled++;
+                }
+
+                colors = new (int, int, byte, byte, byte)[filled];
+                var next = 0;
+                for (var bin = 0; bin < 32768; bin++)
+                {
+                    var count = histogram[bin];
+                    if (count == 0) continue;
+                    // 5-5-5 桶中心代表色（±4 偏差），与映射阶段使用的同一量化网格一致
+                    var r = (byte)((((bin >> 10) & 31) << 3) | 4);
+                    var g = (byte)((((bin >> 5) & 31) << 3) | 4);
+                    var b = (byte)(((bin & 31) << 3) | 4);
+                    colors[next++] = (r << 16 | g << 8 | b, count, r, g, b);
+                }
+            }
+            else
+            {
+                // 按插入顺序建颜色表（与旧 Dictionary 枚举顺序一致）
+                colors = new (int, int, byte, byte, byte)[scanUnique];
+                for (var i = 0; i < scanUnique; i++)
+                {
+                    var slot = scanOrder[i];
+                    var k = scanKeys[slot];
+                    colors[i] = (k, scanCounts[slot], (byte)(k >> 16), (byte)(k >> 8), (byte)k);
                 }
             }
         }
-
-        phaseWatch.Stop();
-        var histogramMs = phaseWatch.Elapsed.TotalMilliseconds;
-        phaseWatch.Restart();
-        if (GifCodec.PhaseTrace)
+        finally
         {
-            GifCodec.QuantizeDiag = (useHistogram, useHistogram ? 0 : counts.Count);
-        }
-
-        List<(int Key, int Count, byte R, byte G, byte B)> colors;
-        if (useHistogram)
-        {
-            colors = new List<(int, int, byte, byte, byte)>(4096);
-            for (var bin = 0; bin < histogram.Length; bin++)
-            {
-                var count = histogram[bin];
-                if (count == 0) continue;
-                // 5-5-5 桶中心代表色（±4 偏差），与映射阶段使用的同一量化网格一致
-                var r = (byte)((((bin >> 10) & 31) << 3) | 4);
-                var g = (byte)((((bin >> 5) & 31) << 3) | 4);
-                var b = (byte)(((bin & 31) << 3) | 4);
-                colors.Add((r << 16 | g << 8 | b, count, r, g, b));
-            }
-        }
-        else
-        {
-            colors = counts.Select(pair => (
-                Key: pair.Key,
-                Count: pair.Value,
-                R: (byte)(pair.Key >> 16),
-                G: (byte)(pair.Key >> 8),
-                B: (byte)pair.Key)).ToList();
+            System.Buffers.ArrayPool<int>.Shared.Return(scanKeys);
+            System.Buffers.ArrayPool<int>.Shared.Return(scanCounts);
+            System.Buffers.ArrayPool<int>.Shared.Return(scanOrder);
+            System.Buffers.ArrayPool<int>.Shared.Return(histogram);
         }
 
         var palette = MedianCut(colors, maxColors);
+        GifCodec.AllocMark("q-colors", ref allocStart);
         phaseWatch.Stop();
         var medianCutMs = phaseWatch.Elapsed.TotalMilliseconds;
         phaseWatch.Restart();
@@ -936,14 +1041,20 @@ internal static class Quantizer
         }
 
         usedColors = palette.Length;
+        GifCodec.AllocMark("q-map", ref allocStart);
         return palette;
     }
 
-    private static (byte R, byte G, byte B)[] MedianCut(List<(int Key, int Count, byte R, byte G, byte B)> colors, int maxColors)
+    private static (byte R, byte G, byte B)[] MedianCut((int Key, int Count, byte R, byte G, byte B)[] colors, int maxColors)
     {
-        if (colors.Count == 0) return [(0, 0, 0)];
+        if (colors.Length == 0) return [(0, 0, 0)];
 
-        var boxes = new List<List<(int Key, int Count, byte R, byte G, byte B)>> { colors };
+        // 就地区间切分：元素复用调用方数组，盒子只记 (Start, Count)。旧实现每次分裂用
+        // Take/Skip/ToList 整体复制两个子集，累计分配是元素数的数倍（Noise q-colors 6.5 B/px）。
+        // 等价性：List.Sort(IComparer) 与 Array.Sort(array, index, count, IComparer) 共用同一
+        // introsort 实现，相同初始顺序产生相同排列，切分点与加权平均随之一致（产物逐字节不变已验证）。
+        var entries = colors;
+        var boxes = new List<(int Start, int Count)>(maxColors) { (0, entries.Length) };
         while (boxes.Count < maxColors)
         {
             var target = -1;
@@ -951,7 +1062,7 @@ internal static class Quantizer
             var bestChannel = 0;
             for (var i = 0; i < boxes.Count; i++)
             {
-                var (range, channel) = LargestRange(boxes[i]);
+                var (range, channel) = LargestRange(entries, boxes[i].Start, boxes[i].Count);
                 if (range > bestRange && boxes[i].Count > 1)
                 {
                     bestRange = range;
@@ -962,22 +1073,23 @@ internal static class Quantizer
 
             if (target < 0) break;
 
-            var box = boxes[target];
-            box.Sort((a, b) => Channel(a, bestChannel).CompareTo(Channel(b, bestChannel)));
-            var mid = box.Count / 2;
-            var left = box.Take(mid).ToList();
-            var right = box.Skip(mid).ToList();
-            if (left.Count == 0 || right.Count == 0) break;
-            boxes[target] = left;
-            boxes.Add(right);
+            var (start, count) = boxes[target];
+            Array.Sort(entries, start, count, Comparer<(int Key, int Count, byte R, byte G, byte B)>.Create(
+                (a, b) => Channel(a, bestChannel).CompareTo(Channel(b, bestChannel))));
+            var mid = count / 2;
+            if (mid == 0 || mid == count) break;
+            boxes[target] = (start, mid);
+            boxes.Add((start + mid, count - mid));
         }
 
         var palette = new (byte R, byte G, byte B)[boxes.Count];
         for (var i = 0; i < boxes.Count; i++)
         {
+            var (start, count) = boxes[i];
             long r = 0, g = 0, b = 0, total = 0;
-            foreach (var entry in boxes[i])
+            for (var j = start; j < start + count; j++)
             {
+                var entry = entries[j];
                 r += (long)entry.R * entry.Count;
                 g += (long)entry.G * entry.Count;
                 b += (long)entry.B * entry.Count;
@@ -990,11 +1102,12 @@ internal static class Quantizer
         return palette;
     }
 
-    private static (int Range, int Channel) LargestRange(List<(int Key, int Count, byte R, byte G, byte B)> box)
+    private static (int Range, int Channel) LargestRange((int Key, int Count, byte R, byte G, byte B)[] entries, int start, int count)
     {
         byte minR = 255, minG = 255, minB = 255, maxR = 0, maxG = 0, maxB = 0;
-        foreach (var entry in box)
+        for (var i = start; i < start + count; i++)
         {
+            var entry = entries[i];
             if (entry.R < minR) minR = entry.R;
             if (entry.R > maxR) maxR = entry.R;
             if (entry.G < minG) minG = entry.G;

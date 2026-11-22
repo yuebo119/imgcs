@@ -51,6 +51,11 @@ public static class Program
             return MemoryProbe.RunAllocTrace(args[1..]);
         }
 
+        if (string.Equals(args[0], "--mem-trace-gif", StringComparison.Ordinal))
+        {
+            return MemoryProbe.RunGifAllocTrace(args[1..]);
+        }
+
         if (string.Equals(args[0], "--mem-ab", StringComparison.Ordinal))
         {
             return MemoryProbe.RunScratchAb(args[1..]);
