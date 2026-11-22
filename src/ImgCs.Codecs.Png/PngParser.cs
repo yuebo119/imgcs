@@ -30,6 +30,9 @@ internal static class PngParser
 
     internal static long LastCrcBytes;
 
+    /// <summary>诊断：跳过 CRC 计算（只用于分解链路边际成本，默认关闭）。</summary>
+    internal static bool SkipCrcForProbe;
+
     public static bool TryParse(ReadOnlySpan<byte> data, out PngFile file, out DecodeError error)
     {
         LastCrcMs = 0;
@@ -66,15 +69,18 @@ internal static class PngParser
             var type = ChunkId(data.Slice(position + 4, 4));
             var payload = data.Slice(position + 8, length);
             var crc = ReadUInt32(data, position + 8 + length);
-            var crcWatch = System.Diagnostics.Stopwatch.StartNew();
-            var expected = Crc32.Compute(data.Slice(position + 4, 4 + length));
-            crcWatch.Stop();
-            LastCrcMs += crcWatch.Elapsed.TotalMilliseconds;
-            LastCrcBytes += length + 4;
-            if (crc != expected)
+            if (!SkipCrcForProbe)
             {
-                error = DecodeError.InvalidData; // CRC 不符
-                return false;
+                var crcWatch = System.Diagnostics.Stopwatch.StartNew();
+                var expected = Crc32.Compute(data.Slice(position + 4, 4 + length));
+                crcWatch.Stop();
+                LastCrcMs += crcWatch.Elapsed.TotalMilliseconds;
+                LastCrcBytes += length + 4;
+                if (crc != expected)
+                {
+                    error = DecodeError.InvalidData; // CRC 不符
+                    return false;
+                }
             }
 
             switch (type)

@@ -42,9 +42,14 @@ internal static class Crc32
         return tables;
     }
 
-    public static uint Compute(ReadOnlySpan<byte> data)
+    public static uint Compute(ReadOnlySpan<byte> data) => ~Update(0xFFFFFFFFu, data);
+
+    /// <summary>
+    /// 增量更新：<paramref name="crc"/> 为未取反的累加值（首次传 0xFFFFFFFF），
+    /// 返回新的累加值；最终结果仍需按位取反。供分段数据（如 PNG 的多个 IDAT 块）一次读取内累计。
+    /// </summary>
+    public static uint Update(uint crc, ReadOnlySpan<byte> data)
     {
-        var crc = 0xFFFFFFFFu;
         var length = data.Length;
         var index = 0;
 
@@ -63,7 +68,7 @@ internal static class Crc32
 
         for (; index < length; index++) crc = Tables[0][(byte)(crc ^ data[index])] ^ (crc >> 8);
 
-        return ~crc;
+        return crc;
     }
 
     /// <summary>

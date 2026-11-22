@@ -7,6 +7,12 @@ namespace ImgCs.Codecs.Png.Kernels;
 
 internal static class Unfilter
 {
+    /// <summary>
+    /// 诊断：Paeth（滤波类型 4，bpp=4）的实现形态。0 = 生产（261 KB 选择器表 + 掩码），
+    /// 1 = 无表纯位运算，2 = 4 路展开 + 表，3 = 4 路展开 + 无表。仅供 A/B 探针切换。
+    /// </summary>
+    internal static int PaethMode;
+
     /// <summary>标量路径。前一行是本 pass 的上一行（首行为全 0）。按滤波类型分派一次，行内不再逐字节分支。</summary>
     public static void Scalar(byte filter, int bytesPerPixel, ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output)
     {
@@ -49,19 +55,35 @@ internal static class Unfilter
                     // 选择器查表 + 掩码混合。WhiteNoise 类语料的选择器在 0/1/2 间随机，
                     // 三态分支的误预测约 15 周期/像素；掩码版把选择压成 6 条 ALU 指令。
                     // 生产形态（1080 行真实流）同进程交替 A/B：总耗时 59.24 → 29.90 ms（1.98×）。
-                    for (var x = bytesPerPixel; x < rowLength; x++)
+                    switch (PaethMode)
                     {
-                        var a = output[x - bytesPerPixel];
-                        var b = previous[x];
-                        var c = previous[x - bytesPerPixel];
-                        var selector = PaethSelector[(a - c + 255) * 511 + (b - c + 255)];
-                        var maskB = -(selector & 1);
-                        var maskC = -((selector >> 1) & 1);
-                        var maskA = ~(maskB | maskC);
-                        output[x] = (byte)(current[x] + ((a & maskA) | (b & maskB) | (c & maskC)));
-                    }
+                        case 1:
+                            PaethNoTable(current, previous, output, bytesPerPixel);
+                            return;
 
-                    return;
+                        case 2:
+                            PaethFourWayTable(current, previous, output, bytesPerPixel);
+                            return;
+
+                        case 3:
+                            PaethFourWayNoTable(current, previous, output, bytesPerPixel);
+                            return;
+
+                        default:
+                            for (var x = bytesPerPixel; x < rowLength; x++)
+                            {
+                                var a = output[x - bytesPerPixel];
+                                var b = previous[x];
+                                var c = previous[x - bytesPerPixel];
+                                var selector = PaethSelector[(a - c + 255) * 511 + (b - c + 255)];
+                                var maskB = -(selector & 1);
+                                var maskC = -((selector >> 1) & 1);
+                                var maskA = ~(maskB | maskC);
+                                output[x] = (byte)(current[x] + ((a & maskA) | (b & maskB) | (c & maskC)));
+                            }
+
+                            return;
+                    }
                 }
 
                 for (var x = bytesPerPixel; x < rowLength; x++)
@@ -160,4 +182,112 @@ internal static class Unfilter
         var pc = Math.Abs(p - c);
         return (byte)(pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
     }
+
+    /// <summary>
+    /// 形态 1：无表纯位运算。选择器由 (a-c, b-c) 的符号位比较得出，不访问 261 KB 选择表。
+    /// 全部比较写成移位-掩码形式，避免 JIT 为 &amp;&amp; 生成短路分支（WhiteNoise 的选择器随机，
+    /// 分支误预测约 15 周期/字节）。
+    /// </summary>
+    private static void PaethNoTable(ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output, int bytesPerPixel)
+    {
+        var rowLength = current.Length;
+        for (var x = bytesPerPixel; x < rowLength; x++)
+        {
+            var a = output[x - bytesPerPixel];
+            var b = previous[x];
+            var c = previous[x - bytesPerPixel];
+            output[x] = (byte)(current[x] + PaethMasked(a, b, c));
+        }
+    }
+
+    /// <summary>
+    /// 形态 2：4 路展开 + 选择器表。x 只依赖 x-4，因此同轮的 4 个字节属于 4 条互不依赖的通道链，
+    /// JIT 可把它们交错调度；写仍为逐字节（BL-27 的 32 位合并写单独证伪过）。
+    /// </summary>
+    private static void PaethFourWayTable(ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output, int bytesPerPixel)
+    {
+        var rowLength = current.Length;
+        var x = bytesPerPixel;
+        for (; x + 4 <= rowLength; x += 4)
+        {
+            var a0 = output[x - 4];
+            var a1 = output[x - 3];
+            var a2 = output[x - 2];
+            var a3 = output[x - 1];
+            var b0 = previous[x];
+            var b1 = previous[x + 1];
+            var b2 = previous[x + 2];
+            var b3 = previous[x + 3];
+            var c0 = previous[x - 4];
+            var c1 = previous[x - 3];
+            var c2 = previous[x - 2];
+            var c3 = previous[x - 1];
+            output[x] = (byte)(current[x] + SelectTable(a0, b0, c0));
+            output[x + 1] = (byte)(current[x + 1] + SelectTable(a1, b1, c1));
+            output[x + 2] = (byte)(current[x + 2] + SelectTable(a2, b2, c2));
+            output[x + 3] = (byte)(current[x + 3] + SelectTable(a3, b3, c3));
+        }
+
+        for (; x < rowLength; x++)
+        {
+            output[x] = (byte)(current[x] + SelectTable(output[x - 4], previous[x], previous[x - 4]));
+        }
+    }
+
+    /// <summary>形态 3：4 路展开 + 无表位运算。</summary>
+    private static void PaethFourWayNoTable(ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output, int bytesPerPixel)
+    {
+        var rowLength = current.Length;
+        var x = bytesPerPixel;
+        for (; x + 4 <= rowLength; x += 4)
+        {
+            var a0 = output[x - 4];
+            var a1 = output[x - 3];
+            var a2 = output[x - 2];
+            var a3 = output[x - 1];
+            var b0 = previous[x];
+            var b1 = previous[x + 1];
+            var b2 = previous[x + 2];
+            var b3 = previous[x + 3];
+            var c0 = previous[x - 4];
+            var c1 = previous[x - 3];
+            var c2 = previous[x - 2];
+            var c3 = previous[x - 1];
+            output[x] = (byte)(current[x] + PaethMasked(a0, b0, c0));
+            output[x + 1] = (byte)(current[x + 1] + PaethMasked(a1, b1, c1));
+            output[x + 2] = (byte)(current[x + 2] + PaethMasked(a2, b2, c2));
+            output[x + 3] = (byte)(current[x + 3] + PaethMasked(a3, b3, c3));
+        }
+
+        for (; x < rowLength; x++)
+        {
+            output[x] = (byte)(current[x] + PaethMasked(output[x - 4], previous[x], previous[x - 4]));
+        }
+    }
+
+    private static int SelectTable(int a, int b, int c)
+    {
+        var selector = PaethSelector[(a - c + 255) * 511 + (b - c + 255)];
+        var maskB = -(selector & 1);
+        var maskC = -((selector >> 1) & 1);
+        var maskA = ~(maskB | maskC);
+        return (a & maskA) | (b & maskB) | (c & maskC);
+    }
+
+    private static int PaethMasked(int a, int b, int c)
+    {
+        var u = a - c;
+        var v = b - c;
+        var pa = v < 0 ? -v : v;
+        var pb = u < 0 ? -u : u;
+        var w = u + v;
+        var pc = w < 0 ? -w : w;
+        var maskA = Le(pa, pb) & Le(pa, pc);
+        var maskB = ~maskA & Le(pb, pc);
+        var maskC = ~(maskA | maskB);
+        return (a & maskA) | (b & maskB) | (c & maskC);
+    }
+
+    /// <summary>x ≤ y 返回 -1，否则 0。|差值| &lt; 512，移位取符号位无溢出。</summary>
+    private static int Le(int x, int y) => (x - y - 1) >> 31;
 }

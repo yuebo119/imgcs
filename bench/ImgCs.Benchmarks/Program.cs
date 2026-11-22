@@ -290,7 +290,7 @@ public static class Program
             var destination = new byte[width * 1080 * 4];
             var samplesReuse = new List<double>();
             var samplesClear = new List<double>();
-            for (var round = 0; round < 9; round++)
+            for (var round = 0; round < 24; round++)
             {
                 foreach (var emptied in new[] { false, true })
                 {
@@ -325,7 +325,7 @@ public static class Program
             var destination = new byte[width * 1080 * 4];
             var samplesA = new List<double>();
             var samplesB = new List<double>();
-            for (var round = 0; round < 9; round++)
+            for (var round = 0; round < 24; round++)
             {
                 foreach (var enabled in new[] { false, true })
                 {
@@ -348,6 +348,105 @@ public static class Program
             var a = Median(samplesA);
             var b = Median(samplesB);
             Console.WriteLine($"png.expand.ab perChannel={a:F2} ms rowCast={b:F2} ms speedup={a / b:F2}x");
+            return 0;
+        }
+
+        if (string.Equals(kernel, "png-chain", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 链路分解：完整 / 跳过 CRC / 跳过反滤波 / 两者都跳过，同进程交替取中位。
+            // 用「去掉一段后的边际成本」代替分段 Stopwatch，避免后者每行一次的计时开销。
+            const int width = 1920;
+            var stream = File.ReadAllBytes(streamPath);
+            var destination = new byte[width * 1080 * 4];
+            var names = new[] { "完整", "跳过 CRC", "跳过反滤波", "两者都跳过" };
+            var samples = new[] { new List<double>(), new List<double>(), new List<double>(), new List<double>() };
+            for (var round = 0; round < 24; round++)
+            {
+                for (var variant = 0; variant < 4; variant++)
+                {
+                    ImgCs.Codecs.Png.PngParser.SkipCrcForProbe = variant is 1 or 3;
+                    ImgCs.Codecs.Png.PngDecoder.SkipUnfilterForProbe = variant is 2 or 3;
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                    watch.Stop();
+                    if (round >= 18) samples[variant].Add(watch.Elapsed.TotalMilliseconds);
+                }
+            }
+
+            ImgCs.Codecs.Png.PngParser.SkipCrcForProbe = false;
+            ImgCs.Codecs.Png.PngDecoder.SkipUnfilterForProbe = false;
+
+            static double Median(List<double> values)
+            {
+                values.Sort();
+                return values[values.Count / 2];
+            }
+
+            var full = Median(samples[0]);
+            Console.WriteLine($"{Path.GetFileName(streamPath)}");
+            for (var variant = 0; variant < 4; variant++)
+            {
+                var median = Median(samples[variant]);
+                var saved = variant == 0 ? 0 : full - median;
+                Console.WriteLine($"  {names[variant],-14} {median,7:F2} ms | 边际成本 {saved,6:F2} ms | 占完整 {saved / full * 100,5:F1}%");
+            }
+
+            return 0;
+        }
+
+        if (string.Equals(kernel, "png-filter-oracle", StringComparison.Ordinal))
+        {
+            return PngFilterOracleProbe.Run();
+        }
+
+        if (string.Equals(kernel, "png-crc-oracle", StringComparison.Ordinal) && streamPath is not null)
+        {
+            return PngCrcOracleProbe.Run(streamPath);
+        }
+
+        if (string.Equals(kernel, "png-paeth-modes", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 生产流形态的 Paeth 四形态同进程交替：0 表+掩码（现状）、1 无表位运算、
+            // 2 4 路展开+表、3 4 路展开+无表。产物必须逐字节一致。
+            const int width = 1920;
+            var stream = File.ReadAllBytes(streamPath);
+            var destination = new byte[width * 1080 * 4];
+            var reference = new byte[width * 1080 * 4];
+            var names = new[] { "表+掩码(现状)", "无表位运算", "4路展开+表", "4路展开+无表" };
+            var samples = new[] { new List<double>(), new List<double>(), new List<double>(), new List<double>() };
+            var mismatch = new int[4];
+
+            ImgCs.Codecs.Png.Kernels.Unfilter.PaethMode = 0;
+            ImgCs.ImageCodec.TryDecodeInto(stream, reference, width * 4, out _, out _);
+
+            for (var round = 0; round < 24; round++)
+            {
+                for (var mode = 0; mode < 4; mode++)
+                {
+                    ImgCs.Codecs.Png.Kernels.Unfilter.PaethMode = mode;
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                    watch.Stop();
+                    if (!destination.AsSpan().SequenceEqual(reference)) mismatch[mode]++;
+                    if (round >= 18) samples[mode].Add(watch.Elapsed.TotalMilliseconds);
+                }
+            }
+
+            static double Median(List<double> values)
+            {
+                values.Sort();
+                return values[values.Count / 2];
+            }
+
+            var baseline = Median(samples[0]);
+            Console.WriteLine($"{Path.GetFileName(streamPath)}");
+            for (var mode = 0; mode < 4; mode++)
+            {
+                var median = Median(samples[mode]);
+                Console.WriteLine($"  {names[mode],-16} {median,7:F2} ms | 对现状 {baseline / median,5:F2}x | 产物不一致 {mismatch[mode]}/9");
+            }
+
+            ImgCs.Codecs.Png.Kernels.Unfilter.PaethMode = 0;
             return 0;
         }
 

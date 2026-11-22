@@ -630,6 +630,38 @@
       "shareAtRound": "FDCT 占 Gradient 编码 9.54/15.66 ms（61%）",
       "source": "2026-11-22 --kernel jpeg-fdct-pmaddwd",
       "revival": "若出现能同时消除广播与 scratch 往返的重排（例如两趟合并为单趟直写），或 ARM64 上 MultiplyAddLongPairwise 的吞吐显著优于 pmulld 时"
+    },
+    {
+      "id": "BL-38",
+      "class": "falsified",
+      "module": "png",
+      "segment": "decode.crc",
+      "technique": "restructure",
+      "variant": "把 IDAT 的 CRC 校验从解析阶段的独立全量扫描移入 inflate 读取路径：新增 IdatReadStream（分段视图 + 读取时增量累计），拼接载荷时另存各块 4 字节类型字段供 CRC 使用",
+      "verdict": "negative",
+      "reason": "净收益为负。段级实测：解析段 3.42 → 0.02 ms、inflate 1.03 → 4.67 ms（含 CRC），合计 4.45 → 4.69（慢 0.24 ms），差值来自 IdatReadStream 每 4–8 KB 一次 Read 的调用开销。CRC 是计算受限（8.3 MB 查表），换到哪个阶段都要付同样的时间，合并只能省掉一次内存读取，而该数据本就在 L2。已回退",
+      "type": "方向",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline@1920x1080",
+      "shareAtRound": "CRC 边际 3.06 ms，占完整解码 23.02 ms 的 13.3%（24 轮取末 6 轮口径）",
+      "source": "2026-11-22 --kernel png-chain / png-dec",
+      "revival": "若将来改成流式 inflate（不拼接拷贝）使读取遍数真正下降时再议；单独合并无收益"
+    },
+    {
+      "id": "BL-39",
+      "class": "falsified",
+      "module": "png",
+      "segment": "decode.unfilter",
+      "technique": "restructure",
+      "variant": "Paeth（类型 4、bpp=4）的四种生产流形态：①无表纯位运算（(x-y-1)>>31 取 ≤ 掩码，全 & 不短路）②4 路通道展开 + 261 KB 选择器表 ③4 路展开 + 无表 ④对照现状（表 + 掩码混合，逐字节）",
+      "verdict": "negative",
+      "reason": "生产流 1080 行同进程交替（24 轮取末 6 轮中位）：无表 0.41×、4 路展开 + 表 0.84×、4 路展开 + 无表 0.39×，全部劣于现状，且四形态产物逐字节一致（0/9 不一致）。无表版慢 2.4× 说明 261 KB 表的访问并非瓶颈（L2 吞吐足够），而位运算版每字节多出约 14 条 ALU；4 路展开慢说明瓶颈是依赖链延迟（每 4 字节推进一次的链已由 4 通道自然并行填满），再展开只增寄存器压力。与 BL-24（去表 0.65/0.74×）、BL-27（四通道+合并写 0.72/0.82×）、BL-30（无表两形态 0.33×）同向，三次独立复现",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline@1920x1080",
+      "shareAtRound": "反滤波边际 17.69 ms，占完整解码 76.8%",
+      "source": "2026-11-22 --kernel png-paeth-modes",
+      "revival": "若出现能缩短依赖链而非增加并行的重排（例如按通道做前缀和并以校验回退），或 ISA 提供逐字节 abs/min/select 的低延迟组合"
     }
   ]
 }

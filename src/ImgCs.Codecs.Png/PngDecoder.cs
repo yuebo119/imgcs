@@ -177,9 +177,17 @@ internal static class PngDecoder
                         if (directToDestination)
                         {
                             var target = destination.Slice((pass.Y0 + row * pass.YStep) * stride, passWidth * 4);
-                            var previousRow = row == 0 ? zeroRow.AsSpan(0, rowBytes) : previousDirect;
-                            // Vector256 入口对类型 2（Up）走向量化（沙盒 2.31×），其余类型内部退回标量
-                            Unfilter.Vector256(filter, bytesPerPixel, current, previousRow, target);
+                            if (SkipUnfilterForProbe)
+                            {
+                                current.CopyTo(target);
+                            }
+                            else
+                            {
+                                var previousRow = row == 0 ? zeroRow.AsSpan(0, rowBytes) : previousDirect;
+                                // Vector256 入口对类型 2（Up）走向量化（沙盒 2.31×），其余类型内部退回标量
+                                Unfilter.Vector256(filter, bytesPerPixel, current, previousRow, target);
+                            }
+
                             previousDirect = target;
                         }
                         else
@@ -213,6 +221,9 @@ internal static class PngDecoder
             if (raw is not null) BufferPool.Return(raw);
         }
     }
+
+    /// <summary>诊断：反滤波改为整行拷贝（不还原预测），只用于分解链路边际成本，默认关闭。</summary>
+    internal static bool SkipUnfilterForProbe;
 
     private static bool TryInflate(byte[] compressed, int compressedLength, byte[] destination, int destinationLength, out int produced, out DecodeError error)
     {
