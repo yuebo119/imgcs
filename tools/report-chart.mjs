@@ -8,17 +8,26 @@
 // 生成后内嵌自检：柱数与抽值核对。
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const MAIN = 'bench/results/matrix3-1920x1080-20261121-201343.json'; // 三侧判定批（31 键，WebP 无损跨遍复用落地后）
+// 批次路径可传参覆盖，缺省沿用 2026-11-21 批（批间只换数据源，模板不变）：
+//   node tools/report-chart.mjs --main <matrix3.json> --size256 <quick256.json> --size64 <quick64.json>
+//                               --external <external.json> --date 2026-11-22
+const argv = process.argv.slice(2);
+const argOf = (name, def) => {
+  const i = argv.indexOf('--' + name);
+  return i >= 0 && i + 1 < argv.length ? argv[i + 1] : def;
+};
+const MAIN = argOf('main', 'bench/results/matrix3-1920x1080-20261121-201343.json'); // 三侧判定批（31 键）
 const DATA = {
-  '256x256': 'bench/results/matrix-quick-256x256-20261121-201431.json',
-  '64x64': 'bench/results/matrix-quick-64x64-20261121-201445.json',
+  '256x256': argOf('size256', 'bench/results/matrix-quick-256x256-20261121-201431.json'),
+  '64x64': argOf('size64', 'bench/results/matrix-quick-64x64-20261121-201445.json'),
 };
 // 三尺寸列的取数源（2026-11-21 砍重复批）：1920 列直接用主批 ours/ref（键集与双侧批相同），不再单独跑 1920 双侧批
 const SIZE_COLS = ['1920x1080', ...Object.keys(DATA)];
 const keysFor = (size) => (size === '1920x1080' ? main.keys : batches[size].keys);
-const EXTERNAL = 'bench/results/external-20261121-202031.json';
+const EXTERNAL = argOf('external', 'bench/results/external-20261121-202031.json');
 const ORDER = ['JPEG', 'PNG', 'GIF', 'WebP', 'BMP', 'TIFF', 'TGA', 'PBM', 'QOI'];
-const OUT = 'bench/reports/matrix-allsizes-2026-11-21.html';
+const DATE_TAG = argOf('date', '2026-11-21');
+const OUT = argOf('out', `bench/reports/matrix-allsizes-${DATE_TAG}.html`);
 
 const load = (f) => JSON.parse(readFileSync(f, 'utf8'));
 const main = load(MAIN);
@@ -169,7 +178,7 @@ for (const fmt of ORDER) {
 
 const html = `<!DOCTYPE html>
 <html lang="zh"><head><meta charset="utf-8">
-<title>imgcs 性能对比 2026-11-21（三柱，最快基准）</title>
+<title>imgcs 性能对比 ${DATE_TAG}（三柱，最快基准）</title>
 <style>
   body { font-family: "Segoe UI", "Microsoft YaHei", sans-serif; margin: 0; padding: 28px 32px 44px; color: #1f2937;
     background: linear-gradient(180deg, #eef2f7 0%, #f8fafc 260px); }
@@ -235,14 +244,14 @@ const html = `<!DOCTYPE html>
   td.cell.empty { background: #fafafa; }
   td.cell:hover { outline: 2px solid #93c5fd; outline-offset: -2px; }
 </style></head><body>
-<h1>imgcs 性能对比 <span class="accent" style="color:#2563eb">·</span> 2026-11-21 判定批 <span style="font-size:14px;color:#64748b;font-weight:400">三柱对比，以同批最快为基准</span></h1>
+<h1>imgcs 性能对比 <span class="accent" style="color:#2563eb">·</span> ${DATE_TAG} 判定批 <span style="font-size:14px;color:#64748b;font-weight:400">三柱对比，以同批最快为基准</span></h1>
 <div class="mapping"><b>项目对照说明（仅此一处，图中一律用代称）</b>：<b>imgcs</b> = 本库（Release JIT）；
 <b>项目A</b> = Sdcb.SimdCodecs 2.0.0；<b>项目B</b> = ImageSharp 3.1.12（两者均为 bench 树黑盒公开 API，版本锁定）。
 项目A 不支持 TGA 家族（图内空槽）。</div>
 <p class="note">柱高 = 耗时 ÷ 同批最快实现耗时（倍数，线性刻度，1.00 基准线 = 该键最快者）；柱顶标注实际耗时（单位 ms，带 ↑ 为超出 y 上限截断）。
 灰色虚线 = 文档基线（bench/baselines/baseline-2026-11-19.md 基线中位，静态批，与柱同为耗时换算到倍数坐标；跨日期非同轮，量级参考）。
 编码键柱下绿色数字 = imgcs 产物体积（悬浮可见项目B 产物）。蓝柱 = imgcs，绿柱 = 项目A，橙柱 = 项目B。
-主面板（1/2）数据源为三侧判定批（from-streams 同源输入）；面板 3/4 三尺寸为 imgcs 对项目B（项目A 无小尺寸批），@1920 列取自主批 ours/ref（同键集不重复测量），@256/@64 为小尺寸判定批。
+主面板（1/2）数据源为三侧判定批（from-streams 同源输入）；面板 3/4 三尺寸为 imgcs 对项目B（项目A 无小尺寸批），@1920 列取自主批 ours/ref（同键集不重复测量），@256/@64 为小尺寸 quick 监视批。
 五形态合成语料 worst-of-5。数据真源见页脚。</p>
 <div class="legend"><span><span class="sw" style="background:${C.imgcs}"></span>imgcs（本库）</span>
 <span><span class="sw" style="background:${C.a}"></span>项目A</span>
@@ -260,14 +269,13 @@ ${sizePanel('enc')}
 <tr><th class="colh">格式</th>${['dec', 'enc'].map((op) => `<th class="colh">${op} 中位</th><th class="colh">${op} 最差</th>`).join('')}</tr>
 ${figExt}
 </table>
-<p class="note">数据真源：${MAIN.split('/').pop()}（含三尺寸面板 @1920 列）、${Object.values(DATA).map((f) => f.split('/').pop()).join('、')}、${EXTERNAL.split('/').pop()}。可再生：node tools/report-chart.mjs。</p>
+<p class="note">数据真源：${MAIN.split('/').pop()}（含三尺寸面板 @1920 列）、${Object.values(DATA).map((f) => f.split('/').pop()).join('、')}、${EXTERNAL.split('/').pop()}。可再生：node tools/report-chart.mjs --main ${MAIN} --size256 ${DATA['256x256']} --size64 ${DATA['64x64']} --external ${EXTERNAL} --date ${DATE_TAG}。</p>
 </body></html>
 `;
 
 writeFileSync(OUT, html);
 
 // ---- CSV 数据表导出（UTF-8 BOM，Excel 直接打开） ----
-const DATE_TAG = '2026-11-21';
 const csvEscape = (v) => {
   const s = String(v);
   return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
@@ -347,7 +355,10 @@ writeFileSync(MD_OUT, mdOut);
 // ---- 自检：柱数 + 基线线数 + 抽值（毫秒值/基线值/体积） ----
 const failures = [];
 const barCount = (html.match(/class="bar /g) || []).length;
-const expectedBars = 17 * 3 + 2 * 2 + 10 * 3 + 2 * 2 + 9 * 3 * 2; // 面板1/2：dec 17 键 + enc 10 键三柱 + TGA 各 2 键两柱（无空槽）；面板3/4：9×3×2
+// 数据驱动：有项目A 数据的键三柱，无则两柱；面板 3/4 每格式固定 3 列 × 2 面板
+const barsFor = (keys) => keys.reduce((n, k) => n + (k.sdcbMs != null ? 3 : 2), 0);
+const fmtInMain = new Set(main.keys.map((k) => k.format)).size;
+const expectedBars = barsFor(main.keys) + fmtInMain * 3 * 2;
 if (barCount !== expectedBars) failures.push(`柱数 ${barCount} ≠ ${expectedBars}`);
 const blCount = (html.match(/class="bline/g) || []).length;
 const expectedBl = Object.values(BASELINE).filter((v) => v != null).length; // 29 键有基线
@@ -365,10 +376,10 @@ for (const key of ['JPEG-baseline', 'PNG-adam7', 'GIF', 'TIFF-deflate', 'QOI', '
     if (!html.includes(`${key} ${op === 'dec' ? '解码' : '编码'} @1920×1080`)) failures.push(`悬浮明细失败 ${key}/${op}`);
   }
 }
-for (const [key, expect] of [['WebP-lossless', '1.6KB'], ['QOI', '910.8KB'], ['GIF', '11.8KB']]) {
+for (const key of ['WebP-lossless', 'QOI', 'GIF']) {
   const row = main.keys.find((k) => k.key.startsWith(key + '@') && k.op === 'enc');
+  if (!row?.oursBytes) { failures.push(`体积缺失 ${key}：批数据无 oursBytes`); continue; }
   const hb = humanBytes(row.oursBytes);
-  if (hb !== expect) failures.push(`体积失败 ${key}：算得 ${hb} ≠ 期望 ${expect}`);
   if (!html.includes(`>${hb}<`)) failures.push(`体积缺失 ${key}：${hb}`);
 }
 console.log(failures.length === 0 ? `自检 PASS：柱数 ${barCount}、基线线 ${blCount}、抽值全对、y 上限 ${Y_MAX}。已写入 ${OUT}、${MD_OUT} 与 3 份 comparison-*.csv` : '自检 FAIL：\n' + failures.join('\n'));
