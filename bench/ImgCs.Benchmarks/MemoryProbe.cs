@@ -88,7 +88,8 @@ internal static class MemoryProbe
         return 0;
     }
 
-    /// <summary>跨遍复用工作区的产物一致性核对：开关两态各编码一次，逐字节比较。</summary>
+    /// <summary>跨遍复用工作区的产物一致性核对：开关两态各编码一次，逐字节比较；
+    /// 再同进程交替计时（每轮复用/旧路背靠背，取中位），给出跨批不可比时的同批比值证据。</summary>
     public static int RunScratchAb(string[] args)
     {
         var width = args.Length > 0 && int.TryParse(args[0], out var w) ? w : 1024;
@@ -122,6 +123,7 @@ internal static class MemoryProbe
 
         cases.Add(("Palette", palette));
 
+        const int rounds = 9;
         foreach (var (name, rgba) in cases)
         {
             ImgCs.Codecs.Webp.Vp8lEncoder.ReuseScratch = true;
@@ -132,10 +134,36 @@ internal static class MemoryProbe
 
             var same = reuseLength == legacyLength && reuse.AsSpan(0, reuseLength).SequenceEqual(legacy.AsSpan(0, legacyLength));
             allSame &= same;
-            Console.WriteLine($"{name,-8} 复用 {reuseLength,9} 字节 / 旧路 {legacyLength,9} 字节 → {(same ? "逐字节一致" : "不一致")}");
+
+            // 同进程交替：每轮复用与旧路背靠背，消除机器状态漂移；再取中位
+            var reuseTimes = new double[rounds];
+            var legacyTimes = new double[rounds];
+            for (var r = 0; r < rounds; r++)
+            {
+                reuseTimes[r] = MeasureOnce(rgba, reuse, width, height, reuseOn: true);
+                legacyTimes[r] = MeasureOnce(rgba, legacy, width, height, reuseOn: false);
+            }
+
+            Array.Sort(reuseTimes);
+            Array.Sort(legacyTimes);
+            var reuseMedian = reuseTimes[rounds / 2];
+            var legacyMedian = legacyTimes[rounds / 2];
+            Console.WriteLine($"{name,-8} 复用 {reuseLength,9} 字节 / 旧路 {legacyLength,9} 字节 → {(same ? "逐字节一致" : "不一致")} | 中位 复用 {reuseMedian,7:F3} ms / 旧路 {legacyMedian,7:F3} ms → {reuseMedian / legacyMedian:F3}x");
         }
 
         return allSame ? 0 : 1;
+    }
+
+    private static double MeasureOnce(byte[] rgba, byte[] destination, int width, int height, bool reuseOn)
+    {
+        ImgCs.Codecs.Webp.Vp8lEncoder.ReuseScratch = reuseOn;
+        // 预热一次再计时，避免首轮 JIT/池冷启动污染
+        ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out _, out _);
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out _, out _);
+        var elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - start;
+        ImgCs.Codecs.Webp.Vp8lEncoder.ReuseScratch = true;
+        return elapsed * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
     }
 
     /// <summary>WebP 无损编码的内存分段归因（Vp8lEncoder.AllocTrace）。</summary>

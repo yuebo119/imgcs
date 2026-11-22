@@ -34,6 +34,13 @@ internal static class Vp8lEncoder
         public int[]? HashPrev;
         public uint[]? Residual;
 
+        /// <summary>ARGB 像素工作数组（RGBA→ARGB 转换结果，PreparePixels 产出）。</summary>
+        public uint[]? Pixels;
+
+        /// <summary>颜色计数表与调色板（≤256 色时使用），跨调用 Clear 保留容量。</summary>
+        public Dictionary<uint, int>? ColorToIndex;
+        public List<uint>? Palette;
+
         /// <summary>指令流缓冲。第二遍 Clear 后沿用第一遍的容量，省掉整段列表的重复增长。</summary>
         public List<int>? Instructions;
     }
@@ -41,6 +48,15 @@ internal static class Vp8lEncoder
     /// <summary>跨遍复用工作区的开关（默认开）。关掉即退回「每遍各分配一整套」的旧行为，
     /// 用于核对两条路径的产物逐字节一致。</summary>
     internal static bool ReuseScratch = true;
+
+    /// <summary>
+    /// 跨调用复用的工作区单槽（ADR-003：编码器内部缓冲不随调用次数重复分配）。
+    /// 单线程口径（C-13）；ThreadStatic 让并发调用各自独立，不共享可变状态。
+    /// 尺寸变大时旧数组容量不足，由 EncodeCore 按长度检查替换；容量只增不减，
+    /// 驻留量以本线程遇到的最大编码尺寸为界。
+    /// </summary>
+    [ThreadStatic]
+    private static EncodeScratch? _scratchCache;
 
     private static long AllocNow() => AllocTrace is null ? 0 : GC.GetAllocatedBytesForCurrentThread();
 
@@ -70,10 +86,10 @@ internal static class Vp8lEncoder
         LastPredictorModeGrid = null;
         var buffer = BufferPool.Rent(checked(width * height * 6) + 1024);
         var allocStart = AllocNow();
-        var scratch = ReuseScratch ? new EncodeScratch() : null;
+        var scratch = ReuseScratch ? _scratchCache ??= new EncodeScratch() : null;
         try
         {
-            var prepared = PreparePixels(rgba, width, height, stride);
+            var prepared = PreparePixels(rgba, width, height, stride, scratch);
             AllocMark("prepare", ref allocStart);
             var okSparse = EncodeCore(rgba, width, height, stride, prepared, buffer, hashChainDepth, useMatch: false, step: 2, out var sparseBytes, out error, out var usedPredictor, out var sparseModes, null, scratch);
             AllocMark("pass-sparse", ref allocStart);
@@ -128,10 +144,23 @@ internal static class Vp8lEncoder
     internal static bool TryEncodeSingle(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, int hashChainDepth, bool useMatch, int step, out int bytesWritten, out EncodeError error)
         => EncodeCore(rgba, width, height, stride, destination, hashChainDepth, useMatch, step, out bytesWritten, out error, out _);
 
-    /// <summary>像素域公共前置（双形态共用）：RGBA8 → ARGB 数组、alpha 使用位、颜色计数（>256 早停）。</summary>
-    private static (uint[] Pixels, bool AlphaUsed, Dictionary<uint, int> ColorToIndex, List<uint> Palette) PreparePixels(ReadOnlySpan<byte> rgba, int width, int height, int stride)
+    /// <summary>像素域公共前置（双形态共用）：RGBA8 → ARGB 数组、alpha 使用位、颜色计数（>256 早停）。
+    /// 传 scratch 时数组与容器跨调用复用，尺寸变大按长度检查替换。</summary>
+    private static (uint[] Pixels, bool AlphaUsed, Dictionary<uint, int> ColorToIndex, List<uint> Palette) PreparePixels(ReadOnlySpan<byte> rgba, int width, int height, int stride, EncodeScratch? scratch = null)
     {
-        var pixels = new uint[width * height];
+        var pixelCount = checked(width * height);
+        uint[] pixels;
+        if (scratch is not null)
+        {
+            if (scratch.Pixels is { } cachedPixels && cachedPixels.Length >= pixelCount) pixels = cachedPixels;
+            else scratch.Pixels = pixels = new uint[pixelCount];
+        }
+        else
+        {
+            pixels = new uint[pixelCount];
+        }
+
+        // 每个像素位置都会被覆写，无需清零；复用大数组时尾部残留不在 [0, pixelCount) 访问范围内
         var alphaUsed = false;
         for (var y = 0; y < height; y++)
         {
@@ -146,9 +175,11 @@ internal static class Vp8lEncoder
         }
 
         // 颜色索引变换：≤256 色时编码调色板 + 索引流（低熵图像体积从数百 KB 降到 KB 级）
-        var colorToIndex = new Dictionary<uint, int>();
-        var palette = new List<uint>();
-        foreach (var pixel in pixels)
+        var colorToIndex = scratch?.ColorToIndex ?? new Dictionary<uint, int>();
+        var palette = scratch?.Palette ?? new List<uint>();
+        colorToIndex.Clear();
+        palette.Clear();
+        foreach (var pixel in pixels.AsSpan(0, pixelCount))
         {
             if (colorToIndex.ContainsKey(pixel)) continue;
             colorToIndex[pixel] = palette.Count;
@@ -176,7 +207,7 @@ internal static class Vp8lEncoder
         }
 
         var allocStart = AllocNow();
-        var preparedPixels = prepared ?? PreparePixels(rgba, width, height, stride);
+        var preparedPixels = prepared ?? PreparePixels(rgba, width, height, stride, scratch);
         AllocMark("prepare(inner)", ref allocStart);
         var pixels = preparedPixels.Pixels;
         var alphaUsed = preparedPixels.AlphaUsed;
@@ -220,7 +251,13 @@ internal static class Vp8lEncoder
         {
             // >256 色：应用空间预测变换（残差 = 原图 − 预测，逐 16×16 块按搜索形态选模式）
             uint[]? residualBuffer = null;
-            if (scratch is not null) residualBuffer = scratch.Residual ??= new uint[pixels.Length];
+            if (scratch is not null)
+            {
+                // 跨调用复用时尺寸可能变大：容量不足就替换，避免越界写
+                residualBuffer = scratch.Residual is { } cachedResidual && cachedResidual.Length >= pixels.Length
+                    ? cachedResidual
+                    : scratch.Residual = new uint[pixels.Length];
+            }
             mainPixels = BuildPredictorResidual(pixels, width, height, predictorBits, useMatch, step, perBlockHint, out predictorModes, residualBuffer);
             mainWidth = width;
             usedPredictor = true;
@@ -245,10 +282,21 @@ internal static class Vp8lEncoder
         int[] hashHead = scratch is null
             ? new int[1 << 18] // 4 像素前缀 → 链头（LZ4 风格），深度由 hashChainDepth 控制
             : scratch.HashHead ??= new int[1 << 18];
-        var hashPrev = scratch is not null && scratch.HashPrev is { } cachedPrev && cachedPrev.Length >= mainPixels.Length
-            ? cachedPrev
-            : new int[mainPixels.Length];
-        if (scratch is not null && scratch.HashPrev is null) scratch.HashPrev = hashPrev;
+        int[] hashPrev;
+        if (scratch is null)
+        {
+            hashPrev = new int[mainPixels.Length];
+        }
+        else if (scratch.HashPrev is { } cachedPrev && cachedPrev.Length >= mainPixels.Length)
+        {
+            hashPrev = cachedPrev;
+        }
+        else
+        {
+            // 尺寸变大：替换并回写缓存（旧实现只 new 不回写，尺寸一变就反复分配）
+            hashPrev = new int[mainPixels.Length];
+            scratch.HashPrev = hashPrev;
+        }
         Array.Fill(hashHead, -1);
         Array.Fill(hashPrev, -1);
         var specialDistances = Vp8lDistance.BuildLookup(mainWidth); // 坐标码倒排表（解码端按同一宽度映射）
