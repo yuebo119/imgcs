@@ -1,4 +1,4 @@
-{
+﻿{
   "schemaVersion": 1,
   "_readme": {
     "purpose": "死路索引：按 格式 × 段 × 手法 查询「这个写法在本项目试过吗」。",
@@ -550,6 +550,38 @@
       "shareAtRound": "FDCT 占 JPEG 编码 42%（重做后 18–21 ms / 43–46 ms）",
       "source": "阶段 3 / 2026-11-22",
       "revival": "若能把 AAN 蝶形向量化（例如把 8 行变换组织成 lane 并行的 shuffle 网络），或出现 16 位 pmaddwd 可批量化的变体时重测"
+    },
+    {
+      "id": "BL-33",
+      "class": "bound",
+      "module": "tiff",
+      "segment": "decode.lzw",
+      "technique": "restructure",
+      "variant": "LZW 输出改「整段可容纳时 Span + Unsafe.Add 顺序写」替代逐字节带容量检查写出",
+      "verdict": "negative",
+      "reason": "中位 14.36 → 15.10 ms（慢 5%），解压段 12.15 → 12.84；反向索引（stackSize-1-i）破坏顺序写，原逐字节循环的边界检查已被 JIT 消除，改写反而增加寻址开销",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "TIFF-lzw@1920x1080",
+      "shareAtRound": "解压段占该键解码 85%（12.15/14.36 ms，--kernel tiff-dec）",
+      "source": "2026-11-22 --kernel tiff-dec",
+      "revival": "出现顺序写且无反向索引的输出形态（例如正向栈）时重测"
+    },
+    {
+      "id": "BL-34",
+      "class": "bound",
+      "module": "tiff",
+      "segment": "decode.lzw",
+      "technique": "bitreader-batch",
+      "variant": "位读取由逐字节 refill 改一次补 4 字节（64 位累加器 + 末尾退回逐字节）",
+      "verdict": "negative",
+      "reason": "解压段 11.85 → 11.87/12.34 ms、端到端中位 13.95 → 14.43/14.48（噪声内偏慢）；LZW 瓶颈是符号级串行依赖（每个 code 依赖前一项字典项），refill 不在关键路径",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "TIFF-lzw@1920x1080",
+      "shareAtRound": "解压段 85%，其中 refill 无独立可测份额",
+      "source": "2026-11-22 --kernel tiff-dec",
+      "revival": "若改为多符号并行解码（需先打破字典项的串行依赖）再议"
     }
   ]
 }

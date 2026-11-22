@@ -1423,6 +1423,34 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "tiff-dec", StringComparison.Ordinal))
+        {
+            // TIFF 条带解码分段归因：解压（LZW/Deflate）/ 反预测 / 行写出。
+            // 默认取流仓库的 TIFF-LZW 判定流，与矩阵同源。
+            var path = streamPath ?? "bench/corpus/streams/TIFF/TIFF-lzw-PhotoLike-1920x1080.bin";
+            if (!File.Exists(path)) { Console.Error.WriteLine($"{path} 不存在"); return ExitUsage; }
+            var stream = File.ReadAllBytes(path);
+            var destination = new byte[1920 * 1080 * 4];
+            for (var i = 0; i < 2; i++) ImgCs.ImageCodec.TryDecodeInto(stream, destination, 1920 * 4, out _, out _);
+
+            ImgCs.Codecs.Tiff.TiffDecoder.PhaseTrace = true;
+            var times = new List<double>();
+            var info = default(ImgCs.ImageInfo);
+            for (var i = 0; i < 5; i++)
+            {
+                var start = System.Diagnostics.Stopwatch.GetTimestamp();
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, 1920 * 4, out info, out _);
+                times.Add((System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+            }
+
+            ImgCs.Codecs.Tiff.TiffDecoder.PhaseTrace = false;
+            var phase = ImgCs.Codecs.Tiff.TiffDecoder.DecodePhaseMs;
+            times.Sort();
+            Console.WriteLine($"{Path.GetFileName(path)} {info.Width}x{info.Height} | 中位 {times[2]:F2} ms");
+            Console.WriteLine($"   解压 {phase.DecompressMs:F2} / 反预测 {phase.PredictorMs:F2} / 行写 {phase.WriteMs:F2} | 段和 {phase.TotalMs:F2} ms");
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-lossy-modes", StringComparison.Ordinal) && streamPath is not null)
         {
             // 头分区模式对拍：把生产解码器解出的 (skip, ymode, uvmode, B_PRED 子模式) 写成 JSON，

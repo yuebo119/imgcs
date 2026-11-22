@@ -7,6 +7,14 @@ namespace ImgCs.Codecs.Tiff;
 
 internal static class TiffDecoder
 {
+    /// <summary>分段归因开关：只在诊断入口打开，生产路径保持 false（零计时开销）。</summary>
+    internal static bool PhaseTrace;
+
+    /// <summary>条带解码分段（诊断）：解压（含 LZW/Deflate）/ 反预测 / 行写出 / 总耗时。</summary>
+    internal static (double DecompressMs, double PredictorMs, double WriteMs, double TotalMs) DecodePhaseMs;
+
+    private static readonly double _msPerTick = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
     public static bool TryDecode(TiffFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error)
     {
         error = DecodeError.None;
@@ -47,6 +55,11 @@ internal static class TiffDecoder
             return true;
         }
 
+        var trace = PhaseTrace;
+        var traceStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        var decompressMs = 0.0;
+        var predictorMs = 0.0;
+        var writeMs = 0.0;
         var strips = file.StripOffsets.Length;
         var rowsPerStrip = file.RowsPerStrip;
         var stripRowBytes = file.Width * file.SamplesPerPixel * bytesPerSample;
@@ -70,16 +83,26 @@ internal static class TiffDecoder
                     continue;
                 }
 
+                var decompressStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 if (!Decompress(file, data, file.StripOffsets[strip], file.StripByteCounts[strip], stripBuffer, stripRowBytes, rows, out error)) return false;
+                if (trace) decompressMs += (System.Diagnostics.Stopwatch.GetTimestamp() - decompressStart) * _msPerTick;
+                var predictorStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 ApplyPredictor(file, stripBuffer, file.Width, rows, out error);
                 if (error != DecodeError.None) return false;
-
+                if (trace) predictorMs += (System.Diagnostics.Stopwatch.GetTimestamp() - predictorStart) * _msPerTick;
+                var writeStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 WriteBlock(file, stripBuffer.AsSpan(0, expected), file.Width, rows, 0, startRow, destination, stride);
+                if (trace) writeMs += (System.Diagnostics.Stopwatch.GetTimestamp() - writeStart) * _msPerTick;
             }
         }
         finally
         {
             BufferPool.Return(stripBuffer);
+        }
+
+        if (trace)
+        {
+            DecodePhaseMs = (decompressMs, predictorMs, writeMs, (System.Diagnostics.Stopwatch.GetTimestamp() - traceStart) * _msPerTick);
         }
 
         return true;
