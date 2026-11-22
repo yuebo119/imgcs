@@ -1,5 +1,6 @@
 ﻿// JPEG 编码（基线、标准 Huffman 表、4:2:0/4:4:4/灰度）：T.81 Annex K 表 + 整数 FDCT + 两段式输出。
 using ImgCs.Codecs.Jpeg.Kernels;
+using ImgCs.Core.Memory;
 
 namespace ImgCs.Codecs.Jpeg;
 
@@ -69,7 +70,11 @@ internal static class JpegEncoder
         }
 
         var bound = GetMaxEncodedSize(width, height);
-        var buffer = new byte[bound];
+        // 调用方缓冲达到上界（常态）时直接写目标缓冲：零临时缓冲、零整产物拷贝、零池常驻。
+        // 不足上界时（两段式容量查询）用池缓冲编码，最终按实际 position 判容量并返回 BufferTooSmall。
+        var direct = destination.Length >= bound;
+        var rented = direct ? null : BufferPool.Rent(bound);
+        Span<byte> buffer = direct ? destination : rented.AsSpan();
         var position = 0;
 
         // SOI + APP0（JFIF）
@@ -209,14 +214,20 @@ internal static class JpegEncoder
             _huffmanTicks = 0;
         }
 
-        if (destination.Length < position)
+        if (!direct)
         {
-            bytesWritten = position;
-            error = EncodeError.BufferTooSmall;
-            return false;
+            if (destination.Length < position)
+            {
+                bytesWritten = position;
+                error = EncodeError.BufferTooSmall;
+                BufferPool.Return(rented!);
+                return false;
+            }
+
+            buffer[..position].CopyTo(destination);
+            BufferPool.Return(rented!);
         }
 
-        buffer.AsSpan(0, position).CopyTo(destination);
         bytesWritten = position;
         return true;
     }
@@ -468,20 +479,20 @@ internal static class JpegEncoder
         return result;
     }
 
-    private static void WriteHuffmanTable(byte[] buffer, ref int position, byte tableClass, byte[] counts, byte[] values)
+    private static void WriteHuffmanTable(Span<byte> buffer, ref int position, byte tableClass, byte[] counts, byte[] values)
     {
         buffer[position++] = tableClass;
         foreach (var count in counts) buffer[position++] = count;
         foreach (var value in values) buffer[position++] = value;
     }
 
-    private static void WriteMarker(byte[] buffer, ref int position, byte marker)
+    private static void WriteMarker(Span<byte> buffer, ref int position, byte marker)
     {
         buffer[position++] = 0xFF;
         buffer[position++] = marker;
     }
 
-    private static void WriteUInt16BigEndian(byte[] buffer, ref int position, ushort value)
+    private static void WriteUInt16BigEndian(Span<byte> buffer, ref int position, ushort value)
     {
         buffer[position++] = (byte)(value >> 8);
         buffer[position++] = (byte)value;
@@ -528,12 +539,12 @@ internal static class JpegEncoder
 /// <summary>熵编码位写入：MSB 优先，0xFF 后插入 0x00。</summary>
 internal ref struct JpegBitWriter
 {
-    private readonly byte[] _buffer;
+    private readonly Span<byte> _buffer;
     private int _position;
     private ulong _accumulator;
     private int _bitCount;
 
-    public JpegBitWriter(byte[] buffer, int position)
+    public JpegBitWriter(Span<byte> buffer, int position)
     {
         _buffer = buffer;
         _position = position;
