@@ -355,7 +355,7 @@ internal static class GifCodec
             var minCodeSize = data[position++];
             if (minCodeSize is < 2 or > 8) { error = DecodeError.InvalidData; return false; }
 
-            var lzwData = CollectSubBlocks(data, ref position, out error);
+            var lzwData = CollectSubBlocks(data, ref position, out var lzwLength, out error);
             if (lzwData is null) return false;
 
             // 索引平面池化：GIF 的 LZW 需要整帧索引才能按交错行序散射，
@@ -365,7 +365,7 @@ internal static class GifCodec
             var indices = BufferPool.Rent(width * height);
             try
             {
-                if (!LzwDecoder.TryDecode(lzwData, minCodeSize, indices, width * height, out error)) return false;
+                if (!LzwDecoder.TryDecode(lzwData.AsSpan(0, lzwLength), minCodeSize, indices, width * height, out error)) return false;
 
                 var interlaced = (imageFlags & 0x40) != 0;
                 var rowOrder = interlaced ? InterlacedRows(height) : null;
@@ -410,6 +410,7 @@ internal static class GifCodec
             finally
             {
                 BufferPool.Return(indices);
+                BufferPool.Return(lzwData);
             }
 
             return true; // 只解首帧
@@ -465,9 +466,12 @@ internal static class GifCodec
         return false;
     }
 
-    private static byte[]? CollectSubBlocks(ReadOnlySpan<byte> data, ref int position, out DecodeError error)
+    /// <summary>收集 LZW 子块数据：池租借返回，<paramref name="length"/> 为有效字节数，调用方负责归还。
+    /// 旧实现末尾再 ToArray 复制一份精确数组（整段压缩数据 0.8 B/px），此处直接交回池缓冲。</summary>
+    private static byte[]? CollectSubBlocks(ReadOnlySpan<byte> data, ref int position, out int length, out DecodeError error)
     {
         error = DecodeError.None;
+        length = 0;
         var total = 0;
         var scan = position;
         while (true)
@@ -491,16 +495,15 @@ internal static class GifCodec
             position += size;
         }
 
-        var result = buffer.AsSpan(0, total).ToArray();
-        BufferPool.Return(buffer);
-        return result;
+        length = total;
+        return buffer;
     }
 }
 
 /// <summary>GIF LZW 解码（LSB 优先打包，码长随字典增长）。</summary>
 internal static class LzwDecoder
 {
-    public static bool TryDecode(byte[] data, int minCodeSize, byte[] output, int outputLength, out DecodeError error)
+    public static bool TryDecode(ReadOnlySpan<byte> data, int minCodeSize, byte[] output, int outputLength, out DecodeError error)
     {
         error = DecodeError.None;
         var clearCode = 1 << minCodeSize;
