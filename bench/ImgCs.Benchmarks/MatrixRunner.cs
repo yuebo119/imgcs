@@ -111,7 +111,7 @@ internal static class MatrixRunner
                 groupRows.Add(new ResultRow(format, key.Name, "dec", worst.Value.Ratio, line));
                 json.Append(first ? "" : ",\n");
                 first = false;
-                json.Append($"    {{ \"key\": \"{key.Name}@{width}x{height}\", \"op\": \"dec\", \"format\": \"{format}\", \"oursMs\": {worst.Value.OurMs:F4}, \"refMs\": {worst.Value.RefMs:F4}, \"ratio\": {worst.Value.Ratio:F4}, \"reference\": \"{worst.Value.Reference}\"{(worst.Value.SdcbMs is { } sm ? $", \"sdcbMs\": {sm:F4}" : "")} }}");
+                json.Append($"    {{ \"key\": \"{key.Name}@{width}x{height}\", \"op\": \"dec\", \"format\": \"{format}\", \"oursMs\": {worst.Value.OurMs:F4}, \"refMs\": {worst.Value.RefMs:F4}, \"ratio\": {worst.Value.Ratio:F4}, \"worstProfile\": \"{worst.Value.WorstProfile}\", \"reference\": \"{worst.Value.Reference}\"{(worst.Value.SdcbMs is { } sm ? $", \"sdcbMs\": {sm:F4}" : "")} }}");
             }
 
             foreach (var key in groupEnc)
@@ -130,7 +130,7 @@ internal static class MatrixRunner
                 groupRows.Add(new ResultRow(format, key.Name, "enc", worst.Value.Ratio, line));
                 json.Append(first ? "" : ",\n");
                 first = false;
-                json.Append($"    {{ \"key\": \"{key.Name}@{width}x{height}\", \"op\": \"enc\", \"format\": \"{format}\", \"oursMs\": {worst.Value.OurMs:F4}, \"refMs\": {worst.Value.RefMs:F4}, \"ratio\": {worst.Value.Ratio:F4}, \"oursBytes\": {worst.Value.OurBytes}, \"refBytes\": {worst.Value.RefBytes}, \"reference\": \"{worst.Value.Reference}\"{(worst.Value.SdcbMs is { } sm2 ? $", \"sdcbMs\": {sm2:F4}" : "")} }}");
+                json.Append($"    {{ \"key\": \"{key.Name}@{width}x{height}\", \"op\": \"enc\", \"format\": \"{format}\", \"oursMs\": {worst.Value.OurMs:F4}, \"refMs\": {worst.Value.RefMs:F4}, \"ratio\": {worst.Value.Ratio:F4}, \"worstProfile\": \"{worst.Value.WorstProfile}\", \"oursBytes\": {worst.Value.OurBytes}, \"refBytes\": {worst.Value.RefBytes}, \"reference\": \"{worst.Value.Reference}\"{(worst.Value.SdcbMs is { } sm2 ? $", \"sdcbMs\": {sm2:F4}" : "")} }}");
             }
 
             if (groupRows.Count > 0)
@@ -326,7 +326,7 @@ internal static class MatrixRunner
         return store;
     }
 
-    private static (double OurMs, double RefMs, double Ratio, string Reference, double? SdcbMs)? MeasureDecode(
+    private static (double OurMs, double RefMs, double Ratio, string Reference, double? SdcbMs, string WorstProfile)? MeasureDecode(
         string name, Func<byte[], int, int, (byte[] Encoded, string Reference)?> encode, int width, int height, bool threeImpl,
         StreamStore? streams, string? dumpDir, List<DumpEntry> dumpEntries)
     {
@@ -336,6 +336,7 @@ internal static class MatrixRunner
         double? worstSdcb = null;
         var sdcbBroken = false; // 首个语料解码抛异常即视为该格式整键不支持，后续语料不再尝试
         var referenceName = "ImageSharp";
+        var worstProfile = string.Empty;
         for (var i = 0; i < Profiles.Length; i++)
         {
             var profile = Profiles[i];
@@ -424,13 +425,14 @@ internal static class MatrixRunner
                 worstOurs = ourMedian;
                 worstRef = refMedian;
                 worstSdcb = sdcbMedian;
+                worstProfile = profile.ToString();
             }
         }
 
-        return (worstOurs, worstRef, worstRatio, referenceName, sdcbBroken ? null : worstSdcb);
+        return (worstOurs, worstRef, worstRatio, referenceName, sdcbBroken ? null : worstSdcb, worstProfile);
     }
 
-    private static (double OurMs, double RefMs, double Ratio, int OurBytes, int RefBytes, string Reference, double? SdcbMs)? MeasureEncode(
+    private static (double OurMs, double RefMs, double Ratio, int OurBytes, int RefBytes, string Reference, double? SdcbMs, string WorstProfile)? MeasureEncode(
         string name, ImgCs.ImageFormat format, ImgCs.EncodeOptions? options, Func<SixLabors.ImageSharp.Formats.IImageEncoder> referenceEncoder, int width, int height,
         Func<(Sdcb.SimdCodecs.Abstractions.ImageFormat Format, Sdcb.SimdCodecs.Abstractions.EncodeOptions? Options)>? sdcb)
     {
@@ -440,6 +442,7 @@ internal static class MatrixRunner
         double worstSizeRatio = 0;
         double? worstSdcb = null;
         var sdcbBroken = false;
+        var worstProfile = string.Empty;
         var ourBytes = 0;
         var refBytes = 0;
         for (var i = 0; i < Profiles.Length; i++)
@@ -499,6 +502,7 @@ internal static class MatrixRunner
                 worstOurs = ourMedian;
                 worstRef = refMedian;
                 worstSdcb = sdcbMedian;
+                worstProfile = profile.ToString();
             }
 
             // 体积是确定性量，按「体积比最差语料」独立记录：绑定耗时最差语料会因耗时抖动
@@ -512,7 +516,7 @@ internal static class MatrixRunner
             }
         }
 
-        return (worstOurs, worstRef, worstRatio, ourBytes, refBytes, "ImageSharp", sdcbBroken ? null : worstSdcb);
+        return (worstOurs, worstRef, worstRatio, ourBytes, refBytes, "ImageSharp", sdcbBroken ? null : worstSdcb, worstProfile);
     }
 
     private sealed record ExternalImage(string Dataset, string File, int Width, int Height, byte[] Rgba);
