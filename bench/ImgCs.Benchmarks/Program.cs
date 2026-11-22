@@ -394,6 +394,11 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "crc-multistream", StringComparison.Ordinal))
+        {
+            return CrcMultistreamProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "png-paeth-adam7", StringComparison.Ordinal))
         {
             return PngPaethAdam7Probe.Run();
