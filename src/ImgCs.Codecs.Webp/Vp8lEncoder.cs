@@ -43,6 +43,25 @@ internal static class Vp8lEncoder
 
         /// <summary>指令流缓冲。第二遍 Clear 后沿用第一遍的容量，省掉整段列表的重复增长。</summary>
         public List<int>? Instructions;
+
+        /// <summary>Huffman 码表构建的临时区（符号集/节点表/优先队列/深度/排序缓冲）。</summary>
+        public HuffmanScratch? Huffman;
+
+        /// <summary>逐块预测模式（每块一条，编码两遍共用）与稀疏遍赢家提示。</summary>
+        public List<uint>? PredictorModes;
+        public int[]? SelectedModes;
+    }
+
+    /// <summary>Huffman 码表构建的可复用临时区：每张表的 codes/lengths 仍独立分配
+    /// （进入返回实例，并在写出阶段与其他码表同时使用），只复用纯临时容器。</summary>
+    internal sealed class HuffmanScratch
+    {
+        public List<int>? Symbols;
+        public List<(long Weight, int Left, int Right, int Symbol)>? Nodes;
+        public PriorityQueue<int, long>? Queue;
+        public int[]? Depths;
+        public int[]? Ordered;
+        public Stack<(int Node, int Depth)>? Walk;
     }
 
     /// <summary>跨遍复用工作区的开关（默认开）。关掉即退回「每遍各分配一整套」的旧行为，
@@ -87,6 +106,7 @@ internal static class Vp8lEncoder
         var buffer = BufferPool.Rent(checked(width * height * 6) + 1024);
         var allocStart = AllocNow();
         var scratch = ReuseScratch ? _scratchCache ??= new EncodeScratch() : null;
+        if (scratch is not null) scratch.Huffman ??= new HuffmanScratch();
         try
         {
             var prepared = PreparePixels(rgba, width, height, stride, scratch);
@@ -175,8 +195,8 @@ internal static class Vp8lEncoder
         }
 
         // 颜色索引变换：≤256 色时编码调色板 + 索引流（低熵图像体积从数百 KB 降到 KB 级）
-        var colorToIndex = scratch?.ColorToIndex ?? new Dictionary<uint, int>();
-        var palette = scratch?.Palette ?? new List<uint>();
+        var colorToIndex = scratch is null ? new Dictionary<uint, int>() : scratch.ColorToIndex ??= new Dictionary<uint, int>();
+        var palette = scratch is null ? new List<uint>() : scratch.Palette ??= new List<uint>();
         colorToIndex.Clear();
         palette.Clear();
         foreach (var pixel in pixels.AsSpan(0, pixelCount))
@@ -258,10 +278,20 @@ internal static class Vp8lEncoder
                     ? cachedResidual
                     : scratch.Residual = new uint[pixels.Length];
             }
-            mainPixels = BuildPredictorResidual(pixels, width, height, predictorBits, useMatch, step, perBlockHint, out predictorModes, residualBuffer);
+            mainPixels = BuildPredictorResidual(pixels, width, height, predictorBits, useMatch, step, perBlockHint, out predictorModes, residualBuffer, scratch?.PredictorModes);
             mainWidth = width;
             usedPredictor = true;
-            selectedModes = new int[predictorModes.Count];
+            if (scratch is not null)
+            {
+                selectedModes = scratch.SelectedModes is { } cachedModes && cachedModes.Length >= predictorModes.Count
+                    ? cachedModes
+                    : scratch.SelectedModes = new int[predictorModes.Count];
+            }
+            else
+            {
+                selectedModes = new int[predictorModes.Count];
+            }
+
             for (var i = 0; i < predictorModes.Count; i++)
             {
                 var mode = (int)(predictorModes[i] >> 8) & 0xFF;
@@ -454,15 +484,17 @@ internal static class Vp8lEncoder
             }
         }
 
-        var greenCode = CodeTable.Build(greenFreq);
-        var redCode = CodeTable.Build(redFreq);
+        AllocMark("freqs", ref allocStart);
+        var greenCode = CodeTable.Build(greenFreq, 15, scratch?.Huffman);
+        var redCode = CodeTable.Build(redFreq, 15, scratch?.Huffman);
         var blueFreq2 = blueFreq;
-        var blueCode = CodeTable.Build(blueFreq2);
-        var alphaCode = CodeTable.Build(alphaFreq);
-        var distanceCode = CodeTable.Build(distanceFreq);
+        var blueCode = CodeTable.Build(blueFreq2, 15, scratch?.Huffman);
+        var alphaCode = CodeTable.Build(alphaFreq, 15, scratch?.Huffman);
+        var distanceCode = CodeTable.Build(distanceFreq, 15, scratch?.Huffman);
         AllocMark("code-tables", ref allocStart);
 
         var writer = new BitWriter(BufferPool.Rent(width * height * 6 + 1024));
+        AllocMark("writer", ref allocStart);
         try
         {
             writer.WriteBits(0x2F, 8);
@@ -477,7 +509,7 @@ internal static class Vp8lEncoder
                 writer.WriteBits(1, 1);
                 writer.WriteBits(0, 2);
                 writer.WriteBits(predictorBits - 2, 3);
-                WriteSubImage(writer, predictorModes);
+                WriteSubImage(writer, predictorModes, scratch?.Huffman);
                 writer.WriteBits(0, 1); // 变换列表终止位
             }
             else if (paletteDeltas is not null)
@@ -486,7 +518,7 @@ internal static class Vp8lEncoder
                 writer.WriteBits(1, 1);
                 writer.WriteBits(3, 2);
                 writer.WriteBits(paletteDeltas.Count - 1, 8);
-                WriteSubImage(writer, paletteDeltas);
+                WriteSubImage(writer, paletteDeltas, scratch?.Huffman);
                 writer.WriteBits(0, 1); // 变换列表终止位（解码器的变换循环在此退出）
             }
             else
@@ -494,6 +526,7 @@ internal static class Vp8lEncoder
                 writer.WriteBits(0, 1); // 无变换
             }
 
+            AllocMark("subimage", ref allocStart);
             writer.WriteBits(0, 1); // 无颜色缓存
             writer.WriteBits(0, 1); // 单前缀组
 
@@ -579,7 +612,7 @@ internal static class Vp8lEncoder
     }
 
     /// <summary>写出无头部子图（调色板）：无缓存、单前缀组、五张码表 + 逐像素字面量。</summary>
-    private static void WriteSubImage(BitWriter writer, List<uint> paletteDeltas)
+    private static void WriteSubImage(BitWriter writer, List<uint> paletteDeltas, HuffmanScratch? scratch)
     {
         var tableSize = paletteDeltas.Count;
         var greenFreq = new int[256 + 24];
@@ -595,10 +628,10 @@ internal static class Vp8lEncoder
         }
         _ = paletteDeltas;
 
-        var greenCode = CodeTable.Build(greenFreq);
-        var redCode = CodeTable.Build(redFreq);
-        var blueCode = CodeTable.Build(blueFreq);
-        var alphaCode = CodeTable.Build(alphaFreq);
+        var greenCode = CodeTable.Build(greenFreq, 15, scratch);
+        var redCode = CodeTable.Build(redFreq, 15, scratch);
+        var blueCode = CodeTable.Build(blueFreq, 15, scratch);
+        var alphaCode = CodeTable.Build(alphaFreq, 15, scratch);
         var distanceCode = CodeTable.BuildEmpty(40);
 
         writer.WriteBits(0, 1); // 无颜色缓存；子图（allowMeta=false）直接读五张码表，不写单组位
@@ -624,12 +657,13 @@ internal static class Vp8lEncoder
     internal static uint[] BuildPredictorResidualForProbe(uint[] pixels, int width, int height)
         => BuildPredictorResidual(pixels, width, height, 4, useMatch: true, step: 1, perBlockHint: null, out _);
 
-    private static uint[] BuildPredictorResidual(uint[] pixels, int width, int height, int bits, bool useMatch, int step, int[]? perBlockHint, out List<uint> modes, uint[]? residualBuffer = null)
+    private static uint[] BuildPredictorResidual(uint[] pixels, int width, int height, int bits, bool useMatch, int step, int[]? perBlockHint, out List<uint> modes, uint[]? residualBuffer = null, List<uint>? modesBuffer = null)
     {
         var blockSize = 1 << bits;
         var blocksWide = (width + blockSize - 1) >> bits;
         var blocksHigh = (height + blockSize - 1) >> bits;
-        modes = new List<uint>(blocksWide * blocksHigh);
+        modes = modesBuffer ?? new List<uint>(blocksWide * blocksHigh);
+        modes.Clear();
         // 每个块的 apply 段都逐像素写满，不存在未覆盖槽位，因此复用旧数组不会读到上一遍的残差。
         var residual = residualBuffer ?? new uint[pixels.Length];
         Span<int> candidates = [1, 2, 7, 11]; // 默认四模式
@@ -886,11 +920,13 @@ internal static class Vp8lEncoder
 
         public static CodeTable BuildEmpty(int alphabetSize) => new(new int[alphabetSize], new byte[alphabetSize], alphabetSize);
 
-        public static CodeTable Build(int[] frequencies, int maxCodeLength = 15)
+        public static CodeTable Build(int[] frequencies, int maxCodeLength = 15, HuffmanScratch? scratch = null)
         {
             var alphabetSize = frequencies.Length;
+            // lengths 进入返回实例并在写出阶段使用，不能复用；临时容器走 scratch
             var lengths = new byte[alphabetSize];
-            var symbols = new List<int>();
+            var symbols = scratch is null ? new List<int>() : scratch.Symbols ??= new List<int>();
+            symbols.Clear();
             for (var i = 0; i < alphabetSize; i++)
             {
                 if (frequencies[i] > 0) symbols.Add(i);
@@ -911,7 +947,7 @@ internal static class Vp8lEncoder
             // 简单 Huffman：反复合并最小频次；超上限层数时对频次做平滑后重试
             while (true)
             {
-                var built = BuildLengths(frequencies, symbols, maxCodeLength, out lengths);
+                var built = BuildLengths(frequencies, symbols, maxCodeLength, lengths, scratch);
                 if (built) break;
                 for (var i = 0; i < alphabetSize; i++) if (frequencies[i] > 0) frequencies[i] = (frequencies[i] + 1) / 2;
             }
@@ -919,15 +955,34 @@ internal static class Vp8lEncoder
             // 规范码分配（RFC 1951 式）：按长度递增，同长度按符号升序。
             // 存位反序值：码字 MSB 先写入，反序后即为 LSB 位流一次写入的位序（Write 直接消费）
             var codes = new int[alphabetSize];
-            var ordered = symbols.OrderBy(s => lengths[s]).ThenBy(s => s).ToArray();
+            // 手写排序替代 OrderBy/ThenBy/ToArray 的三次分配：键为 (码长, 符号)，符号唯一故无相等键
+            int[] ordered;
+            if (scratch is not null)
+            {
+                ordered = scratch.Ordered is { } cachedOrdered && cachedOrdered.Length >= symbols.Count
+                    ? cachedOrdered
+                    : scratch.Ordered = new int[symbols.Count];
+            }
+            else
+            {
+                ordered = new int[symbols.Count];
+            }
+
+            for (var i = 0; i < symbols.Count; i++) ordered[i] = symbols[i];
+            Array.Sort(ordered, 0, symbols.Count, Comparer<int>.Create((a, b) =>
+            {
+                var byLength = lengths[a].CompareTo(lengths[b]);
+                return byLength != 0 ? byLength : a.CompareTo(b);
+            }));
             var code = 0;
             var index = 0;
             var previousLength = 0;
-            for (var length = 1; length <= 15 && index < ordered.Length; length++)
+            // ordered 可能复用更大的缓冲：上界必须用有效符号数，不能用数组长度
+            for (var length = 1; length <= 15 && index < symbols.Count; length++)
             {
                 code <<= length - previousLength;
                 previousLength = length;
-                while (index < ordered.Length && lengths[ordered[index]] == length)
+                while (index < symbols.Count && lengths[ordered[index]] == length)
                 {
                     var reversed = 0;
                     for (var i = 0; i < length; i++) reversed |= ((code >> (length - 1 - i)) & 1) << i;
@@ -940,11 +995,13 @@ internal static class Vp8lEncoder
             return new CodeTable(codes, lengths, alphabetSize);
         }
 
-        private static bool BuildLengths(int[] frequencies, List<int> symbols, int maxCodeLength, out byte[] lengths)
+        private static bool BuildLengths(int[] frequencies, List<int> symbols, int maxCodeLength, byte[] lengths, HuffmanScratch? scratch)
         {
-            lengths = new byte[frequencies.Length];
-            var nodes = new List<(long Weight, int Left, int Right, int Symbol)>();
-            var queue = new PriorityQueue<int, long>();
+            Array.Clear(lengths, 0, lengths.Length);
+            var nodes = scratch is null ? new List<(long Weight, int Left, int Right, int Symbol)>() : scratch.Nodes ??= new List<(long Weight, int Left, int Right, int Symbol)>();
+            nodes.Clear();
+            var queue = scratch is null ? new PriorityQueue<int, long>() : scratch.Queue ??= new PriorityQueue<int, long>();
+            queue.Clear();
 
             foreach (var symbol in symbols)
             {
@@ -962,8 +1019,11 @@ internal static class Vp8lEncoder
             }
 
             var root = queue.Dequeue();
-            var depths = new int[nodes.Count];
-            var stack = new Stack<(int Node, int Depth)>();
+            var depths = scratch?.Depths is { } cachedDepths && cachedDepths.Length >= nodes.Count
+                ? cachedDepths
+                : (scratch is not null ? scratch.Depths = new int[nodes.Count] : new int[nodes.Count]);
+            var stack = scratch is null ? new Stack<(int Node, int Depth)>() : scratch.Walk ??= new Stack<(int Node, int Depth)>();
+            stack.Clear();
             stack.Push((root, 0));
             var maxDepth = 0;
             while (stack.Count > 0)
