@@ -678,6 +678,38 @@
       "shareAtRound": "熵段占 Gradient 解码 3.62/16.36 ms（22%）",
       "source": "2026-11-22 --kernel jpeg-huffman-batch",
       "revival": "若把 Huffman 表与位读取器迁到 Jpeg 程序集使 JIT 可内联（架构改动），或判定形态改为 AOT（ILC 可跨程序集内联）时再议"
+    },
+    {
+      "id": "BL-41",
+      "class": "falsified",
+      "module": "jpeg",
+      "segment": "decode.huffman",
+      "technique": "lookup-width",
+      "variant": "9 位快表 → 11/12 位（表 6 KB / 12 KB，仍在 L1 内）；表由 DumpCodes 重建，TryDecode 与生产逐行同构",
+      "verdict": "negative",
+      "reason": "同构沙盒（含 Extend、ZigZag、反量化乘法、按分量切表、DC 预测器累积）五语料：沙盒 12 位相对沙盒 9 位 = PhotoLike 1.03× / Gradient 0.92× / UiLow 1.05× / WhiteNoise 0.97× / TextLike 1.00×，全部在噪声内。真实码长分布（--kernel jpeg-hufflen）显示 Gradient 30.37%、PhotoLike 6.76% 的符号码长 >9，但其中 Gradient 的 28.37% 是 16 位 ZRL，12 位表也覆盖不到，故扩表只吃掉 1–2% 的 10–12 位码。同一探针还显示生产表比同构沙盒慢 1.21–2.17×，主导因子是调用边界不是表大小",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline-444@1920x1080",
+      "shareAtRound": "熵段占 PhotoLike 解码 7.50/21.59 ms（34.6%）",
+      "source": "2026-11-22 --kernel jpeg-fasttable / jpeg-hufflen",
+      "revival": "若为 16 位长码（ZRL 等）建二级表，且实测判定语料上长码命中 ≥5% 时"
+    },
+    {
+      "id": "BL-42",
+      "class": "falsified",
+      "module": "jpeg",
+      "segment": "decode.huffman",
+      "technique": "restructure",
+      "variant": "把 EntropyBitReader 与 JpegHuffmanTable 从 ImgCs.Core 迁到 ImgCs.Codecs.Jpeg，使 DecodeBlock 与 TryDecode 同程序集",
+      "verdict": "negative",
+      "reason": "背靠背 A/B 四批（git worktree 改前 vs 改后交替）：baseline dec ours 22.91/30.66 对 21.98/20.91，同批比值 2.458 对 2.464/2.483 无改善；progressive dec ours 24.77/23.59 对 25.76/25.35（变慢 1–2 ms）；enc 不变（16.26–17.05 对 16.45–16.56）。探针里「生产档 16.94 ms → 真实熵段 7.50 ms」的差距来自探针自身大方法（DecodeEntropyProd）的 JIT 质量，不是程序集边界；真实生产路径的跨程序集调用代价 <5%。迁移已回滚",
+      "type": "方向",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline-444@1920x1080",
+      "shareAtRound": "熵段占 PhotoLike 解码 34.6%",
+      "source": "2026-11-22 迁移提交（已回滚）+ bench 探针",
+      "revival": "判定形态改为 AOT（ILC 全程序优化可跨模块内联）时重测；JIT 口径下不再尝试"
     }
   ]
 }

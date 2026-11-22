@@ -1,4 +1,4 @@
-﻿using ImgCs.TestKit;
+using ImgCs.TestKit;
 // 基准入口：--matrix 是唯一矩阵主流程（全格式常用度推进 + 多尺寸 + 快速/判定两档，见 docs/perf-test-system.md）。
 // 辅助入口：--selfcheck 自检、--kernel 内核沙盒、--fuzz 模糊、--profile 采样循环、--bdn 交叉核对（工具链暂阻）。
 // 2026-11-21 精简：退役 --suite（三侧采集已被 MATRIX_IMPLS=3 矩阵覆盖）与 --case（注册表从未填充）。
@@ -397,6 +397,21 @@ public static class Program
         if (string.Equals(kernel, "jpeg-huffman-batch", StringComparison.Ordinal) && streamPath is not null)
         {
             return JpegHuffmanBatchProbe.Run(streamPath);
+        }
+
+        if (string.Equals(kernel, "jpeg-hufflen", StringComparison.Ordinal) && streamPath is not null)
+        {
+            return JpegHufflenProbe.Run(streamPath);
+        }
+
+        if (string.Equals(kernel, "jpeg-fasttable", StringComparison.Ordinal) && streamPath is not null)
+        {
+            return JpegFastTableProbe.Run(streamPath);
+        }
+
+        if (string.Equals(kernel, "jpeg-dec-phases", StringComparison.Ordinal) && streamPath is not null)
+        {
+            return JpegDecodePhasesProbe.Run(streamPath);
         }
 
         if (string.Equals(kernel, "crc-multistream", StringComparison.Ordinal))
