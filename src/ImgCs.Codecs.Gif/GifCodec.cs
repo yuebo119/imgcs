@@ -862,7 +862,7 @@ internal static class Quantizer
         // 精确统计改开放寻址表（2×上限槽位，负载 ≤0.5），替代 Dictionary 的逐项扩容；
         // scanOrder 记录插入顺序，复现 Dictionary 枚举顺序，MedianCut 输入顺序与产物字节不变。
         const int ScanSlots = 1 << 16;
-        (int Key, int Count, byte R, byte G, byte B)[] colors;
+        (byte R, byte G, byte B)[] palette;
         var useHistogram = false;
         var histogramMs = 0.0;
         var scanKeys = System.Buffers.ArrayPool<int>.Shared.Rent(ScanSlots);
@@ -952,29 +952,38 @@ internal static class Quantizer
                     if (histogram[bin] != 0) filled++;
                 }
 
-                colors = new (int, int, byte, byte, byte)[filled];
-                var next = 0;
-                for (var bin = 0; bin < 32768; bin++)
+                // 颜色表用两条 int 数组承接（8 B/元素，池租借）；scanOrder 复用为索引序列（容量 ≥ 32769）
+                var colorKeys = System.Buffers.ArrayPool<int>.Shared.Rent(Math.Max(1, filled));
+                var colorCounts = System.Buffers.ArrayPool<int>.Shared.Rent(Math.Max(1, filled));
+                try
                 {
-                    var count = histogram[bin];
-                    if (count == 0) continue;
-                    // 5-5-5 桶中心代表色（±4 偏差），与映射阶段使用的同一量化网格一致
-                    var r = (byte)((((bin >> 10) & 31) << 3) | 4);
-                    var g = (byte)((((bin >> 5) & 31) << 3) | 4);
-                    var b = (byte)(((bin & 31) << 3) | 4);
-                    colors[next++] = (r << 16 | g << 8 | b, count, r, g, b);
+                    var next = 0;
+                    for (var bin = 0; bin < 32768; bin++)
+                    {
+                        var count = histogram[bin];
+                        if (count == 0) continue;
+                        // 5-5-5 桶中心代表色（±4 偏差），与映射阶段使用的同一量化网格一致
+                        var r = (byte)((((bin >> 10) & 31) << 3) | 4);
+                        var g = (byte)((((bin >> 5) & 31) << 3) | 4);
+                        var b = (byte)(((bin & 31) << 3) | 4);
+                        colorKeys[next] = r << 16 | g << 8 | b;
+                        colorCounts[next] = count;
+                        scanOrder[next] = next;
+                        next++;
+                    }
+
+                    palette = MedianCut(colorKeys, colorCounts, scanOrder, filled, maxColors);
+                }
+                finally
+                {
+                    System.Buffers.ArrayPool<int>.Shared.Return(colorKeys);
+                    System.Buffers.ArrayPool<int>.Shared.Return(colorCounts);
                 }
             }
             else
             {
-                // 按插入顺序建颜色表（与旧 Dictionary 枚举顺序一致）
-                colors = new (int, int, byte, byte, byte)[scanUnique];
-                for (var i = 0; i < scanUnique; i++)
-                {
-                    var slot = scanOrder[i];
-                    var k = scanKeys[slot];
-                    colors[i] = (k, scanCounts[slot], (byte)(k >> 16), (byte)(k >> 8), (byte)k);
-                }
+                // 精确路径：scanOrder 已是插入序的槽位索引，直接作为排序序列（零复制）
+                palette = MedianCut(scanKeys, scanCounts, scanOrder, scanUnique, maxColors);
             }
         }
         finally
@@ -985,7 +994,6 @@ internal static class Quantizer
             System.Buffers.ArrayPool<int>.Shared.Return(histogram);
         }
 
-        var palette = MedianCut(colors, maxColors);
         GifCodec.AllocMark("q-colors", ref allocStart);
         phaseWatch.Stop();
         var medianCutMs = phaseWatch.Elapsed.TotalMilliseconds;
@@ -1003,8 +1011,8 @@ internal static class Quantizer
             }
         }
 
-        var cache = new int[32768];
-        Array.Fill(cache, -1);
+        var cache = System.Buffers.ArrayPool<int>.Shared.Rent(32768);
+        Array.Fill(cache, -1, 0, 32768);
         _ = hasTransparent;
 
         for (var y = 0; y < height; y++)
@@ -1045,19 +1053,19 @@ internal static class Quantizer
 
         usedColors = palette.Length;
         GifCodec.AllocMark("q-map", ref allocStart);
+        System.Buffers.ArrayPool<int>.Shared.Return(cache);
         return palette;
     }
 
-    private static (byte R, byte G, byte B)[] MedianCut((int Key, int Count, byte R, byte G, byte B)[] colors, int maxColors)
+    private static (byte R, byte G, byte B)[] MedianCut(int[] keys, int[] counts, int[] order, int count, int maxColors)
     {
-        if (colors.Length == 0) return [(0, 0, 0)];
+        if (count == 0) return [(0, 0, 0)];
 
-        // 就地区间切分：元素复用调用方数组，盒子只记 (Start, Count)。旧实现每次分裂用
-        // Take/Skip/ToList 整体复制两个子集，累计分配是元素数的数倍（Noise q-colors 6.5 B/px）。
-        // 等价性：List.Sort(IComparer) 与 Array.Sort(array, index, count, IComparer) 共用同一
-        // introsort 实现，相同初始顺序产生相同排列，切分点与加权平均随之一致（产物逐字节不变已验证）。
-        var entries = colors;
-        var boxes = new List<(int Start, int Count)>(maxColors) { (0, entries.Length) };
+        // 中位切分在索引序列上就地完成：keys/counts 两条池租借数组存元素（8 B/元素，替代旧的
+        // 16 B/元素结构数组 + 每次分裂 Take/Skip 复制），order 是待排序的索引序列。
+        // 等价性：比较结果序列与旧实现相同（同一通道值比较），Array.Sort 区间共用同一 introsort，
+        // 排列与切分点随之一致（产物 sha256 已逐语料核对）。
+        var boxes = new List<(int Start, int Count)>(maxColors) { (0, count) };
         while (boxes.Count < maxColors)
         {
             var target = -1;
@@ -1065,7 +1073,7 @@ internal static class Quantizer
             var bestChannel = 0;
             for (var i = 0; i < boxes.Count; i++)
             {
-                var (range, channel) = LargestRange(entries, boxes[i].Start, boxes[i].Count);
+                var (range, channel) = LargestRange(keys, order, boxes[i].Start, boxes[i].Count);
                 if (range > bestRange && boxes[i].Count > 1)
                 {
                     bestRange = range;
@@ -1076,27 +1084,29 @@ internal static class Quantizer
 
             if (target < 0) break;
 
-            var (start, count) = boxes[target];
-            Array.Sort(entries, start, count, Comparer<(int Key, int Count, byte R, byte G, byte B)>.Create(
-                (a, b) => Channel(a, bestChannel).CompareTo(Channel(b, bestChannel))));
-            var mid = count / 2;
-            if (mid == 0 || mid == count) break;
+            var (start, length) = boxes[target];
+            Array.Sort(order, start, length, Comparer<int>.Create(
+                (a, b) => ChannelOf(keys[a], bestChannel).CompareTo(ChannelOf(keys[b], bestChannel))));
+            var mid = length / 2;
+            if (mid == 0 || mid == length) break;
             boxes[target] = (start, mid);
-            boxes.Add((start + mid, count - mid));
+            boxes.Add((start + mid, length - mid));
         }
 
         var palette = new (byte R, byte G, byte B)[boxes.Count];
         for (var i = 0; i < boxes.Count; i++)
         {
-            var (start, count) = boxes[i];
+            var (start, length) = boxes[i];
             long r = 0, g = 0, b = 0, total = 0;
-            for (var j = start; j < start + count; j++)
+            for (var j = start; j < start + length; j++)
             {
-                var entry = entries[j];
-                r += (long)entry.R * entry.Count;
-                g += (long)entry.G * entry.Count;
-                b += (long)entry.B * entry.Count;
-                total += entry.Count;
+                var index = order[j];
+                var key = keys[index];
+                var weight = counts[index];
+                r += (long)((key >> 16) & 0xFF) * weight;
+                g += (long)((key >> 8) & 0xFF) * weight;
+                b += (long)(key & 0xFF) * weight;
+                total += weight;
             }
 
             palette[i] = total == 0 ? ((byte)0, (byte)0, (byte)0) : ((byte)(r / total), (byte)(g / total), (byte)(b / total));
@@ -1105,18 +1115,21 @@ internal static class Quantizer
         return palette;
     }
 
-    private static (int Range, int Channel) LargestRange((int Key, int Count, byte R, byte G, byte B)[] entries, int start, int count)
+    private static (int Range, int Channel) LargestRange(int[] keys, int[] order, int start, int count)
     {
         byte minR = 255, minG = 255, minB = 255, maxR = 0, maxG = 0, maxB = 0;
-        for (var i = start; i < start + count; i++)
+        for (var j = start; j < start + count; j++)
         {
-            var entry = entries[i];
-            if (entry.R < minR) minR = entry.R;
-            if (entry.R > maxR) maxR = entry.R;
-            if (entry.G < minG) minG = entry.G;
-            if (entry.G > maxG) maxG = entry.G;
-            if (entry.B < minB) minB = entry.B;
-            if (entry.B > maxB) maxB = entry.B;
+            var key = keys[order[j]];
+            var r = (byte)(key >> 16);
+            var g = (byte)(key >> 8);
+            var b = (byte)key;
+            if (r < minR) minR = r;
+            if (r > maxR) maxR = r;
+            if (g < minG) minG = g;
+            if (g > maxG) maxG = g;
+            if (b < minB) minB = b;
+            if (b > maxB) maxB = b;
         }
 
         var rangeR = maxR - minR;
@@ -1126,8 +1139,8 @@ internal static class Quantizer
         return best == rangeR ? (best, 0) : best == rangeG ? (best, 1) : (best, 2);
     }
 
-    private static byte Channel((int Key, int Count, byte R, byte G, byte B) entry, int channel) =>
-        channel == 0 ? entry.R : channel == 1 ? entry.G : entry.B;
+    private static int ChannelOf(int key, int channel) =>
+        channel == 0 ? (key >> 16) & 0xFF : channel == 1 ? (key >> 8) & 0xFF : key & 0xFF;
 
     private static int Nearest((byte R, byte G, byte B)[] palette, byte r, byte g, byte b)
     {
