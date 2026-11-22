@@ -1236,7 +1236,23 @@ public static class Program
                 ImgCs.Codecs.Webp.Vp8lDecoder.PhaseTrace = true;
                 ImgCs.Codecs.Webp.Vp8lDecoder.HuffmanHitCount = 0;
                 ImgCs.Codecs.Webp.Vp8lDecoder.HuffmanMissCount = 0;
+                ImgCs.Codecs.Webp.Vp8lDecoder.LastPredictorMs = 0;
+                ImgCs.Codecs.Webp.Vp8lDecoder.LastColorTransformMs = 0;
+                ImgCs.Codecs.Webp.Vp8lDecoder.LastSubtractGreenMs = 0;
+                ImgCs.Codecs.Webp.Vp8lDecoder.LastOtherTransformMs = 0;
+                ImgCs.Codecs.Webp.Vp8lDecoder.SymbolCounts = default;
+                // 单次全链路计时与本次分配字节：把「热态 − 两段之和」拆成「段内未覆盖」与「解码器外层开销」。
+                var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+                var tracedWatch = System.Diagnostics.Stopwatch.StartNew();
                 ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                tracedWatch.Stop();
+                var tracedAllocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+                var tracedTotalMs = tracedWatch.Elapsed.TotalMilliseconds;
+                var lastPredictorMs = ImgCs.Codecs.Webp.Vp8lDecoder.LastPredictorMs;
+                var lastColorMs = ImgCs.Codecs.Webp.Vp8lDecoder.LastColorTransformMs;
+                var lastSubtractGreenMs = ImgCs.Codecs.Webp.Vp8lDecoder.LastSubtractGreenMs;
+                var lastOtherMs = ImgCs.Codecs.Webp.Vp8lDecoder.LastOtherTransformMs;
+                var lastSymbols = ImgCs.Codecs.Webp.Vp8lDecoder.SymbolCounts;
                 ImgCs.Codecs.Webp.Vp8lDecoder.PhaseTrace = false;
                 var hits = ImgCs.Codecs.Webp.Vp8lDecoder.HuffmanHitCount;
                 var misses = ImgCs.Codecs.Webp.Vp8lDecoder.HuffmanMissCount;
@@ -1271,6 +1287,14 @@ public static class Program
                 }
 
                 Console.WriteLine($"{profile,-14} bytes {written,8} | 热态 {hot,7:F2} | 熵+拷贝 {phases.EntropyMs,7:F2} | 逆变换 {phases.InverseMs,6:F2} ms | err={decodeError}");
+                Console.WriteLine(
+                    $"               逆变换细分：预测 {lastPredictorMs:F2} / 色彩变换 {lastColorMs:F2} / 减绿 {lastSubtractGreenMs:F2} / 色彩索引 {lastOtherMs:F2}"
+                    + $" | 符号 {lastSymbols.Green + lastSymbols.OtherComponents}（G {lastSymbols.Green} / 其余分量 {lastSymbols.OtherComponents}）"
+                    + $" 复制像素 {lastSymbols.CopyPixels} 缓存命中 {lastSymbols.CacheHits}");
+                Console.WriteLine(
+                    $"               单次全链路 {tracedTotalMs:F2} ms（两段之和 {phases.EntropyMs + phases.InverseMs:F2}，"
+                    + $"段内未覆盖 {Math.Max(0, tracedTotalMs - phases.EntropyMs - phases.InverseMs):F2}），"
+                    + $"热态差额 {hot - tracedTotalMs:F2}，本次分配 {tracedAllocated:N0} B");
                 if (modeHistogram.Length > 0) Console.WriteLine($"               mode 直方图 {modeHistogram}");
             }
 

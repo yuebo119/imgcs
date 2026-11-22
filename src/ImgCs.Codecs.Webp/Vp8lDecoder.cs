@@ -250,6 +250,19 @@ internal static class Vp8lDecoder
     /// <summary>段归因（诊断用）：主图熵解码与像素拷贝 / 逆变换。</summary>
     internal static (double EntropyMs, double InverseMs) LastPhaseMs;
 
+    /// <summary>诊断：逆变换各段的累计耗时（PhaseTrace 下累加，下一次解码前由调用方清零）。</summary>
+    internal static double LastPredictorMs;
+
+    internal static double LastColorTransformMs;
+
+    internal static double LastSubtractGreenMs;
+
+    internal static double LastOtherTransformMs;
+
+
+    /// <summary>诊断：主循环的符号计数（literal 分量 / 复制 / 缓存命中）。</summary>
+    internal static (long Green, long OtherComponents, long CopyPixels, long CacheHits) SymbolCounts;
+
     internal static string FailReason = "";
 
     /// <summary>诊断开关：统计逆预测的 mode 分布（[0] 存 modeCount，[1..14] 存 0..13 的计数）。</summary>
@@ -356,6 +369,7 @@ internal static class Vp8lDecoder
             {
                 var transform = Transforms[i];
                 if (!IsConsistent(current, transform, ref currentWidth, currentHeight)) return false;
+                var transformStart = PhaseTrace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 switch (transform.Kind)
                 {
                     case TransformKind.ColorIndexing:
@@ -370,6 +384,19 @@ internal static class Vp8lDecoder
                     case TransformKind.Predictor:
                         InversePredictor(current, transform.WidthAtRead, currentHeight, transform);
                         break;
+                }
+
+                if (PhaseTrace)
+                {
+                    var elapsed = (System.Diagnostics.Stopwatch.GetTimestamp() - transformStart) * 1000.0
+                        / System.Diagnostics.Stopwatch.Frequency;
+                    switch (transform.Kind)
+                    {
+                        case TransformKind.Predictor: LastPredictorMs += elapsed; break;
+                        case TransformKind.Color: LastColorTransformMs += elapsed; break;
+                        case TransformKind.SubtractGreen: LastSubtractGreenMs += elapsed; break;
+                        default: LastOtherTransformMs += elapsed; break;
+                    }
                 }
             }
 
@@ -762,6 +789,7 @@ internal static class Vp8lDecoder
             }
 
             var green = group[0]?.Decode(ref reader) ?? 0;
+            if (PhaseTrace) SymbolCounts.Green++;
             if (Trace && position < 12) Log.Add($"pos={position} s={green}");
 
             if (green < 256)
@@ -769,6 +797,7 @@ internal static class Vp8lDecoder
                 var red = group[1]?.Decode(ref reader) ?? 0;
                 var blue = group[2]?.Decode(ref reader) ?? 0;
                 var alpha = group[3]?.Decode(ref reader) ?? 0;
+                if (PhaseTrace) SymbolCounts.OtherComponents += 3;
                 if (Trace && position < 6) Log.Add($"  rgba=({red},{green},{blue},{alpha})");
                 var pixel = (uint)(alpha << 24 | red << 16 | green << 8 | blue);
                 pixels[position++] = pixel;
@@ -793,10 +822,13 @@ internal static class Vp8lDecoder
                     InsertCache(pixel);
                 }
 
+                if (PhaseTrace) SymbolCounts.CopyPixels += length;
+
                 continue;
             }
 
             var cacheIndex = green - 280;
+            if (PhaseTrace) SymbolCounts.CacheHits++;
             if (cacheIndex >= cache.Length) { FailReason = "cache-index"; return []; }
             var cached = cache[cacheIndex];
             pixels[position++] = cached;
