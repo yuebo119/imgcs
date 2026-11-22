@@ -1,19 +1,27 @@
 // WebP 容器解析（RIFF）：VP8 / VP8L / VP8X + ALPH 块分派。
 namespace ImgCs.Codecs.Webp;
 
+/// <summary>
+/// 块目录：只记各块在输入缓冲中的偏移与长度，不复制载荷。
+/// 旧实现按块 <c>ToArray()</c>，每轮解码复制一份压缩数据（白噪 1920×1080 即 8.29 MB/次），
+/// 是 ADR-003 分配预算里剩余的最大项。
+/// </summary>
 internal sealed class WebpFile
 {
     public bool HasLossless;
-    public ReadOnlyMemory<byte> LosslessPayload;
-    public ReadOnlyMemory<byte> LossyPayload;
-    public ReadOnlyMemory<byte> AlphaPayload;
+    public int LosslessOffset;
+    public int LosslessLength;
+    public int LossyOffset;
+    public int LossyLength;
+    public int AlphaOffset;
+    public int AlphaLength;
     public int Width;
     public int Height;
 }
 
 internal static class WebpContainer
 {
-    public static bool TryParse(ReadOnlySpan<byte> data, byte[] owned, out WebpFile file, out DecodeError error)
+    public static bool TryParse(ReadOnlySpan<byte> data, out WebpFile file, out DecodeError error)
     {
         file = new WebpFile();
         error = DecodeError.None;
@@ -35,23 +43,27 @@ internal static class WebpContainer
                 return false;
             }
 
-            var payload = data.Slice(position + 8, size);
+            var payloadOffset = position + 8;
             if (fourCc.SequenceEqual("VP8L"u8))
             {
                 file.HasLossless = true;
-                file.LosslessPayload = payload.ToArray();
+                file.LosslessOffset = payloadOffset;
+                file.LosslessLength = size;
             }
             else if (fourCc.SequenceEqual("VP8 "u8))
             {
-                file.LossyPayload = payload.ToArray();
+                file.LossyOffset = payloadOffset;
+                file.LossyLength = size;
             }
             else if (fourCc.SequenceEqual("ALPH"u8))
             {
-                file.AlphaPayload = payload.ToArray();
+                file.AlphaOffset = payloadOffset;
+                file.AlphaLength = size;
             }
             else if (fourCc.SequenceEqual("VP8X"u8))
             {
                 if (size < 10) { error = DecodeError.InvalidData; return false; }
+                var payload = data.Slice(payloadOffset, size);
                 file.Width = 1 + (payload[4] | payload[5] << 8 | payload[6] << 16);
                 file.Height = 1 + (payload[7] | payload[8] << 8 | payload[9] << 16);
             }
@@ -59,8 +71,7 @@ internal static class WebpContainer
             position += 8 + size + (size & 1);
         }
 
-        _ = owned;
-        if (!file.HasLossless && file.LossyPayload.Length == 0)
+        if (!file.HasLossless && file.LossyLength == 0)
         {
             error = DecodeError.InvalidData;
             return false;

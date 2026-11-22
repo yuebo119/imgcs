@@ -1,5 +1,8 @@
 ﻿// WebP 无损解码（VP8L 规范）：LSB 位流、规范前缀码、LZ77 + 颜色缓存、四种逆变换。
 using System.Buffers;
+using System.Runtime.InteropServices;
+using ImgCs.Core.Memory;
+using ImgCs.Core.Pixels;
 
 namespace ImgCs.Codecs.Webp;
 
@@ -276,113 +279,78 @@ internal static class Vp8lDecoder
 
     internal static int HuffmanMissCount;
 
-    public static bool TryDecode(ReadOnlySpan<byte> data, out int width, out int height, out uint[] pixels)
+    /// <summary>
+    /// 解码主图到调用方缓冲。整帧工作区与调色板展开区从共享池取用，解码过程不再新建整帧数组；
+    /// 通道置换（RGBA 打包 uint 与目标 BGRA 字节序）在写出时一次完成，省掉一整帧中转拷贝。
+    /// </summary>
+    public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out int width, out int height)
     {
         width = 0;
         height = 0;
-        pixels = [];
         FailReason = "";
 
         var reader = new Vp8lBitReader(data);
-        if (reader.ReadBits(8) != 0x2F) { FailReason = "signature"; return false; } // VP8L 签名
-        width = reader.ReadBits(14) + 1;
-        height = reader.ReadBits(14) + 1;
-        var alphaHint = reader.ReadBits(1);
-        var version = reader.ReadBits(3);
-        if (Trace) Log.Add($"header {width}x{height} alpha={alphaHint} ver={version}");
-        if (version != 0) { FailReason = "version"; return false; }
-        if (!ImageLimits.IsValid(width, height)) { FailReason = "limits"; return false; }
+        if (!ReadHeader(ref reader, out width, out height)) return false;
+        if (stride < width * 4) { FailReason = "stride"; return false; }
+        if (destination.Length < (long)stride * (height - 1) + width * 4L) { FailReason = "destination"; return false; }
 
         var state = new DecodeState(width, height);
         if (!ReadTransforms(ref reader, state)) { FailReason = "transforms:" + FailReason; return false; }
 
-        var stageStart = System.Diagnostics.Stopwatch.GetTimestamp();
-        var main = DecodeImage(ref reader, state.CurrentWidth, state.CurrentHeight, allowMeta: true, out var ok);
-        if (!ok) { FailReason = "main-image:" + FailReason; return false; }
-        var stageMid = System.Diagnostics.Stopwatch.GetTimestamp();
-        if (Trace) Log.Add($"main decoded ok={ok} w={state.CurrentWidth} h={state.CurrentHeight} transforms={state.Transforms.Count}");
-        if (!ok) return false;
+        var workWidth = state.CurrentWidth;
+        var workHeight = state.CurrentHeight;
+        if (workWidth <= 0 || workHeight <= 0) { FailReason = "dimensions"; return false; }
 
-        if (!state.ApplyInverseTransforms(main)) { FailReason = "inverse:" + FailReason; return false; }
-        var stageEnd = System.Diagnostics.Stopwatch.GetTimestamp();
-        var ticksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        LastPhaseMs = ((stageMid - stageStart) * ticksToMs, (stageEnd - stageMid) * ticksToMs);
-        pixels = state.Pixels;
-        width = state.Width;
-        height = state.Height;
-        return true;
-    }
-
-    /// <summary>
-    /// 解码 ALPH 块里的无损图像流：隐式宽高，无签名与头部（容器规范 Alpha 节）。
-    /// 输出取每个像素的绿色通道作为 alpha 值。
-    /// </summary>
-    public static bool TryDecodeAlpha(ReadOnlySpan<byte> data, int width, int height, out byte[] alpha)
-    {
-        alpha = [];
-        if (!ImageLimits.IsValid(width, height)) return false;
-
-        var reader = new Vp8lBitReader(data);
-        var state = new DecodeState(width, height);
-        if (!ReadTransforms(ref reader, state)) return false;
-
-        var main = DecodeImage(ref reader, state.CurrentWidth, state.CurrentHeight, allowMeta: true, out var ok);
-        if (!ok) return false;
-
-        if (!state.ApplyInverseTransforms(main)) return false;
-        alpha = new byte[width * height];
-        for (var i = 0; i < alpha.Length; i++) alpha[i] = (byte)(state.Pixels[i] >> 8);
-        return true;
-    }
-
-    private sealed class DecodeState
-    {
-        public DecodeState(int width, int height)
+        var workLength = checked(workWidth * workHeight);
+        var work = BufferPool.Rent(workLength * 4);
+        byte[]? expansion = null;
+        try
         {
-            Width = width;
-            Height = height;
-            CurrentWidth = width;
-            CurrentHeight = height;
-            Pixels = new uint[width * height];
-        }
+            var current = MemoryMarshal.Cast<byte, uint>(work.AsSpan(0, workLength * 4));
 
-        public int Width { get; }
-
-        public int Height { get; }
-
-        public int CurrentWidth { get; set; }
-
-        public int CurrentHeight { get; set; }
-
-        public uint[] Pixels { get; }
-
-        public List<Transform> Transforms { get; } = [];
-
-        public bool ApplyInverseTransforms(uint[] transformed)
-        {
-            // 从最后读取的变换开始逆变换；变换在读取时按当时的图像尺寸记录。
-            var current = transformed;
-            var currentWidth = CurrentWidth;
-            var currentHeight = CurrentHeight;
-
-            for (var i = Transforms.Count - 1; i >= 0; i--)
+            var stageStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (!DecodeImage(ref reader, workWidth, workHeight, allowMeta: true, current))
             {
-                var transform = Transforms[i];
-                if (!IsConsistent(current, transform, ref currentWidth, currentHeight)) return false;
+                FailReason = "main-image:" + FailReason;
+                return false;
+            }
+
+            var stageMid = System.Diagnostics.Stopwatch.GetTimestamp();
+            var currentWidth = workWidth;
+            for (var i = state.Transforms.Count - 1; i >= 0; i--)
+            {
+                var transform = state.Transforms[i];
                 var transformStart = PhaseTrace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 switch (transform.Kind)
                 {
                     case TransformKind.ColorIndexing:
-                        (current, currentWidth) = InverseColorIndexing(current, transform.PackedWidth, currentHeight, transform);
+                    {
+                        // 调色板展开改变行宽，无法原地进行：从池里取一块整帧缓冲作为展开结果。
+                        if (currentWidth != transform.PackedWidth) { FailReason = "color-indexing-width"; return false; }
+                        var outputWidth = transform.WidthAtRead;
+                        var outputLength = checked(outputWidth * workHeight);
+                        if (outputLength != width * height) { FailReason = "color-indexing-size"; return false; }
+                        expansion = BufferPool.Rent(outputLength * 4);
+                        var expanded = MemoryMarshal.Cast<byte, uint>(expansion.AsSpan(0, outputLength * 4));
+                        InverseColorIndexing(current, currentWidth, workHeight, transform, expanded, outputWidth);
+                        current = expanded;
+                        currentWidth = outputWidth;
                         break;
+                    }
+
                     case TransformKind.SubtractGreen:
+                        if (transform.WidthAtRead != currentWidth) { FailReason = "subtract-green-width"; return false; }
                         InverseSubtractGreen(current);
                         break;
+
                     case TransformKind.Color:
-                        InverseColor(current, transform.WidthAtRead, currentHeight, transform);
+                        if (transform.WidthAtRead != currentWidth) { FailReason = "color-width"; return false; }
+                        InverseColor(current, currentWidth, workHeight, transform);
                         break;
+
                     case TransformKind.Predictor:
-                        InversePredictor(current, transform.WidthAtRead, currentHeight, transform);
+                        if (transform.WidthAtRead != currentWidth) { FailReason = "predictor-width"; return false; }
+                        InversePredictor(current, currentWidth, workHeight, transform);
                         break;
                 }
 
@@ -400,32 +368,129 @@ internal static class Vp8lDecoder
                 }
             }
 
-            if (currentWidth == Width)
+            if (currentWidth != width) { FailReason = "inverse-width"; return false; }
+            var stageEnd = System.Diagnostics.Stopwatch.GetTimestamp();
+            var ticksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            LastPhaseMs = ((stageMid - stageStart) * ticksToMs, (stageEnd - stageMid) * ticksToMs);
+
+            PixelOps.RgbaToBgra(MemoryMarshal.AsBytes(current), width * 4, destination, stride, width, height);
+            return true;
+        }
+        finally
+        {
+            BufferPool.Return(work);
+            if (expansion is not null) BufferPool.Return(expansion);
+        }
+    }
+
+    /// <summary>VP8L 头部：签名、宽高、alpha 提示与版本。</summary>
+    private static bool ReadHeader(ref Vp8lBitReader reader, out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+        if (reader.ReadBits(8) != 0x2F) { FailReason = "signature"; return false; }
+        width = reader.ReadBits(14) + 1;
+        height = reader.ReadBits(14) + 1;
+        var alphaHint = reader.ReadBits(1);
+        var version = reader.ReadBits(3);
+        if (Trace) Log.Add($"header {width}x{height} alpha={alphaHint} ver={version}");
+        if (version != 0) { FailReason = "version"; return false; }
+        if (!ImageLimits.IsValid(width, height)) { FailReason = "limits"; return false; }
+        return true;
+    }
+
+    /// <summary>
+    /// 解码 ALPH 块里的无损图像流：隐式宽高，无签名与头部（容器规范 Alpha 节）。
+    /// 输出取每个像素的绿色通道作为 alpha 值。
+    /// </summary>
+    public static bool TryDecodeAlpha(ReadOnlySpan<byte> data, int width, int height, out byte[] alpha)
+    {
+        alpha = [];
+        FailReason = "";
+        if (!ImageLimits.IsValid(width, height)) return false;
+
+        var reader = new Vp8lBitReader(data);
+        var state = new DecodeState(width, height);
+        if (!ReadTransforms(ref reader, state)) return false;
+
+        var workWidth = state.CurrentWidth;
+        var workHeight = state.CurrentHeight;
+        if (workWidth <= 0 || workHeight <= 0) return false;
+
+        var workLength = checked(workWidth * workHeight);
+        var work = BufferPool.Rent(workLength * 4);
+        byte[]? expansion = null;
+        try
+        {
+            var current = MemoryMarshal.Cast<byte, uint>(work.AsSpan(0, workLength * 4));
+            if (!DecodeImage(ref reader, workWidth, workHeight, allowMeta: true, current)) return false;
+
+            var currentWidth = workWidth;
+            for (var i = state.Transforms.Count - 1; i >= 0; i--)
             {
-                Array.Copy(current, Pixels, Math.Min(current.Length, Pixels.Length));
-            }
-            else
-            {
-                if (currentWidth < Width || (long)currentWidth * Height > current.Length) return false;
-                for (var y = 0; y < Height; y++)
+                var transform = state.Transforms[i];
+                switch (transform.Kind)
                 {
-                    Array.Copy(current, y * currentWidth, Pixels, y * Width, Width);
+                    case TransformKind.ColorIndexing:
+                    {
+                        if (currentWidth != transform.PackedWidth) return false;
+                        var outputWidth = transform.WidthAtRead;
+                        var outputLength = checked(outputWidth * workHeight);
+                        if (outputLength != width * height) return false;
+                        expansion = BufferPool.Rent(outputLength * 4);
+                        var expanded = MemoryMarshal.Cast<byte, uint>(expansion.AsSpan(0, outputLength * 4));
+                        InverseColorIndexing(current, currentWidth, workHeight, transform, expanded, outputWidth);
+                        current = expanded;
+                        currentWidth = outputWidth;
+                        break;
+                    }
+
+                    case TransformKind.SubtractGreen:
+                        InverseSubtractGreen(current);
+                        break;
+                    case TransformKind.Color:
+                        InverseColor(current, currentWidth, workHeight, transform);
+                        break;
+                    case TransformKind.Predictor:
+                        InversePredictor(current, currentWidth, workHeight, transform);
+                        break;
                 }
             }
 
+            if (currentWidth != width) return false;
+            alpha = new byte[width * height];
+            for (var i = 0; i < alpha.Length; i++) alpha[i] = (byte)(current[i] >> 8);
             return true;
         }
-
-        /// <summary>校验变换前后的尺寸与缓冲区容量一致；畸形流在此失败而非越界。</summary>
-        private static bool IsConsistent(uint[] pixels, Transform transform, ref int currentWidth, int currentHeight)
+        finally
         {
-            var width = transform.Kind == TransformKind.ColorIndexing ? transform.PackedWidth : transform.WidthAtRead;
-            if (width <= 0 || currentHeight <= 0) return false;
-            if ((long)width * currentHeight > pixels.Length) return false;
-            return true;
+            BufferPool.Return(work);
+            if (expansion is not null) BufferPool.Return(expansion);
+        }
+    }
+
+    private sealed class DecodeState
+    {
+        public DecodeState(int width, int height)
+        {
+            Width = width;
+            Height = height;
+            CurrentWidth = width;
+            CurrentHeight = height;
         }
 
-        private static void InverseSubtractGreen(uint[] pixels)
+        public int Width { get; }
+
+        public int Height { get; }
+
+        public int CurrentWidth { get; set; }
+
+        public int CurrentHeight { get; set; }
+
+        public List<Transform> Transforms { get; } = [];
+    }
+
+        private static void InverseSubtractGreen(Span<uint> pixels)
         {
             for (var i = 0; i < pixels.Length; i++)
             {
@@ -437,7 +502,7 @@ internal static class Vp8lDecoder
             }
         }
 
-        private static void InverseColor(uint[] pixels, int width, int height, Transform transform)
+        private static void InverseColor(Span<uint> pixels, int width, int height, Transform transform)
         {
             var sizeBits = transform.Bits;
             var blockWidth = (width + (1 << sizeBits) - 1) >> sizeBits;
@@ -477,7 +542,7 @@ internal static class Vp8lDecoder
             return (t * c) >> 5;
         }
 
-        private static void InversePredictor(uint[] pixels, int width, int height, Transform transform)
+        private static void InversePredictor(Span<uint> pixels, int width, int height, Transform transform)
         {
             var sizeBits = transform.Bits;
             var blockWidth = (width + (1 << sizeBits) - 1) >> sizeBits;
@@ -579,13 +644,14 @@ internal static class Vp8lDecoder
                     (Channel(a, 1) + Channel(b, 1)) & 0xFF,
                     (Channel(a, 0) + Channel(b, 0)) & 0xFF);
 
-        private static (uint[] Pixels, int Width) InverseColorIndexing(uint[] pixels, int packedWidth, int height, Transform transform)
+        /// <summary>调色板展开：行宽从 packedWidth 变为 outputWidth，结果写入调用方提供的整帧缓冲。</summary>
+        private static void InverseColorIndexing(
+            ReadOnlySpan<uint> pixels, int packedWidth, int height, Transform transform, Span<uint> output, int outputWidth)
         {
             var tableSize = transform.Data.Length;
             var widthBits = transform.Bits;
-            var outputWidth = transform.WidthAtRead;
 
-            if (packedWidth <= 0) return (pixels, outputWidth);
+            if (packedWidth <= 0) return;
 
             var table = new uint[Math.Max(1, tableSize)];
             var last = 0u;
@@ -595,7 +661,6 @@ internal static class Vp8lDecoder
                 table[i] = last;
             }
 
-            var output = new uint[outputWidth * height];
             for (var y = 0; y < height; y++)
             {
                 for (var x = 0; x < packedWidth; x++)
@@ -619,11 +684,8 @@ internal static class Vp8lDecoder
                 }
             }
 
-            return (output, outputWidth);
-
             uint Index(int index) => index < table.Length ? table[index] : 0u;
         }
-    }
 
     private enum TransformKind
     {
@@ -662,8 +724,8 @@ internal static class Vp8lDecoder
                     var widthAtRead = state.CurrentWidth;
                     var subWidth = DivRoundUp(state.CurrentWidth, 1 << bits);
                     var subHeight = DivRoundUp(state.CurrentHeight, 1 << bits);
-                    var data = DecodeImage(ref reader, subWidth, subHeight, allowMeta: false, out var ok);
-                    if (!ok) return false;
+                    var data = DecodeSubImage(ref reader, subWidth, subHeight);
+                    if (data.Length == 0) return false;
                     state.Transforms.Add(new Transform { Kind = TransformKind.Predictor, Bits = bits, Data = data, WidthAtRead = widthAtRead });
                     break;
                 }
@@ -674,8 +736,8 @@ internal static class Vp8lDecoder
                     var widthAtRead = state.CurrentWidth;
                     var subWidth = DivRoundUp(state.CurrentWidth, 1 << bits);
                     var subHeight = DivRoundUp(state.CurrentHeight, 1 << bits);
-                    var data = DecodeImage(ref reader, subWidth, subHeight, allowMeta: false, out var ok);
-                    if (!ok) return false;
+                    var data = DecodeSubImage(ref reader, subWidth, subHeight);
+                    if (data.Length == 0) return false;
                     state.Transforms.Add(new Transform { Kind = TransformKind.Color, Bits = bits, Data = data, WidthAtRead = widthAtRead });
                     break;
                 }
@@ -687,8 +749,8 @@ internal static class Vp8lDecoder
                 case 3:
                 {
                     var tableSize = reader.ReadBits(8) + 1;
-                    var data = DecodeImage(ref reader, tableSize, 1, allowMeta: false, out var ok);
-                    if (!ok) return false;
+                    var data = DecodeSubImage(ref reader, tableSize, 1);
+                    if (data.Length == 0) return false;
                     var widthBits = tableSize <= 2 ? 3 : tableSize <= 4 ? 2 : tableSize <= 16 ? 1 : 0;
                     var widthAtRead = state.CurrentWidth;
                     state.CurrentWidth = DivRoundUp(state.CurrentWidth, 1 << widthBits);
@@ -710,11 +772,22 @@ internal static class Vp8lDecoder
 
     private static int DivRoundUp(int value, int divisor) => (value + divisor - 1) / divisor;
 
-    private static uint[] DecodeImage(ref Vp8lBitReader reader, int width, int height, bool allowMeta, out bool ok)
+    /// <summary>
+    /// 解码一幅 VP8L 子图（变换数据、meta 熵图）：结果需要长期保留，故按尺寸新建数组。
+    /// 主图不走这里，主图写进池化缓冲（<see cref="TryDecodeInto"/>）。
+    /// </summary>
+    private static uint[] DecodeSubImage(ref Vp8lBitReader reader, int width, int height)
     {
-        ok = false;
-        if (Trace) Log.Add($"enter {width}x{height} meta={allowMeta}");
         if (width <= 0 || height <= 0) return [];
+        var pixels = new uint[width * height];
+        return DecodeImage(ref reader, width, height, allowMeta: false, pixels) ? pixels : [];
+    }
+
+    /// <summary>解码一幅图像到调用方提供的缓冲；<paramref name="pixels"/> 至少容纳 width×height。</summary>
+    private static bool DecodeImage(ref Vp8lBitReader reader, int width, int height, bool allowMeta, Span<uint> pixels)
+    {
+        if (Trace) Log.Add($"enter {width}x{height} meta={allowMeta}");
+        if (width <= 0 || height <= 0 || pixels.Length < (long)width * height) return false;
 
         // 颜色缓存
         var cacheEnabled = reader.ReadBit() != 0;
@@ -724,7 +797,7 @@ internal static class Vp8lDecoder
         {
             cacheBits = reader.ReadBits(4);
             if (Trace) Log.Add($"cache bits={cacheBits}");
-            if (cacheBits is < 1 or > 11) { FailReason = "cache-bits"; return []; }
+            if (cacheBits is < 1 or > 11) { FailReason = "cache-bits"; return false; }
             cache = new uint[1 << cacheBits];
         }
 
@@ -742,8 +815,8 @@ internal static class Vp8lDecoder
                 if (Trace) Log.Add($"meta prefixBits={prefixBits}");
                 entropyWidth = DivRoundUp(width, 1 << prefixBits);
                 var entropyHeight = DivRoundUp(height, 1 << prefixBits);
-                entropyImage = DecodeImage(ref reader, entropyWidth, entropyHeight, allowMeta: false, out ok);
-                if (!ok) { FailReason = "meta-sub"; return []; }
+                entropyImage = DecodeSubImage(ref reader, entropyWidth, entropyHeight);
+                if (entropyImage.Length == 0) { FailReason = "meta-sub"; return false; }
 
                 var maxCode = 0;
                 for (var i = 0; i < entropyImage.Length; i++)
@@ -756,24 +829,23 @@ internal static class Vp8lDecoder
                 for (var i = 0; i < groups.Length; i++)
                 {
                     groups[i] = ReadGroup(ref reader, cache.Length);
-                    if (groups[i][0] is null) { FailReason = "meta-group:" + FailReason; return []; }
+                    if (groups[i][0] is null) { FailReason = "meta-group:" + FailReason; return false; }
                 }
             }
             else
             {
                 singleGroup = ReadGroup(ref reader, cache.Length);
-                if (singleGroup[0] is null) { FailReason = "single-group:" + FailReason; return []; }
+                if (singleGroup[0] is null) { FailReason = "single-group:" + FailReason; return false; }
             }
         }
         else
         {
             singleGroup = ReadGroup(ref reader, cache.Length);
-            if (singleGroup[0] is null) { FailReason = "sub-group:" + FailReason; return []; }
+            if (singleGroup[0] is null) { FailReason = "sub-group:" + FailReason; return false; }
         }
 
-        var pixels = new uint[width * height];
         var position = 0;
-        var total = pixels.Length;
+        var total = width * height;
 
         while (position < total)
         {
@@ -784,7 +856,7 @@ internal static class Vp8lDecoder
                 var y = position / width;
                 var entropyIndex = (y >> prefixBits) * entropyWidth + (x >> prefixBits);
                 var meta = entropyIndex < entropyImage!.Length ? (int)((entropyImage[entropyIndex] >> 8) & 0xFFFF) : 0;
-                if (meta >= groups.Length) { FailReason = "meta-range"; return []; }
+                if (meta >= groups.Length) { FailReason = "meta-range"; return false; }
                 group = groups[meta];
             }
 
@@ -814,7 +886,7 @@ internal static class Vp8lDecoder
                 distance = Vp8lDistance.MapDistance(distance, width);
 
                 var source = position - distance;
-                if (source < 0) { FailReason = $"copy-source pos={position} dist={distance} len={length}"; return []; }
+                if (source < 0) { FailReason = $"copy-source pos={position} dist={distance} len={length}"; return false; }
                 for (var i = 0; i < length && position < total; i++)
                 {
                     var pixel = pixels[position - distance];
@@ -829,15 +901,14 @@ internal static class Vp8lDecoder
 
             var cacheIndex = green - 280;
             if (PhaseTrace) SymbolCounts.CacheHits++;
-            if (cacheIndex >= cache.Length) { FailReason = "cache-index"; return []; }
+            if (cacheIndex >= cache.Length) { FailReason = "cache-index"; return false; }
             var cached = cache[cacheIndex];
             pixels[position++] = cached;
             InsertCache(cached);
         }
 
-        ok = true;
-        if (Trace) Log.Add($"exit {width}x{height} pixels={pixels.Length} cache={cache.Length}");
-        return pixels;
+        if (Trace) Log.Add($"exit {width}x{height} pixels={total} cache={cache.Length}");
+        return true;
 
         void InsertCache(uint pixel)
         {

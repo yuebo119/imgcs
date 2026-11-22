@@ -1,4 +1,4 @@
-// ADR-003 检查方式第 1 条（解码目标缓冲足够时单次分配受控）的机械载体。
+﻿// ADR-003 检查方式第 1 条（解码目标缓冲足够时单次分配受控）的机械载体。
 //
 // 历史：该条长期只是文字，从未有测量，因此自管池的记账缺陷被静默掩盖 ——
 // PNG 解码每轮重新分配整份中间缓冲（1024×768 白噪 5.45 MB/次），TIFF 每个 tile 新分配一次。
@@ -22,8 +22,10 @@ public class DecodeAllocationTests
     private const int Height = 240;
 
     /// <summary>
-    /// 2026-11-21 实测基线（320×240，PhotoLike 语料，50 次迭代取均值），单位字节/次。
+    /// 实测基线（320×240，PhotoLike 语料，50 次迭代取均值），单位字节/次。
     /// 超基线 10% 即判红：说明新增了未池化的分配。
+    /// 2026-11-22 补 Webp（此前该格式不在门禁覆盖内，实测 1920×1080 每轮 16.6–24.9 MB）：
+    /// 池化整帧工作区并把容器载荷改为偏移视图后降到 27,640 B/次，残量为前缀码表与码长数组。
     /// </summary>
     private static readonly Dictionary<ImgCs.ImageFormat, long> Baseline = new()
     {
@@ -35,6 +37,7 @@ public class DecodeAllocationTests
         [ImgCs.ImageFormat.Png] = 10408,
         [ImgCs.ImageFormat.Jpeg] = 12080,
         [ImgCs.ImageFormat.Gif] = 33336,
+        [ImgCs.ImageFormat.Webp] = 27640,
     };
 
     private const double RegressionTolerance = 1.10;
@@ -80,6 +83,7 @@ public class DecodeAllocationTests
     [InlineData(ImgCs.ImageFormat.Tiff)]
     [InlineData(ImgCs.ImageFormat.Jpeg)]
     [InlineData(ImgCs.ImageFormat.Gif)]
+    [InlineData(ImgCs.ImageFormat.Webp)]
     public void Decode_Allocation_StaysWithinMeasuredBaseline(ImgCs.ImageFormat format)
     {
         var measured = Measure(Width, Height, format);
@@ -92,6 +96,7 @@ public class DecodeAllocationTests
     [Theory]
     [InlineData(ImgCs.ImageFormat.Png)]
     [InlineData(ImgCs.ImageFormat.Tiff)]
+    [InlineData(ImgCs.ImageFormat.Webp)]
     public void Decode_SameSizeRepeated_DoesNotAllocateMoreThanBaseline(ImgCs.ImageFormat format)
     {
         // 池命中检查：连续两次同尺寸解码，第二次不得超基线。

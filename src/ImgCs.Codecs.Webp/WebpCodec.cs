@@ -10,11 +10,11 @@ internal static class WebpCodec
     public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error)
     {
         info = default;
-        if (!WebpContainer.TryParse(data, [], out var file, out error)) return false;
+        if (!WebpContainer.TryParse(data, out var file, out error)) return false;
 
         if (file.HasLossless)
         {
-            var reader = new Vp8lBitReader(file.LosslessPayload.Span);
+            var reader = new Vp8lBitReader(data.Slice(file.LosslessOffset, file.LosslessLength));
             if (reader.ReadBits(8) != 0x2F) { error = DecodeError.InvalidData; return false; }
             var width = reader.ReadBits(14) + 1;
             var height = reader.ReadBits(14) + 1;
@@ -23,13 +23,13 @@ internal static class WebpCodec
             return true;
         }
 
-        if (file.LossyPayload.Length == 0)
+        if (file.LossyLength == 0)
         {
             error = DecodeError.InvalidData;
             return false;
         }
 
-        if (!Vp8Decoder.TryReadSize(file.LossyPayload.Span, out var lossyWidth, out var lossyHeight))
+        if (!Vp8Decoder.TryReadSize(data.Slice(file.LossyOffset, file.LossyLength), out var lossyWidth, out var lossyHeight))
         {
             error = DecodeError.InvalidData;
             return false;
@@ -41,73 +41,55 @@ internal static class WebpCodec
             return false;
         }
 
-        info = new ImageInfo(ImageFormat.Webp, lossyWidth, lossyHeight, 8, file.AlphaPayload.Length > 0, isInterlaced: false);
+        info = new ImageInfo(ImageFormat.Webp, lossyWidth, lossyHeight, 8, file.AlphaLength > 0, isInterlaced: false);
         return true;
     }
 
     public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
     {
         info = default;
-        if (!WebpContainer.TryParse(data, [], out var file, out error)) return false;
+        if (!WebpContainer.TryParse(data, out var file, out error)) return false;
 
         if (file.HasLossless)
         {
-            var payload = file.LosslessPayload.Span;
-            if (!Vp8lDecoder.TryDecode(payload, out var width, out var height, out var pixels))
+            // 解码器内部用池化整帧缓冲，并把 RGBA 打包 uint 直接置换写成目标 BGRA 字节序，
+            // 因此这里不再新建中间像素数组。容器层只记块的偏移与长度，载荷不复制。
+            var payload = data.Slice(file.LosslessOffset, file.LosslessLength);
+            if (!Vp8lDecoder.TryDecodeInto(payload, destination, stride, out var width, out var height))
             {
-                error = DecodeError.InvalidData;
+                error = Vp8lDecoder.FailReason.StartsWith("destination", StringComparison.Ordinal)
+                    || Vp8lDecoder.FailReason == "stride"
+                    ? DecodeError.DestinationTooSmall
+                    : DecodeError.InvalidData;
                 return false;
             }
-
-            if (!CheckDestination(destination, stride, width, height))
-            {
-                error = DecodeError.DestinationTooSmall;
-                return false;
-            }
-
-            // pixels 为 ARGB 打包的 uint，小端内存序即 B,G,R,A；目标 RGBA 需要交换首末通道，
-            // 与 PixelOps.RgbaToBgra 的 SwapRedBlue 是同一个置换（Vector128/256 分组 shuffle）。
-            PixelOps.RgbaToBgra(
-                MemoryMarshal.AsBytes(pixels.AsSpan()),
-                width * 4,
-                destination,
-                stride,
-                width,
-                height);
 
             info = new ImageInfo(ImageFormat.Webp, width, height, 8, hasAlpha: true, isInterlaced: false);
             return true;
         }
 
-        if (file.LossyPayload.Length == 0)
+        if (file.LossyLength == 0)
         {
             error = DecodeError.InvalidData;
             return false;
         }
 
-        if (!Vp8Decoder.TryDecode(file.LossyPayload.Span, destination, stride, out var lossyWidth, out var lossyHeight, out error))
+        if (!Vp8Decoder.TryDecode(data.Slice(file.LossyOffset, file.LossyLength), destination, stride, out var lossyWidth, out var lossyHeight, out error))
         {
             return false;
         }
 
-        if (file.AlphaPayload.Length > 0)
+        if (file.AlphaLength > 0)
         {
-            if (!TryApplyAlpha(file.AlphaPayload.Span, destination, stride, lossyWidth, lossyHeight))
+            if (!TryApplyAlpha(data.Slice(file.AlphaOffset, file.AlphaLength), destination, stride, lossyWidth, lossyHeight))
             {
                 error = DecodeError.InvalidData;
                 return false;
             }
         }
 
-        info = new ImageInfo(ImageFormat.Webp, lossyWidth, lossyHeight, 8, file.AlphaPayload.Length > 0, isInterlaced: false);
+        info = new ImageInfo(ImageFormat.Webp, lossyWidth, lossyHeight, 8, file.AlphaLength > 0, isInterlaced: false);
         return true;
-    }
-
-    private static bool CheckDestination(Span<byte> destination, int stride, int width, int height)
-    {
-        if (stride < width * 4) return false;
-        var required = (long)stride * (height - 1) + width * 4L;
-        return destination.Length >= required;
     }
 
     /// <summary>ALPH 块：1 字节头（压缩方式 2 位、过滤方式 2 位、预处理 2 位）+ 位流。</summary>

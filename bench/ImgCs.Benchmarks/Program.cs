@@ -1248,6 +1248,11 @@ public static class Program
                 tracedWatch.Stop();
                 var tracedAllocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
                 var tracedTotalMs = tracedWatch.Elapsed.TotalMilliseconds;
+                // 连续再解两次，确认分配是「池预热一次」还是「每轮都有」。
+                var repeatBefore = GC.GetAllocatedBytesForCurrentThread();
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                var repeatAllocated = (GC.GetAllocatedBytesForCurrentThread() - repeatBefore) / 2;
                 var lastPredictorMs = ImgCs.Codecs.Webp.Vp8lDecoder.LastPredictorMs;
                 var lastColorMs = ImgCs.Codecs.Webp.Vp8lDecoder.LastColorTransformMs;
                 var lastSubtractGreenMs = ImgCs.Codecs.Webp.Vp8lDecoder.LastSubtractGreenMs;
@@ -1294,7 +1299,7 @@ public static class Program
                 Console.WriteLine(
                     $"               单次全链路 {tracedTotalMs:F2} ms（两段之和 {phases.EntropyMs + phases.InverseMs:F2}，"
                     + $"段内未覆盖 {Math.Max(0, tracedTotalMs - phases.EntropyMs - phases.InverseMs):F2}），"
-                    + $"热态差额 {hot - tracedTotalMs:F2}，本次分配 {tracedAllocated:N0} B");
+                    + $"热态差额 {hot - tracedTotalMs:F2}，本次分配 {tracedAllocated:N0} B，稳态分配 {repeatAllocated:N0} B");
                 if (modeHistogram.Length > 0) Console.WriteLine($"               mode 直方图 {modeHistogram}");
             }
 
@@ -1530,8 +1535,8 @@ public static class Program
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
 
                 // 容器结构：确认 VP8 载荷长度与是否带 ALPH（分区长度虚高的常见来源）
-                ImgCs.Codecs.Webp.WebpContainer.TryParse(webp, [], out var container, out _);
-                Console.WriteLine($"   容器: lossless={container.HasLossless} lossy={container.LossyPayload.Length} alpha={container.AlphaPayload.Length} 文件={webp.Length}");
+                ImgCs.Codecs.Webp.WebpContainer.TryParse(webp, out var container, out _);
+                Console.WriteLine($"   容器: lossless={container.HasLossless} lossy={container.LossyLength} alpha={container.AlphaLength} 文件={webp.Length}");
 
                 var headerUsage = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.HeaderUsage;
                 Console.WriteLine($"{size}x{size} bytes={webp.Length} err={decodeError}");
