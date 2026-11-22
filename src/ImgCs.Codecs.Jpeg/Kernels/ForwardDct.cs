@@ -18,6 +18,16 @@ internal static class ForwardDct
         46341, -64277, 60547, -54491, 46341, -36410, 25080, -12785,
     ];
 
+    /// <summary>矩阵行预装载为向量，供两趟变换循环外复用（避免每轮重复构造 Span 与装载）。</summary>
+    private static readonly System.Runtime.Intrinsics.Vector256<int>[] MatrixRows = BuildMatrixRows();
+
+    private static System.Runtime.Intrinsics.Vector256<int>[] BuildMatrixRows()
+    {
+        var rows = new System.Runtime.Intrinsics.Vector256<int>[8];
+        for (var i = 0; i < 8; i++) rows[i] = System.Runtime.Intrinsics.Vector256.Create<int>(Matrix.AsSpan(i * 8, 8));
+        return rows;
+    }
+
     internal static readonly byte[] NaturalToZigZag = BuildNaturalToZigZag();
 
     private static byte[] BuildNaturalToZigZag()
@@ -164,16 +174,28 @@ internal static class ForwardDct
     {
         Span<int> lanes = stackalloc int[8];
 
+        // 矩阵行预装载：旧形态在每个 y 都重新构造 Matrix.AsSpan(x*8,8)，8 行 × 8 次 = 64 次
+        // 256 位装载 + Span 构造，而矩阵只有 8 行。提到循环外后每趟只装载 8 次，内层完全展开。
+        var m0 = MatrixRows[0];
+        var m1 = MatrixRows[1];
+        var m2 = MatrixRows[2];
+        var m3 = MatrixRows[3];
+        var m4 = MatrixRows[4];
+        var m5 = MatrixRows[5];
+        var m6 = MatrixRows[6];
+        var m7 = MatrixRows[7];
+
         for (var y = 0; y < 8; y++)
         {
             var rowBase = y * 8;
-            var acc = System.Runtime.Intrinsics.Vector256<int>.Zero;
-            for (var x = 0; x < 8; x++)
-            {
-                var value = System.Runtime.Intrinsics.Vector256.Create(block[rowBase + x]);
-                var matrixRow = System.Runtime.Intrinsics.Vector256.Create<int>(Matrix.AsSpan(x * 8, 8));
-                acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(value, matrixRow));
-            }
+            var acc = System.Runtime.Intrinsics.Vector256.Multiply(System.Runtime.Intrinsics.Vector256.Create(block[rowBase]), m0);
+            acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(System.Runtime.Intrinsics.Vector256.Create(block[rowBase + 1]), m1));
+            acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(System.Runtime.Intrinsics.Vector256.Create(block[rowBase + 2]), m2));
+            acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(System.Runtime.Intrinsics.Vector256.Create(block[rowBase + 3]), m3));
+            acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(System.Runtime.Intrinsics.Vector256.Create(block[rowBase + 4]), m4));
+            acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(System.Runtime.Intrinsics.Vector256.Create(block[rowBase + 5]), m5));
+            acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(System.Runtime.Intrinsics.Vector256.Create(block[rowBase + 6]), m6));
+            acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(System.Runtime.Intrinsics.Vector256.Create(block[rowBase + 7]), m7));
 
             System.Runtime.Intrinsics.Vector256.StoreUnsafe(acc, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(lanes));
             for (var u = 0; u < 8; u++)
@@ -183,16 +205,26 @@ internal static class ForwardDct
             }
         }
 
-        // 二趟：对每个 v，acc[u] += scratch[y][u] * Matrix[y][v]，y 遍历；输出即第 v 行
+        // 二趟：scratch 行同样预装载（旧形态每个 v 重新装载 64 次 → 现在 8 次）
+        var s0 = System.Runtime.Intrinsics.Vector256.Create<int>(scratch.AsSpan(0, 8));
+        var s1 = System.Runtime.Intrinsics.Vector256.Create<int>(scratch.AsSpan(8, 8));
+        var s2 = System.Runtime.Intrinsics.Vector256.Create<int>(scratch.AsSpan(16, 8));
+        var s3 = System.Runtime.Intrinsics.Vector256.Create<int>(scratch.AsSpan(24, 8));
+        var s4 = System.Runtime.Intrinsics.Vector256.Create<int>(scratch.AsSpan(32, 8));
+        var s5 = System.Runtime.Intrinsics.Vector256.Create<int>(scratch.AsSpan(40, 8));
+        var s6 = System.Runtime.Intrinsics.Vector256.Create<int>(scratch.AsSpan(48, 8));
+        var s7 = System.Runtime.Intrinsics.Vector256.Create<int>(scratch.AsSpan(56, 8));
+
         for (var v = 0; v < 8; v++)
         {
-            var acc = System.Runtime.Intrinsics.Vector256<int>.Zero;
-            for (var y = 0; y < 8; y++)
-            {
-                var row = System.Runtime.Intrinsics.Vector256.Create<int>(scratch.AsSpan(y * 8, 8));
-                var factor = System.Runtime.Intrinsics.Vector256.Create(Matrix[y * 8 + v]);
-                acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(row, factor));
-            }
+            var acc = System.Runtime.Intrinsics.Vector256.Multiply(s0, System.Runtime.Intrinsics.Vector256.Create(Matrix[v]));
+            acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(s1, System.Runtime.Intrinsics.Vector256.Create(Matrix[8 + v])));
+            acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(s2, System.Runtime.Intrinsics.Vector256.Create(Matrix[16 + v])));
+            acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(s3, System.Runtime.Intrinsics.Vector256.Create(Matrix[24 + v])));
+            acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(s4, System.Runtime.Intrinsics.Vector256.Create(Matrix[32 + v])));
+            acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(s5, System.Runtime.Intrinsics.Vector256.Create(Matrix[40 + v])));
+            acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(s6, System.Runtime.Intrinsics.Vector256.Create(Matrix[48 + v])));
+            acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(s7, System.Runtime.Intrinsics.Vector256.Create(Matrix[56 + v])));
 
             System.Runtime.Intrinsics.Vector256.StoreUnsafe(acc, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(lanes));
             var outputRow = v * 8;
