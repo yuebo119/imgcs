@@ -710,6 +710,22 @@
       "shareAtRound": "熵段占 PhotoLike 解码 34.6%",
       "source": "2026-11-22 迁移提交（已回滚）+ bench 探针",
       "revival": "判定形态改为 AOT（ILC 全程序优化可跨模块内联）时重测；JIT 口径下不再尝试"
+    },
+    {
+      "id": "BL-43",
+      "class": "falsified",
+      "module": "png",
+      "segment": "decode.unfilter.paeth",
+      "technique": "unsafe-access",
+      "variant": "生产 PaethSimd 基础上：Unsafe.ReadUnaligned/WriteUnaligned 直读直写（消每像素 4 次 Span.Slice 边界检查），并把 c 复用为上一轮的 b（previous[i-4..i) 正是上一轮 b，省一次 8 字节装载 + Widen）",
+      "verdict": "negative",
+      "reason": "五语料真实流（1080 行全 Paeth）同进程交替：D 相对生产 PaethSimd = WhiteNoise 0.97×、PhotoLike 1.01×、TextLike 1.02×，噪声内；标量对照 1.90–2.44×（复现台账 2.09×）。每像素瓶颈是 a→a 依赖链（PaethStep 约 10–12 周期：3 次 pabsw + 2 次 pcmpgtw + 掩码拼接），省下的装载与边界检查被依赖链掩盖。探针口径修正记录：原 A 档误用 PaethMode=0（default 分支实为 PaethSimd），导致四形态被误测为等价",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "反滤波占 PNG 解码约 63%（生产段 8.47 对端到端 13.50 ms）",
+      "source": "2026-11-22 --kernel png-paeth-simd（五形态）",
+      "revival": "若出现能打破 a→a 依赖链的形态（跨像素软件流水线重叠两级 PaethStep）并实测 ≥1.3× 时"
     }
   ]
 }

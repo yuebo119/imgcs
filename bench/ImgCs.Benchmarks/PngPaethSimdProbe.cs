@@ -7,10 +7,13 @@
 // 因此一轮只能处理 1 个像素（4 字节），Vector128<short> 的 4 个 lane 恰好对应 4 通道，
 // 向量利用率 25%，这是该问题的固有上限（BL-5 的 0.21× 就是只做到这一步）。
 //
-// 本沙盒对照三形态：
-//   A 现状：261 KB 选择器表 + 掩码混合，逐字节
+// 本沙盒对照四形态：
+//   A 标量：261 KB 选择器表 + 掩码混合，逐字节（PaethMode=1）
 //   B SIMD-V128：每像素一轮 Vector128<short>，标量构造 3 个输入向量（4 lane）
 //   C SIMD-V128-Widen：同上，但用一次 8 字节读取 + Widen 构造，减少构造指令
+//   D SIMD-V128-Unsafe：同上，但用 Unsafe 直读直写消掉每像素 4 次 Span.Slice 边界检查，
+//     并把 c 复用为上一轮的 b（省一次装载）
+//   E 生产 PaethSimd（PaethMode=0）：D 的对照基准
 //
 // 数据用生产流的真实残差行（ImageSharp 产流的 IDAT 解压结果）与合成白噪行，
 // 两种都测——本库反滤波对内容敏感（17.69 vs 26.19），必须覆盖。
@@ -48,36 +51,41 @@ internal static class PngPaethSimdProbe
 
         // 每形态用独立目标缓冲，逐行处理全部行（模拟生产：上一行来自本形态自己的输出）
         var reference = new byte[rows.Count][];
-        var buffers = new byte[3][][];
+        var buffers = new byte[5][][];
 
-        for (var variant = 0; variant < 3; variant++)
+        for (var variant = 0; variant < 5; variant++)
         {
             buffers[variant] = new byte[rows.Count][];
             for (var r = 0; r < rows.Count; r++) buffers[variant][r] = new byte[RowBytes + 64];
         }
 
-        // 产物一致性：三形态逐字节一致
+        // 产物一致性：四形态逐字节一致
         RunVariant(0, rows, buffers[0]);
         RunVariant(1, rows, buffers[1]);
         RunVariant(2, rows, buffers[2]);
-        var mismatchB = 0;
-        var mismatchC = 0;
+        RunVariant(3, rows, buffers[3]);
+        RunVariant(4, rows, buffers[4]);
+        var mismatches = new int[5];
         for (var r = 0; r < rows.Count; r++)
         {
-            if (!buffers[0][r].AsSpan(0, RowBytes).SequenceEqual(buffers[1][r].AsSpan(0, RowBytes))) mismatchB++;
-            if (!buffers[0][r].AsSpan(0, RowBytes).SequenceEqual(buffers[2][r].AsSpan(0, RowBytes))) mismatchC++;
+            for (var variant = 1; variant < 5; variant++)
+            {
+                if (!buffers[0][r].AsSpan(0, RowBytes).SequenceEqual(buffers[variant][r].AsSpan(0, RowBytes)))
+                {
+                    mismatches[variant]++;
+                }
+            }
         }
 
-        var names = new[] { "A 现状(表+掩码)", "B SIMD-V128", "C SIMD-V128-Widen" };
-        var timings = new double[3];
-        for (var variant = 0; variant < 3; variant++) timings[variant] = Measure(variant, rows, buffers[variant]);
+        var names = new[] { "A 标量(表+掩码)", "B SIMD-V128", "C SIMD-V128-Widen", "D SIMD-V128-Unsafe", "E 生产PaethSimd" };
+        var timings = new double[5];
+        for (var variant = 0; variant < 5; variant++) timings[variant] = Measure(variant, rows, buffers[variant]);
 
         Console.WriteLine();
-        for (var variant = 0; variant < 3; variant++)
+        for (var variant = 0; variant < 5; variant++)
         {
             var ratio = timings[0] / timings[variant];
-            var mismatch = variant switch { 1 => mismatchB, 2 => mismatchC, _ => 0 };
-            Console.WriteLine($"  {names[variant],-20} {timings[variant],7:F2} ms | 对现状 {ratio,5:F2}x | 行不一致 {mismatch}");
+            Console.WriteLine($"  {names[variant],-22} {timings[variant],7:F2} ms | 对现状 {ratio,5:F2}x | 行不一致 {mismatches[variant]}");
         }
 
         return 0;
@@ -108,7 +116,7 @@ internal static class PngPaethSimdProbe
             switch (variant)
             {
                 case 0:
-                    Unfilter.PaethMode = 0;
+                    Unfilter.PaethMode = 1;
                     Unfilter.Scalar(4, 4, rows[r].Row, previous, target);
                     break;
 
@@ -116,8 +124,17 @@ internal static class PngPaethSimdProbe
                     PaethVector128(rows[r].Row, previous, target);
                     break;
 
-                default:
+                case 2:
                     PaethVector128Widen(rows[r].Row, previous, target);
+                    break;
+
+                case 3:
+                    PaethVector128Unsafe(rows[r].Row, previous, target);
+                    break;
+
+                default:
+                    Unfilter.PaethMode = 0;
+                    Unfilter.Scalar(4, 4, rows[r].Row, previous, target);
                     break;
             }
 
@@ -218,6 +235,48 @@ internal static class PngPaethSimdProbe
         var raw = BinaryPrimitives.ReadUInt64LittleEndian(source.Slice(offset, 8));
         var v = Vector128.Create(raw, 0UL).AsByte();
         return Vector128.WidenLower(v).AsInt16();
+    }
+
+    /// <summary>
+    /// 形态 D：C 的写法 + Unsafe 直读直写（消每像素 4 次 Span.Slice 边界检查），
+    /// 且 c 复用上一轮的 b（previous[i-4..i) 正是上一轮的 b），每像素省一次 8 字节装载 + Widen。
+    /// </summary>
+    private static void PaethVector128Unsafe(ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output)
+    {
+        var length = current.Length;
+        for (var k = 0; k < 4; k++) output[k] = (byte)(current[k] + PaethTableScalar(0, previous[k], 0));
+
+        ref var curRef = ref MemoryMarshal.GetReference(current);
+        ref var prevRef = ref MemoryMarshal.GetReference(previous);
+        ref var outRef = ref MemoryMarshal.GetReference(output);
+
+        var a = Load4Unsafe(ref outRef, 0);
+        var lowByte = Vector128.Create((short)0xFF);
+        var c = Load4Unsafe(ref prevRef, 0);
+
+        var i = 4;
+        for (; i + 4 <= length; i += 4)
+        {
+            var b = Load4Unsafe(ref prevRef, i);
+            var f = Load4Unsafe(ref curRef, i);
+            a = PaethStep(a, b, c, f, lowByte);
+            c = b;
+            Unsafe.WriteUnaligned(
+                ref Unsafe.Add(ref outRef, i),
+                (uint)Vector128.Narrow(a, a).AsUInt32().GetElement(0));
+        }
+
+        for (; i < length; i++)
+        {
+            output[i] = (byte)(current[i] + PaethTableScalar(output[i - 4], previous[i], previous[i - 4]));
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Load4Unsafe(ref byte start, int offset)
+    {
+        var raw = Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref start, offset));
+        return Vector128.WidenLower(Vector128.Create(raw, 0u).AsByte()).AsInt16();
     }
 
     private static byte PaethTableScalar(int a, int b, int c)
