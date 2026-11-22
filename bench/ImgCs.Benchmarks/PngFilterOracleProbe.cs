@@ -16,6 +16,9 @@ namespace ImgCs.Benchmarks;
 
 internal static class PngFilterOracleProbe
 {
+    /// <summary>Load 后触碰像素的额外耗时：显著大于 0 说明对照侧是惰性解码。</summary>
+    private static double LazyGapMs;
+
     public static int Run()
     {
         const int width = 1920;
@@ -51,6 +54,7 @@ internal static class PngFilterOracleProbe
             var refDelta = MeasureRef(streams[1].Bytes, width, height) - MeasureRef(streams[0].Bytes, width, height);
             var ourDelta = MeasureOurs(streams[1].Bytes, destination, width) - MeasureOurs(streams[0].Bytes, destination, width);
             Console.WriteLine($"反滤波边际 | 对照 {refDelta,6:F2} ms | 本库 {ourDelta,6:F2} ms");
+            Console.WriteLine($"惰性解码检查 | 对照 Load 后触碰像素额外 {LazyGapMs:F2} ms（接近 0 = 非惰性）");
         }
 
         return 0;
@@ -59,15 +63,30 @@ internal static class PngFilterOracleProbe
     private static double MeasureRef(byte[] stream, int width, int height)
     {
         var best = double.MaxValue;
+        var bestTouched = double.MaxValue;
         for (var i = 0; i < 24; i++)
         {
             var watch = Stopwatch.StartNew();
             using var image = Image.Load<Rgba32>(stream);
             watch.Stop();
             if (image.Width != width || image.Height != height) return double.NaN;
-            if (i >= 18 && watch.Elapsed.TotalMilliseconds < best) best = watch.Elapsed.TotalMilliseconds;
+            var loadMs = watch.Elapsed.TotalMilliseconds;
+
+            // 触碰首尾像素：若 Load 是惰性解码，这一步才会真正解码，两次读数会分叉。
+            var watch2 = Stopwatch.StartNew();
+            var touch = image[0, 0].R ^ image[width - 1, height - 1].G ^ image[width / 2, height / 2].B;
+            watch2.Stop();
+            GC.KeepAlive(touch);
+            var totalMs = loadMs + watch2.Elapsed.TotalMilliseconds;
+
+            if (i >= 18)
+            {
+                if (loadMs < best) best = loadMs;
+                if (totalMs < bestTouched) bestTouched = totalMs;
+            }
         }
 
+        LazyGapMs = bestTouched - best;
         return best;
     }
 

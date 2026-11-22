@@ -394,6 +394,16 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "png-paeth-adam7", StringComparison.Ordinal))
+        {
+            return PngPaethAdam7Probe.Run();
+        }
+
+        if (string.Equals(kernel, "png-paeth-simd", StringComparison.Ordinal) && streamPath is not null)
+        {
+            return PngPaethSimdProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "png-filter-oracle", StringComparison.Ordinal))
         {
             return PngFilterOracleProbe.Run();
@@ -412,16 +422,16 @@ public static class Program
             var stream = File.ReadAllBytes(streamPath);
             var destination = new byte[width * 1080 * 4];
             var reference = new byte[width * 1080 * 4];
-            var names = new[] { "表+掩码(现状)", "无表位运算", "4路展开+表", "4路展开+无表" };
-            var samples = new[] { new List<double>(), new List<double>(), new List<double>(), new List<double>() };
-            var mismatch = new int[4];
+            var names = new[] { "SIMD(新默认)", "表+掩码(旧)", "无表位运算", "4路展开+表", "4路展开+无表" };
+            var samples = new[] { new List<double>(), new List<double>(), new List<double>(), new List<double>(), new List<double>() };
+            var mismatch = new int[5];
 
-            ImgCs.Codecs.Png.Kernels.Unfilter.PaethMode = 0;
+            ImgCs.Codecs.Png.Kernels.Unfilter.PaethMode = 1;
             ImgCs.ImageCodec.TryDecodeInto(stream, reference, width * 4, out _, out _);
 
             for (var round = 0; round < 24; round++)
             {
-                for (var mode = 0; mode < 4; mode++)
+                for (var mode = 0; mode < 5; mode++)
                 {
                     ImgCs.Codecs.Png.Kernels.Unfilter.PaethMode = mode;
                     var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -438,12 +448,12 @@ public static class Program
                 return values[values.Count / 2];
             }
 
-            var baseline = Median(samples[0]);
+            var baseline = Median(samples[1]);
             Console.WriteLine($"{Path.GetFileName(streamPath)}");
-            for (var mode = 0; mode < 4; mode++)
+            for (var mode = 0; mode < 5; mode++)
             {
                 var median = Median(samples[mode]);
-                Console.WriteLine($"  {names[mode],-16} {median,7:F2} ms | 对现状 {baseline / median,5:F2}x | 产物不一致 {mismatch[mode]}/9");
+                Console.WriteLine($"  {names[mode],-16} {median,7:F2} ms | 对旧形态 {baseline / median,5:F2}x | 产物不一致 {mismatch[mode]}/24");
             }
 
             ImgCs.Codecs.Png.Kernels.Unfilter.PaethMode = 0;
