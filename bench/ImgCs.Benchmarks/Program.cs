@@ -56,6 +56,11 @@ public static class Program
             return MemoryProbe.RunGifAllocTrace(args[1..]);
         }
 
+        if (string.Equals(args[0], "--mem-peak", StringComparison.Ordinal))
+        {
+            return MemoryProbe.RunPeak(args[1..]);
+        }
+
         if (string.Equals(args[0], "--mem-ab", StringComparison.Ordinal))
         {
             return MemoryProbe.RunScratchAb(args[1..]);
@@ -1573,7 +1578,7 @@ public static class Program
         if (string.Equals(kernel, "webp-lossy-psnr", StringComparison.Ordinal))
         {
             // WebP 有损解码的画质回归入口：本库解码 vs 参照解码（黑盒，compliance CR-07 允许位置）。
-            // 已知缺陷：启用 skip 的低熵大图（Gradient）PSNR 约 10 dB，登记见 .ai/perf-ledger.md。
+            // 2026-11-22 已修复：Gradient 曾因 B_PRED skip 误清 Y2 上下文掉到 9.01 dB，修复后 46.12 dB（历史见 .ai/perf-ledger.md）。
             const int width = 1920;
             const int height = 1080;
             foreach (var profile in new[] { TestCorpusProfile.UiLowEntropy, TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike, TestCorpusProfile.Gradient, TestCorpusProfile.WhiteNoise })

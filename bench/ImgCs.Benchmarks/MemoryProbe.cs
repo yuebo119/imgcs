@@ -1,4 +1,4 @@
-// 内存采集：九格式编码/解码的分配字节。
+﻿// 内存采集：九格式编码/解码的分配字节。
 // 会话目标要求「降低内存占用」，但此前的判定表只有耗时，内存维度零测量、零动作。
 // 口径：GC.GetAllocatedBytesForCurrentThread 差值 ÷ 迭代数（单线程，C-13），
 // 目标缓冲在循环外分配并复用，因此只统计编解码器内部自身的分配，不含输出缓冲。
@@ -86,6 +86,69 @@ internal static class MemoryProbe
         Console.WriteLine();
         Console.WriteLine("右侧两列为每像素字节；4.00 = 一整帧 RGBA。值 > 4 表示除输出缓冲外还分配了整帧级工作区。");
         return 0;
+    }
+
+    /// <summary>解码峰值工作集（ADR-003 检查方式第 2 条：1920×1080 峰值 RSS 增量 ≤ 输出像素量的 2 倍）。
+    /// 口径：每个格式在独立方法内完成，返回后临时缓冲可被回收；预热 2 次让池达到稳态，
+    /// 强制回收后记录 GC 堆与工作集，解码一次后立即读回。判定用工作集增量（进程基线不含运行时本身）。</summary>
+    public static int RunPeak(string[] args)
+    {
+        var width = args.Length > 0 && int.TryParse(args[0], out var w) ? w : 1920;
+        var height = args.Length > 1 && int.TryParse(args[1], out var h) ? h : 1080;
+        var outputBytes = (long)width * height * 4;
+        Console.WriteLine($"解码峰值工作集 {width}x{height}；ADR-003 阈值 = 输出像素量 2 倍 = {outputBytes * 2 / 1048576.0:F1} MB（按工作集增量判）");
+        Console.WriteLine($"{"格式",-6} {"GC堆前",9} {"GC堆后",9} {"堆增量",9} {"RSS前",9} {"RSS后",9} {"RSS增量",9} {"进程峰值",9} {"判定",6}");
+        Console.WriteLine();
+
+        foreach (var format in Formats)
+        {
+            MeasurePeak(format, width, height, outputBytes);
+            GC.Collect(2, GCCollectionMode.Forced, true, true);
+            GC.WaitForPendingFinalizers();
+        }
+
+        Console.WriteLine();
+        Console.WriteLine("口径：堆增量为解码后未回收的保留量，RSS 增量为解码期间工作集增长；进程峰值是生命周期最大值（含此前格式），仅作参考。");
+        return 0;
+    }
+
+    private static void MeasurePeak(ImgCs.ImageFormat format, int width, int height, long outputBytes)
+    {
+        var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 0xBEEF);
+        var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, format, null);
+        var encoded = new byte[bound];
+        if (!ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, format, null, encoded, out var written, out _))
+        {
+            Console.WriteLine($"{format,-6} 该格式无可用编码输入（跳过）");
+            return;
+        }
+
+        var stream = encoded.AsSpan(0, written).ToArray();
+        var destination = new byte[outputBytes];
+        for (var i = 0; i < 2; i++)
+        {
+            ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+        }
+
+        GC.Collect(2, GCCollectionMode.Forced, true, true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(2, GCCollectionMode.Forced, true, true);
+        var process = System.Diagnostics.Process.GetCurrentProcess();
+        process.Refresh();
+        var heapBefore = GC.GetGCMemoryInfo().HeapSizeBytes;
+        var rssBefore = process.WorkingSet64;
+
+        ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out var decodeError);
+
+        var heapAfter = GC.GetGCMemoryInfo().HeapSizeBytes;
+        process.Refresh();
+        var rssAfter = process.WorkingSet64;
+        var peak = process.PeakWorkingSet64;
+        var rssDelta = rssAfter - rssBefore;
+        var ok = decodeError == ImgCs.DecodeError.None && rssDelta <= outputBytes * 2;
+        Console.WriteLine(
+            $"{format,-6} {heapBefore / 1048576.0,8:F1} {heapAfter / 1048576.0,8:F1} {(heapAfter - heapBefore) / 1048576.0,8:F1} " +
+            $"{rssBefore / 1048576.0,8:F1} {rssAfter / 1048576.0,8:F1} {rssDelta / 1048576.0,8:F1} {peak / 1048576.0,8:F1} {(ok ? "达标" : "超标"),6}");
     }
 
     /// <summary>跨遍复用工作区的产物一致性核对：开关两态各编码一次，逐字节比较；
