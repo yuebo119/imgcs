@@ -1,4 +1,4 @@
-// Netpbm 编解码（P1 至 P6）：位图、灰度、RGB；ASCII 与二进制；16 位按 FR-D-08 归一化。
+﻿// Netpbm 编解码（P1 至 P6）：位图、灰度、RGB；ASCII 与二进制；16 位按 FR-D-08 归一化。
 using ImgCs.Core.Pixels;
 
 namespace ImgCs.Codecs.Pbm;
@@ -76,16 +76,21 @@ internal static class PbmCodec
         }
 
         var bound = GetMaxEncodedSize(width, height);
-        var rented = ImgCs.Core.Memory.BufferPool.Rent(bound);
+        // 调用方缓冲达到上界时直写目标：ASCII 上界 12 B/px 在 1920x1080 达 24.9 MB，超过池最高档（16 MB），
+        // 池租借会退化为每次直分配并多一次整产物拷贝。
+        var direct = destination.Length >= bound;
+        var rented = direct ? null : ImgCs.Core.Memory.BufferPool.Rent(bound);
+        var buffer = direct ? destination : rented.AsSpan();
+        var returned = false;
         try
         {
             var position = 0;
             if (options.Ascii)
             {
                 var magic = gray ? "P2"u8 : "P3"u8;
-                magic.CopyTo(rented);
+                magic.CopyTo(buffer);
                 position += 2;
-                position += WriteAscii(rented.AsSpan(position), $"\n{width} {height}\n255\n");
+                position += WriteAscii(buffer[position..], $"\n{width} {height}\n255\n");
                 for (var y = 0; y < height; y++)
                 {
                     var row = rgba.Slice(y * sourceStride, width * 4);
@@ -93,49 +98,63 @@ internal static class PbmCodec
                     {
                         if (gray)
                         {
-                            position += WriteAscii(rented.AsSpan(position), $"{row[x * 4]} ");
+                            position += WriteAsciiByte(buffer[position..], row[x * 4]);
+                            buffer[position++] = (byte)' ';
                         }
                         else
                         {
-                            position += WriteAscii(rented.AsSpan(position), $"{row[x * 4]} {row[x * 4 + 1]} {row[x * 4 + 2]} ");
+                            position += WriteAsciiByte(buffer[position..], row[x * 4]);
+                            buffer[position++] = (byte)' ';
+                            position += WriteAsciiByte(buffer[position..], row[x * 4 + 1]);
+                            buffer[position++] = (byte)' ';
+                            position += WriteAsciiByte(buffer[position..], row[x * 4 + 2]);
+                            buffer[position++] = (byte)' ';
                         }
                     }
 
-                    rented[position++] = (byte)'\n';
+                    buffer[position++] = (byte)'\n';
                 }
             }
             else
             {
                 var magic = gray ? "P5"u8 : "P6"u8;
-                magic.CopyTo(rented);
+                magic.CopyTo(buffer);
                 position += 2;
-                position += WriteAscii(rented.AsSpan(position), $"\n{width} {height}\n255\n");
+                position += WriteAscii(buffer[position..], $"\n{width} {height}\n255\n");
                 if (gray)
                 {
-                    PixelOps.RgbaToGray(rgba, sourceStride, rented.AsSpan(position), width, width, height);
+                    PixelOps.RgbaToGray(rgba, sourceStride, buffer[position..], width, width, height);
                     position += width * height;
                 }
                 else
                 {
-                    PixelOps.RgbaToRgb(rgba, sourceStride, rented.AsSpan(position), width * 3, width, height);
+                    PixelOps.RgbaToRgb(rgba, sourceStride, buffer[position..], width * 3, width, height);
                     position += width * height * 3;
                 }
             }
 
-            if (destination.Length < position)
+            if (!direct)
             {
-                bytesWritten = position;
-                error = EncodeError.BufferTooSmall;
-                return false;
+                if (destination.Length < position)
+                {
+                    bytesWritten = position;
+                    error = EncodeError.BufferTooSmall;
+                    ImgCs.Core.Memory.BufferPool.Return(rented!);
+                    return false;
+                }
+
+                buffer[..position].CopyTo(destination);
+                ImgCs.Core.Memory.BufferPool.Return(rented!);
+                returned = true;
             }
 
-            rented.AsSpan(0, position).CopyTo(destination);
             bytesWritten = position;
             return true;
         }
         finally
         {
-            ImgCs.Core.Memory.BufferPool.Return(rented);
+            // 只在异常路径兜底归还：正常路径已置 returned，避免同一数组归还两次
+            if (!returned && rented is not null) ImgCs.Core.Memory.BufferPool.Return(rented);
         }
     }
 
@@ -143,6 +162,28 @@ internal static class PbmCodec
     {
         for (var i = 0; i < text.Length; i++) destination[i] = (byte)text[i];
         return text.Length;
+    }
+
+    /// <summary>把 0..255 写成十进制 ASCII（1..3 位），返回写入字节数。替代每像素一次字符串插值。</summary>
+    private static int WriteAsciiByte(Span<byte> destination, byte value)
+    {
+        if (value >= 100)
+        {
+            destination[0] = (byte)('0' + value / 100);
+            destination[1] = (byte)('0' + value / 10 % 10);
+            destination[2] = (byte)('0' + value % 10);
+            return 3;
+        }
+
+        if (value >= 10)
+        {
+            destination[0] = (byte)('0' + value / 10);
+            destination[1] = (byte)('0' + value % 10);
+            return 2;
+        }
+
+        destination[0] = (byte)('0' + value);
+        return 1;
     }
 
     private static bool TryParseHeader(ReadOnlySpan<byte> data, out Kind kind, out int width, out int height, out int maxValue, out int dataOffset, out DecodeError error)

@@ -58,6 +58,7 @@ internal static class Vp8lEncoder
     {
         public List<int>? Symbols;
         public List<(long Weight, int Left, int Right, int Symbol)>? Nodes;
+        public List<(int Symbol, int ExtraBits, int ExtraValue)>? Rle;
         public PriorityQueue<int, long>? Queue;
         public int[]? Depths;
         public int[]? Ordered;
@@ -106,7 +107,11 @@ internal static class Vp8lEncoder
         var buffer = BufferPool.Rent(checked(width * height * 6) + 1024);
         var allocStart = AllocNow();
         var scratch = ReuseScratch ? _scratchCache ??= new EncodeScratch() : null;
-        if (scratch is not null) scratch.Huffman ??= new HuffmanScratch();
+        if (scratch is not null)
+        {
+            scratch.Huffman ??= new HuffmanScratch();
+            scratch.PredictorModes ??= new List<uint>();
+        }
         try
         {
             var prepared = PreparePixels(rgba, width, height, stride, scratch);
@@ -530,11 +535,12 @@ internal static class Vp8lEncoder
             writer.WriteBits(0, 1); // 无颜色缓存
             writer.WriteBits(0, 1); // 单前缀组
 
-            WriteCode(writer, greenCode, 256 + 24);
-            WriteCode(writer, redCode, 256);
-            WriteCode(writer, blueCode, 256);
-            WriteCode(writer, alphaCode, 256);
-            WriteCode(writer, distanceCode, 40);
+            WriteCode(writer, greenCode, 256 + 24, scratch?.Huffman);
+            WriteCode(writer, redCode, 256, scratch?.Huffman);
+            WriteCode(writer, blueCode, 256, scratch?.Huffman);
+            WriteCode(writer, alphaCode, 256, scratch?.Huffman);
+            WriteCode(writer, distanceCode, 40, scratch?.Huffman);
+            AllocMark("codewrite", ref allocStart);
 
             for (var i = 0; i < instructions.Count; i += instructions[i] == 4 ? 8 : 4)
             {
@@ -569,6 +575,7 @@ internal static class Vp8lEncoder
             }
 
             writer.Flush();
+            AllocMark("flush", ref allocStart);
             var length = writer.Length;
             if (destination.Length < length)
             {
@@ -636,11 +643,11 @@ internal static class Vp8lEncoder
 
         writer.WriteBits(0, 1); // 无颜色缓存；子图（allowMeta=false）直接读五张码表，不写单组位
 
-        WriteCode(writer, greenCode, 256 + 24);
-        WriteCode(writer, redCode, 256);
-        WriteCode(writer, blueCode, 256);
-        WriteCode(writer, alphaCode, 256);
-        WriteCode(writer, distanceCode, 40);
+        WriteCode(writer, greenCode, 256 + 24, scratch);
+        WriteCode(writer, redCode, 256, scratch);
+        WriteCode(writer, blueCode, 256, scratch);
+        WriteCode(writer, alphaCode, 256, scratch);
+        WriteCode(writer, distanceCode, 40, scratch);
 
         foreach (var delta in paletteDeltas)
         {
@@ -795,7 +802,7 @@ internal static class Vp8lEncoder
         return (uint)(((da & 0xFF) << 24) | ((dr & 0xFF) << 16) | ((dg & 0xFF) << 8) | (db & 0xFF));
     }
 
-    private static void WriteCode(BitWriter writer, CodeTable table, int alphabetSize)
+    private static void WriteCode(BitWriter writer, CodeTable table, int alphabetSize, HuffmanScratch? scratch)
     {
         var lengths = table.Lengths;
         var nonzero = 0;
@@ -830,11 +837,11 @@ internal static class Vp8lEncoder
 
         // 普通码：先对码长序列做游程编码
         writer.WriteBits(0, 1);
-        var rle = RleCodeLengths(lengths, alphabetSize);
+        var rle = RleCodeLengths(lengths, alphabetSize, scratch is null ? null : scratch.Rle ??= new List<(int, int, int)>());
         var clFreq = new int[19];
         foreach (var symbol in rle) clFreq[symbol.Symbol]++;
         // 码长表的码长字段只有 3 位（0..7），构建时限深 7，超出时平滑频次重试
-        var clTable = CodeTable.Build(clFreq, maxCodeLength: 7);
+        var clTable = CodeTable.Build(clFreq, maxCodeLength: 7, scratch);
 
         writer.WriteBits(19 - 4, 4);
         ReadOnlySpan<int> order = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
@@ -849,9 +856,10 @@ internal static class Vp8lEncoder
         }
     }
 
-    private static List<(int Symbol, int ExtraBits, int ExtraValue)> RleCodeLengths(byte[] lengths, int alphabetSize)
+    private static List<(int Symbol, int ExtraBits, int ExtraValue)> RleCodeLengths(byte[] lengths, int alphabetSize, List<(int, int, int)>? buffer = null)
     {
-        var result = new List<(int, int, int)>();
+        var result = buffer ?? new List<(int, int, int)>();
+        result.Clear();
         var index = 0;
         var previousNonZero = 8;
         while (index < alphabetSize)
