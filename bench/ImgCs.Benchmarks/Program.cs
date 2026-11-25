@@ -258,6 +258,21 @@ public static class Program
             return EntropyFromHistogram(hist, total);
         }
 
+        if (string.Equals(kernel, "idct-vec", StringComparison.Ordinal))
+        {
+            return IdctVecProbe.Run(streamPath);
+        }
+
+        if (string.Equals(kernel, "jpeg-sparsity", StringComparison.Ordinal))
+        {
+            return JpegSparsityProbe.Run(streamPath);
+        }
+
+        if (string.Equals(kernel, "sidecheck", StringComparison.Ordinal))
+        {
+            return SideCheckProbe.Run(streamPath ?? "JPEG");
+        }
+
         if (string.Equals(kernel, "png-paeth", StringComparison.Ordinal))
         {
             var branch = CaseRunner.MeasureKernel(new PngPaethBranchKernel(), warmup: 3, iterations: 21);

@@ -424,8 +424,18 @@ internal static class JpegProgressiveDecoder
                 {
                     var blockIndex = (mcuRow * component.VerticalSampling + by) * blocksWide + bx;
                     var block = source.AsSpan(blockIndex * 64, 64);
-                    Dequantize(block, quant, scratch.AsSpan(64, 64));
-                    Idct.Transform(scratch.AsSpan(64, 64), scratch.AsSpan(0, 64), strip, destinationOffset + bx * 8, plane.StripStride);
+                    var dequantized = scratch.AsSpan(64, 64);
+                    Dequantize(block, quant, dequantized);
+                    var destination = destinationOffset + bx * 8;
+                    // 与基线路径同源：AVX2 下走 8 列并行版（与 FastIdct 逐字节一致），否则回退矩阵法
+                    if (IdctVector.IsSupported)
+                    {
+                        IdctVector.Transform(dequantized, strip, destination, plane.StripStride);
+                    }
+                    else
+                    {
+                        Idct.Transform(dequantized, scratch.AsSpan(0, 64), strip, destination, plane.StripStride);
+                    }
                 }
             }
         }

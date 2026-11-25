@@ -388,15 +388,20 @@ internal static class JpegBaselineDecoder
                 var destinationOffset = by * 8 * plane.StripStride;
 
                 // 快速整数 IDCT（Loeffler）：沙盒 2.12× 于 Vector256 矩阵批处理（--kernel idct-fast），
-                // 精度经 DC-only 恒等式与浮点参考 ≤3 LSB 验证后接入生产路径
+                // 精度经 DC-only 恒等式与浮点参考 ≤3 LSB 验证后接入生产路径。
+                // 8 列并行向量版（--kernel idct-vec，逐字节一致、段级 1.72×）在 AVX2 下替代标量版。
                 for (var block = 0; block < plane.BlocksWide; block++)
                 {
-                    FastIdct.Transform(
-                        plane.Coefficients.AsSpan((sourceBase + block) * 64, 64),
-                        scratch,
-                        strip,
-                        destinationOffset + block * 8,
-                        plane.StripStride);
+                    var coefficients = plane.Coefficients.AsSpan((sourceBase + block) * 64, 64);
+                    var destination = destinationOffset + block * 8;
+                    if (IdctVector.IsSupported)
+                    {
+                        IdctVector.Transform(coefficients, strip, destination, plane.StripStride);
+                    }
+                    else
+                    {
+                        FastIdct.Transform(coefficients, scratch, strip, destination, plane.StripStride);
+                    }
                 }
             }
         }
