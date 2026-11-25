@@ -132,6 +132,8 @@ internal static class TiffDecoder
             case 8:
             case 32946:
             {
+                if (ZeroCopyDeflate) return TryInflateZeroCopy(raw, destination, expected, ref error);
+
                 try
                 {
                     // BCL 的 ZLibStream 只接受 Stream，而这里拿到的是源缓冲切片；
@@ -364,6 +366,55 @@ internal static class TiffDecoder
 
     private static byte Unpremultiply(byte color, byte alpha) =>
         (byte)Math.Min(255, color * 255 / alpha);
+
+    /// <summary>
+    /// 诊断开关：生产恒为 true（条带 Deflate 零拷贝）。false 时回到先拷进池缓冲再包 MemoryStream 的原路径，
+    /// 仅供 <c>--kernel tiff-deflate-ab</c> 同进程交替对比。
+    /// </summary>
+    internal static bool ZeroCopyDeflate = true;
+
+    /// <summary>
+    /// 条带 Deflate 零拷贝：用 <see cref="System.IO.Compression.ZLibDecoder"/> 的跨度入口直接消费源缓冲切片，
+    /// 省掉每条带一次「拷进池缓冲 + 包 MemoryStream」。输出满或流结束时停止；
+    /// 数据损坏映射为 InvalidData，提前结束按 produced &lt; expected 判 Truncated，与原路径同一判据。
+    /// </summary>
+    private static bool TryInflateZeroCopy(ReadOnlySpan<byte> raw, Span<byte> destination, int expected, ref DecodeError error)
+    {
+        if (destination.Length < expected)
+        {
+            error = DecodeError.DestinationTooSmall;
+            return false;
+        }
+
+        using var decoder = new System.IO.Compression.ZLibDecoder();
+        var output = destination[..expected];
+        var input = raw;
+        var total = 0;
+        while (!input.IsEmpty)
+        {
+            var status = decoder.Decompress(input, output, out var consumed, out var written);
+            input = input[consumed..];
+            output = output[written..];
+            total += written;
+
+            if (status == System.Buffers.OperationStatus.Done) break;
+            if (status == System.Buffers.OperationStatus.InvalidData)
+            {
+                error = DecodeError.InvalidData;
+                return false;
+            }
+
+            if (status == System.Buffers.OperationStatus.DestinationTooSmall) break;
+        }
+
+        if (total < expected)
+        {
+            error = DecodeError.Truncated;
+            return false;
+        }
+
+        return true;
+    }
 }
 
 /// <summary>TIFF LZW 解码：MSB 优先打包，早切换（early change）。</summary>

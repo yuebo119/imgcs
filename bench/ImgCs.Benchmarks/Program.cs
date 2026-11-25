@@ -391,6 +391,50 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "tiff-deflate-ab", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 同进程交替：条带 Deflate 零拷贝 对 先拷进池缓冲再解压，24 轮丢弃前 3 轮取中位。
+            const int width = 1920;
+            var stream = File.ReadAllBytes(streamPath);
+            var destination = new byte[width * 1080 * 4];
+            var reference = new byte[destination.Length];
+            ImgCs.Codecs.Tiff.TiffDecoder.ZeroCopyDeflate = true;
+            ImgCs.ImageCodec.TryDecodeInto(stream, reference, width * 4, out _, out _);
+
+            var zeroCopySamples = new List<double>();
+            var copiedSamples = new List<double>();
+            for (var round = 0; round < 24; round++)
+            {
+                foreach (var enabled in new[] { true, false })
+                {
+                    ImgCs.Codecs.Tiff.TiffDecoder.ZeroCopyDeflate = enabled;
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                    watch.Stop();
+                    if (!destination.AsSpan().SequenceEqual(reference))
+                    {
+                        Console.WriteLine($"tiff.deflate.ab 零拷贝={enabled} 时输出与基线不一致");
+                        return 1;
+                    }
+
+                    if (round < 3) continue;
+                    (enabled ? zeroCopySamples : copiedSamples).Add(watch.Elapsed.TotalMilliseconds);
+                }
+            }
+
+            ImgCs.Codecs.Tiff.TiffDecoder.ZeroCopyDeflate = true;
+            static double Median(List<double> values)
+            {
+                values.Sort();
+                return values[values.Count / 2];
+            }
+
+            var copied = Median(copiedSamples);
+            var zeroCopy = Median(zeroCopySamples);
+            Console.WriteLine($"tiff.deflate.ab {Path.GetFileName(streamPath),-42} {stream.Length / 1024.0:F0} KB 拷贝路径={copied,6:F2} ms 零拷贝={zeroCopy,6:F2} ms speedup={copied / zeroCopy:F3}x");
+            return 0;
+        }
+
         if (string.Equals(kernel, "png-idat-ab", StringComparison.Ordinal) && streamPath is not null)
         {
             // 同进程交替：IDAT 零拷贝 inflate 对 先拼接再解压，24 轮丢弃前 3 轮取中位。
