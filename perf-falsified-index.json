@@ -7,7 +7,7 @@
     "maintenance": "每轮收尾新增条目；条目只增不改，结论翻转时新增一条并给原条目加 supersededBy。"
   },
   "project": "imgcs",
-  "updated": "2026-11-25",
+  "updated": "2026-11-26",
   "modules": [
     "jpeg",
     "png",
@@ -919,6 +919,54 @@
       "shareAtRound": "TIFF-deflate enc 全部成本在 zlib",
       "source": "2026-11-25 `--kernel tiff-predictor-ab`",
       "revival": "若判定语料换成渐变色/低熵类且差分开销压到 1 ms 以内时重估（体积收益 0.70–0.88× 成立，但那类语料不是判定口径）"
+    },
+    {
+      "id": "BL-56",
+      "class": "falsified",
+      "module": "jpeg",
+      "segment": "decode.progressive.coefficients",
+      "technique": "data-layout",
+      "variant": "渐进式整帧系数缓冲改按 zigzag 序存放：AC 扫描每块的触碰面从块内 4 条 cache line 收到 1 条，精修扫描沿 k 的遍历同时变连续，代价是重建段每块多一次 z→n 置换",
+      "verdict": "negative",
+      "reason": "同进程交替 24 轮取末 6 轮中位（两形态输出逐字节一致）：WhiteNoise 1.029×（唯一正收益，AC 密度最高）、UiLowEntropy 1.011×（噪声内）、PhotoLike 0.927×、Gradient 0.923×、TextLike 0.943×。AC 稀疏语料的置换代价超过扫描局部化收益，净负",
+      "type": "方向",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-progressive dec",
+      "shareAtRound": "渐进式解码 15.96 ms（判定语料 UiLow），系数缓冲 3.1 MB 超出 L2",
+      "source": "2026-11-26 `--kernel jpeg-prog-layout`（证伪后探针已移除）",
+      "revival": "改成按语料 AC 密度自适应选择布局，或 IDCT 直接消费 zigzag 序免掉置换时重估"
+    },
+    {
+      "id": "BL-57",
+      "class": "falsified",
+      "module": "jpeg",
+      "segment": "encode.huffman",
+      "technique": "data-structure",
+      "variant": "把 EncodeBlock 收集阶段的两个并行栈数组（ulong codes[64] + byte lens[64]）合并为单条 ulong（低 8 位总位数、高位码字），每符号省一次 store、一次 load 与第二次 Span 边界检查",
+      "verdict": "negative",
+      "reason": "五语料熵段全部变慢 0.6–2.5%（WhiteNoise 24.89→25.05、PhotoLike 8.03→8.18、UiLow 18.21→18.49、Gradient 3.90→3.96、TextLike 8.46→8.67 ms），产物字节完全一致。原因是 Span 边界检查在 for (i<count) 形态下已被 JIT 消除，byte lens 与 ulong codes 的两次 load 落在不同端口可乱序并行；合并后增加的移位与掩码抵掉了省下的访问",
+      "type": "手法",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline enc",
+      "shareAtRound": "JPEG 编码熵段占 47–55%",
+      "source": "2026-11-26 `--kernel jpeg-enc-dec` 改前后同口径对比",
+      "revival": "位写入累加器改用 128 位或改为输出侧 SWAR 流水后重估"
+    },
+    {
+      "id": "BL-58",
+      "class": "bound",
+      "module": "png",
+      "segment": "decode.unfilter",
+      "technique": "measurement",
+      "variant": "假设解码流程内反滤波被 inflate 挤出 L1/L3（对照沙盒 8.24 ms 与流程内 26.84 ms 的 3.2× 差），据此提出流式 inflate + 逐行反滤波以让输入常驻 L1",
+      "verdict": "negative",
+      "reason": "26.84 ms 是探针冷态假象：`--kernel png-dec` 无声参时 rounds=1，首轮混入 JIT tier0 与首次缺页（逐轮轨迹第 0 轮 144.4 ms、第 1 轮起稳定 8.4 ms）。热态 24 轮实测 WhiteNoise 1920：总 12.05 = 解析 3.10（其中 CRC 3.06）+ inflate 0.61 + 反滤波 8.37 ms，与独立沙盒 8.24 一致。反滤波 8.37 ms 处理 2.07M 像素约 14 周期/像素，正是 4 通道 Vector128 一轮一像素的依赖链成本，无缓存竞争可回收",
+      "type": "假设",
+      "proofType": "measured_equal",
+      "baselineKey": "PNG-noninterlaced dec",
+      "shareAtRound": "PNG 解码 69% 在反滤波、25% 在 CRC",
+      "source": "2026-11-26 `--kernel png-dec <流路径>`（热态 24 轮）",
+      "revival": "反滤波的 a→a 依赖链一旦换成跨字节并行的形态（当前 10 条形态已证伪），流式 inflate 才可能带来额外收益"
     }
   ]
 }
