@@ -7,7 +7,7 @@
     "maintenance": "每轮收尾新增条目；条目只增不改，结论翻转时新增一条并给原条目加 supersededBy。"
   },
   "project": "imgcs",
-  "updated": "2026-11-22",
+  "updated": "2026-11-25",
   "modules": [
     "jpeg",
     "png",
@@ -485,7 +485,8 @@
       "baselineKey": "PNG-noninterlaced@1920x1080",
       "shareAtRound": "解析段（含 CRC 一遍 8.3 MB）占 PNG 解码热态 3.61/57.91 ms；反滤波优化后该段占 3.6/22.9 ms（约 15.7%）",
       "source": "阶段 3 / 2026-11-21",
-      "revival": "**架构约束已关闭该方向**：ADR-006 放弃项明确「引用第三方压缩库违反 NFR-08 无外部运行时依赖」，requirements NFR-08 原文为「除 BCL 外不引用第三方运行时包」。因此 System.IO.Hashing（微软官方、含硬件加速）也需用户先裁决 NFR-08 是否允许官方 BCL 系包。若不放开，CRC 段维持表法 2.55 GB/s 现状"
+      "revival": "**架构约束已关闭该方向**：ADR-006 放弃项明确「引用第三方压缩库违反 NFR-08 无外部运行时依赖」，requirements NFR-08 原文为「除 BCL 外不引用第三方运行时包」。因此 System.IO.Hashing（微软官方、含硬件加速）也需用户先裁决 NFR-08 是否允许官方 BCL 系包。若不放开，CRC 段维持表法 2.55 GB/s 现状",
+      "supersededBy": "BL-44"
     },
     {
       "id": "BL-29",
@@ -726,6 +727,22 @@
       "shareAtRound": "反滤波占 PNG 解码约 63%（生产段 8.47 对端到端 13.50 ms）",
       "source": "2026-11-22 --kernel png-paeth-simd（五形态）",
       "revival": "若出现能打破 a→a 依赖链的形态（跨像素软件流水线重叠两级 PaethStep）并实测 ≥1.3× 时"
+    },
+    {
+      "id": "BL-44",
+      "class": "bound",
+      "module": "core",
+      "segment": "checksum.crc32",
+      "technique": "simd-width",
+      "variant": "PCLMULQDQ 折叠：每 16 字节块 acc = clmul(acc_lo, x^128) ^ clmul(acc_hi, x^192) ^ block，反射域走「逐字节位反转（两条 nibble pshufb 表 + 16 字节序反转）→ 非反射折叠 → 结果位反转」，init 异或到首块最高 32 位，尾部由非反射表续接，短于 64 字节回退表法",
+      "verdict": "positive-partial",
+      "reason": "8.3 MB 3.10 → 0.68 ms（2.68 → 12.26 GB/s，4.57×）；与 ComputeBytewise 逐值对拍 0 失配（长度 1..8299611，含 8192 B 随机分段增量）。推翻 BL-28 的「架构约束关闭」：常量一组即过（x^128=0xE8A45605、x^192=0xC5B9CD4C，由 GF(2) 上 x 反复乘 x 取模自行求得），三轮失败的真实根因是两处实现细节——①nibble 位反转表高低半字节放反（bitrev8(b)=bitrev4(low)<<4|bitrev4(high)）；②尾部并进 128 位累加器被 UInt128 左移截断高位。端到端只在 CRC 占比高的键体现：PNG-adam7（判定语料 WhiteNoise）1.670/1.636 → 1.443/1.419；PNG-noninterlaced 判定语料是 TextLike（流 22 KB、CRC 0.03 ms），无可归因改善",
+      "type": "形态",
+      "proofType": "n/a",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "CRC 在白噪 PNG 解码中占 26%（表法 3.06 ms / 8.3 MB）",
+      "source": "2026-11-25 / commit 50fdc80",
+      "revival": "—（已接入生产；若不支持 Pclmulqdq/Ssse3 自动回退表法）"
     }
   ]
 }
