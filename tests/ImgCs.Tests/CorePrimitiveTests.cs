@@ -271,11 +271,15 @@ public class Crc32Tests
     [InlineData(15)]
     [InlineData(16)]
     [InlineData(17)]
+    [InlineData(63)]
+    [InlineData(64)]
+    [InlineData(65)]
+    [InlineData(255)]
     [InlineData(4096)]
     [InlineData(65537)]
-    public void Slice16_MatchesBytewiseReference(int length)
+    public void MatchesBytewiseReference(int length)
     {
-        // 长度覆盖 16 字节块边界与尾部余量
+        // 长度覆盖表法/折叠切换点（64）、16 字节块边界与各种尾部余量
         var data = new byte[length];
         var state = 0x9E3779B9u;
         for (var i = 0; i < length; i++)
@@ -285,5 +289,56 @@ public class Crc32Tests
         }
 
         Assert.Equal(Crc32.ComputeBytewise(data), Crc32.Compute(data));
+    }
+
+    [Theory]
+    [InlineData(64)]
+    [InlineData(65)]
+    [InlineData(1000)]
+    [InlineData(65537)]
+    public void BothPaths_AgreeWithBytewise(int length)
+    {
+        // 折叠与表法两条路径分别与逐字节参考对齐；折叠关闭时也必须一致
+        var data = new byte[length];
+        var state = 0xC2B2AE35u;
+        for (var i = 0; i < length; i++)
+        {
+            state = state * 1664525 + 1013904223;
+            data[i] = (byte)(state >> 24);
+        }
+
+        var expected = Crc32.ComputeBytewise(data);
+        Crc32.FoldEnabled = true;
+        Assert.Equal(expected, Crc32.Compute(data));
+        Crc32.FoldEnabled = false;
+        Assert.Equal(expected, Crc32.Compute(data));
+        Crc32.FoldEnabled = true;
+    }
+
+    [Fact]
+    public void IncrementalUpdate_MatchesOneShot()
+    {
+        // 增量累加语义：随机分段（含小于折叠阈值的碎片）与一次性计算结果一致
+        var data = new byte[8192];
+        var state = 12345u;
+        for (var i = 0; i < data.Length; i++)
+        {
+            state = state * 1664525 + 1013904223;
+            data[i] = (byte)(state >> 24);
+        }
+
+        var expected = Crc32.ComputeBytewise(data);
+        var accumulator = 0xFFFFFFFFu;
+        var offset = 0;
+        var chunk = 1;
+        while (offset < data.Length)
+        {
+            var size = Math.Min(chunk, data.Length - offset);
+            accumulator = Crc32.Update(accumulator, data.AsSpan(offset, size));
+            offset += size;
+            chunk = chunk % 4093 + 1;
+        }
+
+        Assert.Equal(expected, ~accumulator);
     }
 }

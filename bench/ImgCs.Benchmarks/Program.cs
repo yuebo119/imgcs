@@ -2659,6 +2659,86 @@ public static class Program
             return same ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "crc-bits", StringComparison.Ordinal))
+        {
+            // 诊断：SIMD 位反转与逐字节位运算的语义对比
+            var sample = new byte[16];
+            for (var i = 0; i < 16; i++) sample[i] = (byte)(i * 17 + 1);
+            var raw = System.Runtime.Intrinsics.Vector128.Create(sample);
+            var simd = ImgCs.Core.Crc32.ReverseBitsInBytes(raw);
+            var simdBytes = new byte[16];
+            System.Runtime.InteropServices.MemoryMarshal.Cast<byte, System.Runtime.Intrinsics.Vector128<byte>>(simdBytes.AsSpan())[0] = simd;
+            var table = new byte[16];
+            for (var i = 0; i < 16; i++) table[i] = (byte)(ImgCs.Core.Crc32.ReverseBits((uint)sample[i]) >> 24);
+            Console.WriteLine($"输入 {BitConverter.ToString(sample)}");
+            Console.WriteLine($"SIMD {BitConverter.ToString(simdBytes)}");
+            Console.WriteLine($"表算 {BitConverter.ToString(table)}");
+            Console.WriteLine($"一致={simdBytes.AsSpan().SequenceEqual(table)}");
+            return 0;
+        }
+
+        if (string.Equals(kernel, "crc-fold", StringComparison.Ordinal))
+        {
+            // 折叠路径逐值对拍 + 两态性能：短长度覆盖尾部与增量边界。
+            var random = new Random(31);
+            var lengths = new[] { 1, 2, 3, 4, 7, 15, 16, 17, 31, 32, 33, 63, 64, 65, 100, 255, 1000, 4096, 65536, 8299611 };
+            var misses = 0;
+            foreach (var length in lengths)
+            {
+                var data = new byte[length];
+                random.NextBytes(data);
+                var bytewise = ImgCs.Core.Crc32.ComputeBytewise(data);
+                ImgCs.Core.Crc32.FoldEnabled = true;
+                var folded = ImgCs.Core.Crc32.Compute(data);
+                ImgCs.Core.Crc32.FoldEnabled = false;
+                var table = ImgCs.Core.Crc32.Compute(data);
+                ImgCs.Core.Crc32.FoldEnabled = true;
+                if (folded != bytewise)
+                {
+                    misses++;
+                    Console.WriteLine($"  长度 {length,8}: 折叠 0x{folded:X8} 逐字节 0x{bytewise:X8} 表法 0x{table:X8}");
+                }
+            }
+
+            // 增量一致性：同一份数据切成随机段
+            {
+                var data = new byte[8192];
+                random.NextBytes(data);
+                var expected = ImgCs.Core.Crc32.ComputeBytewise(data);
+                var accumulator = 0xFFFFFFFFu;
+                var offset = 0;
+                while (offset < data.Length)
+                {
+                    var chunk = Math.Min(random.Next(1, 700), data.Length - offset);
+                    accumulator = ImgCs.Core.Crc32.Update(accumulator, data.AsSpan(offset, chunk));
+                    offset += chunk;
+                }
+
+                var incremental = ~accumulator;
+                if (incremental != expected)
+                {
+                    misses++;
+                    Console.WriteLine($"  增量：{incremental:X8} != {expected:X8}");
+                }
+            }
+
+            const int size = 8299611;
+            var payload = new byte[size];
+            random.NextBytes(payload);
+            var foldedMs = CaseRunner.MeasureKernel(new ActionKernelCase("crc.fold", () =>
+            {
+                if (ImgCs.Core.Crc32.Compute(payload) == uint.MaxValue) Console.WriteLine("巧合");
+            }), warmup: 3, iterations: 21);
+            ImgCs.Core.Crc32.FoldEnabled = false;
+            var tableMs = CaseRunner.MeasureKernel(new ActionKernelCase("crc.table", () =>
+            {
+                if (ImgCs.Core.Crc32.Compute(payload) == uint.MaxValue) Console.WriteLine("巧合");
+            }), warmup: 3, iterations: 21);
+            ImgCs.Core.Crc32.FoldEnabled = true;
+            Console.WriteLine($"crc.fold {foldedMs:F3} ms ({size / (foldedMs * 1e6):F2} GB/s) | 表法 {tableMs:F3} ms ({size / (tableMs * 1e6):F2} GB/s) | {tableMs / foldedMs:F2}x | 对拍失配 {misses} 处");
+            return misses == 0 ? 0 : 1;
+        }
+
         if (!string.Equals(kernel, "idct", StringComparison.Ordinal))
         {
             Console.Error.WriteLine($"未知的内核沙盒：{kernel}（可选：idct、idct-fast、fdct、png-paeth、pixelops、jpeg-color）");
