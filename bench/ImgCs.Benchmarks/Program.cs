@@ -2232,6 +2232,59 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "vp8-dequant-ab", StringComparison.Ordinal))
+        {
+            // 同进程交替：VP8 反量化的整块向量化 对 逐系数标量。
+            const int width = 1920;
+            const int height = 1080;
+            foreach (var profile in new[] { TestCorpusProfile.UiLowEntropy, TestCorpusProfile.PhotoLike, TestCorpusProfile.WhiteNoise, TestCorpusProfile.Gradient })
+            {
+                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
+                using var stream = new MemoryStream();
+                image.Save(stream, new SixLabors.ImageSharp.Formats.Webp.WebpEncoder { Quality = 85 });
+                var webp = stream.ToArray();
+                var destination = new byte[width * height * 4];
+                var reference = new byte[destination.Length];
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.VectorDequantEnabled = true;
+                ImgCs.ImageCodec.TryDecodeInto(webp, reference, width * 4, out _, out _);
+
+                var vectorSamples = new List<double>();
+                var scalarSamples = new List<double>();
+                for (var round = 0; round < 24; round++)
+                {
+                    foreach (var enabled in new[] { true, false })
+                    {
+                        ImgCs.Codecs.Webp.Vp8.Vp8Decoder.VectorDequantEnabled = enabled;
+                        var watch = System.Diagnostics.Stopwatch.StartNew();
+                        ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out _);
+                        watch.Stop();
+                        if (!destination.AsSpan().SequenceEqual(reference))
+                        {
+                            Console.WriteLine($"vp8.dequant.ab {profile}：向量={enabled} 时输出与基线不一致");
+                            return 1;
+                        }
+
+                        if (round < 3) continue;
+                        (enabled ? vectorSamples : scalarSamples).Add(watch.Elapsed.TotalMilliseconds);
+                    }
+                }
+
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.VectorDequantEnabled = true;
+                static double Median(List<double> values)
+                {
+                    values.Sort();
+                    return values[values.Count / 2];
+                }
+
+                var scalarMs = Median(scalarSamples);
+                var vectorMs = Median(vectorSamples);
+                Console.WriteLine($"vp8.dequant.ab {profile,-13} 标量={scalarMs,7:F2} ms 向量={vectorMs,7:F2} ms speedup={scalarMs / vectorMs:F3}x 逐字节一致=True");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "vp8-bool-ab", StringComparison.Ordinal))
         {
             // 同进程交替：布尔解码器无分支形态 对 原带分支形态，24 轮丢弃前 3 轮取中位。

@@ -1034,10 +1034,40 @@ internal sealed partial class Vp8Decoder
         return value;
     }
 
+    /// <summary>
+    /// 诊断开关：生产恒为 true（整块向量化反量化）。false 时回到逐系数标量，仅供 <c>--kernel vp8-dequant-ab</c> 对比。
+    /// </summary>
+    internal static bool VectorDequantEnabled = true;
+
+    /// <summary>
+    /// 反量化 16 个系数：第 0 个用 dcFactor，其余 15 个用 acFactor。
+    /// 原为 16 次标量乘法；整块 64 字节正好是两个 Vector256，一次载入、一次乘、一次存储。
+    /// 第 0 个元素用掩码换成 dcFactor 的结果。
+    /// </summary>
     private static void DequantizeBlock(ReadOnlySpan<int> coefficients, int dcFactor, int acFactor, Span<int> destination)
     {
-        destination[0] = coefficients[0] * dcFactor;
-        for (var i = 1; i < 16; i++) destination[i] = coefficients[i] * acFactor;
+        if (!VectorDequantEnabled || !Vector256.IsHardwareAccelerated)
+        {
+            destination[0] = coefficients[0] * dcFactor;
+            for (var i = 1; i < 16; i++) destination[i] = coefficients[i] * acFactor;
+            return;
+        }
+
+        ref var sourceRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(coefficients);
+        ref var targetRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(destination);
+        var ac = Vector256.Create(acFactor);
+
+        var low = Vector256.Multiply(Vector256.LoadUnsafe(ref sourceRef), ac);
+        var high = Vector256.Multiply(Vector256.LoadUnsafe(ref sourceRef, 8), ac);
+
+        // 元素 0 换成 dcFactor 的结果：掩码只保留最低 lane。
+        // 注意 AndNot(left, right) 是 left & ~right（.NET 语义），不是 Intel andnot 的 ~a & b
+        var dcMask = Vector256.Create(-1, 0, 0, 0, 0, 0, 0, 0);
+        var dcValue = Vector256.Create(coefficients[0] * dcFactor);
+        low = Vector256.BitwiseOr(Vector256.BitwiseAnd(dcMask, dcValue), Vector256.AndNot(low, dcMask));
+
+        Vector256.StoreUnsafe(low, ref targetRef);
+        Vector256.StoreUnsafe(high, ref targetRef, 8);
     }
 
     private void Predict16(int mode, int x, int y)
