@@ -528,6 +528,13 @@ internal static class LzwDecoder
         var previous = -1;
         var written = 0;
 
+        // 输出与字典表的逐字节访问改 ref 直读写（每段一次剩余空间判断，替代每字节边界检查）
+        ref var outRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(output.AsSpan());
+        ref var stackRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(stack.AsSpan());
+        ref var suffixRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(suffix.AsSpan());
+        ref var prefixRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(prefix.AsSpan());
+        var stackLength = stack.Length;
+
         while (true)
         {
             while (bitCount < codeSize)
@@ -561,7 +568,7 @@ internal static class LzwDecoder
             {
                 if (code >= clearCode) { error = DecodeError.InvalidData; return false; }
                 if (written >= outputLength) { error = DecodeError.InvalidData; return false; }
-                output[written++] = (byte)code;
+                System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written++) = (byte)code;
                 previous = code;
                 continue;
             }
@@ -583,25 +590,41 @@ internal static class LzwDecoder
 
             var stackSize = 0;
             var walk = current == -1 ? previous : code;
-            while (walk >= 0 && stackSize < stack.Length)
+            while (walk >= 0 && stackSize < stackLength)
             {
-                stack[stackSize++] = suffix[walk];
-                walk = prefix[walk];
+                System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, stackSize++) =
+                    System.Runtime.CompilerServices.Unsafe.Add(ref suffixRef, walk);
+                walk = System.Runtime.CompilerServices.Unsafe.Add(ref prefixRef, walk);
             }
 
             if (stackSize == 0) { error = DecodeError.InvalidData; return false; }
 
             var firstChar = stack[stackSize - 1];
-            for (var i = stackSize - 1; i >= 0; i--)
+            if (written + stackSize <= outputLength)
             {
-                if (written >= outputLength) { error = DecodeError.InvalidData; return false; }
-                output[written++] = stack[i];
+                ref var target = ref System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written);
+                for (var i = stackSize - 1; i >= 0; i--)
+                {
+                    System.Runtime.CompilerServices.Unsafe.Add(ref target, stackSize - 1 - i) =
+                        System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, i);
+                }
+
+                written += stackSize;
+            }
+            else
+            {
+                for (var i = stackSize - 1; i >= 0; i--)
+                {
+                    if (written >= outputLength) { error = DecodeError.InvalidData; return false; }
+                    System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written++) =
+                        System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, i);
+                }
             }
 
             if (current == -1)
             {
                 if (written >= outputLength) { error = DecodeError.InvalidData; return false; }
-                output[written++] = firstChar;
+                System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written++) = firstChar;
             }
 
             if (nextCode < 4096)

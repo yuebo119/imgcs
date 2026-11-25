@@ -137,24 +137,25 @@ internal static class QoiCodec
         buffer[position++] = (byte)channels;
         buffer[position++] = 0; // sRGB
 
-        var index = new (byte R, byte G, byte B, byte A)[64];
-        byte r = 0, g = 0, b = 0, a = 255;
+        // 索引表按打包 32 位存放（RGBA 各占一字节），每像素一次 32 位比较代替四次字节比较
+        Span<uint> index = stackalloc uint[64];
+        uint previous = 0xFF000000u; // R=0 G=0 B=0 A=255
         var run = 0;
+        ref var srcRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(rgba);
+        ref var dstRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(buffer);
+        var total = width * height;
 
-        for (var pixel = 0; pixel < width * height; pixel++)
+        for (var pixel = 0; pixel < total; pixel++)
         {
-            var offset = pixel * 4;
-            var cr = rgba[offset];
-            var cg = rgba[offset + 1];
-            var cb = rgba[offset + 2];
-            var ca = rgba[offset + 3];
+            var value = System.Runtime.CompilerServices.Unsafe.ReadUnaligned<uint>(
+                ref System.Runtime.CompilerServices.Unsafe.Add(ref srcRef, pixel * 4));
 
-            if (cr == r && cg == g && cb == b && ca == a)
+            if (value == previous)
             {
                 run++;
-                if (run == 62 || pixel == width * height - 1)
+                if (run == 62 || pixel == total - 1)
                 {
-                    buffer[position++] = (byte)(0xC0 | (run - 1));
+                    System.Runtime.CompilerServices.Unsafe.Add(ref dstRef, position++) = (byte)(0xC0 | (run - 1));
                     run = 0;
                 }
 
@@ -163,51 +164,58 @@ internal static class QoiCodec
 
             if (run > 0)
             {
-                buffer[position++] = (byte)(0xC0 | (run - 1));
+                System.Runtime.CompilerServices.Unsafe.Add(ref dstRef, position++) = (byte)(0xC0 | (run - 1));
                 run = 0;
             }
 
-            var hash = Hash(cr, cg, cb, ca);
-            if (index[hash] == (cr, cg, cb, ca))
+            var cr = (byte)value;
+            var cg = (byte)(value >> 8);
+            var cb = (byte)(value >> 16);
+            var ca = (byte)(value >> 24);
+            var hash = (cr * 3 + cg * 5 + cb * 7 + ca * 11) & 0x3F;
+            if (index[hash] == value)
             {
-                buffer[position++] = (byte)(0x00 | hash);
+                System.Runtime.CompilerServices.Unsafe.Add(ref dstRef, position++) = (byte)hash;
             }
             else
             {
-                index[hash] = (cr, cg, cb, ca);
-                var dr = (sbyte)(cr - r);
-                var dg = (sbyte)(cg - g);
-                var db = (sbyte)(cb - b);
+                index[hash] = value;
+                var pr = (byte)previous;
+                var pg = (byte)(previous >> 8);
+                var pb = (byte)(previous >> 16);
+                var pa = (byte)(previous >> 24);
+                var dr = (sbyte)(cr - pr);
+                var dg = (sbyte)(cg - pg);
+                var db = (sbyte)(cb - pb);
                 if (dr is >= -2 and <= 1 && dg is >= -2 and <= 1 && db is >= -2 and <= 1)
                 {
-                    buffer[position++] = (byte)(0x40 | ((dr + 2) << 4) | ((dg + 2) << 2) | (db + 2));
+                    System.Runtime.CompilerServices.Unsafe.Add(ref dstRef, position++) =
+                        (byte)(0x40 | ((dr + 2) << 4) | ((dg + 2) << 2) | (db + 2));
                 }
                 else if (dg is >= -32 and <= 31 && (dr - dg) is >= -8 and <= 7 && (db - dg) is >= -8 and <= 7)
                 {
-                    buffer[position++] = (byte)(0x80 | (dg + 32));
-                    buffer[position++] = (byte)(((dr - dg + 8) << 4) | (db - dg + 8));
+                    System.Runtime.CompilerServices.Unsafe.Add(ref dstRef, position++) = (byte)(0x80 | (dg + 32));
+                    System.Runtime.CompilerServices.Unsafe.Add(ref dstRef, position++) =
+                        (byte)(((dr - dg + 8) << 4) | (db - dg + 8));
                 }
-                else if (ca == a)
+                else if (ca == pa)
                 {
-                    buffer[position++] = 0xFE;
-                    buffer[position++] = cr;
-                    buffer[position++] = cg;
-                    buffer[position++] = cb;
+                    System.Runtime.CompilerServices.Unsafe.Add(ref dstRef, position++) = 0xFE;
+                    System.Runtime.CompilerServices.Unsafe.Add(ref dstRef, position++) = cr;
+                    System.Runtime.CompilerServices.Unsafe.Add(ref dstRef, position++) = cg;
+                    System.Runtime.CompilerServices.Unsafe.Add(ref dstRef, position++) = cb;
                 }
                 else
                 {
-                    buffer[position++] = 0xFF;
-                    buffer[position++] = cr;
-                    buffer[position++] = cg;
-                    buffer[position++] = cb;
-                    buffer[position++] = ca;
+                    System.Runtime.CompilerServices.Unsafe.Add(ref dstRef, position++) = 0xFF;
+                    System.Runtime.CompilerServices.Unsafe.Add(ref dstRef, position++) = cr;
+                    System.Runtime.CompilerServices.Unsafe.Add(ref dstRef, position++) = cg;
+                    System.Runtime.CompilerServices.Unsafe.Add(ref dstRef, position++) = cb;
+                    System.Runtime.CompilerServices.Unsafe.Add(ref dstRef, position++) = ca;
                 }
             }
 
-            r = cr;
-            g = cg;
-            b = cb;
-            a = ca;
+            previous = value;
         }
 
         for (var i = 0; i < 8; i++) buffer[position++] = (byte)(i == 7 ? 1 : 0);

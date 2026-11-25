@@ -394,6 +394,15 @@ internal static class LzwDecoder
         var previous = -1;
         var written = 0;
 
+        // 逐字节写输出时 Span 索引的边界检查是本段主要指令开销（解压后 8.29 MB）：
+        // 改 ref 直读写，并把「剩余空间够一次复制」的判断提到每段一次。
+        ref var outRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(output.AsSpan());
+        ref var stackRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(stack);
+        ref var suffixRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(suffix);
+        ref var prefixRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(prefix);
+        ref var firstRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(first);
+        var outLength = output.Length;
+
         while (true)
         {
             while (bitCount < codeSize)
@@ -418,8 +427,8 @@ internal static class LzwDecoder
 
             if (previous == -1)
             {
-                if (code >= 256 || written >= output.Length) return written;
-                output[written++] = (byte)code;
+                if (code >= 256 || written >= outLength) return written;
+                System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written++) = (byte)code;
                 previous = code;
                 continue;
             }
@@ -433,29 +442,48 @@ internal static class LzwDecoder
             var walk = current == -1 ? previous : code;
             while (walk >= 0 && stackSize < stack.Length)
             {
-                stack[stackSize++] = suffix[walk];
-                walk = prefix[walk];
+                System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, stackSize++) =
+                    System.Runtime.CompilerServices.Unsafe.Add(ref suffixRef, walk);
+                walk = System.Runtime.CompilerServices.Unsafe.Add(ref prefixRef, walk);
             }
 
             if (stackSize == 0) return written;
             var firstChar = stack[stackSize - 1];
-            for (var i = stackSize - 1; i >= 0; i--)
+
+            // 一段的输出长度是 stackSize，够就无检查整段写，不够退回逐字节检查（保持原截断语义）
+            if (written + stackSize <= outLength)
             {
-                if (written >= output.Length) return written;
-                output[written++] = stack[i];
+                ref var target = ref System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written);
+                for (var i = stackSize - 1; i >= 0; i--)
+                {
+                    System.Runtime.CompilerServices.Unsafe.Add(ref target, stackSize - 1 - i) =
+                        System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, i);
+                }
+
+                written += stackSize;
+            }
+            else
+            {
+                for (var i = stackSize - 1; i >= 0; i--)
+                {
+                    if (written >= outLength) return written;
+                    System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written++) =
+                        System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, i);
+                }
             }
 
             if (current == -1)
             {
-                if (written >= output.Length) return written;
-                output[written++] = firstChar;
+                if (written >= outLength) return written;
+                System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written++) = firstChar;
             }
 
             if (nextCode < 4096)
             {
-                prefix[nextCode] = (short)previous;
-                suffix[nextCode] = firstChar;
-                first[nextCode] = first[previous];
+                System.Runtime.CompilerServices.Unsafe.Add(ref prefixRef, nextCode) = (short)previous;
+                System.Runtime.CompilerServices.Unsafe.Add(ref suffixRef, nextCode) = firstChar;
+                System.Runtime.CompilerServices.Unsafe.Add(ref firstRef, nextCode) =
+                    System.Runtime.CompilerServices.Unsafe.Add(ref firstRef, previous);
                 nextCode++;
                 if (nextCode == (1 << codeSize) - 1 && codeSize < 12) codeSize++;
             }
