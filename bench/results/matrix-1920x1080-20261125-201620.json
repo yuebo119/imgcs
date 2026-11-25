@@ -1,0 +1,24 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "meta": {
+    "collectedAt": "2026-11-25T20:15:45",
+    "quick": false,
+    "fromStreams": true,
+    "cpuCount": 32,
+    "os": "Microsoft Windows NT 10.0.19045.0",
+    "memoryLoadPct": 29,
+    "availPhysicalMb": 22655,
+    "fillBandwidthGBpsStart": 67.8
+  },
+  "keys": [
+    { "key": "TIFF-strips@1920x1080", "op": "dec", "format": "TIFF", "oursMs": 0.3458, "refMs": 0.9797, "ratio": 0.3529, "worstProfile": "UiLowEntropy", "reference": "ImageSharp" },
+    { "key": "TIFF-deflate@1920x1080", "op": "dec", "format": "TIFF", "oursMs": 3.9543, "refMs": 4.2937, "ratio": 0.9210, "worstProfile": "UiLowEntropy", "reference": "ImageSharp" },
+    { "key": "TIFF-lzw@1920x1080", "op": "dec", "format": "TIFF", "oursMs": 11.1547, "refMs": 11.1635, "ratio": 0.9992, "worstProfile": "TextLike", "reference": "ImageSharp" },
+    { "key": "TIFF-packbits@1920x1080", "op": "dec", "format": "TIFF", "oursMs": 0.5141, "refMs": 0.9264, "ratio": 0.5549, "worstProfile": "UiLowEntropy", "reference": "ImageSharp" },
+    { "key": "TIFF-tiled@1920x1080", "op": "dec", "format": "TIFF", "oursMs": 0.6999, "refMs": 1.0975, "ratio": 0.6378, "worstProfile": "WhiteNoise", "reference": "TestKit.TiledTiffWriter" },
+    { "key": "TIFF-none@1920x1080", "op": "enc", "format": "TIFF", "oursMs": 0.5534, "refMs": 2.6426, "ratio": 0.2094, "worstProfile": "PhotoLike", "oursBytes": 6220940, "refBytes": 6229656, "reference": "ImageSharp" },
+    { "key": "TIFF-deflate@1920x1080", "op": "enc", "format": "TIFF", "oursMs": 31.5742, "refMs": 66.5940, "ratio": 0.4741, "worstProfile": "PhotoLike", "oursBytes": 6221896, "refBytes": 6232896, "reference": "ImageSharp" }
+  ],
+  "fillBandwidthGBpsEnd": 82.6
+}

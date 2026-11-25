@@ -743,6 +743,54 @@
       "shareAtRound": "CRC 在白噪 PNG 解码中占 26%（表法 3.06 ms / 8.3 MB）",
       "source": "2026-11-25 / commit 50fdc80",
       "revival": "—（已接入生产；若不支持 Pclmulqdq/Ssse3 自动回退表法）"
+    },
+    {
+      "id": "BL-45",
+      "class": "bound",
+      "module": "webp",
+      "segment": "encode.predict-select",
+      "technique": "restructure",
+      "variant": "WebP 无损编码的逐块预测模式选择：把块成本评估抽成独立方法 EvaluateMode（13 个参数，按模式专用邻居取用）",
+      "verdict": "negative",
+      "reason": "抽成独立方法后变慢：模式选择段 41.8→64.4、77.5→98.3 ms（同探针内对比），矩阵 enc 未改善。跨方法调用破坏了原实现的内联，参数多的静态方法进不了内联预算。同一优化内联在候选循环内才生效：0.657 → 0.580",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "模式选择占 WebP 无损编码总耗时一半以上",
+      "source": "2026-11-25",
+      "revival": "—（同思路的正确形态已采纳：内联在候选循环内）"
+    },
+    {
+      "id": "BL-46",
+      "class": "bound",
+      "module": "qoi",
+      "segment": "decode.write-pixel",
+      "technique": "packed-write",
+      "variant": "QOI 解码 WritePixel 的四次字节写合并为一次 32 位 Unsafe.WriteUnaligned（RGBA 恰为内存顺序，需 (r|g<<8|b<<16|a<<24) 拼装）",
+      "verdict": "negative",
+      "reason": "2.71 → 3.29 ms（比值 0.452 → 0.561），拼装的移位与掩码开销超过省下的三次边界检查；JIT 已把四次连续字节写合并得足够好",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "QOI 解码每像素一次写出（2M 像素）",
+      "source": "2026-11-25",
+      "revival": "出现能免去拼装的存储形态（如索引表存打包值）时重测"
+    },
+    {
+      "id": "BL-47",
+      "class": "bound",
+      "module": "gif",
+      "segment": "encode.lzw-dictionary",
+      "technique": "unsafe-access",
+      "variant": "GIF LZW 编码的 keys/values 开放寻址表由 Span 索引改 Unsafe.Add ref 直读写",
+      "verdict": "negative",
+      "reason": "13.91 → 14.92 / 14.81 ms（两批），比值 0.460 → 0.487 / 0.490。表长固定 8192，JIT 已消除边界检查，ref 化只增加参数传递成本",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "LZW 编码占 GIF enc 的 58%（8.02 / 13.91 ms）",
+      "source": "2026-11-25",
+      "revival": "表长变为运行期变量、边界检查无法消除时重测"
     }
   ]
 }
