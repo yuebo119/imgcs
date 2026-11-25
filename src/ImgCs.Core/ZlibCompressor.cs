@@ -1,4 +1,4 @@
-// zlib 编码的档位自适应（TIFF-deflate 与 PNG 共用）。
+﻿// zlib 编码的档位自适应（TIFF-deflate 与 PNG 共用）。
 //
 // 背景：BCL zlib 在「不可压缩」内容上会用完整级别的 lazy 匹配去确认「压不动」，
 // 代价是纯拷贝的数十倍（实测 6.22 MB 白噪：Optimal 129.9 ms / NoCompression 3.9 ms），
@@ -12,6 +12,7 @@
 // 采样：先压 4 KB 快筛（可压缩内容在此就返回，额外成本约 0.03 ms），
 // 快筛通过后再均匀抽 8 段 × 32 KB 逐段确认，全部 ≥ 90% 才切 NoCompression。
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using ImgCs.Core.Memory;
 
 namespace ImgCs.Core;
@@ -46,6 +47,35 @@ internal static class ZlibCompressor
 
         length = (int)output.Position;
         return buffer;
+    }
+
+    /// <summary>
+    /// 直写目标的压缩：让 zlib 直接写进 <paramref name="destination"/> 的 [offset, offset+count) 区间，
+    /// 省掉「压进池缓冲再拷进目标」的一次整产物往返（8.3 MB 级）。
+    /// 与 <see cref="Compress"/> 同一实现、同一级别，产物逐字节一致；失败时返回 false 由调用方回退。
+    /// </summary>
+    public static bool TryCompressTo(ReadOnlySpan<byte> raw, byte[] destination, int offset, int count, out int length)
+    {
+        length = 0;
+        if (destination.Length < count || offset + count > destination.Length) return false;
+
+        var level = IsIncompressible(raw) ? CompressionLevel.NoCompression : CompressionLevel.Optimal;
+        try
+        {
+            using var output = new MemoryStream(destination, offset, count, writable: true);
+            using (var zlib = new ZLibStream(output, level, leaveOpen: true))
+            {
+                zlib.Write(raw);
+            }
+
+            length = (int)output.Position;
+            return true;
+        }
+        catch (NotSupportedException)
+        {
+            // 目标容量不足（MemoryStream 包固定数组不可扩容）
+            return false;
+        }
     }
 
     private static bool IsIncompressible(ReadOnlySpan<byte> raw)

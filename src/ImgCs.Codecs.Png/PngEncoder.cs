@@ -1,4 +1,4 @@
-// PNG 编码（T-M2-07）：逐行自适应滤波（ADR-PNG-FILTER）+ BCL zlib（ADR-006）+ 两段式输出。
+﻿// PNG 编码（T-M2-07）：逐行自适应滤波（ADR-PNG-FILTER）+ BCL zlib（ADR-006）+ 两段式输出。
 using System.Buffers;
 using ImgCs.Codecs.Png.Kernels;
 using ImgCs.Core;
@@ -123,17 +123,35 @@ internal static partial class PngCodec
             }
 
             filterWatch.Stop();
-            var compressWatch = System.Diagnostics.Stopwatch.StartNew();
-            compressed = Compress(raw.AsSpan(0, rawBytes), out var compressedLength);
-            compressWatch.Stop();
-            LastPhaseMs = (scanMs, filterWatch.Elapsed.TotalMilliseconds, compressWatch.Elapsed.TotalMilliseconds);
             var position = 0;
             WriteSignature(destination);
             position = 8;
             position = WriteIhdr(destination, position, width, height, colorType, format.BitDepth);
             if (format.Palette is not null) position = WritePalette(destination, position, format.Palette);
             if (format.Transparency is not null && colorType == 3) position = WriteChunk(destination, position, 0x74524E53, format.Transparency);
-            position = WriteChunk(destination, position, 0x49444154, compressed.AsSpan(0, compressedLength));
+
+            // IDAT 零拷贝：先把头就位，让 zlib 直接写进数据区，压完再回填长度与 CRC。
+            // 原形态是「压进池缓冲 → 拷进这里 → 再被 TryEncode 拷进调用方缓冲」，8.3 MB 走两遍。
+            var compressWatch = System.Diagnostics.Stopwatch.StartNew();
+            var idatStart = position;
+            var idatDataStart = position + 8;
+            // 预留 IEND 的 12 字节
+            var idatCapacity = destination.Length - idatDataStart - 12;
+            int compressedLength;
+            if (ZeroCopyIdat && idatCapacity > 0 &&
+                ZlibCompressor.TryCompressTo(raw.AsSpan(0, rawBytes), destination, idatDataStart, idatCapacity, out compressedLength))
+            {
+                position = WriteIdatHeaderAndCrc(destination, idatStart, compressedLength);
+            }
+            else
+            {
+                // 回退：目标容量不足或 zlib 需要更多空间时，压进池缓冲再整块写（覆盖同一起点）
+                compressed = Compress(raw.AsSpan(0, rawBytes), out compressedLength);
+                position = WriteChunk(destination, position, 0x49444154, compressed.AsSpan(0, compressedLength));
+            }
+
+            compressWatch.Stop();
+            LastPhaseMs = (scanMs, filterWatch.Elapsed.TotalMilliseconds, compressWatch.Elapsed.TotalMilliseconds);
             position = WriteChunk(destination, position, 0x49454E44, []);
             return position;
         }
@@ -323,6 +341,35 @@ internal static partial class PngCodec
 
     private static int WritePalette(Span<byte> destination, int position, byte[] palette) =>
         WriteChunk(destination, position, 0x504C5445, palette);
+
+    /// <summary>
+    /// IDAT 的「数据已在 <paramref name="position"/>+8 就位」形态：写长度与类型，按就位数据算 CRC。
+    /// 供零拷贝路径回填；与 <see cref="WriteChunk"/> 的字节布局完全一致。
+    /// </summary>
+    /// <summary>
+    /// 诊断开关：生产恒为 true（IDAT 零拷贝，zlib 直写产物缓冲的数据区）。
+    /// false 时回到「压进池缓冲再整块写」的原路径，仅供 <c>--kernel png-enc-idat-ab</c> 同进程交替对比。
+    /// </summary>
+    internal static bool ZeroCopyIdat = true;
+
+    private static int WriteIdatHeaderAndCrc(Span<byte> destination, int position, int dataLength)
+    {
+        destination[position] = (byte)(dataLength >> 24);
+        destination[position + 1] = (byte)(dataLength >> 16);
+        destination[position + 2] = (byte)(dataLength >> 8);
+        destination[position + 3] = (byte)dataLength;
+        destination[position + 4] = 0x49; // 'I'
+        destination[position + 5] = 0x44; // 'D'
+        destination[position + 6] = 0x41; // 'A'
+        destination[position + 7] = 0x54; // 'T'
+
+        var crc = Crc32.Compute(destination.Slice(position + 4, 4 + dataLength));
+        destination[position + 8 + dataLength] = (byte)(crc >> 24);
+        destination[position + 9 + dataLength] = (byte)(crc >> 16);
+        destination[position + 10 + dataLength] = (byte)(crc >> 8);
+        destination[position + 11 + dataLength] = (byte)crc;
+        return position + 12 + dataLength;
+    }
 
     private static int WriteChunk(Span<byte> destination, int position, uint type, ReadOnlySpan<byte> payload)
     {

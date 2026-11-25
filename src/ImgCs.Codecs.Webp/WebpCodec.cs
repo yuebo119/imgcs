@@ -1,4 +1,4 @@
-// WebP 编解码入口：容器解析 → VP8 有损解码 / VP8L 无损解码，ALPH 透明通道合成；编码输出 VP8L。
+﻿// WebP 编解码入口：容器解析 → VP8 有损解码 / VP8L 无损解码，ALPH 透明通道合成；编码输出 VP8L。
 using System.Runtime.InteropServices;
 using ImgCs.Codecs.Webp.Vp8;
 using ImgCs.Core.Pixels;
@@ -102,33 +102,44 @@ internal static class WebpCodec
         var bitstream = payload[1..];
         var pixelCount = width * height;
 
-        byte[] alpha;
-        if (compression == 0)
+        // filter ≠ 0 时反滤波要就地改写，整帧 alpha 缓冲不能省；但它原为每次 new / ToArray 的
+        // 2 MB 大对象，改走池。显式取 pixelCount 长度（池块的 Length 大于请求值）
+        var alphaBuffer = ImgCs.Core.Memory.BufferPool.Rent(pixelCount);
+        try
         {
-            if (bitstream.Length < pixelCount) return false;
-            alpha = bitstream[..pixelCount].ToArray();
-        }
-        else if (compression == 1)
-        {
-            if (!Vp8lDecoder.TryDecodeAlpha(bitstream, width, height, out alpha)) return false;
-        }
-        else
-        {
-            return false;
-        }
+            var alpha = alphaBuffer.AsSpan(0, pixelCount);
+            if (compression == 0)
+            {
+                if (bitstream.Length < pixelCount) return false;
+                bitstream[..pixelCount].CopyTo(alpha);
+            }
+            else if (compression == 1)
+            {
+                if (!Vp8lDecoder.TryDecodeAlpha(bitstream, width, height, alpha)) return false;
+            }
+            else
+            {
+                return false;
+            }
 
-        if (filter != 0 && !UnfilterAlpha(alpha, width, height, filter)) return false;
+            if (filter != 0 && !UnfilterAlpha(alpha, width, height, filter)) return false;
 
-        for (var y = 0; y < height; y++)
-        {
-            var row = destination.Slice(y * stride, width * 4);
-            for (var x = 0; x < width; x++) row[x * 4 + 3] = alpha[y * width + x];
+            for (var y = 0; y < height; y++)
+            {
+                var row = destination.Slice(y * stride, width * 4);
+                var sourceRow = alpha.Slice(y * width, width);
+                for (var x = 0; x < width; x++) row[x * 4 + 3] = sourceRow[x];
+            }
+
+            return true;
         }
-
-        return true;
+        finally
+        {
+            ImgCs.Core.Memory.BufferPool.Return(alphaBuffer);
+        }
     }
 
-    private static bool UnfilterAlpha(byte[] alpha, int width, int height, int filter)
+    private static bool UnfilterAlpha(Span<byte> alpha, int width, int height, int filter)
     {
         if (filter is < 1 or > 3) return false;
         for (var y = 0; y < height; y++)

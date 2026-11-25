@@ -108,4 +108,59 @@ public class DecodeAllocationTests
             second <= limit,
             $"{format} 同尺寸第二次解码分配 {second} 字节（上限 {limit}），池未命中");
     }
+
+    /// <summary>
+    /// 带 alpha 的有损 WebP：alpha 走容器的 ALPH 块。本库不编码有损 WebP（D-07），上面的门禁用本库编码器
+    /// 产流，故该路径此前不在覆盖内。ALPH 的整帧 alpha 缓冲原为每次 new（1080p 即 2 MB 大对象），
+    /// 2026-11-25 改走池后 1920×1080 由 2,184 KB 降到 159 KB/次。流由参照编码器产生（对拍用法）。
+    /// </summary>
+    [Fact]
+    public void Decode_LossyWebpWithAlpha_StaysWithinMeasuredBaseline()
+    {
+        const int width = 1920;
+        const int height = 1080;
+        var rgba = new byte[width * height * 4];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var i = (y * width + x) * 4;
+                rgba[i] = (byte)x;
+                rgba[i + 1] = (byte)y;
+                rgba[i + 2] = (byte)((x + y) >> 1);
+                rgba[i + 3] = (byte)(x * 255 / (width - 1));
+            }
+        }
+
+        using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
+        using var stream = new MemoryStream();
+        image.Save(stream, new SixLabors.ImageSharp.Formats.Webp.WebpEncoder
+        {
+            FileFormat = SixLabors.ImageSharp.Formats.Webp.WebpFileFormatType.Lossy,
+        });
+        var encoded = stream.ToArray();
+        var destination = new byte[width * height * 4];
+
+        const int warmup = 5;
+        const int iterations = 20;
+        for (var i = 0; i < warmup; i++)
+        {
+            Assert.True(ImgCs.ImageCodec.TryDecodeInto(encoded, destination, width * 4, out var info, out var warmupError), warmupError.ToString());
+            Assert.True(info.HasAlpha, "参照编码器产出的流应带 ALPH 块");
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < iterations; i++)
+        {
+            ImgCs.ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var error);
+            Assert.Equal(ImgCs.DecodeError.None, error);
+        }
+
+        var measured = (GC.GetAllocatedBytesForCurrentThread() - before) / iterations;
+        const long baseline = 163_000; // 2026-11-25 实测 159.1 KB/次
+        var limit = (long)(baseline * RegressionTolerance);
+        Assert.True(
+            measured <= limit,
+            $"有损 WebP 带 alpha 解码单次分配 {measured} 字节，超实测基线 {baseline} 的 10%（上限 {limit}）：ALPH 缓冲未走池");
+    }
 }

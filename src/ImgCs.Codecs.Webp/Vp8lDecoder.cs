@@ -401,12 +401,13 @@ internal static class Vp8lDecoder
 
     /// <summary>
     /// 解码 ALPH 块里的无损图像流：隐式宽高，无签名与头部（容器规范 Alpha 节）。
-    /// 输出取每个像素的绿色通道作为 alpha 值。
+    /// 输出取每个像素的绿色通道作为 alpha 值，写进调用方提供的缓冲（长度须不小于 width × height）：
+    /// 原形态每次 new 一整帧字节数组返回，带 alpha 的 1080p 图就是 2 MB 的大对象堆分配。
     /// </summary>
-    public static bool TryDecodeAlpha(ReadOnlySpan<byte> data, int width, int height, out byte[] alpha)
+    public static bool TryDecodeAlpha(ReadOnlySpan<byte> data, int width, int height, Span<byte> alpha)
     {
-        alpha = [];
         FailReason = "";
+        if (alpha.Length < (long)width * height) return false;
         if (!ImageLimits.IsValid(width, height)) return false;
 
         var reader = new Vp8lBitReader(data);
@@ -458,8 +459,8 @@ internal static class Vp8lDecoder
             }
 
             if (currentWidth != width) return false;
-            alpha = new byte[width * height];
-            for (var i = 0; i < alpha.Length; i++) alpha[i] = (byte)(current[i] >> 8);
+            var pixelCount = width * height;
+            for (var i = 0; i < pixelCount; i++) alpha[i] = (byte)(current[i] >> 8);
             return true;
         }
         finally

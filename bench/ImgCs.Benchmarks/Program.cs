@@ -1961,6 +1961,204 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "png-enc-idat-ab", StringComparison.Ordinal))
+        {
+            // 同进程交替：PNG 编码的 IDAT 零拷贝 对 压缩进池缓冲再整块写，24 轮丢弃前 3 轮取中位。
+            const int width = 1920;
+            const int height = 1080;
+            foreach (var profile in new[] { TestCorpusProfile.WhiteNoise, TestCorpusProfile.TextLike, TestCorpusProfile.Gradient, TestCorpusProfile.UiLowEntropy })
+            {
+                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Png, null);
+                var first = new byte[bound];
+                ImgCs.Codecs.Png.PngCodec.ZeroCopyIdat = true;
+                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Png, null, first, out var referenceLength, out _);
+                var reference = first.AsSpan(0, referenceLength).ToArray();
+
+                var zeroCopySamples = new List<double>();
+                var copiedSamples = new List<double>();
+                var buffer = new byte[bound];
+                for (var round = 0; round < 24; round++)
+                {
+                    foreach (var enabled in new[] { true, false })
+                    {
+                        ImgCs.Codecs.Png.PngCodec.ZeroCopyIdat = enabled;
+                        var watch = System.Diagnostics.Stopwatch.StartNew();
+                        ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Png, null, buffer, out var written, out _);
+                        watch.Stop();
+                        if (written != referenceLength || !buffer.AsSpan(0, written).SequenceEqual(reference))
+                        {
+                            Console.WriteLine($"png.enc.idat.ab {profile}：零拷贝={enabled} 时产物与基线不一致");
+                            return 1;
+                        }
+
+                        if (round < 3) continue;
+                        (enabled ? zeroCopySamples : copiedSamples).Add(watch.Elapsed.TotalMilliseconds);
+                    }
+                }
+
+                ImgCs.Codecs.Png.PngCodec.ZeroCopyIdat = true;
+                static double Median(List<double> values)
+                {
+                    values.Sort();
+                    return values[values.Count / 2];
+                }
+
+                var copied = Median(copiedSamples);
+                var zeroCopy = Median(zeroCopySamples);
+                Console.WriteLine($"png.enc.idat.ab {profile,-14} 池缓冲={copied,6:F2} ms 零拷贝={zeroCopy,6:F2} ms speedup={copied / zeroCopy:F3}x 产物一致=True");
+            }
+
+            return 0;
+        }
+
+        if (string.Equals(kernel, "zlib-span-ab", StringComparison.Ordinal))
+        {
+            // 编码侧链路的两种候选：跨度压缩 API（产物可能与流式不同）与「流式直写目标缓冲」。
+            const int width = 1920;
+            const int height = 1080;
+            var raw = new byte[width * height * 3];
+            new Random(7).NextBytes(raw);
+            for (var i = 0; i < raw.Length; i += 3) raw[i] = (byte)((i / 3) % 251);
+
+            var bound = raw.Length + 4096 + raw.Length / 512;
+
+            foreach (var (name, level, quality) in new[]
+                     {
+                         ("Optimal", System.IO.Compression.CompressionLevel.Optimal, 6),
+                         ("NoCompression", System.IO.Compression.CompressionLevel.NoCompression, 0),
+                     })
+            {
+                byte[] streamBytes;
+                using (var pool = new MemoryStream(bound))
+                {
+                    using (var zlib = new System.IO.Compression.ZLibStream(pool, level, leaveOpen: true)) zlib.Write(raw);
+                    streamBytes = pool.ToArray();
+                }
+
+                // 候选 A：跨度 API 直接写目标
+                var destinationA = new byte[bound];
+                using (var encoder = new System.IO.Compression.ZLibEncoder(quality))
+                {
+                    var status = encoder.Compress(raw, destinationA, out var consumed, out var written, isFinalBlock: true);
+                    var spanBytes = destinationA.AsSpan(0, written).ToArray();
+                    var sameA = streamBytes.AsSpan().SequenceEqual(spanBytes);
+                    Console.WriteLine($"zlib.ab {name,-14} 跨度API={written,9} B 一致={sameA,-5} status={status} 消费={consumed}");
+                }
+
+                // 候选 B：流式直写目标缓冲（同一实现、同一级别）
+                var destinationB = new byte[bound];
+                using (var direct = new MemoryStream(destinationB, 0, bound, writable: true))
+                {
+                    using (var zlib = new System.IO.Compression.ZLibStream(direct, level, leaveOpen: true)) zlib.Write(raw);
+                    var directBytes = destinationB.AsSpan(0, (int)direct.Position).ToArray();
+                    var sameB = streamBytes.AsSpan().SequenceEqual(directBytes);
+                    Console.WriteLine($"zlib.ab {name,-14} 直写目标={directBytes.Length,9} B 一致={sameB,-5}（池缓冲+拷贝 对 直写）");
+                }
+            }
+
+            return 0;
+        }
+
+        if (string.Equals(kernel, "webp-alpha-mem", StringComparison.Ordinal))
+        {
+            // 带 alpha 的 WebP 解码分配：ALPH 路径原为每次 new 一整帧字节数组（1080p 即 2 MB 大对象）。
+            // 分配量是确定性的，可跨进程对比（改前 / 改后各跑一次）。
+            const int width = 1920;
+            const int height = 1080;
+            var rgba = new byte[width * height * 4];
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    var i = (y * width + x) * 4;
+                    rgba[i] = (byte)x;
+                    rgba[i + 1] = (byte)y;
+                    rgba[i + 2] = (byte)((x + y) >> 1);
+                    rgba[i + 3] = (byte)(x * 255 / (width - 1));
+                }
+            }
+
+            foreach (var lossless in new[] { true, false })
+            {
+                using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
+                using var stream = new MemoryStream();
+                image.Save(stream, new SixLabors.ImageSharp.Formats.Webp.WebpEncoder
+                {
+                    FileFormat = lossless
+                        ? SixLabors.ImageSharp.Formats.Webp.WebpFileFormatType.Lossless
+                        : SixLabors.ImageSharp.Formats.Webp.WebpFileFormatType.Lossy,
+                });
+                var webp = stream.ToArray();
+                var destination = new byte[width * height * 4];
+                ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out var info, out var decodeError);
+                if (!info.HasAlpha)
+                {
+                    Console.WriteLine($"webp.alpha.mem {(lossless ? "无损" : "有损")}：解码失败（{decodeError}）或无 alpha");
+                    return 1;
+                }
+
+                const int iterations = 20;
+                for (var i = 0; i < 3; i++) ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out _);
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                for (var i = 0; i < iterations; i++) ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out _);
+                var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                Console.WriteLine($"webp.alpha.mem {(lossless ? "无损" : "有损"),-4} 流 {webp.Length,8} B | 解码分配 {allocated / (double)iterations / 1024,8:F1} KB/次 | {allocated / (double)iterations / (width * height),6:F3} B/px");
+            }
+
+            return 0;
+        }
+
+        if (string.Equals(kernel, "gif-palette-ab", StringComparison.Ordinal))
+        {
+            // GIF 调色板行展开的内核对比：生产标量形态 对 AVX2 gather 形态。
+            // src 未开 AllowUnsafeBlocks，gather 只有指针重载，故在 bench（允许 unsafe）里取证，
+            // 收益够大再请示是否在 src 按点开启。索引分两种分布：随机（gather 最坏）与分块（真实 GIF 形态）。
+            const int width = 1920;
+            const int rows = 1080;
+            var random = new Random(5);
+            var palette = new byte[256 * 4];
+            random.NextBytes(palette);
+            var table = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(palette.AsSpan()).ToArray();
+            var destination = new byte[width * rows * 4];
+
+            foreach (var (name, blocked) in new[] { ("随机索引", false), ("16x16 分块索引", true) })
+            {
+                var indices = new byte[width * rows];
+                if (blocked)
+                {
+                    for (var by = 0; by < rows; by += 16)
+                    {
+                        for (var bx = 0; bx < width; bx += 16)
+                        {
+                            var color = (byte)random.Next(256);
+                            for (var y = by; y < by + 16 && y < rows; y++)
+                            {
+                                Array.Fill(indices, color, y * width + bx, Math.Min(16, width - bx));
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    random.NextBytes(indices);
+                }
+
+                var scalarMs = CaseRunner.MeasureKernel(new ActionKernelCase("gif.palette.scalar", () =>
+                    GifPaletteExpandProbe.Scalar(indices, width, rows, table, destination)), warmup: 3, iterations: 21);
+                var gatherMs = CaseRunner.MeasureKernel(new ActionKernelCase("gif.palette.gather", () =>
+                    GifPaletteExpandProbe.Gather(indices, width, rows, table, destination)), warmup: 3, iterations: 21);
+
+                var reference = new byte[destination.Length];
+                GifPaletteExpandProbe.Scalar(indices, width, rows, table, reference);
+                GifPaletteExpandProbe.Gather(indices, width, rows, table, destination);
+                var same = reference.AsSpan().SequenceEqual(destination);
+                Console.WriteLine($"gif.palette {name,-14} 标量={scalarMs,6:F2} ms gather={gatherMs,6:F2} ms speedup={scalarMs / gatherMs:F2}x 一致={same}");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "vp8-bool-ab", StringComparison.Ordinal))
         {
             // 同进程交替：布尔解码器无分支形态 对 原带分支形态，24 轮丢弃前 3 轮取中位。
@@ -3024,5 +3222,56 @@ public static class Program
         Console.Error.WriteLine("  --fuzz <jpeg|png|gif|bmp|tga|tiff|qoi|pbm|webp> <分钟>");
         Console.Error.WriteLine("  --profile <格式> <秒>");
         Console.Error.WriteLine("  --bdn [BenchmarkDotNet 过滤参数]（工具链暂不支持 net11，见 perf-budgets 2.1）");
+    }
+}
+
+file static class GifPaletteExpandProbe
+{
+    // 与 src 的生产形态同构：每像素一次 32 位查表、一次 32 位写
+    public static void Scalar(byte[] indices, int width, int rows, uint[] table, byte[] destination)
+    {
+        ref var targetRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(destination.AsSpan());
+        ref var tableRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(table.AsSpan());
+        ref var sourceRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(indices.AsSpan());
+        for (var row = 0; row < rows; row++)
+        {
+            var first = row * width;
+            for (var x = 0; x < width; x++)
+            {
+                var color = System.Runtime.CompilerServices.Unsafe.Add(ref tableRef, System.Runtime.CompilerServices.Unsafe.Add(ref sourceRef, first + x));
+                System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref System.Runtime.CompilerServices.Unsafe.Add(ref targetRef, (first + x) * 4), color);
+            }
+        }
+    }
+
+    // AVX2 gather：8 像素一批
+    public static unsafe void Gather(byte[] indices, int width, int rows, uint[] table, byte[] destination)
+    {
+        ref var targetRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(destination.AsSpan());
+        ref var sourceRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(indices.AsSpan());
+        fixed (uint* tablePtr = &System.Runtime.InteropServices.MemoryMarshal.GetReference(table.AsSpan()))
+        {
+            for (var row = 0; row < rows; row++)
+            {
+                var first = row * width;
+                var x = 0;
+                for (; x + 8 <= width; x += 8)
+                {
+                    ulong rawValue = System.Runtime.CompilerServices.Unsafe.ReadUnaligned<ulong>(
+                        ref System.Runtime.CompilerServices.Unsafe.Add(ref sourceRef, first + x));
+                    var rawUlong = System.Runtime.Intrinsics.Vector128.Create(rawValue);
+                    var raw = System.Runtime.CompilerServices.Unsafe.BitCast<System.Runtime.Intrinsics.Vector128<ulong>, System.Runtime.Intrinsics.Vector128<byte>>(rawUlong);
+                    var index = System.Runtime.Intrinsics.X86.Avx2.ConvertToVector256Int32(raw);
+                    System.Runtime.Intrinsics.Vector256<uint> pixels = System.Runtime.Intrinsics.X86.Avx2.GatherVector256(tablePtr, index, 4);
+                    System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref System.Runtime.CompilerServices.Unsafe.Add(ref targetRef, (first + x) * 4), pixels);
+                }
+
+                for (; x < width; x++)
+                {
+                    var color = table[System.Runtime.CompilerServices.Unsafe.Add(ref sourceRef, first + x)];
+                    System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref System.Runtime.CompilerServices.Unsafe.Add(ref targetRef, (first + x) * 4), color);
+                }
+            }
+        }
     }
 }
