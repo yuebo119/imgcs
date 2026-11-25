@@ -1,4 +1,4 @@
-// QOI 编解码（qoi 规范：14 字节头 + 操作码流 + 8 字节结束标记）。
+﻿// QOI 编解码（qoi 规范：14 字节头 + 操作码流 + 8 字节结束标记）。
 namespace ImgCs.Codecs.Qoi;
 
 internal static class QoiCodec
@@ -261,12 +261,24 @@ internal static class QoiCodec
 
     private static int Hash(byte r, byte g, byte b, byte a) => (r * 3 + g * 5 + b * 7 + a * 11) & 0x3F;
 
+    /// <summary>诊断开关：true 时跳过像素写出，用于分离「操作码分派与索引维护」与「写出」两段成本。</summary>
+    internal static bool SkipWriteForProbe;
+
     /// <summary>写一个像素并推进输出偏移；行末跳过 stride 与行宽的差额（无除法）。</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static void WritePixel(Span<byte> destination, int stride, int width, byte r, byte g, byte b, byte a, ref int outputOffset, ref int rowRemaining)
     {
-        // 逐字节写：试过打包成一次 32 位写（含掩码拼装），实测反而更慢（2.71 → 3.29 ms），
-        // JIT 已把这四次字节写合并得足够好，拼装的移位开销抵不过省下的边界检查
+        if (SkipWriteForProbe)
+        {
+            if (--rowRemaining != 0) return;
+            rowRemaining = width;
+            outputOffset += stride - width * 4;
+            return;
+        }
+
+        // 逐字节写。三次尝试的结论：打包成一次 32 位写更慢（2.71 → 3.29 ms）；
+        // ref 直传 + 32 位写也只从 1.38 降到 1.33 ms（3.6%）。写出边际 1.33 ms 对应 6.2 GB/s，
+        // 是「2M 次独立 4 字节顺序写」在该缓冲尺寸下的下限（写分配使有效带宽先减半）
         destination[outputOffset] = r;
         destination[outputOffset + 1] = g;
         destination[outputOffset + 2] = b;

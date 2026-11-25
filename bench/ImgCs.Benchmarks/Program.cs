@@ -2232,6 +2232,26 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "qoi-write-ab", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 分离 QOI 解码的两段成本：完整 对 跳过像素写出（只留操作码分派与索引维护）。
+            const int width = 1920;
+            var stream = File.ReadAllBytes(streamPath);
+            var destination = new byte[width * 1080 * 4];
+            for (var i = 0; i < 3; i++) ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+
+            ImgCs.Codecs.Qoi.QoiCodec.SkipWriteForProbe = false;
+            var full = CaseRunner.MeasureKernel(new ActionKernelCase("qoi.full", () =>
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _)), warmup: 3, iterations: 21);
+            ImgCs.Codecs.Qoi.QoiCodec.SkipWriteForProbe = true;
+            var noWrite = CaseRunner.MeasureKernel(new ActionKernelCase("qoi.nowrite", () =>
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _)), warmup: 3, iterations: 21);
+            ImgCs.Codecs.Qoi.QoiCodec.SkipWriteForProbe = false;
+
+            Console.WriteLine($"qoi.write.ab {Path.GetFileName(streamPath),-38} 完整={full,6:F2} ms 跳过写出={noWrite,6:F2} ms 写出边际={full - noWrite,5:F2} ms（{(full - noWrite) / full:P0}）");
+            return 0;
+        }
+
         if (string.Equals(kernel, "vp8-dequant-ab", StringComparison.Ordinal))
         {
             // 同进程交替：VP8 反量化的整块向量化 对 逐系数标量。
