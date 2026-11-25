@@ -107,6 +107,78 @@ internal static class ChromaSample
         }
     }
 
+    /// <summary>
+    /// 一次装配 16×16 MCU 区域同时产出 Cb 与 Cr 两个 8×8 块（2×2 降采样）。
+    /// 与两次单分量调用逐值等价（同样的「先转换后平均」顺序），但 RGB 的宽化只做一次：
+    /// 每 4 像素省 1 次向量装载、3 次 shuffle 与 3 次字节→int32 宽化。
+    /// </summary>
+    public static void SampleBlockDualVector128(ReadOnlySpan<byte> rgba, int sourceStride, Span<int> cbBlock, Span<int> crBlock)
+    {
+        var redIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[0, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
+        var greenIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[1, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
+        var blueIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[2, 6, 10, 14, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
+        var wrCb = Vector128.Create(-11056);
+        var wgCb = Vector128.Create(-21712);
+        var wbCb = Vector128.Create(32768);
+        var wrCr = Vector128.Create(32768);
+        var wgCr = Vector128.Create(-27440);
+        var wbCr = Vector128.Create(-5328);
+        var round = Vector128.Create(Round);
+        var bias = Vector128.Create(-128);
+        ref var cbRef = ref MemoryMarshal.GetReference(cbBlock);
+        ref var crRef = ref MemoryMarshal.GetReference(crBlock);
+
+        for (var y = 0; y < 8; y++)
+        {
+            ref var row0 = ref MemoryMarshal.GetReference(rgba.Slice(y * 2 * sourceStride));
+            ref var row1 = ref MemoryMarshal.GetReference(rgba.Slice((y * 2 + 1) * sourceStride));
+            for (var half = 0; half < 2; half++)
+            {
+                var offset = half * 32;
+                Widen4(ref row0, offset, redIndex, greenIndex, blueIndex, out var r00, out var g00, out var b00);
+                Widen4(ref row0, offset + 16, redIndex, greenIndex, blueIndex, out var r01, out var g01, out var b01);
+                Widen4(ref row1, offset, redIndex, greenIndex, blueIndex, out var r10, out var g10, out var b10);
+                Widen4(ref row1, offset + 16, redIndex, greenIndex, blueIndex, out var r11, out var g11, out var b11);
+
+                var cb = Vector128.Add(
+                    PairSums(
+                        Modulate(r00, g00, b00, wrCb, wgCb, wbCb, round),
+                        Modulate(r01, g01, b01, wrCb, wgCb, wbCb, round)),
+                    PairSums(
+                        Modulate(r10, g10, b10, wrCb, wgCb, wbCb, round),
+                        Modulate(r11, g11, b11, wrCb, wgCb, wbCb, round)));
+                var cr = Vector128.Add(
+                    PairSums(
+                        Modulate(r00, g00, b00, wrCr, wgCr, wbCr, round),
+                        Modulate(r01, g01, b01, wrCr, wgCr, wbCr, round)),
+                    PairSums(
+                        Modulate(r10, g10, b10, wrCr, wgCr, wbCr, round),
+                        Modulate(r11, g11, b11, wrCr, wgCr, wbCr, round)));
+
+                var lane = (nuint)(y * 8 + half * 4);
+                Vector128.StoreUnsafe(Vector128.Add(DivideBy4(cb), bias), ref cbRef, lane);
+                Vector128.StoreUnsafe(Vector128.Add(DivideBy4(cr), bias), ref crRef, lane);
+            }
+        }
+    }
+
+    private static void Widen4(
+        ref byte row, int byteOffset, Vector128<byte> redIndex, Vector128<byte> greenIndex, Vector128<byte> blueIndex,
+        out Vector128<int> r, out Vector128<int> g, out Vector128<int> b)
+    {
+        var v = Vector128.LoadUnsafe(ref row, (nuint)byteOffset);
+        r = WidenToInt32(Vector128.Shuffle(v, redIndex));
+        g = WidenToInt32(Vector128.Shuffle(v, greenIndex));
+        b = WidenToInt32(Vector128.Shuffle(v, blueIndex));
+    }
+
+    private static Vector128<int> Modulate(
+        Vector128<int> r, Vector128<int> g, Vector128<int> b,
+        Vector128<int> wr, Vector128<int> wg, Vector128<int> wb, Vector128<int> round) =>
+        Vector128.ShiftRightArithmetic(
+            Vector128.Add(Vector128.Add(Vector128.Add(Vector128.Multiply(r, wr), Vector128.Multiply(g, wg)), Vector128.Multiply(b, wb)), round),
+            16);
+
     private static Vector128<int> Convert4(
         ref byte row, int byteOffset, Vector128<byte> redIndex, Vector128<byte> greenIndex, Vector128<byte> blueIndex,
         Vector128<int> wr, Vector128<int> wg, Vector128<int> wb, Vector128<int> round)

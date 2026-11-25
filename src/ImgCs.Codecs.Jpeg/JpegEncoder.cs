@@ -190,9 +190,16 @@ internal static class JpegEncoder
                     }
                 }
 
-                EncodeChromaBlock(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, hMax, vMax, chroma: 0, cbBlock, chrominanceQuant, scratch);
+                // 色度：仅 4:2:0（hMax=vMax=2）的完整 MCU 走一次装配（同一 16×16 区域同时产 Cb 与 Cr，RGB 宽化共用），
+                // 4:4:4 / 灰度与边界 MCU 仍走原有的单分量路径（4:4:4 的块覆盖 8×8，不能按 2×2 降采样）。
+                if (hMax != 2 || vMax != 2 ||
+                    !TryEncodeChromaPair(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, cbBlock, crBlock, chrominanceQuant, scratch))
+                {
+                    EncodeChromaBlock(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, hMax, vMax, chroma: 0, cbBlock, chrominanceQuant, scratch);
+                    EncodeChromaBlock(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, hMax, vMax, chroma: 1, crBlock, chrominanceQuant, scratch);
+                }
+
                 EncodeBlockTimed(ref bitWriter, cbBlock, chrominanceDc, chrominanceAc, ref dcPredictors[1]);
-                EncodeChromaBlock(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, hMax, vMax, chroma: 1, crBlock, chrominanceQuant, scratch);
                 EncodeBlockTimed(ref bitWriter, crBlock, chrominanceDc, chrominanceAc, ref dcPredictors[2]);
             }
         }
@@ -273,6 +280,29 @@ internal static class JpegEncoder
             _sampleTicks += tailDctStart - sampleStart;
             _dctTicks += System.Diagnostics.Stopwatch.GetTimestamp() - tailDctStart;
         }
+    }
+
+    /// <summary>4:2:0 的完整 MCU：一次装配 16×16 区域同时产 Cb 与 Cr（RGB 宽化共用），随后各自变换与量化。
+    /// 与两次 <see cref="EncodeChromaBlock"/> 逐值等价；边界 MCU 或非 4:2:0 返回 false 交给原路径。</summary>
+    private static bool TryEncodeChromaPair(
+        ReadOnlySpan<byte> rgba, int stride, int width, int height, int mcuX, int mcuY,
+        int[] cbBlock, int[] crBlock, byte[] quant, int[] scratch)
+    {
+        if (mcuX + 16 > width || mcuY + 16 > height) return false;
+
+        var trace = PhaseTrace;
+        var sampleStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        ChromaSample.SampleBlockDualVector128(rgba[(mcuY * stride + mcuX * 4)..], stride, cbBlock, crBlock);
+        var dctStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        ForwardDct.Transform(cbBlock, scratch, quant);
+        ForwardDct.Transform(crBlock, scratch, quant);
+        if (trace)
+        {
+            _sampleTicks += dctStart - sampleStart;
+            _dctTicks += System.Diagnostics.Stopwatch.GetTimestamp() - dctStart;
+        }
+
+        return true;
     }
 
     private static void EncodeChromaBlock(ReadOnlySpan<byte> rgba, int stride, int width, int height, int mcuX, int mcuY, int hMax, int vMax, int chroma, int[] block, byte[] quant, int[] scratch)
