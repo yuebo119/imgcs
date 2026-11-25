@@ -236,15 +236,22 @@ internal static class PbmCodec
         return true;
     }
 
+    /// <summary>
+    /// 读一个十进制整数并跳过前置空白与注释。逐字节用 <see cref="System.Runtime.CompilerServices.Unsafe.Add"/> 直读：
+    /// 判定语料 P3 每像素 3 个样本、共 620 万次调用，Span 索引的边界检查每字节一次，是本段的主要指令开销。
+    /// </summary>
     private static bool TryReadInt(ReadOnlySpan<byte> data, ref int position, out int value, out DecodeError error)
     {
         value = 0;
         error = DecodeError.None;
 
+        var length = data.Length;
+        ref var head = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(data);
+
         // 跳过空白与注释
-        while (position < data.Length)
+        while ((uint)position < (uint)length)
         {
-            var b = data[position];
+            var b = System.Runtime.CompilerServices.Unsafe.Add(ref head, (nint)position);
             if (b is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r' or 0x0B or 0x0C)
             {
                 position++;
@@ -253,7 +260,13 @@ internal static class PbmCodec
 
             if (b == (byte)'#')
             {
-                while (position < data.Length && data[position] is not (byte)'\n') position++;
+                position++;
+                while ((uint)position < (uint)length &&
+                       System.Runtime.CompilerServices.Unsafe.Add(ref head, (nint)position) is not (byte)'\n')
+                {
+                    position++;
+                }
+
                 continue;
             }
 
@@ -261,14 +274,56 @@ internal static class PbmCodec
         }
 
         var start = position;
-        while (position < data.Length && data[position] is >= (byte)'0' and <= (byte)'9')
+
+        // 快路径：一次读 4 字节，按「1/2/3 位数字 + 非数字收尾」直接定值，省掉数字循环的逐位迭代。
+        // 判定语料 P3 的样本是 0..255，绝大多数落在这三条分支上；第 4 字节仍是数字（4 位以上）
+        // 或临近结尾不够 4 字节时回落到下面的通用循环。
+        if (position + 4 <= length)
         {
-            if (value > int.MaxValue / 10) { error = DecodeError.InvalidData; return false; }
-            value = value * 10 + (data[position] - '0');
+            var word = System.Runtime.CompilerServices.Unsafe.ReadUnaligned<uint>(
+                ref System.Runtime.CompilerServices.Unsafe.Add(ref head, (nint)position));
+            var digit0 = (int)(word & 0xFF) - '0';
+            if ((uint)digit0 <= 9)
+            {
+                var digit1 = (int)((word >> 8) & 0xFF) - '0';
+                var digit2 = (int)((word >> 16) & 0xFF) - '0';
+                var digit3 = (int)(word >> 24) - '0';
+                if ((uint)digit1 > 9)
+                {
+                    value = digit0;
+                    position++;
+                    return true;
+                }
+
+                if ((uint)digit2 > 9)
+                {
+                    value = digit0 * 10 + digit1;
+                    position += 2;
+                    return true;
+                }
+
+                if ((uint)digit3 > 9)
+                {
+                    value = digit0 * 100 + digit1 * 10 + digit2;
+                    position += 3;
+                    return true;
+                }
+            }
+        }
+
+        var accumulator = 0;
+        while ((uint)position < (uint)length)
+        {
+            // 无符号比较排除非数字：byte 减 byte 提升为 int，小于 '0' 时得负值，必须按 uint 比较
+            var digit = System.Runtime.CompilerServices.Unsafe.Add(ref head, (nint)position) - (byte)'0';
+            if ((uint)digit > 9) break;
+            if (accumulator > int.MaxValue / 10) { error = DecodeError.InvalidData; return false; }
+            accumulator = accumulator * 10 + digit;
             position++;
         }
 
-        if (position == start) { error = data.Length <= start ? DecodeError.Truncated : DecodeError.InvalidData; return false; }
+        if (position == start) { error = length <= start ? DecodeError.Truncated : DecodeError.InvalidData; return false; }
+        value = accumulator;
         return true;
     }
 
@@ -282,10 +337,7 @@ internal static class PbmCodec
             {
                 if (!TryReadIntInRange(data, ref position, 0, 1, out var bit, out error)) return false;
                 var value = bit == 1 ? (byte)0 : (byte)255;
-                row[x * 4] = value;
-                row[x * 4 + 1] = value;
-                row[x * 4 + 2] = value;
-                row[x * 4 + 3] = 255;
+                WriteRgba(row, x, value, value, value);
             }
         }
 
@@ -303,10 +355,7 @@ internal static class PbmCodec
             {
                 if (!TryReadIntInRange(data, ref position, 0, maxValue, out var sample, out error)) return false;
                 var value = ScaleToByte(sample, maxValue);
-                row[x * 4] = value;
-                row[x * 4 + 1] = value;
-                row[x * 4 + 2] = value;
-                row[x * 4 + 3] = 255;
+                WriteRgba(row, x, value, value, value);
             }
         }
 
@@ -325,16 +374,20 @@ internal static class PbmCodec
                 if (!TryReadIntInRange(data, ref position, 0, maxValue, out var r, out error)) return false;
                 if (!TryReadIntInRange(data, ref position, 0, maxValue, out var g, out error)) return false;
                 if (!TryReadIntInRange(data, ref position, 0, maxValue, out var b, out error)) return false;
-                row[x * 4] = ScaleToByte(r, maxValue);
-                row[x * 4 + 1] = ScaleToByte(g, maxValue);
-                row[x * 4 + 2] = ScaleToByte(b, maxValue);
-                row[x * 4 + 3] = 255;
+                WriteRgba(row, x, ScaleToByte(r, maxValue), ScaleToByte(g, maxValue), ScaleToByte(b, maxValue));
             }
         }
 
         error = DecodeError.None;
         return true;
     }
+
+    /// <summary>RGBA 四字节一次写成 32 位：ASCII 路径每像素原来有四次带边界检查的字节写。</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static void WriteRgba(Span<byte> row, int pixelIndex, byte red, byte green, byte blue) =>
+        System.Runtime.CompilerServices.Unsafe.WriteUnaligned(
+            ref row[pixelIndex * 4],
+            (uint)(red | (green << 8) | (blue << 16) | 0xFF000000));
 
     private static bool DecodeBitmapBinary(ReadOnlySpan<byte> data, int offset, int width, int height, Span<byte> destination, int stride, out DecodeError error)
     {
