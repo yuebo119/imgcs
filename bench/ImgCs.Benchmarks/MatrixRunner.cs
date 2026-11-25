@@ -125,12 +125,12 @@ internal static class MatrixRunner
                 }
 
                 var sdcbPart = worst.Value.SdcbMs is { } sdcbMs2 ? $" | sdcb {sdcbMs2:F2} ms" : threeImpl ? " | sdcb 不支持" : "";
-                var line = $"{key.Name}@{width}x{height} enc | ours {worst.Value.OurMs:F2} ms | ref {worst.Value.RefMs:F2} ms | ratio {worst.Value.Ratio:F3} | oursBytes {worst.Value.OurBytes} refBytes {worst.Value.RefBytes}{sdcbPart}";
+                var line = $"{key.Name}@{width}x{height} enc | ours {worst.Value.OurMs:F2} ms | ref {worst.Value.RefMs:F2} ms | ratio {worst.Value.Ratio:F3} | oursBytes {worst.Value.OurBytes} refBytes {worst.Value.RefBytes}（体积语料 {worst.Value.SizeWorstProfile}）{sdcbPart}";
                 Console.WriteLine(line);
                 groupRows.Add(new ResultRow(format, key.Name, "enc", worst.Value.Ratio, line));
                 json.Append(first ? "" : ",\n");
                 first = false;
-                json.Append($"    {{ \"key\": \"{key.Name}@{width}x{height}\", \"op\": \"enc\", \"format\": \"{format}\", \"oursMs\": {worst.Value.OurMs:F4}, \"refMs\": {worst.Value.RefMs:F4}, \"ratio\": {worst.Value.Ratio:F4}, \"worstProfile\": \"{worst.Value.WorstProfile}\", \"oursBytes\": {worst.Value.OurBytes}, \"refBytes\": {worst.Value.RefBytes}, \"reference\": \"{worst.Value.Reference}\"{(worst.Value.SdcbMs is { } sm2 ? $", \"sdcbMs\": {sm2:F4}" : "")} }}");
+                json.Append($"    {{ \"key\": \"{key.Name}@{width}x{height}\", \"op\": \"enc\", \"format\": \"{format}\", \"oursMs\": {worst.Value.OurMs:F4}, \"refMs\": {worst.Value.RefMs:F4}, \"ratio\": {worst.Value.Ratio:F4}, \"worstProfile\": \"{worst.Value.WorstProfile}\", \"oursBytes\": {worst.Value.OurBytes}, \"refBytes\": {worst.Value.RefBytes}, \"sizeWorstProfile\": \"{worst.Value.SizeWorstProfile}\", \"reference\": \"{worst.Value.Reference}\"{(worst.Value.SdcbMs is { } sm2 ? $", \"sdcbMs\": {sm2:F4}" : "")} }}");
             }
 
             if (groupRows.Count > 0)
@@ -432,7 +432,7 @@ internal static class MatrixRunner
         return (worstOurs, worstRef, worstRatio, referenceName, sdcbBroken ? null : worstSdcb, worstProfile);
     }
 
-    private static (double OurMs, double RefMs, double Ratio, int OurBytes, int RefBytes, string Reference, double? SdcbMs, string WorstProfile)? MeasureEncode(
+    private static (double OurMs, double RefMs, double Ratio, int OurBytes, int RefBytes, string Reference, double? SdcbMs, string WorstProfile, string SizeWorstProfile)? MeasureEncode(
         string name, ImgCs.ImageFormat format, ImgCs.EncodeOptions? options, Func<SixLabors.ImageSharp.Formats.IImageEncoder> referenceEncoder, int width, int height,
         Func<(Sdcb.SimdCodecs.Abstractions.ImageFormat Format, Sdcb.SimdCodecs.Abstractions.EncodeOptions? Options)>? sdcb)
     {
@@ -445,6 +445,9 @@ internal static class MatrixRunner
         var worstProfile = string.Empty;
         var ourBytes = 0;
         var refBytes = 0;
+        // 体积与耗时取自不同语料（体积按体积比最差、耗时按耗时比最差），输出需各自标注语料名，
+        // 否则「oursBytes 6221896 对 worstProfile PhotoLike」会被误读为同一语料
+        var worstSizeProfile = string.Empty;
         for (var i = 0; i < Profiles.Length; i++)
         {
             var profile = Profiles[i];
@@ -513,10 +516,11 @@ internal static class MatrixRunner
                 worstSizeRatio = sizeRatio;
                 ourBytes = ourProduct.Length;
                 refBytes = refProduct.Length;
+                worstSizeProfile = profile.ToString();
             }
         }
 
-        return (worstOurs, worstRef, worstRatio, ourBytes, refBytes, "ImageSharp", sdcbBroken ? null : worstSdcb, worstProfile);
+        return (worstOurs, worstRef, worstRatio, ourBytes, refBytes, "ImageSharp", sdcbBroken ? null : worstSdcb, worstProfile, worstSizeProfile);
     }
 
     private sealed record ExternalImage(string Dataset, string File, int Width, int Height, byte[] Rgba);
