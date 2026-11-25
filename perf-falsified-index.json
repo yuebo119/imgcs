@@ -903,6 +903,22 @@
       "shareAtRound": "调色板展开约占 GIF 解码 3%（LZW 29.4% 之外的次热点）",
       "source": "2026-11-25 `--kernel gif-palette-ab`",
       "revival": "展开占比升到 10% 以上、或项目已因其它原因开启 AllowUnsafeBlocks 时重测"
+    },
+    {
+      "id": "BL-55",
+      "class": "bound",
+      "module": "tiff",
+      "segment": "encode.deflate",
+      "technique": "restructure",
+      "variant": "TIFF 编码启用 Predictor=2（水平差分，解码侧已支持）再做 zlib：每行从右到左逐通道减前一样本",
+      "verdict": "negative",
+      "reason": "判定语料 PhotoLike 体积变差 13%（320130 对 283371 B）—— 照片数据的水平差分破坏了 zlib 的 LZ 匹配，压缩率下降；加上差分开销（标量 18.9 ms）后总耗时 37.5 ms 对现状 33.98 ms 更慢。全语料耗时均变慢（Gradient 11.89 对 1.67、TextLike 11.12 对 2.13、UiLow 26.5 对 16.86、WhiteNoise 11.9 对 2.70）。只有渐变色/低熵类语料体积变小（Gradient 0.704×、TextLike 0.877×），但耗时是现状的 5–7 倍。即使把差分向量化到可忽略，判定语料的体积变差仍成立",
+      "type": "方向",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "TIFF-deflate enc 全部成本在 zlib",
+      "source": "2026-11-25 `--kernel tiff-predictor-ab`",
+      "revival": "若判定语料换成渐变色/低熵类且差分开销压到 1 ms 以内时重估（体积收益 0.70–0.88× 成立，但那类语料不是判定口径）"
     }
   ]
 }

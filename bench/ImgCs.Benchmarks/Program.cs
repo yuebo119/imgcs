@@ -2109,6 +2109,79 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "tiff-predictor-ab", StringComparison.Ordinal))
+        {
+            // TIFF 编码开 Predictor=2（水平差分）的预期收益：先差分再 zlib。
+            // 解码侧已支持 Predictor 1/2（format-scope 第 29 行），编码侧当前未启用（第 46 行只写无压缩与 Deflate）。
+            const int width = 1920;
+            const int height = 1080;
+            foreach (var profile in new[] { TestCorpusProfile.PhotoLike, TestCorpusProfile.Gradient, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.TextLike, TestCorpusProfile.WhiteNoise })
+            {
+                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                var rgb = new byte[width * height * 3];
+                ImgCs.Core.Pixels.PixelOps.RgbaToRgb(rgba, width * 4, rgb, width * 3, width, height);
+
+                var plainMs = CaseRunner.MeasureKernel(new ActionKernelCase("tiff.pred.plain", () =>
+                {
+                    ImgCs.Core.ZlibCompressor.Compress(rgb, out _);
+                }), warmup: 2, iterations: 5);
+                var plain = ImgCs.Core.ZlibCompressor.Compress(rgb, out var plainLength);
+
+                var predicted = (byte[])rgb.Clone();
+                var predictWatch = System.Diagnostics.Stopwatch.StartNew();
+                for (var y = 0; y < height; y++)
+                {
+                    var row = y * width * 3;
+                    for (var x = width - 1; x >= 1; x--)
+                    {
+                        var i = row + x * 3;
+                        var p = i - 3;
+                        predicted[i] -= predicted[p];
+                        predicted[i + 1] -= predicted[p + 1];
+                        predicted[i + 2] -= predicted[p + 2];
+                    }
+                }
+
+                predictWatch.Stop();
+                var predMs = CaseRunner.MeasureKernel(new ActionKernelCase("tiff.pred.diff", () =>
+                {
+                    ImgCs.Core.ZlibCompressor.Compress(predicted, out _);
+                }), warmup: 2, iterations: 5);
+                var packedPredicted = ImgCs.Core.ZlibCompressor.Compress(predicted, out var predictedLength);
+
+                Console.WriteLine(
+                    $"tiff.predictor {profile,-13} 现状 {plainMs,6:F2} ms / {plainLength,8} B | " +
+                    $"差分+zlib {predMs,6:F2} ms / {predictedLength,8} B | 体积 {(double)predictedLength / plainLength:F3}x " +
+                    $"| 差分本身开销 {predictWatch.Elapsed.TotalMilliseconds:F2} ms");
+            }
+
+            return 0;
+        }
+
+        if (string.Equals(kernel, "tiff-enc-size", StringComparison.Ordinal))
+        {
+            // 核对 TIFF-deflate 编码的产物构成：压缩产物长度 对 最终 bytesWritten。
+            const int width = 1920;
+            const int height = 1080;
+            foreach (var profile in new[] { TestCorpusProfile.PhotoLike, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.WhiteNoise })
+            {
+                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Tiff, new ImgCs.TiffEncodeOptions { UseDeflate = true });
+                var buffer = new byte[bound];
+                var options = new ImgCs.TiffEncodeOptions { UseDeflate = true };
+                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Tiff, options, buffer, out var written, out var error);
+
+                // 直接压同一份 RGB 原始流，对比压缩产物长度
+                var rgb = new byte[width * height * 3];
+                ImgCs.Core.Pixels.PixelOps.RgbaToRgb(rgba, width * 4, rgb, width * 3, width, height);
+                var packed = ImgCs.Core.ZlibCompressor.Compress(rgb, out var packedLength);
+
+                Console.WriteLine($"tiff.enc.size {profile,-13} 原始 RGB {rgb.Length,8} B | deflate 产物 {packedLength,8} B | TIFF bytesWritten {written,8} B | 比值 {(double)packedLength / rgb.Length:F3} | err={error}");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "gif-palette-ab", StringComparison.Ordinal))
         {
             // GIF 调色板行展开的内核对比：生产标量形态 对 AVX2 gather 形态。
