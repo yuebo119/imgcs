@@ -1,4 +1,4 @@
-// JPEG 标准 Huffman 表（T.81 Annex C）：由 BITS/HUFFVAL 构造规范码，含 9 位快表。
+﻿// JPEG 标准 Huffman 表（T.81 Annex C）：由 BITS/HUFFVAL 构造规范码，含 9 位快表。
 namespace ImgCs.Core.Huffman;
 
 /// <summary>
@@ -14,17 +14,20 @@ internal sealed class JpegHuffmanTable
     private readonly int[] _valuePointer; // 每个码长在 _values 中的起始下标
     private readonly int[] _minCode;      // 每个码长的最小码值
     private readonly byte[] _values;
-    private readonly short[] _fastSymbol; // 快表：符号，-1 表示未命中
-    private readonly byte[] _fastLength;  // 快表：码长
 
-    private JpegHuffmanTable(int[] maxCode, int[] valuePointer, int[] minCode, byte[] values, short[] fastSymbol, byte[] fastLength)
+    /// <summary>
+    /// 快表：高 8 位为符号、低 8 位为码长，0 表示未命中（合法条目的码长 ≥ 1，不会与 0 混淆）。
+    /// 原为符号与码长两个数组，每次查表两次访存；合并后一次。
+    /// </summary>
+    private readonly ushort[] _fast;
+
+    private JpegHuffmanTable(int[] maxCode, int[] valuePointer, int[] minCode, byte[] values, ushort[] fast)
     {
         _maxCode = maxCode;
         _valuePointer = valuePointer;
         _minCode = minCode;
         _values = values;
-        _fastSymbol = fastSymbol;
-        _fastLength = fastLength;
+        _fast = fast;
     }
 
     /// <summary>
@@ -42,9 +45,7 @@ internal sealed class JpegHuffmanTable
         var maxCode = new int[17];
         var valuePointer = new int[17];
         var minCode = new int[17];
-        var fastSymbol = new short[FastSize];
-        var fastLength = new byte[FastSize];
-        Array.Fill(fastSymbol, (short)-1);
+        var fast = new ushort[FastSize];
 
         var code = 0;
         var valueIndex = 0;
@@ -72,8 +73,7 @@ internal sealed class JpegHuffmanTable
                             var index = baseIndex + (k << shift) + m;
                             if (index < FastSize)
                             {
-                                fastSymbol[index] = symbol;
-                                fastLength[index] = (byte)length;
+                                fast[index] = (ushort)((symbol << 8) | length);
                             }
                         }
                     }
@@ -96,7 +96,7 @@ internal sealed class JpegHuffmanTable
 
         var table = new byte[total];
         values[..total].CopyTo(table);
-        return new JpegHuffmanTable(maxCode, valuePointer, minCode, table, fastSymbol, fastLength);
+        return new JpegHuffmanTable(maxCode, valuePointer, minCode, table, fast);
     }
 
     /// <summary>解码一个符号。遇到标记边界或非法码返回 false。</summary>
@@ -106,15 +106,21 @@ internal sealed class JpegHuffmanTable
 
         if (bits.TryPeekBits(FastBits, out var look))
         {
-            var fast = _fastSymbol[look];
-            if (fast >= 0)
+            var entry = _fast[look];
+            if (entry != 0)
             {
-                symbol = fast;
-                bits.Consume(_fastLength[look]);
+                symbol = entry >> 8;
+                bits.Consume(entry & 0xFF);
                 return true;
             }
         }
 
+        return TryDecodeSlow(ref bits, out symbol);
+    }
+
+    private bool TryDecodeSlow(ref EntropyBitReader bits, out int symbol)
+    {
+        symbol = 0;
         var code = 0;
         for (var length = 1; length <= 16; length++)
         {
@@ -145,9 +151,10 @@ internal sealed class JpegHuffmanTable
         second = 0;
 
         if (!bits.TryPeekBits(FastBits, out var look1)) return 0;
-        var v1 = _fastSymbol[look1];
-        if (v1 < 0) return 0;
-        var len1 = _fastLength[look1];
+        var e1 = _fast[look1];
+        if (e1 == 0) return 0;
+        var v1 = e1 >> 8;
+        var len1 = e1 & 0xFF;
 
         // 需要同时看到第二个符号的 9 位；位不够就退回单符号（不额外 refill 更多字节）
         if (!bits.TryPeekBits(len1 + FastBits, out var wide))
@@ -158,17 +165,17 @@ internal sealed class JpegHuffmanTable
         }
 
         var look2 = wide & 0x1FF;
-        var v2 = _fastSymbol[look2];
-        if (v2 < 0)
+        var e2 = _fast[look2];
+        if (e2 == 0)
         {
             bits.Consume(len1);
             first = v1;
             return 1;
         }
 
-        bits.Consume(len1 + _fastLength[look2]);
+        bits.Consume(len1 + (e2 & 0xFF));
         first = v1;
-        second = v2;
+        second = e2 >> 8;
         return 2;
     }
 

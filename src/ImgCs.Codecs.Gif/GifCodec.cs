@@ -700,6 +700,8 @@ internal static class LzwEncoder
 
             WriteCode(clearCode);
 
+            // 字典访问保持 Span 索引：改成 ref 直读写实测更慢（13.91 → 14.92 ms），
+            // 表长固定为 8192，JIT 已消除边界检查，ref 化只增加参数传递成本
             var current = indices.Length > 0 ? indices[0] : 0;
             for (var i = 1; i < indices.Length; i++)
             {

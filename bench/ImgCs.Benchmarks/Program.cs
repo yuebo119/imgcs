@@ -1,4 +1,4 @@
-using ImgCs.TestKit;
+﻿using ImgCs.TestKit;
 // 基准入口：--matrix 是唯一矩阵主流程（全格式常用度推进 + 多尺寸 + 快速/判定两档，见 docs/perf-test-system.md）。
 // 辅助入口：--selfcheck 自检、--kernel 内核沙盒、--fuzz 模糊、--profile 采样循环、--bdn 交叉核对（工具链暂阻）。
 // 2026-11-21 精简：退役 --suite（三侧采集已被 MATRIX_IMPLS=3 矩阵覆盖）与 --case（注册表从未填充）。
@@ -388,6 +388,53 @@ public static class Program
             var a = Median(samplesA);
             var b = Median(samplesB);
             Console.WriteLine($"png.expand.ab perChannel={a:F2} ms rowCast={b:F2} ms speedup={a / b:F2}x");
+            return 0;
+        }
+
+        if (string.Equals(kernel, "png-paeth-pipe-ab", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 同进程交替：PaethMode 0（生产）对候选形态，24 轮丢弃前 3 轮取中位。
+            // 候选形态由环境变量 IMGCS_PNG_PAETH_CANDIDATE 指定（5 = 软件流水线，6 = 两级选择树），默认 6。
+            // 跨进程矩阵的批间波动（±5%）盖不住这一量级的差异，必须背靠背。
+            const int width = 1920;
+            var stream = File.ReadAllBytes(streamPath);
+            var candidateMode = int.TryParse(Environment.GetEnvironmentVariable("IMGCS_PNG_PAETH_CANDIDATE"), out var cm) ? cm : 6;
+            var destination = new byte[width * 1080 * 4];
+            var samplesPlain = new List<double>();
+            var samplesPiped = new List<double>();
+            var reference = new byte[destination.Length];
+            ImgCs.Codecs.Png.Kernels.Unfilter.PaethMode = 0;
+            ImgCs.ImageCodec.TryDecodeInto(stream, reference, width * 4, out _, out _);
+            for (var round = 0; round < 24; round++)
+            {
+                foreach (var mode in new[] { 0, candidateMode })
+                {
+                    ImgCs.Codecs.Png.Kernels.Unfilter.PaethMode = mode;
+                    Array.Clear(destination);
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                    watch.Stop();
+                    if (!destination.AsSpan().SequenceEqual(reference))
+                    {
+                        Console.WriteLine($"PaethMode={mode} 输出与 mode 0 不一致");
+                        return 1;
+                    }
+
+                    if (round < 3) continue;
+                    (mode == 0 ? samplesPlain : samplesPiped).Add(watch.Elapsed.TotalMilliseconds);
+                }
+            }
+
+            ImgCs.Codecs.Png.Kernels.Unfilter.PaethMode = 0;
+            static double Median(List<double> values)
+            {
+                values.Sort();
+                return values[values.Count / 2];
+            }
+
+            var plain = Median(samplesPlain);
+            var piped = Median(samplesPiped);
+            Console.WriteLine($"png.paeth.pipe {Path.GetFileName(streamPath)} mode0={plain:F2} ms mode{candidateMode}={piped:F2} ms speedup={plain / piped:F2}x 逐字节一致=True");
             return 0;
         }
 
@@ -1826,6 +1873,59 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "vp8-bool-ab", StringComparison.Ordinal))
+        {
+            // 同进程交替：布尔解码器无分支形态 对 原带分支形态，24 轮丢弃前 3 轮取中位。
+            const int width = 1920;
+            const int height = 1080;
+            foreach (var profile in new[] { TestCorpusProfile.UiLowEntropy, TestCorpusProfile.TextLike, TestCorpusProfile.PhotoLike, TestCorpusProfile.WhiteNoise, TestCorpusProfile.Gradient })
+            {
+                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
+                using var stream = new MemoryStream();
+                image.Save(stream, new SixLabors.ImageSharp.Formats.Webp.WebpEncoder { Quality = 85 });
+                var webp = stream.ToArray();
+                var destination = new byte[width * height * 4];
+                var reference = new byte[destination.Length];
+                ImgCs.Codecs.Webp.Vp8.Vp8BoolDecoder.BranchlessEnabled = true;
+                ImgCs.ImageCodec.TryDecodeInto(webp, reference, width * 4, out _, out _);
+
+                var branchlessSamples = new List<double>();
+                var branchedSamples = new List<double>();
+                for (var round = 0; round < 24; round++)
+                {
+                    foreach (var enabled in new[] { true, false })
+                    {
+                        ImgCs.Codecs.Webp.Vp8.Vp8BoolDecoder.BranchlessEnabled = enabled;
+                        var watch = System.Diagnostics.Stopwatch.StartNew();
+                        ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out _);
+                        watch.Stop();
+                        if (!destination.AsSpan().SequenceEqual(reference))
+                        {
+                            Console.WriteLine($"vp8.bool.ab {profile}：无分支={enabled} 时输出与基线不一致");
+                            return 1;
+                        }
+
+                        if (round < 3) continue;
+                        (enabled ? branchlessSamples : branchedSamples).Add(watch.Elapsed.TotalMilliseconds);
+                    }
+                }
+
+                ImgCs.Codecs.Webp.Vp8.Vp8BoolDecoder.BranchlessEnabled = true;
+                static double Median(List<double> values)
+                {
+                    values.Sort();
+                    return values[values.Count / 2];
+                }
+
+                var branched = Median(branchedSamples);
+                var branchless = Median(branchlessSamples);
+                Console.WriteLine($"vp8.bool.ab {profile,-12} 带分支={branched,7:F2} ms 无分支={branchless,7:F2} ms speedup={branched / branchless:F3}x 逐字节一致=True");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-lossy-dec", StringComparison.Ordinal))
         {
             // VP8 有损解码段归因：宏块头 / 系数解码与逆变换 / 重建（含帧内预测与环路滤波）/ YUV 输出。
@@ -1867,7 +1967,7 @@ public static class Program
                 var encoded = new byte[bound];
                 ImgCs.ImageCodec.TryEncode(rgba, 1920, 1080, 1920 * 4, ImgCs.ImageFormat.Webp, null, encoded, out var written, out _);
                 var st = ImgCs.Codecs.Webp.Vp8lEncoder.LastStats;
-                Console.WriteLine($"{profile}: {written} B，字面量 {st.Literals}、距离1 {st.Runs}、距离宽 {st.Widths}、哈希 {st.Hashes}");
+                Console.WriteLine($"{profile}: {written} B，字面量 {st.Literals}、距离1 {st.Runs}、距离宽 {st.Widths}、哈希 {st.Hashes}，模式选择 {ImgCs.Codecs.Webp.Vp8lEncoder.LastSelectMs:F1} ms");
             }
 
             return 0;

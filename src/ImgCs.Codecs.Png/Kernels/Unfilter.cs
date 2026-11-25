@@ -76,6 +76,14 @@ internal static class Unfilter
                             PaethFourWayNoTable(current, previous, output, bytesPerPixel);
                             return;
 
+                        case 5:
+                            PaethSimdPipelined(current, previous, output, bytesPerPixel);
+                            return;
+
+                        case 6:
+                            PaethSimdTree(current, previous, output, bytesPerPixel);
+                            return;
+
                         default:
                             PaethSimd(current, previous, output, bytesPerPixel);
                             return;
@@ -284,6 +292,12 @@ internal static class Unfilter
     /// 沙盒 2.30× 于表法（1080 行真实流，2.24 → 8.24 ms 相对），产物逐字节一致。
     /// Vector128 的 Abs/LessThanOrEqual/BitwiseAnd 均为可移植 API，AOT 下可用。
     /// </summary>
+    /// <summary>
+    /// 生产形态：4 通道 Vector128&lt;short&gt; 逐像素。x[i] 依赖 x[i-4]，并行度上限就是
+    /// 4 个通道，故一轮 1 像素（4 lane）；输入用一次 8 字节读取 + WidenLower 构造。
+    /// 沙盒 2.30× 于表法（1080 行真实流，2.24 → 8.24 ms 相对），产物逐字节一致。
+    /// Vector128 的 Abs/LessThanOrEqual/BitwiseAnd 均为可移植 API，AOT 下可用。
+    /// </summary>
     private static void PaethSimd(ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output, int bytesPerPixel)
     {
         var length = current.Length;
@@ -311,6 +325,141 @@ internal static class Unfilter
         {
             output[i] = (byte)(current[i] + SelectTable(output[i - 4], previous[i], previous[i - 4]));
         }
+    }
+
+    /// <summary>
+    /// 形态 6：缩短依赖链候选。原 PaethStep 的链是
+    /// a → o=a-c → pb/pc → condA → condB(~condA &amp; cmpBC) → condC(~(condA|condB)) → 三路 AND/OR → 加 f → 取低字节。
+    /// 这里把选择改成两级树（先按 pb≤pc 在 b/c 间选，再用 condA 让 a 覆盖），condA 与 cmpBC 都只依赖比较结果；
+    /// 加法与取低字节提前到三条候选 fa/fb/fc 上，不占依赖链。输出等价：condA 时取 fa，否则按 cmpBC 取 fb 或 fc。
+    /// </summary>
+    private static void PaethSimdTree(ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output, int bytesPerPixel)
+    {
+        var length = current.Length;
+        var lowByte = V128.Create((short)0xFF);
+        if (length <= bytesPerPixel) return;
+
+        var a = Load4(output, 0);
+        var i = bytesPerPixel;
+        for (; i + 8 <= length; i += 4)
+        {
+            a = PaethStepTree(a, Widen8(previous, i), Widen8(previous, i - 4), Widen8(current, i), lowByte);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(output.Slice(i, 4), V128.Narrow(a, a).AsUInt32().GetElement(0));
+        }
+
+        for (; i + 4 <= length; i += 4)
+        {
+            a = PaethStepTree(a, Load4(previous, i), Load4(previous, i - 4), Load4(current, i), lowByte);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(output.Slice(i, 4), V128.Narrow(a, a).AsUInt32().GetElement(0));
+        }
+
+        for (; i < length; i++)
+        {
+            output[i] = (byte)(current[i] + SelectTable(output[i - 4], previous[i], previous[i - 4]));
+        }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static V128s PaethStepTree(V128s a, V128s b, V128s c, V128s f, V128s lowByte)
+    {
+        var o = V128.Subtract(a, c);
+        var p = V128.Subtract(b, c);
+        var pa = V128.Abs(p);
+        var pb = V128.Abs(o);
+        var w = V128.Add(o, p);
+        var pc = V128.Abs(w);
+
+        var condA = V128.BitwiseAnd(V128.LessThanOrEqual(pa, pb), V128.LessThanOrEqual(pa, pc));
+        var pickBC = V128.LessThanOrEqual(pb, pc);
+
+        var fa = V128.BitwiseAnd(V128.Add(f, a), lowByte);
+        var fb = V128.BitwiseAnd(V128.Add(f, b), lowByte);
+        var fc = V128.BitwiseAnd(V128.Add(f, c), lowByte);
+
+        var t = V128.BitwiseOr(V128.BitwiseAnd(fb, pickBC), V128.BitwiseAnd(fc, ~pickBC));
+        return V128.BitwiseOr(V128.BitwiseAnd(fa, condA), V128.BitwiseAnd(t, ~condA));
+    }
+
+    /// <summary>
+    /// 形态 5：软件流水线候选。把 p = b - c 与 pa = |p| 提前到上一轮（它们不依赖 a），
+    /// 与「a → o → pb/pc → 选择 → 加」这条串行链重叠。仅供 <c>png-paeth-pipe-ab</c> 对比。
+    /// </summary>
+    private static void PaethSimdPipelined(ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output, int bytesPerPixel)
+    {
+        var length = current.Length;
+        var lowByte = V128.Create((short)0xFF);
+
+        // 首像素已由 Scalar 的 case 4 入口处理；此处只接着往后走。
+        // （就地模式下 output 与 current 是同一区间，重复处理会叠加两次预测值。）
+        if (length <= bytesPerPixel) return;
+
+        var a = Load4(output, 0);
+        var i = bytesPerPixel;
+
+        // 软件流水线：p = b - c 与 pa = |p| 不依赖 a（它们只是上一行两个字节之差），
+        // 却在依赖链上排在 a 之后。把它们提到上一轮末尾预计算，与「a → o → pb/pc → 选择 → 加」
+        // 这条真正的串行链重叠；链本身不变，但乱序窗口里不再被无关工作占位。
+        if (i + 12 <= length)
+        {
+            var b = Widen8(previous, i);
+            var c = Widen8(previous, i - 4);
+            var f = Widen8(current, i);
+            var p = V128.Subtract(b, c);
+            var pa = V128.Abs(p);
+
+            for (; i + 12 <= length; i += 4)
+            {
+                a = PaethCore(a, b, c, f, p, pa, lowByte);
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(output.Slice(i, 4), V128.Narrow(a, a).AsUInt32().GetElement(0));
+
+                b = Widen8(previous, i + 4);
+                c = Widen8(previous, i);
+                f = Widen8(current, i + 4);
+                p = V128.Subtract(b, c);
+                pa = V128.Abs(p);
+            }
+        }
+
+        for (; i + 8 <= length; i += 4)
+        {
+            a = PaethStep(a, Widen8(previous, i), Widen8(previous, i - 4), Widen8(current, i), lowByte);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(output.Slice(i, 4), V128.Narrow(a, a).AsUInt32().GetElement(0));
+        }
+
+        for (; i + 4 <= length; i += 4)
+        {
+            a = PaethStep(a, Load4(previous, i), Load4(previous, i - 4), Load4(current, i), lowByte);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(output.Slice(i, 4), V128.Narrow(a, a).AsUInt32().GetElement(0));
+        }
+
+        for (; i < length; i++)
+        {
+            output[i] = (byte)(current[i] + SelectTable(output[i - 4], previous[i], previous[i - 4]));
+        }
+    }
+
+    /// <summary>
+    /// PaethStep 的依赖链部分：<paramref name="p"/> = b - c 与 <paramref name="pa"/> = |p| 由调用方
+    /// 提前算好（它们不依赖 a）。链为 a → o=a-c → pb/pc → condA → condB → condC → sel → 加 → 低字节。
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static V128s PaethCore(V128s a, V128s b, V128s c, V128s f, V128s p, V128s pa, V128s lowByte)
+    {
+        var o = V128.Subtract(a, c);
+        var pb = V128.Abs(o);
+        var w = V128.Add(o, p);
+        var pc = V128.Abs(w);
+
+        var condA = V128.BitwiseAnd(V128.LessThanOrEqual(pa, pb), V128.LessThanOrEqual(pa, pc));
+        var condB = V128.BitwiseAnd(~condA, V128.LessThanOrEqual(pb, pc));
+        var condC = ~(condA | condB);
+
+        var sel = V128.BitwiseOr(
+            V128.BitwiseOr(V128.BitwiseAnd(a, condA), V128.BitwiseAnd(b, condB)),
+            V128.BitwiseAnd(c, condC));
+
+        // PNG 语义是 mod 256（取低字节），不是饱和
+        return V128.BitwiseAnd(V128.Add(f, sel), lowByte);
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]

@@ -791,6 +791,54 @@
       "shareAtRound": "LZW 编码占 GIF enc 的 58%（8.02 / 13.91 ms）",
       "source": "2026-11-25",
       "revival": "表长变为运行期变量、边界检查无法消除时重测"
+    },
+    {
+      "id": "BL-48",
+      "class": "bound",
+      "module": "png",
+      "segment": "filter.paeth",
+      "technique": "software-pipeline",
+      "variant": "PaethSimd 的软件流水线：把 p=b-c 与 pa=|p| 提前到上一轮（两者不依赖 a），与 a→o→pb/pc→选择→加 的串行链重叠",
+      "verdict": "negative",
+      "reason": "真实流同进程交替（24 轮取中位）：whitenoise 6.12 对 6.15 ms、textlike 4.88 对 4.88 ms，均为 1.00×。乱序执行本来就在做这个重叠，手工提前不增加任何可用的并行度",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "反滤波占 PNG 解码 83%",
+      "source": "2026-11-25",
+      "revival": "—（保留为 PaethMode=5 候选）"
+    },
+    {
+      "id": "BL-49",
+      "class": "bound",
+      "module": "png",
+      "segment": "filter.paeth",
+      "technique": "restructure",
+      "variant": "PaethStep 选择树改两级（先按 pb≤pc 在 b/c 间选、再用 condA 让 a 覆盖），加法与取低字节提前到三条候选 fa/fb/fc",
+      "verdict": "negative",
+      "reason": "真实流同进程交替：whitenoise 7.86 → 12.91 ms（0.61×）、textlike 1.00×。依赖链名义上少两级，但多出三条候选加法（6 条指令），寄存器压力与指令数抵消了链的缩短",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "同上",
+      "source": "2026-11-25",
+      "revival": "—（保留为 PaethMode=6 候选；8 位距离形态在算术上不成立：|u+v| 可达 510，超出 mod 256 距离的 128 上限）"
+    },
+    {
+      "id": "BL-50",
+      "class": "bound",
+      "module": "jpeg",
+      "segment": "decode.huffman",
+      "technique": "restructure",
+      "variant": "JPEG 熵解码的码字与幅度位合并读取：快表合并为单一 ushort[]（高 8 位符号、低 8 位码长），新增 TryPeekBitsAt 从同一缓冲按码长偏移取幅度位，一次 Consume(len + size)",
+      "verdict": "negative",
+      "reason": "同进程交替（24 轮取中位）：PhotoLike 1.015×、WhiteNoise 0.991×、Gradient 1.023×，噪声内。每符号省约 5 条指令，但瓶颈是 peek→查表→consume→下一个 peek 的串行链与三处分支（快表命中、size 是否为 0、EOB 还是 ZRL），减少指令数不缩短链。与 BL-40（双符号 1.10×）、BL-41（快表位宽）同向",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "熵段占 JPEG 解码 60.9%",
+      "source": "2026-11-25",
+      "revival": "快表合并（单一数组代替两个）已单独保留：是结构简化，不增复杂度"
     }
   ]
 }

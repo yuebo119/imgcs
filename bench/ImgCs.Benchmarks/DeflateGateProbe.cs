@@ -49,10 +49,17 @@ internal static class DeflateGateProbe
             foreach (var r in confirmRates) minRate = Math.Min(minRate, r);
             var gate = quickRate >= 0.95 && minRate >= 0.95;
 
+            // 生产路径的 raw 由 PixelOps.RgbaToRgb 生成，探针手写循环只是等价替代：
+            // 两者不一致会让判据在生产上看到不同的熵分布
+            var viaPixelOps = new byte[rgb.Length];
+            ImgCs.Core.Pixels.PixelOps.RgbaToRgb(rgba, width * 4, viaPixelOps, width * 3, width, height);
+            var sameRaw = viaPixelOps.AsSpan().SequenceEqual(rgb);
+            var pixelOpsRate = FastestRate(viaPixelOps, 0, 4096);
+
             var roundTrip = RoundTrip(rgb, CompressionLevel.NoCompression);
             Console.WriteLine(
                 $"{profile,-13} {rgb.Length,8} {optimalMs,8:F2} {noneMs,6:F2} {optimalMs / noneMs,6:F1}x | " +
-                $"{quickRate,6:F3} {minRate,8:F3} | {(roundTrip ? "一致" : "失败")} {noneSize * 1.0 / optimalSize,6:F3} 判定={(gate ? "NoCompression" : "Optimal")}");
+                $"{quickRate,6:F3} {minRate,8:F3} | {(roundTrip ? "一致" : "失败")} {noneSize * 1.0 / optimalSize,6:F3} 判定={(gate ? "NoCompression" : "Optimal")} | raw一致={sameRaw} PixelOps快筛={pixelOpsRate:F3}");
         }
 
         return 0;
