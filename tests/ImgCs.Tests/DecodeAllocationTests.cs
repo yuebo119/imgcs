@@ -26,6 +26,8 @@ public class DecodeAllocationTests
     /// 超基线 10% 即判红：说明新增了未池化的分配。
     /// 2026-11-22 补 Webp（此前该格式不在门禁覆盖内，实测 1920×1080 每轮 16.6–24.9 MB）：
     /// 池化整帧工作区并把容器载荷改为偏移视图后降到 27,640 B/次，残量为前缀码表与码长数组。
+    /// 2026-11-26 补 GIF 的 LZW 四张表（固定 4096 项、约 24 KB）改进程级复用后，
+    /// 1920×1080 解码分配 22,456 → 1,880 B；320×240 门禁口径实测 2,512 B（原基线 33,336）。
     /// </summary>
     private static readonly Dictionary<ImgCs.ImageFormat, long> Baseline = new()
     {
@@ -36,7 +38,7 @@ public class DecodeAllocationTests
         [ImgCs.ImageFormat.Tiff] = 2120,
         [ImgCs.ImageFormat.Png] = 10408,
         [ImgCs.ImageFormat.Jpeg] = 12080,
-        [ImgCs.ImageFormat.Gif] = 33336,
+        [ImgCs.ImageFormat.Gif] = 2512,
         [ImgCs.ImageFormat.Webp] = 27640,
     };
 

@@ -503,17 +503,25 @@ internal static class GifCodec
 /// <summary>GIF LZW 解码（LSB 优先打包，码长随字典增长）。</summary>
 internal static class LzwDecoder
 {
+    // LZW 的四张表固定 4096 项、与图像尺寸无关；原为每次解码 new 一次，共约 24 KB，
+    // 占 GIF 解码分配基线（33,336 B）的主体。改进程级复用（单线程口径 C-13）。
+    // 复用的安全依据：nextCode 每次从 endCode+1 递增，旧槽位只在被写之后才可能被读到。
+    [ThreadStatic] private static short[]? _sharedPrefix;
+    [ThreadStatic] private static byte[]? _sharedSuffix;
+    [ThreadStatic] private static byte[]? _sharedFirst;
+    [ThreadStatic] private static byte[]? _sharedStack;
+
     public static bool TryDecode(ReadOnlySpan<byte> data, int minCodeSize, byte[] output, int outputLength, out DecodeError error)
     {
         error = DecodeError.None;
         var clearCode = 1 << minCodeSize;
         var endCode = clearCode + 1;
-        var prefix = new short[4096];
-        var suffix = new byte[4096];
-        var first = new byte[4096];
+        var prefix = _sharedPrefix ??= new short[4096];
+        var suffix = _sharedSuffix ??= new byte[4096];
+        var first = _sharedFirst ??= new byte[4096];
         var nextCode = endCode + 1;
         var codeSize = minCodeSize + 1;
-        var stack = new byte[4096];
+        var stack = _sharedStack ??= new byte[4096];
 
         for (var i = 0; i < clearCode; i++)
         {
