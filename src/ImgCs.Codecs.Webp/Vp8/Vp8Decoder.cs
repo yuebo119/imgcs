@@ -1295,9 +1295,35 @@ internal sealed partial class Vp8Decoder
 
     private static byte Clamp(int value) => (byte)(value < 0 ? 0 : value > 255 ? 255 : value);
 
+    /// <summary>4 个字节零扩展为 4 个 int32（0x80 索引置零）。</summary>
+    private static readonly Vector128<byte> ByteToInt32 = Vector128.Create<byte>(
+        (ReadOnlySpan<byte>)[0, 0x80, 0x80, 0x80, 1, 0x80, 0x80, 0x80, 2, 0x80, 0x80, 0x80, 3, 0x80, 0x80, 0x80]);
+
     private void IdctAdd(ReadOnlySpan<int> coefficients, byte[] prediction, int predictionOffset, int predictionStride, byte[] plane, int stride, int x, int y)
     {
         InverseDct(coefficients, _idctScratch);
+        if (Vector128.IsHardwareAccelerated && Sse41.IsSupported)
+        {
+            var scratchVectors = System.Runtime.InteropServices.MemoryMarshal.Cast<int, Vector128<int>>(
+                _idctScratch.AsSpan());
+            for (var row = 0; row < 4; row++)
+            {
+                // 4 个预测字节一次读入并零扩展到 int32，加系数后饱和到字节，整行一次 32 位写
+                var raw = System.Runtime.CompilerServices.Unsafe.ReadUnaligned<uint>(
+                    ref prediction[predictionOffset + row * predictionStride]);
+                var predicted = Vector128.Shuffle(Vector128.Create(raw).AsByte(), ByteToInt32).AsInt32();
+                var sum = Vector128.Add(predicted, scratchVectors[row]);
+                var clamped = Vector128.Min(
+                    Vector128.Max(sum, Vector128<int>.Zero), Vector128.Create(255));
+                var bytes = Sse2.PackUnsignedSaturate(
+                    Sse2.PackSignedSaturate(clamped, clamped), Sse2.PackSignedSaturate(clamped, clamped));
+                System.Runtime.CompilerServices.Unsafe.WriteUnaligned(
+                    ref plane[(y + row + 1) * stride + x + 1], bytes.AsUInt32().GetElement(0));
+            }
+
+            return;
+        }
+
         for (var row = 0; row < 4; row++)
         {
             for (var column = 0; column < 4; column++)
@@ -1342,7 +1368,92 @@ internal sealed partial class Vp8Decoder
         }
     }
 
+    /// <summary>
+    /// 4×4 逆变换（RFC 6386 14.4）。两趟 1-D 变换都是「4 组同位置元素」的蝶形，
+    /// 故把 4 行装进 4 个 Vector128 即可并行；两趟之间需一次转置把按列改为按行。
+    /// </summary>
     private static void InverseDct(ReadOnlySpan<int> input, Span<int> output)
+    {
+        if (!Vector128.IsHardwareAccelerated)
+        {
+            InverseDctScalar(input, output);
+            return;
+        }
+
+        var x0 = Vector128.Create(input[0], input[1], input[2], input[3]);
+        var x1 = Vector128.Create(input[4], input[5], input[6], input[7]);
+        var x2 = Vector128.Create(input[8], input[9], input[10], input[11]);
+        var x3 = Vector128.Create(input[12], input[13], input[14], input[15]);
+
+        // 趟 1：四行的同一列并行（输入按行装载，蝶形的四路即四行）
+        DctButterfly(x0, x1, x2, x3, 0, out var f0, out var f1, out var f2, out var f3);
+        Transpose4x4(ref f0, ref f1, ref f2, ref f3);
+
+        // 趟 2：转置后同一向量是同行四个元素，带 +4 与 >>3
+        DctButterfly(f0, f1, f2, f3, 3, out var g0, out var g1, out var g2, out var g3);
+        Transpose4x4(ref g0, ref g1, ref g2, ref g3);
+
+        var result = System.Runtime.InteropServices.MemoryMarshal.Cast<int, Vector128<int>>(output);
+        result[0] = g0;
+        result[1] = g1;
+        result[2] = g2;
+        result[3] = g3;
+    }
+
+    /// <summary>一趟 1-D 变换的四路蝶形；输出顺序为 (a1+d1, b1+c1, b1-c1, a1-d1)。</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static void DctButterfly(
+        Vector128<int> x0,
+        Vector128<int> x1,
+        Vector128<int> x2,
+        Vector128<int> x3,
+        int roundingShift,
+        out Vector128<int> o0,
+        out Vector128<int> o1,
+        out Vector128<int> o2,
+        out Vector128<int> o3)
+    {
+        var k35468 = Vector128.Create(35468);
+        var k20091 = Vector128.Create(20091);
+        var a1 = Vector128.Add(x0, x2);
+        var b1 = Vector128.Subtract(x0, x2);
+        var temp1 = Vector128.ShiftRightArithmetic(Vector128.Multiply(x1, k35468), 16);
+        var temp2 = Vector128.Add(x3, Vector128.ShiftRightArithmetic(Vector128.Multiply(x3, k20091), 16));
+        var c1 = Vector128.Subtract(temp1, temp2);
+        var temp1B = Vector128.Add(x1, Vector128.ShiftRightArithmetic(Vector128.Multiply(x1, k20091), 16));
+        var temp2B = Vector128.ShiftRightArithmetic(Vector128.Multiply(x3, k35468), 16);
+        var d1 = Vector128.Add(temp1B, temp2B);
+
+        o0 = Vector128.Add(a1, d1);
+        o1 = Vector128.Add(b1, c1);
+        o2 = Vector128.Subtract(b1, c1);
+        o3 = Vector128.Subtract(a1, d1);
+
+        if (roundingShift == 0) return;
+
+        var rounding = Vector128.Create(1 << (roundingShift - 1));
+        o0 = Vector128.ShiftRightArithmetic(Vector128.Add(o0, rounding), roundingShift);
+        o1 = Vector128.ShiftRightArithmetic(Vector128.Add(o1, rounding), roundingShift);
+        o2 = Vector128.ShiftRightArithmetic(Vector128.Add(o2, rounding), roundingShift);
+        o3 = Vector128.ShiftRightArithmetic(Vector128.Add(o3, rounding), roundingShift);
+    }
+
+    /// <summary>4×4 int32 转置：32 位粒度交错取列对，再以 64 位粒度拼成完整列。</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static void Transpose4x4(ref Vector128<int> r0, ref Vector128<int> r1, ref Vector128<int> r2, ref Vector128<int> r3)
+    {
+        var t0 = Sse2.UnpackLow(r0, r1);
+        var t1 = Sse2.UnpackHigh(r0, r1);
+        var t2 = Sse2.UnpackLow(r2, r3);
+        var t3 = Sse2.UnpackHigh(r2, r3);
+        r0 = Sse2.UnpackLow(t0.AsInt64(), t2.AsInt64()).AsInt32();
+        r1 = Sse2.UnpackHigh(t0.AsInt64(), t2.AsInt64()).AsInt32();
+        r2 = Sse2.UnpackLow(t1.AsInt64(), t3.AsInt64()).AsInt32();
+        r3 = Sse2.UnpackHigh(t1.AsInt64(), t3.AsInt64()).AsInt32();
+    }
+
+    /// <summary>标量路径（回退与正确性基准）。</summary>
+    private static void InverseDctScalar(ReadOnlySpan<int> input, Span<int> output)
     {
         // RFC 6386 14.4：两趟 1-D 变换，第二趟带 +4 与 >>3
         Span<int> first = stackalloc int[16];
@@ -1448,8 +1559,70 @@ internal sealed partial class Vp8Decoder
     /// <summary>
     /// 色度水平插值（1/4 步长，双线性）：cx = 2x-1 ⇒ x0 = (x-1)>>1、fx 在 1/3 间交替，x=0 特例为 0/0。
     /// 结果只依赖色度行与 x，按行缓存后垂直插值每行只做一次乘加。
+    /// 相邻两个输出共用同一对源样本，权重在 3:1 与 1:3 间交替，故一次算 16 个输出。
     /// </summary>
     private static void HorizontalUpsample(byte[] plane, int rowBase, byte[] destination, int width, int chromaWidth)
+    {
+        if (Vector256.IsHardwareAccelerated && Ssse3.IsSupported)
+        {
+            HorizontalUpsampleVector256(plane, rowBase, destination, width, chromaWidth);
+            return;
+        }
+
+        HorizontalUpsampleScalar(plane, rowBase, destination, width, chromaWidth);
+    }
+
+    /// <summary>源样本按位复制成相邻对：[p0,p0,p1,p1,…,p7,p7]。</summary>
+    private static readonly Vector128<byte> DuplicatePair = Vector128.Create<byte>(
+        (ReadOnlySpan<byte>)[0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7]);
+
+    /// <summary>奇数输出（x=2k+1，fx=1）对 p[k] 的权重。</summary>
+    private static readonly Vector256<ushort> WeightFirst = Vector256.Create<ushort>(
+        (ReadOnlySpan<ushort>)[3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1]);
+
+    /// <summary>偶数输出（x=2k+2，fx=3）对 p[k+1] 的权重，与 <see cref="WeightFirst"/> 互补。</summary>
+    private static readonly Vector256<ushort> WeightSecond = Vector256.Create<ushort>(
+        (ReadOnlySpan<ushort>)[1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3]);
+
+    private static readonly Vector256<ushort> Round2 = Vector256.Create((ushort)2);
+
+    private static void HorizontalUpsampleVector256(byte[] plane, int rowBase, byte[] destination, int width, int chromaWidth)
+    {
+        destination[0] = plane[rowBase];
+        var available = plane.Length - rowBase;
+        var x = 1;
+        var k = 0;
+
+        // 一批 8 个源样本产 16 个输出；宽读 16 字节，故要求 k+16 在行缓冲内
+        for (; x + 15 <= width && k + 16 <= available && k + 9 <= chromaWidth; k += 8, x += 16)
+        {
+            var raw = System.Runtime.CompilerServices.Unsafe.ReadUnaligned<Vector128<byte>>(
+                ref plane[rowBase + k]);
+            var rawNext = System.Runtime.CompilerServices.Unsafe.ReadUnaligned<Vector128<byte>>(
+                ref plane[rowBase + k + 1]);
+            var current = Avx2.ConvertToVector256Int16(Ssse3.Shuffle(raw, DuplicatePair)).AsUInt16();
+            var next = Avx2.ConvertToVector256Int16(Ssse3.Shuffle(rawNext, DuplicatePair)).AsUInt16();
+            var sum = Vector256.Add(
+                Vector256.Add(
+                    Vector256.Multiply(current, WeightFirst), Vector256.Multiply(next, WeightSecond)),
+                Round2);
+            var result = Vector256.ShiftRightLogical(sum, 2);
+            var packed = Vector256.Narrow(result, result).GetLower();
+            packed.CopyTo(destination.AsSpan(x, 16));
+        }
+
+        for (; x < width; x++)
+        {
+            var x0 = (x - 1) >> 1;
+            var fx = (x & 1) != 0 ? 1 : 3;
+            var x1 = Math.Min(x0 + 1, chromaWidth - 1);
+            if (x0 >= chromaWidth) x0 = chromaWidth - 1;
+            destination[x] = (byte)((plane[rowBase + x0] * (4 - fx) + plane[rowBase + x1] * fx + 2) >> 2);
+        }
+    }
+
+    /// <summary>标量路径（回退与正确性基准）。</summary>
+    private static void HorizontalUpsampleScalar(byte[] plane, int rowBase, byte[] destination, int width, int chromaWidth)
     {
         for (var x = 0; x < width; x++)
         {
