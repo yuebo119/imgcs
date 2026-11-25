@@ -788,6 +788,7 @@ internal static class Quantizer
             for (var y = 0; y < height && !overflow; y++)
             {
                 var row = rgba.Slice(y * stride, width * 4);
+                ref var rowRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(row);
                 for (var x = 0; x < width; x++)
                 {
                     var offset = x * 4;
@@ -797,7 +798,10 @@ internal static class Quantizer
                         continue;
                     }
 
-                    var key = row[offset] << 16 | row[offset + 1] << 8 | row[offset + 2];
+                    // key 取内存序（R 在低字节），一次 32 位读取代三次带边界检查的字节读；
+                    // 该 key 只在快速路径内部用于相等比较，调色板顺序由插入序决定，产物不受影响
+                    var key = (int)(System.Runtime.CompilerServices.Unsafe.ReadUnaligned<uint>(
+                        ref System.Runtime.CompilerServices.Unsafe.Add(ref rowRef, offset)) & 0xFFFFFFu);
                     var slot = -1;
                     for (var q = 0; q < unique; q++)
                     {
@@ -820,29 +824,32 @@ internal static class Quantizer
                 var fastPalette = new (byte R, byte G, byte B)[unique];
                 for (var i = 0; i < unique; i++)
                 {
-                    fastPalette[i] = ((byte)(keys[i] >> 16), (byte)(keys[i] >> 8), (byte)keys[i]);
+                    fastPalette[i] = ((byte)keys[i], (byte)(keys[i] >> 8), (byte)(keys[i] >> 16));
                 }
 
                 for (var y = 0; y < height; y++)
                 {
                     var row = rgba.Slice(y * stride, width * 4);
+                    ref var rowRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(row);
+                    var indexRow = y * width;
                     for (var x = 0; x < width; x++)
                     {
                         var offset = x * 4;
                         if (transparency && row[offset + 3] < 128)
                         {
-                            indices[y * width + x] = (byte)unique;
+                            indices[indexRow + x] = (byte)unique;
                             continue;
                         }
 
-                        var key = row[offset] << 16 | row[offset + 1] << 8 | row[offset + 2];
+                        var key = (int)(System.Runtime.CompilerServices.Unsafe.ReadUnaligned<uint>(
+                            ref System.Runtime.CompilerServices.Unsafe.Add(ref rowRef, offset)) & 0xFFFFFFu);
                         var slot = 0;
                         for (var q = 0; q < unique; q++)
                         {
                             if (keys[q] == key) { slot = q; break; }
                         }
 
-                        indices[y * width + x] = (byte)slot;
+                        indices[indexRow + x] = (byte)slot;
                     }
                 }
 
