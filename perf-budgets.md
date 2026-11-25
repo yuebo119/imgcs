@@ -113,6 +113,8 @@
 | bench 工程的 AOT | **不适用**：BenchmarkDotNet 及其诊断器（System.Management / TraceEvent / Capstone）不满足 AOT 分析器要求（IL3000/IL2104/IL3053），无法 AOT 发布。AOT 功能验证由 `tools/aot-probe` 探针承担；AOT 形态的耗时采集待单独最小宿主 |
 | 复现命令 | `bash tools/aot-probe/run.sh`（需 MSVC 环境，见上）；`bash tools/verify.sh` 的 AOT 步骤会自动检测 `cl` 在 PATH 时加 `IlcUseEnvironmentalTools` |
 
+**2026-11-25 复验**：本机情况已变化，vswhere 能直接识别 VS 18 Enterprise 的 VC.Tools 组件（`-requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64` 返回安装路径），探针因此不再走 `env.sh` 的手工 PATH/INCLUDE/LIB 兜底，`dotnet publish -r win-x64 -p:PublishAot=true` 直接成功；AOT 产物九格式用例全部通过，产品代码与对照包在 AOT/裁剪分析器下 0 警告。**「本机缺 MSVC、AOT 不可用」的结论作废**。仍适用的限制只有一条：bench 工程（BenchmarkDotNet 及其诊断器）无法 AOT 发布，AOT 形态的耗时采集只能用 `tools/aot-probe` 的最小矩阵，且对照侧尚无 AOT 耗时数据，故「以 AOT 为判定形态」在同批比值口径下仍不可执行。
+
 替代测量形态（AOT 链路不可用期间）：性能采集一律用 Release JIT 固定形态（同批 A/B、哨兵 2%、预热与 GC 屏障按 ADR-004），结论标注「JIT 形态」；AOT 与 JIT 的耗时差无法登记。复活条件：获得 MSVC 工具链后重跑探针，之后按 NFR-04 以 AOT 产物重录基线，JIT 结果只作对照。该限制不阻塞正确性、鲁棒性与功能验收。
 
 ## 5. 明确不做的优化
