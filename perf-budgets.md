@@ -113,7 +113,7 @@
 | AOT 产物用例覆盖 | JPEG/PNG/GIF/BMP/TIFF/TGA/QOI/PBM/WebP 九格式：能力表、编码、解码、尺寸校验、无损往返一致性（JPEG 与 GIF 跳过逐字节比对） |
 | 对照包 AOT 分析器 | 已退役对照包曾 0 条 IL/CA1422 告警、JIT 运行通过（对照体系 2026-11-19 退役，ADR-008） |
 | 基准项目（名称按 NR-06 隐去） | 本机与 nuget.org 均不可获取，按 D-09 从目标集排除 |
-| 基线数据 | `bench/baselines/baseline-2026-11-17.md`，静态批跨日期比对（ADR-008 已知代价见该 ADR 第 3 节） |
+| 基线数据 | `bench/baselines/baseline-2026-11-19.md`（11-17 版已退役），静态批跨日期比对（ADR-008 已知代价见该 ADR 第 3 节） |
 | bench 工程的 AOT | **不适用**：BenchmarkDotNet 及其诊断器（System.Management / TraceEvent / Capstone）不满足 AOT 分析器要求（IL3000/IL2104/IL3053），无法 AOT 发布。AOT 功能验证由 `tools/aot-probe` 探针承担；AOT 形态的耗时采集待单独最小宿主 |
 | 复现命令 | `bash tools/aot-probe/run.sh`（需 MSVC 环境，见上）；`bash tools/verify.sh` 的 AOT 步骤会自动检测 `cl` 在 PATH 时加 `IlcUseEnvironmentalTools` |
 

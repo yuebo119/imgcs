@@ -143,8 +143,8 @@ function barPanel(rows, title, cls = '') {
 }
 
 const orderedKeys = (op) => ORDER.flatMap((fmt) => main.keys.filter((k) => k.format === fmt && k.op === op));
-const panel1 = barPanel(orderedKeys('dec'), `面板 1：解码 18 键 @1920×1080（柱高 = 相对同批最快的倍数，1.00 = 该键最快；项目A 不支持的键为空槽）`, 'p1');
-const panel2 = barPanel(orderedKeys('enc'), '面板 2：编码 12 键 @1920×1080（同上）', 'p1');
+const panel1 = barPanel(orderedKeys('dec'), `面板 1：解码 ${orderedKeys('dec').length} 键 @1920×1080（柱高 = 相对同批最快的倍数，1.00 = 该键最快；项目A 不支持的键为空槽）`, 'p1');
+const panel2 = barPanel(orderedKeys('enc'), `面板 2：编码 ${orderedKeys('enc').length} 键 @1920×1080（同上）`, 'p1');
 
 // 面板 3/4：三尺寸（双侧：imgcs 对项目B；项目A 无小尺寸三侧批，标题注明）
 function sizePanel(op) {
