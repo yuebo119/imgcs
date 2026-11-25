@@ -283,31 +283,25 @@ internal static class PbmCodec
             var word = System.Runtime.CompilerServices.Unsafe.ReadUnaligned<uint>(
                 ref System.Runtime.CompilerServices.Unsafe.Add(ref head, (nint)position));
             var digit0 = (int)(word & 0xFF) - '0';
-            if ((uint)digit0 <= 9)
+            var digit1 = (int)((word >> 8) & 0xFF) - '0';
+            var digit2 = (int)((word >> 16) & 0xFF) - '0';
+            var digit3 = (int)(word >> 24) - '0';
+
+            // 用掩码选择代替三段分支：样本值 0..255 的十进制宽度在 1/2/3 位间分布
+            // （实测 4% / 35% / 61%），按宽度分支每数字一次误预测，是剩余成本的主体。
+            var two = ((uint)digit1 <= 9 ? 1u : 0u);
+            var three = two & ((uint)digit2 <= 9 ? 1u : 0u);
+            var four = three & ((uint)digit3 <= 9 ? 1u : 0u);
+            if ((uint)digit0 <= 9 && four == 0)
             {
-                var digit1 = (int)((word >> 8) & 0xFF) - '0';
-                var digit2 = (int)((word >> 16) & 0xFF) - '0';
-                var digit3 = (int)(word >> 24) - '0';
-                if ((uint)digit1 > 9)
-                {
-                    value = digit0;
-                    position++;
-                    return true;
-                }
-
-                if ((uint)digit2 > 9)
-                {
-                    value = digit0 * 10 + digit1;
-                    position += 2;
-                    return true;
-                }
-
-                if ((uint)digit3 > 9)
-                {
-                    value = digit0 * 100 + digit1 * 10 + digit2;
-                    position += 3;
-                    return true;
-                }
+                var oneMask = 1u - two;
+                var twoMask = two & (1u - three);
+                var threeMask = three;
+                value = (int)(((uint)digit0 & -oneMask)
+                    | ((uint)(digit0 * 10 + digit1) & -twoMask)
+                    | ((uint)(digit0 * 100 + digit1 * 10 + digit2) & -threeMask));
+                position += (int)(1 + two + three);
+                return true;
             }
         }
 
