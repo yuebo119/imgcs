@@ -41,6 +41,7 @@ internal sealed class Vp8BoolDecoder
     /// </summary>
     public int ReadCount { get; private set; }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private uint ReadByte()
     {
         if (_position >= _end)
@@ -52,7 +53,53 @@ internal sealed class Vp8BoolDecoder
         return _data[_position++];
     }
 
+    /// <summary>
+    /// 诊断开关：生产恒为 true（无分支形态）。false 时回到带两个数据相关分支的原形态，
+    /// 仅供 <c>--kernel vp8-bool-ab</c> 同进程交替对比。
+    /// </summary>
+    internal static bool BranchlessEnabled = true;
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public int ReadBit(int probability)
+    {
+        if (Vp8Decoder.PhaseTrace) ReadCount++;
+        if (!BranchlessEnabled) return ReadBitBranched(probability);
+
+        var split = 1 + (((_range - 1) * (uint)probability) >> 8);
+        var bigSplit = split << 8;
+
+        // 位取值改掩码选择：算术编码的位在设计上约 50/50，这个分支的误预测率接近一半。
+        // 三元编译为 setcc，取 0/1 后展开成全 0/全 1 掩码，两条更新路径合成一条。
+        var take = _value >= bigSplit ? 1u : 0u;
+        var mask = 0u - take;
+        _range = ((_range - split) & mask) | (split & ~mask);
+        _value -= bigSplit & mask;
+
+        // 归一化：range ∈ [1, 255]，左移到 [128, 255] 所需次数 = 8 - 位长 = 前导零数 - 24。
+        // 原形态的 while 循环次数由 range 决定、不可预测；这里一次算出，循环消失。
+        var shift = System.Numerics.BitOperations.LeadingZeroCount(_range) - 24;
+        _range <<= shift;
+        var total = _bitCount + shift;
+        if (total < 8)
+        {
+            _value <<= shift;
+            _bitCount = total;
+        }
+        else
+        {
+            // 与逐位形态等价：先移到字节边界并装载一字节，再把剩余位移完
+            // （shift ≤ 7 且 _bitCount ≤ 7，故 total ≤ 14，至多装载一次）
+            var before = 8 - _bitCount;
+            _value = (_value << before) | ReadByte();
+            _value <<= total - 8;
+            _bitCount = total - 8;
+        }
+
+        return (int)take;
+    }
+
+    /// <summary>原形态（对照用）：位取值与归一化循环都是数据相关分支，ReadCount 无条件自增，无内联提示。</summary>
+    private int ReadBitBranched(int probability)
     {
         ReadCount++;
         var split = 1 + (((_range - 1) * (uint)probability) >> 8);
