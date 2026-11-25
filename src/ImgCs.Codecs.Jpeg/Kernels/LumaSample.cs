@@ -2,6 +2,7 @@
 // 编码端生产路径的候选实现：沙盒准入后由 JpegEncoder 接入；三档输出逐字节一致。
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace ImgCs.Codecs.Jpeg.Kernels;
 
@@ -40,11 +41,11 @@ internal static class LumaSample
         var redIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[0, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
         var greenIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[1, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
         var blueIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[2, 6, 10, 14, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
-        var rWeight = Vector128.Create((uint)RWeight);
-        var gWeight = Vector128.Create((uint)GWeight);
-        var bWeight = Vector128.Create((uint)BWeight);
-        var round = Vector128.Create((uint)Round);
-        var bias = Vector128.Create(-128);
+        var rWeight = Vector256.Create((uint)RWeight);
+        var gWeight = Vector256.Create((uint)GWeight);
+        var bWeight = Vector256.Create((uint)BWeight);
+        var round = Vector256.Create((uint)Round);
+        var bias = Vector256.Create(-128);
 
         for (var y = 0; y < 8; y++)
         {
@@ -57,14 +58,21 @@ internal static class LumaSample
                 var r = WidenToUInt32(Vector128.Shuffle(v, redIndex));
                 var g = WidenToUInt32(Vector128.Shuffle(v, greenIndex));
                 var b = WidenToUInt32(Vector128.Shuffle(v, blueIndex));
-                var sum = Vector128.Add(Vector128.Add(Vector128.Multiply(r, rWeight), Vector128.Multiply(g, gWeight)),
-                    Vector128.Add(Vector128.Multiply(b, bWeight), round));
-                var luma = Vector128.Add(Vector128.ShiftRightLogical(sum, 16).AsInt32(), bias);
-                Vector128.StoreUnsafe(luma, ref MemoryMarshal.GetReference(block), (nuint)(target + half * 4));
+                var sum = Vector256.Add(Vector256.Add(Vector256.Multiply(r, rWeight), Vector256.Multiply(g, gWeight)),
+                    Vector256.Add(Vector256.Multiply(b, bWeight), round));
+                var luma = Vector256.Add(Vector256.ShiftRightLogical(sum, 16).AsInt32(), bias);
+                // 只前 4 lane 有效（本半批 4 像素）
+                luma.GetLower().StoreUnsafe(ref MemoryMarshal.GetReference(block), (nuint)(target + half * 4));
             }
         }
     }
 
-    private static Vector128<uint> WidenToUInt32(Vector128<byte> bytes) =>
-        Vector128.WidenLower(Vector128.WidenLower(bytes)).AsUInt32();
+    /// <summary>字节零扩展为 32 位。AVX2 用单条 vpmovzxbd，否则两次 WidenLower。</summary>
+    private static Vector256<uint> WidenToUInt32(Vector128<byte> bytes) =>
+        UseAvx2Widen && Avx2.IsSupported
+            ? Avx2.ConvertToVector256Int32(bytes).AsUInt32()
+            : Vector128.WidenLower(Vector128.WidenLower(bytes)).AsUInt32().ToVector256();
+
+    /// <summary>诊断开关：两态对比用（--kernel luma-widen）。</summary>
+    internal static bool UseAvx2Widen = true;
 }
