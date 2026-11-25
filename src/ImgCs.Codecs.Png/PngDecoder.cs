@@ -105,19 +105,31 @@ internal static class PngDecoder
         byte[]? raw = null;
         try
         {
-            var compressedSize = 0;
-            foreach (var span in file.IdatSpans) compressedSize += span.Length;
-            compressed = BufferPool.Rent(compressedSize);
-            var writeOffset = 0;
-            foreach (var span in file.IdatSpans)
-            {
-                data.Slice(span.Offset, span.Length).CopyTo(compressed.AsSpan(writeOffset));
-                writeOffset += span.Length;
-            }
-
             raw = BufferPool.Rent((int)rawSize);
             var inflateWatch = System.Diagnostics.Stopwatch.StartNew();
-            if (!TryInflate(compressed, compressedSize, raw, (int)rawSize, out var produced, out error)) return false;
+
+            int produced;
+            if (ZeroCopyIdat)
+            {
+                // 零拷贝：inflate 直接消费输入里各 IDAT 块的切片，不再先拼接到 contiguous 缓冲
+                // （原路径每个字节多读一次、多写一次；8.3 MB 的白噪流一趟约 16 MB 内存流量）
+                if (!TryInflateMultipart(data, file.IdatSpans, raw, (int)rawSize, out produced, out error)) return false;
+            }
+            else
+            {
+                var compressedSize = 0;
+                foreach (var span in file.IdatSpans) compressedSize += span.Length;
+                compressed = BufferPool.Rent(compressedSize);
+                var writeOffset = 0;
+                foreach (var span in file.IdatSpans)
+                {
+                    data.Slice(span.Offset, span.Length).CopyTo(compressed.AsSpan(writeOffset));
+                    writeOffset += span.Length;
+                }
+
+                if (!TryInflate(compressed, compressedSize, raw, (int)rawSize, out produced, out error)) return false;
+            }
+
             inflateWatch.Stop();
             if (produced < rawSize)
             {
@@ -223,6 +235,12 @@ internal static class PngDecoder
     }
 
     /// <summary>诊断：反滤波改为整行拷贝（不还原预测），只用于分解链路边际成本，默认关闭。</summary>
+    /// <summary>
+    /// 诊断开关：生产恒为 true（IDAT 零拷贝，inflate 直接消费各块切片）。false 时回到先拼接再解压的原路径，
+    /// 仅供 <c>--kernel png-idat-ab</c> 同进程交替对比。
+    /// </summary>
+    internal static bool ZeroCopyIdat = true;
+
     internal static bool SkipUnfilterForProbe;
 
     private static bool TryInflate(byte[] compressed, int compressedLength, byte[] destination, int destinationLength, out int produced, out DecodeError error)
@@ -243,6 +261,60 @@ internal static class PngDecoder
                 total += read;
             }
 
+            produced = total;
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            error = DecodeError.InvalidData;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 分段 inflate：把各 IDAT 块按 <see cref="System.IO.Compression.ZLibDecoder"/> 的跨度入口依次喂入，
+    /// 省掉拼接缓冲。输出满或流结束时停止；数据损坏与 Adler32 不符映射为 InvalidData，
+    /// 提前结束由调用方按 produced &lt; rawSize 判 Truncated，与流式路径同一判据。
+    /// </summary>
+    private static bool TryInflateMultipart(
+        ReadOnlySpan<byte> data,
+        List<(int Offset, int Length)> parts,
+        byte[] destination,
+        int destinationLength,
+        out int produced,
+        out DecodeError error)
+    {
+        error = DecodeError.None;
+        produced = 0;
+
+        try
+        {
+            using var decoder = new System.IO.Compression.ZLibDecoder();
+            var output = destination.AsSpan(0, destinationLength);
+            var total = 0;
+            foreach (var (offset, length) in parts)
+            {
+                var input = data.Slice(offset, length);
+                while (!input.IsEmpty)
+                {
+                    var status = decoder.Decompress(input, output, out var consumed, out var written);
+                    input = input[consumed..];
+                    output = output[written..];
+                    total += written;
+
+                    if (status == System.Buffers.OperationStatus.Done) goto finished;
+                    if (status == System.Buffers.OperationStatus.InvalidData)
+                    {
+                        error = DecodeError.InvalidData;
+                        return false;
+                    }
+
+                    // 输出已满：与流式路径一致，多余输出丢弃，由调用方按 rawSize 判定
+                    if (status == System.Buffers.OperationStatus.DestinationTooSmall) goto finished;
+                }
+            }
+
+        finished:
             produced = total;
             return true;
         }
