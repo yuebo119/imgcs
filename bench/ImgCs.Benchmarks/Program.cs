@@ -258,6 +258,11 @@ public static class Program
             return EntropyFromHistogram(hist, total);
         }
 
+        if (string.Equals(kernel, "fdct-butterfly", StringComparison.Ordinal))
+        {
+            return FdctButterflyProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "idct-vec", StringComparison.Ordinal))
         {
             return IdctVecProbe.Run(streamPath);
