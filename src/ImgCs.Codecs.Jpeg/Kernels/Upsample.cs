@@ -2,6 +2,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace ImgCs.Codecs.Jpeg.Kernels;
 
@@ -381,9 +382,21 @@ internal static class ColorConvert
     private static readonly Vector128<byte> ByteToInt = Vector128.Create<byte>(
         (ReadOnlySpan<byte>)[0, 0x80, 0x80, 0x80, 1, 0x80, 0x80, 0x80, 2, 0x80, 0x80, 0x80, 3, 0x80, 0x80, 0x80]);
 
-    /// <summary>装载 8 个字节并零扩展为 8 个 int lane（两次四字节扩展后合并）。</summary>
-    private static Vector256<int> Load8(ReadOnlySpan<byte> source, int offset) =>
-        Vector256.Create(Load4(source, offset), Load4(source, offset + 4));
+    /// <summary>装载 8 个字节并零扩展为 8 个 int lane。AVX2 下用单条 vpmovzxbd。</summary>
+    private static Vector256<int> Load8(ReadOnlySpan<byte> source, int offset)
+    {
+        if (FastLoadEnabled && Avx2.IsSupported)
+        {
+            ref var srcRef = ref MemoryMarshal.GetReference(source);
+            var half = Vector64.Create(Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref srcRef, offset))).AsByte();
+            return Avx2.ConvertToVector256Int32(half.ToVector128());
+        }
+
+        return Vector256.Create(Load4(source, offset), Load4(source, offset + 4));
+    }
+
+    /// <summary>诊断开关：两态对比用（--kernel jpeg-color-load）。默认走 vpmovzxbd。</summary>
+    internal static bool FastLoadEnabled = true;
 
     private static Vector128<int> Load4(ReadOnlySpan<byte> source, int offset)
     {

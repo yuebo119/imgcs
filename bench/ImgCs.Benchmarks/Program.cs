@@ -258,6 +258,11 @@ public static class Program
             return EntropyFromHistogram(hist, total);
         }
 
+        if (string.Equals(kernel, "jpeg-color-load", StringComparison.Ordinal))
+        {
+            return JpegColorLoadProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "color16", StringComparison.Ordinal))
         {
             return ColorConvert16Probe.Run(streamPath);

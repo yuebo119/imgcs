@@ -1,0 +1,22 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "meta": {
+    "collectedAt": "2026-11-25T16:56:10",
+    "quick": false,
+    "fromStreams": true,
+    "cpuCount": 32,
+    "os": "Microsoft Windows NT 10.0.19045.0",
+    "memoryLoadPct": 35,
+    "availPhysicalMb": 20647,
+    "fillBandwidthGBpsStart": 90.0
+  },
+  "keys": [
+    { "key": "JPEG-baseline@1920x1080", "op": "dec", "format": "JPEG", "oursMs": 20.7589, "refMs": 12.0910, "ratio": 1.7169, "worstProfile": "UiLowEntropy", "reference": "ImageSharp" },
+    { "key": "JPEG-progressive@1920x1080", "op": "dec", "format": "JPEG", "oursMs": 14.8970, "refMs": 7.7455, "ratio": 1.9233, "worstProfile": "Gradient", "reference": "Sdcb" },
+    { "key": "JPEG-baseline-444@1920x1080", "op": "dec", "format": "JPEG", "oursMs": 52.2289, "refMs": 30.4396, "ratio": 1.7158, "worstProfile": "WhiteNoise", "reference": "ImageSharp" },
+    { "key": "JPEG-baseline@1920x1080", "op": "enc", "format": "JPEG", "oursMs": 19.9981, "refMs": 9.9701, "ratio": 2.0058, "worstProfile": "PhotoLike", "oursBytes": 1068013, "refBytes": 1057207, "reference": "ImageSharp" },
+    { "key": "JPEG-baseline-444@1920x1080", "op": "enc", "format": "JPEG", "oursMs": 26.7375, "refMs": 10.0544, "ratio": 2.6593, "worstProfile": "Gradient", "oursBytes": 1028122, "refBytes": 1010973, "reference": "ImageSharp" }
+  ],
+  "fillBandwidthGBpsEnd": 104.0
+}
