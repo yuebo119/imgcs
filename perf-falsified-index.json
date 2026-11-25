@@ -871,6 +871,38 @@
       "shareAtRound": "同上",
       "source": "2026-11-25",
       "revival": "—（取证价值：先反汇编确认 call 存在，再测其是否为瓶颈，答案是否）"
+    },
+    {
+      "id": "BL-53",
+      "class": "bound",
+      "module": "png",
+      "segment": "encode.zlib",
+      "technique": "restructure",
+      "variant": "PNG/TIFF 编码的 zlib 压缩改 System.IO.Compression.ZLibEncoder 跨度 API 直接写目标缓冲（省 MemoryStream 层与中间缓冲）",
+      "verdict": "negative",
+      "reason": "产物不逐字节一致：Optimal（ZLibEncoder(6) 对 CompressionLevel.Optimal）相等，但 NoCompression（q0）差 475 B（6221281 对 6221756）—— 两种实现的 stored block 分块方式不同。NoCompression 正是不可压缩内容的快路径，产物变化会影响体积基线，故不用跨度 API。改走「同一 ZLibStream 直写目标缓冲」：两条路径产物均一致，省掉的是一次整产物拷贝与池缓冲租借",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "zlib 占 PNG enc 93%、TIFF-deflate enc 主导",
+      "source": "2026-11-25 `--kernel zlib-span-ab`",
+      "revival": "若 NoCompression 需要换实现且体积基线可重定，跨度 API 在 Optimal 上可用"
+    },
+    {
+      "id": "BL-54",
+      "class": "bound",
+      "module": "gif",
+      "segment": "decode.palette-expand",
+      "technique": "simd-width",
+      "variant": "GIF 调色板行展开改 AVX2 vpgatherdd：8 像素一批（64 位读索引 → 零扩展 → gather → 256 位存）",
+      "verdict": "negative",
+      "reason": "内核 1.48×（随机索引）/ 1.46×（16x16 分块，真实 GIF 形态），但整段绝对值只有 1.0 ms，省 0.33 ms 即 GIF 解码的 3%。src 全部项目未开 AllowUnsafeBlocks 而 GatherVector256 只有指针重载，为 3% 去开项目级 unsafe 不划算。取证与实现留档：探针 --kernel gif-palette-ab",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "调色板展开约占 GIF 解码 3%（LZW 29.4% 之外的次热点）",
+      "source": "2026-11-25 `--kernel gif-palette-ab`",
+      "revival": "展开占比升到 10% 以上、或项目已因其它原因开启 AllowUnsafeBlocks 时重测"
     }
   ]
 }
