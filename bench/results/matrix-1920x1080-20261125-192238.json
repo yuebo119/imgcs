@@ -1,0 +1,21 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "meta": {
+    "collectedAt": "2026-11-25T19:22:24",
+    "quick": false,
+    "fromStreams": true,
+    "cpuCount": 32,
+    "os": "Microsoft Windows NT 10.0.19045.0",
+    "memoryLoadPct": 26,
+    "availPhysicalMb": 23476,
+    "fillBandwidthGBpsStart": 31.3
+  },
+  "keys": [
+    { "key": "TGA@1920x1080", "op": "dec", "format": "TGA", "oursMs": 0.4036, "refMs": 0.9936, "ratio": 0.4062, "worstProfile": "UiLowEntropy", "reference": "ImageSharp" },
+    { "key": "TGA-rle@1920x1080", "op": "dec", "format": "TGA", "oursMs": 2.1471, "refMs": 15.0460, "ratio": 0.1427, "worstProfile": "TextLike", "reference": "ImageSharp" },
+    { "key": "TGA@1920x1080", "op": "enc", "format": "TGA", "oursMs": 3.9119, "refMs": 3.8149, "ratio": 1.0254, "worstProfile": "UiLowEntropy", "oursBytes": 8310618, "refBytes": 6237018, "reference": "ImageSharp" },
+    { "key": "TGA-type2@1920x1080", "op": "enc", "format": "TGA", "oursMs": 1.9407, "refMs": 4.4928, "ratio": 0.4320, "worstProfile": "WhiteNoise", "oursBytes": 8294418, "refBytes": 6220818, "reference": "ImageSharp" }
+  ],
+  "fillBandwidthGBpsEnd": 42.1
+}

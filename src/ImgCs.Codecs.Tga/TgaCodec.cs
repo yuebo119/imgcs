@@ -70,32 +70,49 @@ internal static class TgaCodec
         destination[17] = (byte)(0x20 | (bpp == 32 ? 8 : 0)); // 顶行优先 + 属性位
 
         var position = headerSize;
-        var pixelBytes = bpp / 8;
 
-        for (var y = 0; y < height; y++)
+        // 非 RLE 主路径保持精简（每行一次 PixelOps 调用），RLE 逻辑单独成方法：
+        // 两条路径共用 TryEncode 会让后者超过 JIT 内联预算，连带拖慢非 RLE 路径
+        if (!options.UseRle)
         {
-            var row = rgba.Slice(y * sourceStride, width * 4);
-            if (!options.UseRle)
+            for (var y = 0; y < height; y++)
             {
+                var row = rgba.Slice(y * sourceStride, width * 4);
                 var rowBytes = width * (bpp / 8);
                 if (position + rowBytes > destination.Length) return TooSmall(destination.Length, out bytesWritten, out error);
                 if (bpp == 24) PixelOps.RgbaToBgr(row, width * 4, destination[position..], rowBytes, width, 1);
                 else PixelOps.RgbaToBgra(row, width * 4, destination[position..], rowBytes, width, 1);
                 position += rowBytes;
-                continue;
             }
 
+            bytesWritten = position;
+            return true;
+        }
+
+        return EncodeRle(rgba, width, height, sourceStride, bpp, destination, headerSize, out bytesWritten, out error);
+    }
+
+    private static bool EncodeRle(
+        ReadOnlySpan<byte> rgba,
+        int width,
+        int height,
+        int sourceStride,
+        int bpp,
+        Span<byte> destination,
+        int headerSize,
+        out int bytesWritten,
+        out EncodeError error)
+    {
+        error = EncodeError.None;
+        var position = headerSize;
+        var pixelBytes = bpp / 8;
+
+        for (var y = 0; y < height; y++)
+        {
+            var row = rgba.Slice(y * sourceStride, width * 4);
             var x = 0;
             while (x < width)
             {
-                if (!options.UseRle)
-                {
-                    position = WritePixel(destination, position, row, x, bpp, ref error);
-                    if (error != EncodeError.None) return false;
-                    x++;
-                    continue;
-                }
-
                 // 统计同像素游程（最多 128）
                 var run = 1;
                 while (x + run < width && run < 128 && SamePixel(row, x, x + run)) run++;
@@ -105,6 +122,7 @@ internal static class TgaCodec
                     if (position + 1 + pixelBytes > destination.Length) return TooSmall(destination.Length, out bytesWritten, out error);
                     destination[position++] = (byte)(0x80 | (run - 1));
                     position = WritePixel(destination, position, row, x, bpp, ref error);
+                    if (error != EncodeError.None) { bytesWritten = position; return false; }
                     x += run;
                 }
                 else
@@ -117,6 +135,7 @@ internal static class TgaCodec
                     for (var i = 0; i < raw; i++)
                     {
                         position = WritePixel(destination, position, row, x + i, bpp, ref error);
+                        if (error != EncodeError.None) { bytesWritten = position; return false; }
                     }
 
                     x += raw;
@@ -138,22 +157,40 @@ internal static class TgaCodec
 
     private static int WritePixel(Span<byte> destination, int position, ReadOnlySpan<byte> row, int x, int bpp, ref EncodeError error)
     {
-        if (position + (bpp == 32 ? 4 : 3) > destination.Length)
+        var value = System.Runtime.CompilerServices.Unsafe.ReadUnaligned<uint>(
+            ref System.Runtime.CompilerServices.Unsafe.Add(
+                ref System.Runtime.InteropServices.MemoryMarshal.GetReference(row), x * 4));
+        // RGBA → BGRA/BGR：只交换 R 与 B 两个字节
+        var swapped = (value & 0xFF00FF00u) | ((value & 0x00FF0000u) >> 16) | ((value & 0x000000FFu) << 16);
+
+        if (bpp == 32)
         {
-            error = EncodeError.BufferTooSmall;
-            return position;
+            if (position + 4 > destination.Length) { error = EncodeError.BufferTooSmall; return position; }
+            System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref destination[position], swapped);
+            return position + 4;
         }
 
-        destination[position++] = row[x * 4 + 2];
-        destination[position++] = row[x * 4 + 1];
-        destination[position++] = row[x * 4];
-        if (bpp == 32) destination[position++] = row[x * 4 + 3];
-        return position;
+        // 24 位：有余量时写满 4 字节（多出的属性字节会被下一像素覆盖），否则退回 3 字节
+        if (position + 4 <= destination.Length)
+        {
+            System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref destination[position], swapped);
+            return position + 3;
+        }
+
+        if (position + 3 > destination.Length) { error = EncodeError.BufferTooSmall; return position; }
+        destination[position] = (byte)(value >> 16);
+        destination[position + 1] = (byte)(value >> 8);
+        destination[position + 2] = (byte)value;
+        return position + 3;
     }
 
     private static bool SamePixel(ReadOnlySpan<byte> row, int a, int b) =>
-        row[a * 4] == row[b * 4] && row[a * 4 + 1] == row[b * 4 + 1] &&
-        row[a * 4 + 2] == row[b * 4 + 2] && row[a * 4 + 3] == row[b * 4 + 3];
+        System.Runtime.CompilerServices.Unsafe.ReadUnaligned<uint>(
+            ref System.Runtime.CompilerServices.Unsafe.Add(
+                ref System.Runtime.InteropServices.MemoryMarshal.GetReference(row), a * 4))
+        == System.Runtime.CompilerServices.Unsafe.ReadUnaligned<uint>(
+            ref System.Runtime.CompilerServices.Unsafe.Add(
+                ref System.Runtime.InteropServices.MemoryMarshal.GetReference(row), b * 4));
 
     private sealed class Header
     {
