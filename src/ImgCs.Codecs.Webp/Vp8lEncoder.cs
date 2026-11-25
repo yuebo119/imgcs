@@ -10,6 +10,9 @@ internal static class Vp8lEncoder
     internal static List<string>? Log;
     internal static (int Literals, int Runs, int Widths, int Hashes) LastStats;
 
+    /// <summary>诊断：逐块预测模式选择的耗时（ms），占总耗时的大头之一。</summary>
+    internal static double LastSelectMs;
+
     /// <summary>字面量轨迹（诊断用）：每个字面量的 (mainPixels 位置, 残差值)。非 null 时逐条记录。</summary>
     internal static List<(int Position, uint Value)>? LiteralTrace;
 
@@ -676,6 +679,7 @@ internal static class Vp8lEncoder
         Span<int> candidates = [1, 2, 7, 11]; // 默认四模式
         Span<uint> previous = stackalloc uint[blockSize]; // 块宽上限 16，循环外分配（CA2014）
 
+        var selectWatch = System.Diagnostics.Stopwatch.StartNew();
         for (var by = 0; by < blocksHigh; by++)
         {
             var y0 = by * blockSize;
@@ -714,18 +718,55 @@ internal static class Vp8lEncoder
                     var cost = 0L;
                     var pruned = false;
                     previous.Fill(0xFFFF_FFFFu); // 块首行哨兵：无上一行参照
+                    // 专用邻居路径：四个候选只需 1~3 个邻居，通用 PredictAt 每像素固定取 4 个
+                    // 并做三次边界判断。边界覆盖规则与其一致（原点哨兵、顶行强制 L、左列强制 T）。
                     for (var y = y0; y < y1 && !pruned; y += step)
                     {
-                        var left = 0xFFFF_FFFFu; // 行首哨兵：无左邻参照
+                        var rowBase = y * width;
+                        var topRowBase = rowBase - width;
+                        var leftPixel = x0 > 0 ? pixels[rowBase + x0 - 1] : 0xFF000000u;
+                        var leftDelta = 0xFFFF_FFFFu;
                         var col = 0;
                         for (var x = x0; x < x1; x += step, col += step)
                         {
-                            var delta = Vp8lPredict.Subtract(pixels[y * width + x], Vp8lPredict.PredictAt(pixels, width, height, x, y, mode));
-                            if (delta != 0 && delta != left && delta != previous[col]) unmatchable++;
-                            left = delta;
+                            var pixel = pixels[rowBase + x];
+                            uint predicted;
+                            if (y == 0)
+                            {
+                                predicted = x == 0 ? 0xFF000000u : leftPixel;
+                            }
+                            else if (x == 0)
+                            {
+                                predicted = pixels[topRowBase];
+                            }
+                            else if (mode == 1)
+                            {
+                                predicted = leftPixel;
+                            }
+                            else if (mode == 2)
+                            {
+                                predicted = pixels[topRowBase + x];
+                            }
+                            else if (mode == 7)
+                            {
+                                predicted = Vp8lPredict.Average2(leftPixel, pixels[topRowBase + x]);
+                            }
+                            else if (mode == 11)
+                            {
+                                predicted = Vp8lPredict.Select(leftPixel, pixels[topRowBase + x], pixels[topRowBase + x - 1]);
+                            }
+                            else
+                            {
+                                predicted = Vp8lPredict.PredictAt(pixels, width, height, x, y, mode);
+                            }
+
+                            var delta = Vp8lPredict.Subtract(pixel, predicted);
+                            if (delta != 0 && delta != leftDelta && delta != previous[col]) unmatchable++;
+                            leftDelta = delta;
                             previous[col] = delta;
                             cost += WrappedDelta((int)(delta >> 24)) + WrappedDelta((int)((delta >> 16) & 0xFF)) +
                                     WrappedDelta((int)((delta >> 8) & 0xFF)) + WrappedDelta((int)(delta & 0xFF));
+                            leftPixel = pixel;
                         }
 
                         // 剪枝：unmatchable 已超当前最优则该模式必败（幅度次级判据只在同 unmatchable 时生效）
@@ -756,6 +797,8 @@ internal static class Vp8lEncoder
                 }
             }
         }
+
+        LastSelectMs = selectWatch.Elapsed.TotalMilliseconds;
 
         return residual;
     }

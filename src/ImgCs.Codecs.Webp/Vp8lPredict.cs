@@ -1,4 +1,4 @@
-// VP8L 空间预测（transform 类型 0）：编码端算残差与解码端逆变换共用的单一实现。
+﻿// VP8L 空间预测（transform 类型 0）：编码端算残差与解码端逆变换共用的单一实现。
 // 模式表与边界覆盖规则两处共用，避免编解码分叉。
 namespace ImgCs.Codecs.Webp;
 
@@ -59,10 +59,10 @@ internal static class Vp8lPredict
         ((a & 0x7F7F7F7Fu) + (b & 0x7F7F7F7Fu)) ^ ((a ^ b) & 0x80808080u);
 
     /// <summary>逐通道取平均（向下取整，无进位）。</summary>
-    private static uint Average2(uint a, uint b) =>
+    internal static uint Average2(uint a, uint b) =>
         (a & b) + (((a ^ b) >> 1) & 0x7F7F7F7Fu);
 
-    private static uint Select(uint left, uint top, uint topLeft)
+    internal static uint Select(uint left, uint top, uint topLeft)
     {
         var pAlpha = Channel(left, 3) + Channel(top, 3) - Channel(topLeft, 3);
         var pRed = Channel(left, 2) + Channel(top, 2) - Channel(topLeft, 2);
