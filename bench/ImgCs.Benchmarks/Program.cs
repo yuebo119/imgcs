@@ -2567,6 +2567,98 @@ public static class Program
             return colorSpeedup >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "jpeg-upsample", StringComparison.Ordinal))
+        {
+            // 4:2:0 上采样两档对拍：1080 行（判定语料高度）× 960 源宽。
+            const int chromaWidth = 960;
+            const int rows = 1080;
+            var random = new Random(23);
+            var above = new byte[chromaWidth + 16];
+            var current = new byte[chromaWidth + 16];
+            var below = new byte[chromaWidth + 16];
+            random.NextBytes(above);
+            random.NextBytes(current);
+            random.NextBytes(below);
+            var wide = new byte[chromaWidth * 2 + 16];
+
+            var h128 = CaseRunner.MeasureKernel(new ActionKernelCase("upsample.h128", () =>
+            {
+                for (var r = 0; r < rows; r++)
+                {
+                    ImgCs.Codecs.Jpeg.Kernels.Upsample.Horizontal2Vector128(current.AsSpan(0, chromaWidth), wide);
+                }
+            }));
+            var h256 = CaseRunner.MeasureKernel(new ActionKernelCase("upsample.h256", () =>
+            {
+                for (var r = 0; r < rows; r++)
+                {
+                    ImgCs.Codecs.Jpeg.Kernels.Upsample.Horizontal2Vector256(current.AsSpan(0, chromaWidth), wide);
+                }
+            }));
+            var v128 = CaseRunner.MeasureKernel(new ActionKernelCase("upsample.v128", () =>
+            {
+                for (var r = 0; r < rows; r++)
+                {
+                    ImgCs.Codecs.Jpeg.Kernels.Upsample.VerticalRowVector128(
+                        above.AsSpan(0, chromaWidth), current.AsSpan(0, chromaWidth), below.AsSpan(0, chromaWidth), (r & 1) == 0, wide);
+                }
+            }));
+            var v256 = CaseRunner.MeasureKernel(new ActionKernelCase("upsample.v256", () =>
+            {
+                for (var r = 0; r < rows; r++)
+                {
+                    ImgCs.Codecs.Jpeg.Kernels.Upsample.VerticalRowVector256(
+                        above.AsSpan(0, chromaWidth), current.AsSpan(0, chromaWidth), below.AsSpan(0, chromaWidth), (r & 1) == 0, wide);
+                }
+            }));
+
+            var parityH = new byte[chromaWidth * 2];
+            var parityH2 = new byte[chromaWidth * 2];
+            ImgCs.Codecs.Jpeg.Kernels.Upsample.Horizontal2Vector128(current.AsSpan(0, chromaWidth), parityH);
+            ImgCs.Codecs.Jpeg.Kernels.Upsample.Horizontal2Vector256(current.AsSpan(0, chromaWidth), parityH2);
+            var parityV = new byte[chromaWidth];
+            var parityV2 = new byte[chromaWidth];
+            ImgCs.Codecs.Jpeg.Kernels.Upsample.VerticalRowVector128(
+                above.AsSpan(0, chromaWidth), current.AsSpan(0, chromaWidth), below.AsSpan(0, chromaWidth), true, parityV);
+            ImgCs.Codecs.Jpeg.Kernels.Upsample.VerticalRowVector256(
+                above.AsSpan(0, chromaWidth), current.AsSpan(0, chromaWidth), below.AsSpan(0, chromaWidth), true, parityV2);
+            var same = parityH.AsSpan().SequenceEqual(parityH2) && parityV.AsSpan().SequenceEqual(parityV2);
+            Console.WriteLine($"jpeg.upsample h128={h128:F4} h256={h256:F4} ({h128 / h256:F2}x) | v128={v128:F4} v256={v256:F4} ({v128 / v256:F2}x) | 逐字节一致={same}");
+
+            // 判定语料的实际采样因子：只有 MaxH != 色度 H 时才会上采样
+            const int width = 1920;
+            const int height = 1080;
+            foreach (var profile in new[] { TestCorpusProfile.PhotoLike, TestCorpusProfile.WhiteNoise })
+            {
+                var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
+                using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
+                using var stream = new MemoryStream();
+                image.Save(stream, new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = 85 });
+                var bytes = stream.ToArray();
+                var sampling = new List<int>();
+                for (var p = 2; p + 12 < bytes.Length;)
+                {
+                    if (bytes[p] != 0xFF) { p++; continue; }
+                    var marker = bytes[p + 1];
+                    if (marker == 0xD8 || marker == 0xD9 || marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { p += 2; continue; }
+                    var length = (bytes[p + 2] << 8) | bytes[p + 3];
+                    if (marker is 0xC0 or 0xC1 or 0xC2)
+                    {
+                        var count = bytes[p + 9];
+                        for (var k = 0; k < count; k++) sampling.Add(bytes[p + 11 + k * 3]);
+                        break;
+                    }
+
+                    p += 2 + length;
+                }
+
+                var factors = string.Join(" / ", sampling.Select(s => $"{s >> 4}x{s & 15}"));
+                Console.WriteLine($"jpeg.upsample {profile} 采样因子 {factors}");
+            }
+
+            return same ? 0 : 1;
+        }
+
         if (!string.Equals(kernel, "idct", StringComparison.Ordinal))
         {
             Console.Error.WriteLine($"未知的内核沙盒：{kernel}（可选：idct、idct-fast、fdct、png-paeth、pixelops、jpeg-color）");

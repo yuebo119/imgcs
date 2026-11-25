@@ -11,14 +11,14 @@ internal static class Upsample
     /// <summary>按运行时能力选择三档之一（ADR-002）。</summary>
     public static void Horizontal2(ReadOnlySpan<byte> source, Span<byte> destination)
     {
-        if (Vector256.IsHardwareAccelerated) Horizontal2Vector256(source, destination);
+        if (Avx2.IsSupported) Horizontal2Vector256(source, destination);
         else Horizontal2Vector128(source, destination);
     }
 
     /// <summary>垂直 2 倍一行，按运行时能力选档。</summary>
     public static void VerticalRow(ReadOnlySpan<byte> above, ReadOnlySpan<byte> current, ReadOnlySpan<byte> below, bool evenRow, Span<byte> destination)
     {
-        if (Vector256.IsHardwareAccelerated) VerticalRowVector256(above, current, below, evenRow, destination);
+        if (Avx2.IsSupported) VerticalRowVector256(above, current, below, evenRow, destination);
         else VerticalRowVector128(above, current, below, evenRow, destination);
     }
 
@@ -59,9 +59,47 @@ internal static class Upsample
     private static readonly Vector128<byte> ByteToInt = Vector128.Create<byte>(
         (ReadOnlySpan<byte>)[0, 0x80, 0x80, 0x80, 1, 0x80, 0x80, 0x80, 2, 0x80, 0x80, 0x80, 3, 0x80, 0x80, 0x80]);
 
-    /// <summary>水平 2 倍三角滤波（与 Vector128 档同一实现：ushort 域 8 像素一批已足够，AVX2 跨通道 shuffle 无额外收益）。</summary>
-    public static void Horizontal2Vector256(ReadOnlySpan<byte> source, Span<byte> destination) =>
-        Horizontal2Vector128(source, destination);
+    /// <summary>
+    /// 水平 2 倍三角滤波（Vector256，16 像素一批）。ushort 域 16 lane 计算，出口一次饱和窄化
+    /// 取低字节，再按 128 位 lane 做两次字节交错落盘。窄化与交错都在 256 位域完成，
+    /// 无需跨 lane shuffle 修正——Narrow 的输出恰好是 [e0..e15 | o0..o15]，正是两条 unpack 的输入。
+    /// </summary>
+    public static void Horizontal2Vector256(ReadOnlySpan<byte> source, Span<byte> destination)
+    {
+        var width = source.Length;
+        destination[0] = source[0];
+        destination[1] = (byte)((3 * source[0] + source[1 >= width ? width - 1 : 1] + 2) >> 2);
+        ref var srcRef = ref MemoryMarshal.GetReference(source);
+        ref var dstRef = ref MemoryMarshal.GetReference(destination);
+        var three = Vector256.Create((ushort)3);
+        var two = Vector256.Create((ushort)2);
+        var i = 1;
+
+        for (; i + 17 <= width; i += 16)
+        {
+            var current = Load16Wide(ref srcRef, i);
+            var left = Load16Wide(ref srcRef, i - 1);
+            var right = Load16Wide(ref srcRef, i + 1);
+            var even = Vector256.ShiftRightLogical(
+                Vector256.Add(Vector256.Add(Vector256.Multiply(current, three), left), two), 2);
+            var odd = Vector256.ShiftRightLogical(
+                Vector256.Add(Vector256.Add(Vector256.Multiply(current, three), right), two), 2);
+            var packed = Vector256.Narrow(even, odd);
+            var evenBytes = packed.GetLower();
+            var oddBytes = packed.GetUpper();
+            Vector128.StoreUnsafe(Sse2.UnpackLow(evenBytes, oddBytes), ref dstRef, (nuint)(i * 2));
+            Vector128.StoreUnsafe(Sse2.UnpackHigh(evenBytes, oddBytes), ref dstRef, (nuint)(i * 2 + 16));
+        }
+
+        for (; i < width; i++)
+        {
+            var current = source[i];
+            var left = source[i == 0 ? 0 : i - 1];
+            var right = source[i + 1 >= width ? width - 1 : i + 1];
+            destination[2 * i] = (byte)((3 * current + left + 2) >> 2);
+            destination[2 * i + 1] = (byte)((3 * current + right + 2) >> 2);
+        }
+    }
 
     /// <summary>水平 2 倍三角滤波（Vector128，8 像素一批）。</summary>
     public static void Horizontal2Vector128(ReadOnlySpan<byte> source, Span<byte> destination)
@@ -99,6 +137,14 @@ internal static class Upsample
         }
     }
 
+    /// <summary>从偏移处取 16 个字节并零扩展为 16 个 ushort lane（AVX2 一条 vpmovzxbw）。</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<ushort> Load16Wide(ref byte source, int offset)
+    {
+        var raw = Unsafe.ReadUnaligned<Vector128<byte>>(ref Unsafe.Add(ref source, offset));
+        return Avx2.ConvertToVector256Int16(raw).AsUInt16();
+    }
+
     /// <summary>从偏移处取 8 个字节并零扩展为 8 个 ushort lane。</summary>
     private static Vector128<ushort> Load8Wide(ref byte source, int offset)
     {
@@ -119,7 +165,7 @@ internal static class Upsample
         }
     }
 
-    /// <summary>垂直 2 倍一行（16 字节一批，ushort 域算完取低字节落盘）。</summary>
+    /// <summary>垂直 2 倍一行（Vector256，16 字节一批：两次 vpmovzxbw 装载 + 一次饱和窄化 + 一次 128 位存）。</summary>
     public static void VerticalRowVector256(ReadOnlySpan<byte> above, ReadOnlySpan<byte> current, ReadOnlySpan<byte> below, bool evenRow, Span<byte> destination)
     {
         var neighbour = evenRow ? above : below;
@@ -127,24 +173,18 @@ internal static class Upsample
         ref var curRef = ref MemoryMarshal.GetReference(current);
         ref var nbRef = ref MemoryMarshal.GetReference(neighbour);
         ref var dstRef = ref MemoryMarshal.GetReference(destination);
-        var three = Vector128.Create((ushort)3);
-        var two = Vector128.Create((ushort)2);
+        var three = Vector256.Create((ushort)3);
+        var two = Vector256.Create((ushort)2);
         var i = 0;
 
         for (; i + 16 <= length; i += 16)
         {
-            var cLo = Load8Wide(ref curRef, i);
-            var cHi = Load8Wide(ref curRef, i + 8);
-            var nLo = Load8Wide(ref nbRef, i);
-            var nHi = Load8Wide(ref nbRef, i + 8);
-            var low = Vector128.ShiftRightLogical(
-                Vector128.Add(Vector128.Add(Vector128.Multiply(cLo, three), nLo), two), 2);
-            var high = Vector128.ShiftRightLogical(
-                Vector128.Add(Vector128.Add(Vector128.Multiply(cHi, three), nHi), two), 2);
-            var packed = Vector128.BitwiseOr(
-                Vector128.Shuffle(low.AsByte(), PickLowBytes),
-                Vector128.Shuffle(high.AsByte(), PickLowBytesHigh));
-            Vector128.StoreUnsafe(packed, ref dstRef, (nuint)i);
+            var cur = Load16Wide(ref curRef, i);
+            var nb = Load16Wide(ref nbRef, i);
+            var value = Vector256.ShiftRightLogical(
+                Vector256.Add(Vector256.Add(Vector256.Multiply(cur, three), nb), two), 2);
+            // Narrow 的第二个入参只用于填高 128 位，取 GetLower 即 16 个有效字节
+            Vector128.StoreUnsafe(Vector256.Narrow(value, value).GetLower(), ref dstRef, (nuint)i);
         }
 
         for (; i < length; i++)
@@ -337,10 +377,25 @@ internal static class ColorConvert
         }
     }
 
-    /// <summary>灰度展开到 RGBA（标量）。</summary>
+    /// <summary>灰度展开到 RGBA：8 像素一批，两次字节 shuffle 展开成 32 字节，标量尾部兜底。</summary>
     public static void GrayToRgba(ReadOnlySpan<byte> y, Span<byte> destination, int pixelCount)
     {
-        for (var i = 0; i < pixelCount; i++)
+        var i = 0;
+        if (Vector128.IsHardwareAccelerated)
+        {
+            ref var srcRef = ref MemoryMarshal.GetReference(y);
+            ref var dstRef = ref MemoryMarshal.GetReference(destination);
+            for (; i + 8 <= pixelCount; i += 8)
+            {
+                var raw = Vector128.Create(Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref srcRef, i))).AsByte();
+                Vector128.StoreUnsafe(
+                    Vector128.BitwiseOr(Vector128.Shuffle(raw, GrayLowPattern), GrayAlpha), ref dstRef, (nuint)(i * 4));
+                Vector128.StoreUnsafe(
+                    Vector128.BitwiseOr(Vector128.Shuffle(raw, GrayHighPattern), GrayAlpha), ref dstRef, (nuint)(i * 4 + 16));
+            }
+        }
+
+        for (; i < pixelCount; i++)
         {
             var value = y[i];
             var offset = i * 4;
@@ -350,6 +405,18 @@ internal static class ColorConvert
             destination[offset + 3] = 255;
         }
     }
+
+    /// <summary>灰度展开前 4 个像素的字节索引（第 4 字节交给 <see cref="GrayAlpha"/> 填 255）。</summary>
+    private static readonly Vector128<byte> GrayLowPattern = Vector128.Create<byte>(
+        (ReadOnlySpan<byte>)[0, 0, 0, 0x80, 1, 1, 1, 0x80, 2, 2, 2, 0x80, 3, 3, 3, 0x80]);
+
+    /// <summary>灰度展开后 4 个像素的字节索引。</summary>
+    private static readonly Vector128<byte> GrayHighPattern = Vector128.Create<byte>(
+        (ReadOnlySpan<byte>)[4, 4, 4, 0x80, 5, 5, 5, 0x80, 6, 6, 6, 0x80, 7, 7, 7, 0x80]);
+
+    /// <summary>每个像素第 4 字节写 255 的掩码。</summary>
+    private static readonly Vector128<byte> GrayAlpha = Vector128.Create<byte>(
+        (ReadOnlySpan<byte>)[0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]);
 
     private static byte Clamp(int value) => (byte)(value < 0 ? 0 : value > 255 ? 255 : value);
 
