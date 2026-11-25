@@ -839,6 +839,38 @@
       "shareAtRound": "熵段占 JPEG 解码 60.9%",
       "source": "2026-11-25",
       "revival": "快表合并（单一数组代替两个）已单独保留：是结构简化，不增复杂度"
+    },
+    {
+      "id": "BL-51",
+      "class": "bound",
+      "module": "webp",
+      "segment": "decode.huffman",
+      "technique": "inline",
+      "variant": "VP8L 前缀码 Vp8lHuffman.Decode 的快路径拆出慢路径后加强制内联提示，并给固定 8 位 peek 做特化",
+      "verdict": "negative",
+      "reason": "真实无损流同进程交替（24 轮取中位）：Gradient 0.995×、UiLow 0.960×、PhotoLike 1.014×、WhiteNoise 0.926×、TextLike 1.006×。与布尔解码器（ReadBit 内联 1.03–1.12×）正相反：ReadBit 内联后约二十条指令，而 Decode 的调用点在含 LZ77 回溯的 token 循环里，强制内联让循环体膨胀，寄存器压力与指令缓存命中变差",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "熵段占 WebP 无损解码 73%",
+      "source": "2026-11-25",
+      "revival": "调用点变成不含 LZ77 回溯的紧凑循环时重测"
+    },
+    {
+      "id": "BL-52",
+      "class": "bound",
+      "module": "webp",
+      "segment": "decode.bitreader",
+      "technique": "inline",
+      "variant": "Vp8lBitReader.TryPeekBits / Consume 加内联提示（JIT 反汇编确认原方法在 Decode 内是一次真正的 call）",
+      "verdict": "negative",
+      "reason": "同进程交替：1.007× / 0.997× / 1.004× / 1.005× / 0.999×，噪声内。call 的开销被乱序执行隐藏，熵段成本不在位读取器的调用上",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "同上",
+      "source": "2026-11-25",
+      "revival": "—（取证价值：先反汇编确认 call 存在，再测其是否为瓶颈，答案是否）"
     }
   ]
 }
