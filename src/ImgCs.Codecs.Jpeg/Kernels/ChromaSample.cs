@@ -3,6 +3,7 @@
 // 再累加四个采样、整除 4、减 128。这个顺序是产物逐字节一致的前提，不能改成先平均后转换。
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace ImgCs.Codecs.Jpeg.Kernels;
 
@@ -118,20 +119,12 @@ internal static class ChromaSample
         return Vector128.ShiftRightArithmetic(Vector128.Add(sum, round), 16);
     }
 
-    /// <summary>两组各 4 个采样的相邻两两相加，输出 4 个和（每 2 个采样合成 1 个输出列）。</summary>
-    private static Vector128<int> PairSums(Vector128<int> first, Vector128<int> second)
-    {
-        var a = PairSum(first);
-        var b = PairSum(second);
-        return Vector128.Create(a.GetElement(0), a.GetElement(1), b.GetElement(0), b.GetElement(1));
-    }
-
-    private static Vector128<int> PairSum(Vector128<int> value)
-    {
-        var swapped = Vector128.Shuffle(value.AsUInt32(), Vector128.Create(1u, 0u, 3u, 2u)).AsInt32();
-        var paired = Vector128.Add(value, swapped);
-        return Vector128.Shuffle(paired.AsUInt32(), Vector128.Create(0u, 2u, 0u, 2u)).AsInt32();
-    }
+    /// <summary>
+    /// 两组各 4 个采样的相邻两两相加，输出 [a0+a1, a2+a3, b0+b1, b2+b3]。
+    /// 即 phaddd 的语义，一条指令替代「两次 shuffle 配对 + 四次 GetElement 拼接」。
+    /// </summary>
+    private static Vector128<int> PairSums(Vector128<int> first, Vector128<int> second) =>
+        Ssse3.HorizontalAdd(first, second);
 
     private static Vector128<int> DivideBy4(Vector128<int> value)    {
         var sign = Vector128.ShiftRightArithmetic(value, 31);

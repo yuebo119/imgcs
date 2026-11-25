@@ -185,6 +185,10 @@ internal static class ForwardDct
         var m6 = MatrixRows[6];
         var m7 = MatrixRows[7];
 
+        var rounding1 = System.Runtime.Intrinsics.Vector256.Create(1 << 13);
+        var rounding2 = System.Runtime.Intrinsics.Vector256.Create(1 << 19);
+        ref var scratchRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(scratch);
+
         for (var y = 0; y < 8; y++)
         {
             var rowBase = y * 8;
@@ -197,12 +201,11 @@ internal static class ForwardDct
             acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(System.Runtime.Intrinsics.Vector256.Create(block[rowBase + 6]), m6));
             acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(System.Runtime.Intrinsics.Vector256.Create(block[rowBase + 7]), m7));
 
-            System.Runtime.Intrinsics.Vector256.StoreUnsafe(acc, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(lanes));
-            for (var u = 0; u < 8; u++)
-            {
-                var value = lanes[u];
-                scratch[rowBase + u] = (value + (1 << 13)) >> 14;
-            }
+            // 舍入与回写是纯向量运算，不需要经栈上 lanes 中转（原实现每块 64 次标量栈往返）
+            var rounded = System.Runtime.Intrinsics.Vector256.ShiftRightArithmetic(
+                System.Runtime.Intrinsics.Vector256.Add(acc, rounding1), 14);
+            System.Runtime.Intrinsics.Vector256.StoreUnsafe(
+                rounded, ref System.Runtime.CompilerServices.Unsafe.Add(ref scratchRef, rowBase));
         }
 
         // 二趟：scratch 行同样预装载（旧形态每个 v 重新装载 64 次 → 现在 8 次）
@@ -226,12 +229,15 @@ internal static class ForwardDct
             acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(s6, System.Runtime.Intrinsics.Vector256.Create(Matrix[48 + v])));
             acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(s7, System.Runtime.Intrinsics.Vector256.Create(Matrix[56 + v])));
 
-            System.Runtime.Intrinsics.Vector256.StoreUnsafe(acc, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(lanes));
+            // 舍入向量化后仍需逐元素量化（每系数量化表不同），只省舍入这一步
+            var roundedCoefficients = System.Runtime.Intrinsics.Vector256.ShiftRightArithmetic(
+                System.Runtime.Intrinsics.Vector256.Add(acc, rounding2), 20);
+            System.Runtime.Intrinsics.Vector256.StoreUnsafe(
+                roundedCoefficients, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(lanes));
             var outputRow = v * 8;
             for (var u = 0; u < 8; u++)
             {
-                var value = lanes[u];
-                var coefficient = (value + (1 << 19)) >> 20;
+                var coefficient = lanes[u];
                 var quant = quantZigZag[NaturalToZigZag[outputRow + u]];
                 block[outputRow + u] = SkipQuantize ? coefficient : Quantize(coefficient, quant);
             }
