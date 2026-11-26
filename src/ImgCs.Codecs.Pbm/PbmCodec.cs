@@ -178,7 +178,8 @@ internal static class PbmCodec
                 {
                     bytesWritten = position;
                     error = EncodeError.BufferTooSmall;
-                    ImgCs.Core.Memory.BufferPool.Return(rented!);
+                    // 归还交给 finally 的兜底分支：这里若直接归还，finally 会再还一次，
+                    // 同一数组进 ArrayPool 两次，随后被两个并发租借者同时持有（别名破坏）。
                     return false;
                 }
 
