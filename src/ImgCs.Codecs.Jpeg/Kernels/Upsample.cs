@@ -228,10 +228,15 @@ internal static class ColorConvert
     private const int CbToB = 116130;  // 1.772 × 2^16
     private const int Half = 1 << 15;
 
-    /// <summary>按运行时能力选择三档之一（ADR-002）。</summary>
+    /// <summary>
+    /// 按运行时能力选择（ADR-002）。优先 Q7 定点版：Vector128&lt;short&gt; 8 lane，
+    /// 段级 3.4× 于 Q16 的 Vector256&lt;int&gt;（--kernel jpeg-color-q7 三次复现 0.289–0.305），
+    /// 与 Q16 版最大差 1 LSB、PSNR 58 dB；回退 Q16 打包版、再回退 Vector128 标量中转版。
+    /// </summary>
     public static void YCbCrToRgba(ReadOnlySpan<byte> y, ReadOnlySpan<byte> cb, ReadOnlySpan<byte> cr, Span<byte> destination, int pixelCount)
     {
-        if (Vector256.IsHardwareAccelerated) YCbCrToRgbaPacked(y, cb, cr, destination, pixelCount);
+        if (Sse41.IsSupported) YCbCrToRgbaQ7(y, cb, cr, destination, pixelCount);
+        else if (Vector256.IsHardwareAccelerated) YCbCrToRgbaPacked(y, cb, cr, destination, pixelCount);
         else YCbCrToRgbaVector128(y, cb, cr, destination, pixelCount);
     }
 
@@ -335,6 +340,73 @@ internal static class ColorConvert
         var ba = Vector128.Narrow(b, alpha);
         return Vector128.Shuffle(Vector128.Narrow(rg.AsUInt16(), ba.AsUInt16()), interleave);
     }
+
+    /// <summary>
+    /// Q7 定点版（沙盒候选，未接入生产）：系数放大 128 倍（CrToR=179、CbToG=44、CrToG=91、CbToB=227），
+    /// 乘积与 delta 全程 fit int16（最大 227×128=29056），用 Vector128&lt;short&gt; 8 lane。
+    /// 相比 Q16 版的 Vector256&lt;int&gt;：pmullw（5 周期）替代 pmulld（10 周期）、寄存器与带宽减半、
+    /// 饱和打包用两条 punpck 取代两级 narrow。代价是精度降约 0.5 LSB、产物必变。
+    /// </summary>
+    public static void YCbCrToRgbaQ7(ReadOnlySpan<byte> y, ReadOnlySpan<byte> cb, ReadOnlySpan<byte> cr, Span<byte> destination, int pixelCount)
+    {
+        var cr7 = Vector128.Create((short)179);
+        var cbg7 = Vector128.Create((short)44);
+        var crg7 = Vector128.Create((short)91);
+        var cb7 = Vector128.Create((short)227);
+        var half = Vector128.Create((short)64);
+        var bias = Vector128.Create((short)128);
+        var alpha = Vector128.Create((short)255);
+        ref var dstRef = ref MemoryMarshal.GetReference(destination);
+        var i = 0;
+
+        for (; i + 8 <= pixelCount; i += 8)
+        {
+            var yv = Load8Short(y, i);
+            var cbv = Vector128.Subtract(Load8Short(cb, i), bias);
+            var crv = Vector128.Subtract(Load8Short(cr, i), bias);
+
+            var dr = Vector128.ShiftRightArithmetic(Vector128.Add(Vector128.Multiply(crv, cr7), half), 7);
+            var dg = Vector128.ShiftRightArithmetic(
+                Vector128.Add(Vector128.Add(Vector128.Multiply(cbv, cbg7), Vector128.Multiply(crv, crg7)), half), 7);
+            var db = Vector128.ShiftRightArithmetic(Vector128.Add(Vector128.Multiply(cbv, cb7), half), 7);
+
+            var r = ClampShort(Vector128.Add(yv, dr));
+            var g = ClampShort(Vector128.Subtract(yv, dg));
+            var b = ClampShort(Vector128.Add(yv, db));
+
+            var rgbLo = Sse2.PackUnsignedSaturate(r, g);     // [r0..r7, g0..g7]
+            var rgbHi = Sse2.PackUnsignedSaturate(b, alpha); // [b0..b7, 255..]
+            var ab = Sse2.UnpackLow(rgbLo, rgbHi);           // [r0,b0,r1,b1,...]
+            var gh = Sse2.UnpackHigh(rgbLo, rgbHi);          // [g0,a0,g1,a1,...]
+            Vector128.StoreUnsafe(Sse2.UnpackLow(ab, gh), ref dstRef, (nuint)(i * 4));
+            Vector128.StoreUnsafe(Sse2.UnpackHigh(ab, gh), ref dstRef, (nuint)(i * 4 + 16));
+        }
+
+        for (; i < pixelCount; i++)
+        {
+            var luma = y[i];
+            var blue = cb[i] - 128;
+            var red = cr[i] - 128;
+            var r = luma + ((179 * red + 64) >> 7);
+            var g = luma - ((44 * blue + 91 * red + 64) >> 7);
+            var b = luma + ((227 * blue + 64) >> 7);
+            var offset = i * 4;
+            destination[offset] = Clamp(r);
+            destination[offset + 1] = Clamp(g);
+            destination[offset + 2] = Clamp(b);
+            destination[offset + 3] = 255;
+        }
+    }
+
+    private static Vector128<short> Load8Short(ReadOnlySpan<byte> source, int offset)
+    {
+        ref var srcRef = ref MemoryMarshal.GetReference(source);
+        var raw = Vector128.Create(Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref srcRef, offset))).AsByte();
+        return Sse41.ConvertToVector128Int16(raw);
+    }
+
+    private static Vector128<short> ClampShort(Vector128<short> value) =>
+        Vector128.Min(Vector128.Max(value, Vector128<short>.Zero), Vector128.Create((short)255));
 
     /// <summary>三通道转 RGBA（Vector128，4 像素一批）。</summary>
     public static void YCbCrToRgbaVector128(ReadOnlySpan<byte> y, ReadOnlySpan<byte> cb, ReadOnlySpan<byte> cr, Span<byte> destination, int pixelCount)

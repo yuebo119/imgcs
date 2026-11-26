@@ -1,4 +1,6 @@
 // JPEG 色彩转换三档一致性（DoD-6）：标量、Vector128、饱和打包（Vector256 路径）输出逐字节一致。
+// Q7 定点档是独立精度档（最大差 1 LSB），不参与逐字节一致断言。
+using System.Runtime.Intrinsics.X86;
 using ImgCs.Codecs.Jpeg.Kernels;
 using Xunit;
 
@@ -62,6 +64,50 @@ public class JpegColorTests
                 Assert.Equal(scalar, packed);
                 for (var i = 0; i < width; i++) Assert.Equal(255, scalar[i * 4 + 3]);
             }
+        }
+    }
+
+    /// <summary>
+    /// Q7 定点档（生产默认，Vector128&lt;short&gt;）与 Q16 档（Vector256&lt;int&gt;）的精度差：
+    /// 定点宽度从 16 位降到 7 位，允许最大差 1 LSB，但整体误差必须很小（PSNR ≥ 50 dB）。
+    /// </summary>
+    [Fact]
+    public void YCbCrToRgbaQ7_WithinOneLsbOfQ16()
+    {
+        var random = new Random(23);
+        foreach (var width in Widths)
+        {
+            var y = new byte[width];
+            var cb = new byte[width];
+            var cr = new byte[width];
+            random.NextBytes(y);
+            random.NextBytes(cb);
+            random.NextBytes(cr);
+
+            var q16 = new byte[width * 4];
+            ColorConvert.YCbCrToRgbaPacked(y, cb, cr, q16, width);
+
+            if (!Sse41.IsSupported) continue;
+
+            var q7 = new byte[width * 4];
+            ColorConvert.YCbCrToRgbaQ7(y, cb, cr, q7, width);
+
+            double sumSq = 0;
+            long count = 0;
+            for (var i = 0; i < width; i++)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    var delta = Math.Abs(q16[i * 4 + c] - q7[i * 4 + c]);
+                    Assert.True(delta <= 1, $"像素 ({i},{c}) 差 {delta} 超过 1 LSB");
+                    sumSq += (double)delta * delta;
+                    count++;
+                }
+            }
+
+            var mse = count > 0 ? sumSq / count : 0;
+            var psnr = mse <= 0 ? double.PositiveInfinity : 10 * Math.Log10(255.0 * 255.0 / mse);
+            Assert.True(psnr >= 50, $"Q7 对 Q16 PSNR {psnr:F2} dB 低于 50 dB");
         }
     }
 }

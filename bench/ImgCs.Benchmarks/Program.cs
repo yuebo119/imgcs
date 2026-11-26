@@ -273,6 +273,11 @@ public static class Program
             return JpegColorLoadProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "jpeg-color-q7", StringComparison.Ordinal))
+        {
+            return JpegColorQ7Probe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "color16", StringComparison.Ordinal))
         {
             return ColorConvert16Probe.Run(streamPath);
