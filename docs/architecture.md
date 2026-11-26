@@ -34,6 +34,21 @@ src/
 
 依赖方向严格单向：`ImgCs` → `Codecs.*` → `Core` → `Abstractions`。同层 Codecs 之间零引用，需要共享时下沉到 Core。
 
+### 2.1 Core 的定位与两处已知妥协
+
+`ImgCs.Core` 是**平台无关的共享原语**层：像素操作、缓冲池、位流、校验和、压缩封装与 SIMD 基元。一个类型留在 Core 还是迁回格式项目，按**语义**判断，不按当前引用计数判断——引用计数会把通用原语误迁，等第二个消费者出现再迁回，规则本身制造抖动（ADR-009 决策 2）。
+
+| Core 类型 | 行数 | 引用面（2026-11-27 实测） | 语义归属 |
+|---|---:|---|---|
+| `PixelOps` | 583 | 8 个 Codec 文件 | 跨格式共用，合法 |
+| `BufferPool` | 173 | 15 个文件 78 处 | 跨格式共用，合法 |
+| `ZlibCompressor` | 115 | Png、Tiff | 跨格式共用，合法 |
+| `Crc32` | 241 | 仅 Png 3 处 | 通用校验原语（PNG/GZIP/ZIP 同族算法），不属 PNG |
+| `JpegHuffmanTable` | 214 | 仅 Jpeg | JPEG 语义，**已知妥协** |
+| `EntropyBitReader` | 165 | 仅 Jpeg | JPEG 语义，**已知妥协** |
+
+后两处妥协有实测依据：把这两个类型迁回 Jpeg 程序集后，背靠背四批 A/B 显示渐进式解码变慢 1 至 2 ms，迁移已回滚（`perf-falsified-index.json` 的 BL-42）。复活条件是「判定形态改为 AOT 时重测」，JIT 口径下不再尝试；按「语义正确」重提迁移前先读 ADR-009 决策 2 与 BL-42。
+
 ## 3. 解码数据流（三段）
 
 | 段 | 职责 | 内存形态 |
@@ -80,18 +95,15 @@ src/
 
 ## 7. 格式模块内部结构
 
-每个 Codecs 项目统一五件，便于横向对比与新增格式：
+| 项 | 规则 |
+|---|---|
+| 入口 | 每个格式对外只暴露 `XxxCodec` 静态类（`TryReadInfo` / `TryDecodeInto` / `TryEncode` / `GetMaxEncodedSize`）；分支逻辑由同项目的内部文件承载 |
+| 拆分阈值 | 单文件超过 150 行且承担两类以上职责时才拆；拆出的文件按职责命名，不按层建空壳 |
+| 双流形态 | 有损与无损走不同子流的格式（WebP 的 VP8/VP8L）按子流开子目录 |
+| 内核 | `Kernels/` 一算法一文件，文件头登记 `kernel:` 与 `falsified:`（见第 11 节） |
+| 编排 | 解码与编码主流程文件只做流程编排；具体算法留在 `Kernels/` 并对热路径加内联 |
 
-```
-ImgCs.Codecs.Xxx/
-├── XxxFormat.cs       格式识别（魔数）、元信息、能力声明
-├── XxxDecoder.cs      解码三段主流程
-├── XxxEncoder.cs      编码三段主流程
-├── XxxOptions.cs      选项（质量、色彩、变体）
-└── Kernels/           热路径内核，按算法分组
-```
-
-硬规则：`XxxDecoder` 与 `XxxEncoder` 只做流程编排，单方法不超过 80 行；具体算法留在 `Kernels/` 并对热路径加内联。
+已知例外：`GifCodec.cs` 含编解码、LZW 与量化四类且带多组诊断字段，属真职责混合；负责人 2026-11-26 裁决只改文档不重排（ADR-009 决策 4）。保留意见：GIF 量化段与 LZW 段优化时需要独立定位，文件内区域划分的成本高于文件边界；若 GIF 编码进入优化轮，先复查拆分。
 
 ## 8. 错误处理
 
@@ -108,14 +120,53 @@ ImgCs.Codecs.Xxx/
 
 1. `docs/format-scope.md` 矩阵补行。
 2. 新建 `ImgCs.Codecs.Xxx` 项目，引用 Core 与 Abstractions。
-3. 实现五件套。
+3. 实现 `XxxCodec` 入口与内部 Parser / Decoder / Encoder；内核放 `Kernels/` 并按第 10 节加文件头登记。
 4. 接入门面的格式识别与分发。
 5. 接入基准工程，并在 `perf-thresholds.md` 补行。
 6. 写能力矩阵测试与截断/畸形用例。
 
 缺任一步视为未完成，不计入完成度。
 
-## 10. ADR 索引
+## 10. 内核治理
+
+`src/**/Kernels/*.cs` 每个文件头必须有两行登记：
+
+```csharp
+// kernel: jpeg.fdct
+// falsified: BL-21 BL-32 BL-37 BL-69
+```
+
+- `kernel` 形如 `格式.段[.子段]`，全库唯一。
+- `falsified` 是该内核已实测过的死路与下界编号，空格分隔；没有记录写 `none`。
+- 编号单一事实源是 `perf-falsified-index.json`。`node tools/kernel-index.mjs` 生成 `docs/kernel-registry.md`；`node tools/kernel-index.mjs --check` 校验文件头合法、编号可查、登记表与源码一致（接入 `tools/verify.sh`）。
+- 目的：改内核前先看文件头，「这条路试过吗」从翻台账变成看代码。
+
+## 11. 验证体系
+
+| 编号 | 载体 | 拦什么 |
+|---|---|---|
+| V1 | `tests/ImgCs.Tests/FacadeContractTests.cs`：枚举驱动 9 格式往返（编码 → 检测 → 读头 → 解码） | 门面任一分派漏改、能力表与枚举不一致 |
+| V2 | 同上 `ProductFitsDeclaredBound`：每格式 × 每选项，产物 ≤ `GetMaxEncodedSize`，少一字节必须失败 | 上界公式失效（现状余量 12 倍以上，这条把余量做成断言） |
+| V3 | `tests/ImgCs.Tests/ParallelDeterminismTests.cs`：8 线程并发编解码，产物与像素逐字节等于串行 | 非 `[ThreadStatic]` 的可变静态状态、池的重复归还与别名 |
+| V5 | `tools/kernel-index.mjs --check` | 内核无登记、台账与代码脱钩 |
+
+V1 的覆盖边界：只用本库编码器产流，验证自洽；外部流与畸形输入由 `ExternalCorpusTests` 与 `RobustnessTests` 独立覆盖，两者互不替代。
+
+V3 的实际收获：首轮跑出了 PBM 编码在上界不足路径上的**重复归还**（同一数组两次进 `ArrayPool`，随后被两个并发租借者同时持有），已修（`PbmCodec.TryEncode`）。ADR-009 原文「V3 风险已否证、不需要改动即可通过」的判断不成立，修正记录见该 ADR 第 14 节。
+
+## 12. 优化验证一条命令
+
+```bash
+node tools/ab-verify.mjs --kernel jpeg-fdct --baseline HEAD~1
+```
+
+口径：基线侧用 `git worktree` 检出并独立构建，24 轮交替（偶数轮基线先跑、奇数轮当前先跑），取末 6 轮中位；噪声带取两侧末 6 轮相对半极差与 2% 噪声门的大者，比值落在带内直接判「不可判定」，不给方向。
+
+输出两栏：段级（`--kernel` 探针）与端到端（`--e2e <格式>`，`--quick` 口径，只报方向，不进 `perf-thresholds.md` 判定表）。`--calibrate` 用已确认的正收益改动（CRC32 去边界检查）验证工具能测出方向。
+
+一处与 ADR-009 决策 5 的偏差：ADR 写「同进程交替」，但两份构建是同名程序集，同一进程无法并存加载；实现退一步用**同一批次内进程级交替**（perf-test-system v2 的既定做法），跨批漂移由交替顺序与末 6 轮中位控制。需要真正的同进程两实现对照时，用 bench 里已有的 `--kernel *-ab` 沙盒。
+
+## 13. ADR 索引
 
 | 编号 | 决策 |
 |---|---|
@@ -127,6 +178,7 @@ ImgCs.Codecs.Xxx/
 | ADR-006 | 首版用 BCL 压缩封装，inflate 段预登记结构下限 |
 | ADR-007 | 公开 API 契约：静态门面、解码直写、两段式编码、选项一次解析 |
 | ADR-008 | 对照体系退役：性能对比唯一基准为 bench/baselines/ 外部基线表 |
+| ADR-009 | 架构 v2：保留 switch 加枚举契约测试、Core 边界只做文档标注、API 只加 Stream 两入口；新增内核登记（第 10 节）与优化验证一条命令（第 12 节） |
 | ADR-JPEG-PROG | 渐进式 JPEG 整图系数缓冲：上限 256 MB、释放点与超池登记 |
 | ADR-TGA-32-33 | TGA 类型 32/33 首版显式拒绝与复活条件 |
 

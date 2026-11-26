@@ -70,6 +70,7 @@ flowchart LR
 | 采样 | 每键五语料取最差（比值与耗时）；编码体积按体积比最差语料独立记录 |
 | 观察口径 | `--corpus external`：每格式主键 × GB82/GB82-SC（读 `tests/testdata/png/`）每图采集 ours/ref 同批比值，产出 `external-*.json`；不进 perf-thresholds 判定，固定 quick 口径（2026-11-21，观察只需方向性比值；严格观察批属口径切换另行裁决） |
 | 产物 | `bench/results/matrix-*.json`（三侧批前缀 matrix3、快速批带 -quick 后缀）与 `external-*.json` 入库（数据真源） |
+| 单点优化验证 | `node tools/ab-verify.mjs --kernel <名称> --baseline <ref>`：worktree 检出基线、两侧独立构建、24 轮交替取末 6 轮中位、噪声带内判「不可判定」，附端到端一栏（`--e2e <格式>`，quick 口径只报方向）。口径与偏差说明见 `docs/architecture.md` 第 12 节（ADR-009 决策 5） |
 
 ### 3.2 基准项目侧（一次性或换版时）
 
