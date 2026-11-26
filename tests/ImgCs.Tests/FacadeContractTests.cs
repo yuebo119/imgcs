@@ -7,7 +7,6 @@
 //
 // 覆盖边界（ADR-009 第 12 节第 2 条）：本文件只用本库编码器产流，验证自洽；
 // 外部流与畸形输入由 ExternalCorpusTests 与 RobustnessTests 独立覆盖，两者互不替代。
-using ImgCs.TestKit;
 using Xunit;
 
 namespace ImgCs.Tests;
