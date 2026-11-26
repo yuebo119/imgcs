@@ -1,4 +1,7 @@
-﻿// JPEG 标准 Huffman 表（T.81 Annex C）：由 BITS/HUFFVAL 构造规范码，含 9 位快表。
+// JPEG 标准 Huffman 表（T.81 Annex C）：由 BITS/HUFFVAL 构造规范码，含 9 位快表。
+// 单表 ushort 形态（2026-11-26）：三套容器 _fast / _bounds / _values 一次生成、全链路只读，
+// 慢路径所需的 minCode / maxCode / valuePointer 三段各 17 项压进同一个 ushort[]，
+// 替代旧形态的三个 int[]（_maxCode / _minCode / _valuePointer）。
 namespace ImgCs.Core.Huffman;
 
 /// <summary>
@@ -6,28 +9,33 @@ namespace ImgCs.Core.Huffman;
 /// </summary>
 internal sealed class JpegHuffmanTable
 {
-    /// <summary>快表位宽：常见码长集中在 2 至 9 位，命中率高于 99%。</summary>
+    /// <summary>快表位宽：常见码长集中在 2 至 9 位。</summary>
     public const int FastBits = 9;
     private const int FastSize = 1 << FastBits;
 
-    private readonly int[] _maxCode;     // 每个码长的最大码值，-1 表示该长度无码
-    private readonly int[] _valuePointer; // 每个码长在 _values 中的起始下标
-    private readonly int[] _minCode;      // 每个码长的最小码值
-    private readonly byte[] _values;
+    /// <summary>慢路径边界段长度：17 个码长（0 号位未用，与 1..16 对齐）。</summary>
+    private const int BoundSlots = 17;
 
-    /// <summary>
-    /// 快表：高 8 位为符号、低 8 位为码长，0 表示未命中（合法条目的码长 ≥ 1，不会与 0 混淆）。
-    /// 原为符号与码长两个数组，每次查表两次访存；合并后一次。
-    /// </summary>
+    /// <summary>无码标记：该码长没有码字（ushort 无 -1，用 0xFFFF 代替）。</summary>
+    private const ushort NoCode = 0xFFFF;
+
+    /// <summary>快表：高 8 位为符号、低 8 位为码长，0 表示未命中（合法条目的码长 ≥ 1，不会与 0 混淆）。</summary>
     private readonly ushort[] _fast;
 
-    private JpegHuffmanTable(int[] maxCode, int[] valuePointer, int[] minCode, byte[] values, ushort[] fast)
+    /// <summary>
+    /// 慢路径边界（3 段 × 17 项，一次生成后只读）：
+    /// [0..16] minCode、[17..33] maxCode、[34..50] valuePointer。
+    /// </summary>
+    private readonly ushort[] _bounds;
+
+    /// <summary>按码长顺序排列的符号表。</summary>
+    private readonly byte[] _values;
+
+    private JpegHuffmanTable(ushort[] fast, ushort[] bounds, byte[] values)
     {
-        _maxCode = maxCode;
-        _valuePointer = valuePointer;
-        _minCode = minCode;
-        _values = values;
         _fast = fast;
+        _bounds = bounds;
+        _values = values;
     }
 
     /// <summary>
@@ -42,10 +50,13 @@ internal sealed class JpegHuffmanTable
         for (var i = 0; i < 16; i++) total += counts[i];
         if (total == 0 || total > 256 || values.Length < total) return null;
 
-        var maxCode = new int[17];
-        var valuePointer = new int[17];
-        var minCode = new int[17];
         var fast = new ushort[FastSize];
+        var bounds = new ushort[BoundSlots * 3];
+        for (var i = 0; i < BoundSlots; i++)
+        {
+            bounds[i] = NoCode;              // minCode
+            bounds[BoundSlots + i] = NoCode; // maxCode
+        }
 
         var code = 0;
         var valueIndex = 0;
@@ -55,9 +66,9 @@ internal sealed class JpegHuffmanTable
             var count = counts[length - 1];
             if (count > 0)
             {
-                minCode[length] = code;
-                valuePointer[length] = valueIndex;
-                maxCode[length] = code + count - 1;
+                bounds[length] = (ushort)code;
+                bounds[BoundSlots + length] = (ushort)(code + count - 1);
+                bounds[BoundSlots * 2 + length] = (ushort)valueIndex;
                 maxLength = length;
 
                 if (length <= FastBits)
@@ -82,21 +93,18 @@ internal sealed class JpegHuffmanTable
                 code += count;
                 valueIndex += count;
             }
-            else
-            {
-                maxCode[length] = -1;
-            }
 
             if (length < 16) code <<= 1;
         }
 
         // 码字空间必须留有余量：全 1 码（用于禁止码）不得成为合法码。
-        if (code > (1 << 16) || maxCode[16] >= (1 << 16) - 1) return null;
-        if (maxLength == 0) return null;
+        if (code > (1 << 16) || maxLength == 0) return null;
+        var max16 = bounds[BoundSlots + 16];
+        if (max16 != NoCode && max16 >= 0xFFFF) return null;
 
         var table = new byte[total];
         values[..total].CopyTo(table);
-        return new JpegHuffmanTable(maxCode, valuePointer, minCode, table, fast);
+        return new JpegHuffmanTable(fast, bounds, table);
     }
 
     /// <summary>解码一个符号。遇到标记边界或非法码返回 false。</summary>
@@ -127,10 +135,12 @@ internal sealed class JpegHuffmanTable
             if (!bits.TryReadBit(out var bit)) return false;
             code = (code << 1) | bit;
 
-            var limit = _maxCode[length];
-            if (limit >= 0 && code <= limit)
+            var max = _bounds[BoundSlots + length];
+            if (max != NoCode && code <= max)
             {
-                var index = _valuePointer[length] + (code - _minCode[length]);
+                var min = _bounds[length];
+                var pointer = _bounds[BoundSlots * 2 + length];
+                var index = pointer + (code - min);
                 if ((uint)index >= (uint)_values.Length) return false;
                 symbol = _values[index];
                 return true;
@@ -188,12 +198,13 @@ internal sealed class JpegHuffmanTable
         var list = new List<(int, int, int)>();
         for (var length = 1; length <= 16; length++)
         {
-            var min = _minCode[length];
-            var max = _maxCode[length];
-            if (max < 0) continue;
+            var max = _bounds[BoundSlots + length];
+            if (max == NoCode) continue;
+            var min = _bounds[length];
+            var pointer = _bounds[BoundSlots * 2 + length];
             for (var code = min; code <= max; code++)
             {
-                var index = _valuePointer[length] + (code - min);
+                var index = pointer + (code - min);
                 list.Add((length, code, _values[index]));
             }
         }

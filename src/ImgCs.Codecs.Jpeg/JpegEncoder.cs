@@ -424,7 +424,7 @@ internal static class JpegEncoder
     /// </summary>
     private static void EncodeBlock(ref JpegBitWriter writer, int[] block, HuffmanEncodeTable dcTable, HuffmanEncodeTable acTable, ref int dcPredictor)
     {
-        Span<ulong> codes = stackalloc ulong[64];
+        Span<int> codes = stackalloc int[64];
         Span<byte> lens = stackalloc byte[64];
         var count = 0;
 
@@ -436,13 +436,13 @@ internal static class JpegEncoder
         if (dcCategory > 0)
         {
             var dcAmp = EncodeAmplitude(diff, dcCategory) & ((1 << dcCategory) - 1);
-            codes[count] = (ulong)(uint)((dcTable.CodeOf(dcCategory) << dcCategory) | dcAmp);
+            codes[count] = ((int)dcTable.CodeOf(dcCategory) << dcCategory) | dcAmp;
             lens[count] = (byte)(dcTable.LengthOf(dcCategory) + dcCategory);
         }
         else
         {
-            codes[count] = (ulong)(uint)dcTable.CodeOf(0);
-            lens[count] = (byte)dcTable.LengthOf(0);
+            codes[count] = dcTable.CodeOf(0);
+            lens[count] = dcTable.LengthOf(0);
         }
 
         count++;
@@ -459,8 +459,8 @@ internal static class JpegEncoder
 
             while (run > 15)
             {
-                codes[count] = (ulong)(uint)acTable.CodeOf(0xF0);
-                lens[count] = (byte)acTable.LengthOf(0xF0);
+                codes[count] = acTable.CodeOf(0xF0);
+                lens[count] = acTable.LengthOf(0xF0);
                 count++;
                 run -= 16;
             }
@@ -468,7 +468,7 @@ internal static class JpegEncoder
             var size = EntropyCategory.Log2(value);
             var symbol = (run << 4) | size;
             var amp = EncodeAmplitude(value, size) & ((1 << size) - 1);
-            codes[count] = (ulong)(uint)((acTable.CodeOf(symbol) << size) | amp);
+            codes[count] = ((int)acTable.CodeOf(symbol) << size) | amp;
             lens[count] = (byte)(acTable.LengthOf(symbol) + size);
             count++;
             run = 0;
@@ -477,8 +477,8 @@ internal static class JpegEncoder
         // 只有尾部还有零时才需要 EOB；末系数非零时写 EOB 会污染后续块
         if (run > 0)
         {
-            codes[count] = (ulong)(uint)acTable.CodeOf(0);
-            lens[count] = (byte)acTable.LengthOf(0);
+            codes[count] = acTable.CodeOf(0);
+            lens[count] = acTable.LengthOf(0);
             count++;
         }
 
@@ -618,12 +618,12 @@ internal ref struct JpegBitWriter
     /// 落盘在 bits≥32 时一次写 4 字节（SWAR 查 0xFF），无 0xFF 时命中率约 98.4%。
     /// 沙盒（--kernel jpeg-writebits，200 万符号）：9.8844 → 6.9986 ms（1.41×），产物长度一致。
     /// </summary>
-    public void WriteBlock(scoped ReadOnlySpan<ulong> codes, scoped ReadOnlySpan<byte> lens, int count)
+    public void WriteBlock(scoped ReadOnlySpan<int> codes, scoped ReadOnlySpan<byte> lens, int count)
     {
         for (var i = 0; i < count; i++)
         {
             var length = lens[i];
-            _accumulator = (_accumulator << length) | (codes[i] & ((1UL << length) - 1));
+            _accumulator = (_accumulator << length) | (ulong)(uint)(codes[i] & ((1 << length) - 1));
             _bitCount += length;
             while (_bitCount >= 32)
             {
@@ -658,10 +658,10 @@ internal ref struct JpegBitWriter
     }
 }
 
-/// <summary>编码用 Huffman 表：规范码（MSB 优先写出）。</summary>
+/// <summary>编码用 Huffman 表：规范码（MSB 优先写出）。码字用 ushort，码长用 byte，调用方无 int 转换。</summary>
 internal sealed class HuffmanEncodeTable
 {
-    private readonly int[] _codes = new int[256];
+    private readonly ushort[] _codes = new ushort[256];
     private readonly byte[] _lengths = new byte[256];
 
     private HuffmanEncodeTable()
@@ -679,7 +679,7 @@ internal sealed class HuffmanEncodeTable
             {
                 if (index >= values.Length) break;
                 var symbol = values[index++];
-                table._codes[symbol] = code;
+                table._codes[symbol] = (ushort)code;
                 table._lengths[symbol] = (byte)length;
                 code++;
             }
@@ -691,12 +691,12 @@ internal sealed class HuffmanEncodeTable
     }
 
     /// <summary>符号对应的规范码字（未定义符号返回 0，码长按 1 兜底）。</summary>
-    public int CodeOf(int symbol) => _codes[symbol];
+    public ushort CodeOf(int symbol) => _codes[symbol];
 
     /// <summary>符号对应的码长（未定义符号返回 1，与历史 Write 的兜底一致）。</summary>
-    public int LengthOf(int symbol)
+    public byte LengthOf(int symbol)
     {
         var length = _lengths[symbol];
-        return length == 0 ? 1 : length;
+        return length != 0 ? length : (byte)1;
     }
 }
