@@ -52,13 +52,6 @@ public class FacadeContractTests
         return rgba;
     }
 
-    /// <summary>
-    /// 无损往返的格式：解码结果必须与输入逐字节一致。
-    /// GIF 只在色数 ≤256 时无损，本文件的 8 色源满足该条件（量化路径可精确复现）；
-    /// 真实图上的量化损失由 GifTests 覆盖。
-    /// </summary>
-    private static bool IsLossless(ImageFormat format) => format != ImageFormat.Jpeg;
-
     [Fact]
     public void EnumeratedFormats_RoundTripThroughFacade()
     {
@@ -96,43 +89,38 @@ public class FacadeContractTests
             Assert.Equal(format, decodedInfo.Format);
             Assert.Equal(Width * Height * 4, decoded.Length);
 
-            if (IsLossless(format))
+            if (format == ImageFormat.Jpeg)
             {
-                Assert.Equal(source, decoded);
+                AssertPlausiblePixels(source, decoded);
             }
             else
             {
-                AssertShapesSource(source, decoded, format);
+                Assert.Equal(source, decoded);
             }
         }
     }
 
     /// <summary>
-    /// 有损方向只断言「形状还在」：PSNR ≥ 30 dB。8 色硬边界在 4:2:0 下色度会溢出，
+    /// 有损方向只断言「形状还在」：忽略 alpha 后 PSNR ≥ 30 dB。纯色源是 DC-only，量化误差可忽略；
     /// 严格质量门槛由 JpegEncodeTests 的质量对等用例承担，本文件只验证分派链路通畅。
     /// </summary>
-    private static void AssertShapesSource(byte[] source, byte[] decoded, ImageFormat format)
+    private static void AssertPlausiblePixels(byte[] source, byte[] decoded)
     {
-        var psnr = Psnr(source, decoded, channelsPerPixel: 4);
-        Assert.True(psnr >= 30.0, $"{format} 往返 PSNR {psnr:F2} dB 低于 30 dB");
-    }
-
-    private static double Psnr(byte[] expected, byte[] actual, int channelsPerPixel)
-    {
-        Assert.Equal(expected.Length, actual.Length);
+        Assert.Equal(source.Length, decoded.Length);
         var squaredError = 0.0;
         var counted = 0;
-        for (var i = 0; i < expected.Length; i++)
+        for (var i = 0; i < source.Length; i++)
         {
-            if (i % channelsPerPixel == 3) continue; // 忽略 alpha：全不透明，不参与画质
+            if (i % 4 == 3) continue; // alpha 全不透明，不参与画质
 
-            var difference = expected[i] - actual[i];
+            var difference = source[i] - decoded[i];
             squaredError += difference * difference;
             counted++;
         }
 
         var mse = squaredError / counted;
-        return mse == 0 ? double.PositiveInfinity : 10 * Math.Log10(255.0 * 255.0 / mse);
+        var psnr = mse == 0 ? double.PositiveInfinity : 10 * Math.Log10(255.0 * 255.0 / mse);
+        Assert.True(psnr >= 30.0, $"JPEG 往返 PSNR {psnr:F2} dB 低于 30 dB");
     }
 
     /// <summary>上界完备性矩阵：每格式 × 每选项档位。</summary>

@@ -290,9 +290,7 @@ function measureEndToEnd(options, baselineSide, currentSide) {
         for (const line of text.split(/\r?\n/)) {
             const match = linePattern.exec(line);
             if (!match) continue;
-            const key = `${match[1]} ${match[2]}`;
-            if (keyFilter && !key.includes(keyFilter)) continue;
-            collected.set(key, Number.parseFloat(match[3]));
+            collected.set(`${match[1]} ${match[2]}`, Number.parseFloat(match[3]));
         }
 
         return collected;

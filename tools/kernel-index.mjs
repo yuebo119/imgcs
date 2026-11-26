@@ -13,7 +13,7 @@
 //   node tools/kernel-index.mjs --check    只校验（文件头合法 + 磁盘内容与生成结果一致），不写盘
 //
 // 退出码：0 校验通过 / 1 校验失败 / 2 用法错误。
-import { readFileSync, writeFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, relative, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 

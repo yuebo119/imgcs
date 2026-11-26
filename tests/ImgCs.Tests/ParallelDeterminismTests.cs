@@ -7,6 +7,7 @@
 // 与 BufferPoolTests 共用集合「BufferPool」（DisableParallelization = true）：那边的池记账用例
 // 断言全局计数在单次租还前后不变，与本测试的 8 线程池流量并发时必然互扰。
 // 串行执行是对既有门禁的保护，不是对本测试的放宽。
+using System.Collections.Concurrent;
 using ImgCs.TestKit;
 using Xunit;
 
@@ -46,10 +47,10 @@ public class ParallelDeterminismTests
         return (encoded, decoded);
     }
 
-    private static string FirstDifference(byte[] expected, byte[] actual)
+    /// <summary>已知两侧不等时，定位第一处差异并给出差异总数（诊断用）。</summary>
+    private static string DescribeDifference(byte[] expected, byte[] actual)
     {
-        var limit = Math.Min(expected.Length, actual.Length);
-        for (var i = 0; i < limit; i++)
+        for (var i = 0; i < Math.Min(expected.Length, actual.Length); i++)
         {
             if (expected[i] != actual[i])
             {
@@ -57,7 +58,7 @@ public class ParallelDeterminismTests
             }
         }
 
-        return expected.Length == actual.Length ? "无差异" : $"长度不同：期望 {expected.Length} 实际 {actual.Length}";
+        return $"长度不同：期望 {expected.Length} 实际 {actual.Length}";
     }
 
     private static int CountDifferences(byte[] expected, byte[] actual)
@@ -83,7 +84,7 @@ public class ParallelDeterminismTests
             expected[format] = RunOnce(source, format);
         }
 
-        var mismatches = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var mismatches = new ConcurrentBag<string>();
         Parallel.For(0, Threads, new ParallelOptions { MaxDegreeOfParallelism = Threads }, worker =>
         {
             for (var iteration = 0; iteration < IterationsPerThread; iteration++)
@@ -93,12 +94,12 @@ public class ParallelDeterminismTests
                     var actual = RunOnce(source, format);
                     if (!actual.Encoded.AsSpan().SequenceEqual(expected[format].Encoded))
                     {
-                        mismatches.Add($"{format} 编码产物在 worker {worker} 第 {iteration} 轮与串行不一致（{FirstDifference(expected[format].Encoded, actual.Encoded)}）");
+                        mismatches.Add($"{format} 编码产物在 worker {worker} 第 {iteration} 轮与串行不一致（{DescribeDifference(expected[format].Encoded, actual.Encoded)}）");
                     }
 
                     if (!actual.Decoded.AsSpan().SequenceEqual(expected[format].Decoded))
                     {
-                        mismatches.Add($"{format} 解码像素在 worker {worker} 第 {iteration} 轮与串行不一致（{FirstDifference(expected[format].Decoded, actual.Decoded)}）");
+                        mismatches.Add($"{format} 解码像素在 worker {worker} 第 {iteration} 轮与串行不一致（{DescribeDifference(expected[format].Decoded, actual.Decoded)}）");
                     }
                 }
             }
@@ -116,7 +117,7 @@ public class ParallelDeterminismTests
         Assert.True(ImageCodec.TryEncode(source, Width, Height, Width * 4, ImageFormat.Png, null, serialOutput, out _, out var encodeError), encodeError.ToString());
         var expected = serialOutput.ToArray();
 
-        var mismatches = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var mismatches = new ConcurrentBag<string>();
         Parallel.For(0, Threads, new ParallelOptions { MaxDegreeOfParallelism = Threads }, worker =>
         {
             for (var iteration = 0; iteration < IterationsPerThread; iteration++)

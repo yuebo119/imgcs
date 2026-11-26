@@ -30,7 +30,7 @@ public static class ImageCodec
     public static bool IsEncodeSupported(ImageFormat format) => CapabilityMatrix.IsEncodeSupported(format);
 
     /// <summary>
-    /// 该格式的默认编码选项（新实例，可安全修改前先复制语义由 <c>init</c> 保证）。
+    /// 该格式的默认编码选项（每次返回新实例；属性为 <c>init</c>，构造后不可变）。
     /// 格式不提供编码方向（含 <see cref="ImageFormat.Unknown"/>）时返回 <c>null</c>。
     /// </summary>
     /// <remarks>
