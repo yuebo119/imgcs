@@ -57,6 +57,9 @@ tmp/
 *.tmp
 *.log
 
+# ab-verify 的基线与当前两侧工作树（git worktree 检出，可再生）
+.ab-verify/
+
 # ===== 浏览器自动化产物 =====
 .playwright-mcp/
 
