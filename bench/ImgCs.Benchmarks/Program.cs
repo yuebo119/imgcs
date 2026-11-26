@@ -291,6 +291,11 @@ public static class Program
         {
             return JpegAanFdctProbe.Run(streamPath);
         }
+        if (string.Equals(kernel, "jpeg-int-dct", StringComparison.Ordinal))
+        {
+            return JpegIntDctProbe.Run(streamPath);
+        }
+
 
 
         if (string.Equals(kernel, "color16", StringComparison.Ordinal))
