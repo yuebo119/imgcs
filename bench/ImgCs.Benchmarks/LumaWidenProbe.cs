@@ -60,6 +60,41 @@ internal static class LumaWidenProbe
         var a = slowSamples.Min();
         var c = fastSamples.Min();
         Console.WriteLine($"两次 WidenLower {a:F3} ms | vpmovzxbd {c:F3} ms | 加速 {a / c:F2}x（{blocks} 块）");
-        return mismatches == 0 && a / c >= 1.3 ? 0 : 1;
+
+        // 第三态：256 位装 8 lane（只填 4 lane） vs 128 位 4 lane 满宽
+        var wide = new int[64];
+        var narrow = new int[64];
+        var laneMismatches = 0;
+        for (var b = 0; b < Math.Min(blocks, 64); b++)
+        {
+            var offset = (b % 8) * 8 * 4;
+            LumaSample.SampleBlockVector128(rgba.AsSpan(offset), stride, wide);
+            LumaSample.SampleBlockVector128Narrow(rgba.AsSpan(offset), stride, narrow);
+            for (var i = 0; i < 64; i++) if (wide[i] != narrow[i]) laneMismatches++;
+        }
+
+        var wideSamples = new List<double>();
+        var narrowSamples = new List<double>();
+        for (var round = 0; round < 24; round++)
+        {
+            foreach (var useNarrow in new[] { false, true })
+            {
+                var watch = Stopwatch.StartNew();
+                for (var b = 0; b < blocks; b++)
+                {
+                    if (useNarrow) LumaSample.SampleBlockVector128Narrow(rgba.AsSpan((b % 8) * 8 * 4), stride, narrow);
+                    else LumaSample.SampleBlockVector128(rgba.AsSpan((b % 8) * 8 * 4), stride, wide);
+                }
+
+                watch.Stop();
+                if (round < 18) continue;
+                (useNarrow ? narrowSamples : wideSamples).Add(watch.Elapsed.TotalMilliseconds);
+            }
+        }
+
+        var wideMs = wideSamples.Min();
+        var narrowMs = narrowSamples.Min();
+        Console.WriteLine($"256 位 8 lane {wideMs:F3} ms | 128 位 4 lane {narrowMs:F3} ms | 窄/宽 {narrowMs / wideMs:F3}（<1 表示 128 更慢）| 逐值差异 {laneMismatches}");
+        return mismatches == 0 && laneMismatches == 0 && a / c >= 1.3 ? 0 : 1;
     }
 }

@@ -1,4 +1,5 @@
-// 亮度采样三档一致性：标量与 Vector128 输出逐字节一致（编码产物不变的前提）。
+// 亮度采样三档一致性：标量 / 256 位 / 128 位满宽输出逐字节一致（编码产物不变的前提）。
+using System.Runtime.Intrinsics.X86;
 using ImgCs.Codecs.Jpeg.Kernels;
 using Xunit;
 
@@ -21,6 +22,7 @@ public class JpegLumaSampleTests
 
         var scalar = new int[64];
         var vector = new int[64];
+        var narrow = new int[64];
         for (var y = 0; y < height; y += 8)
         {
             for (var x = 0; x < width; x += 8)
@@ -28,9 +30,16 @@ public class JpegLumaSampleTests
                 var offset = y * stride + x * 4;
                 Array.Clear(scalar);
                 Array.Clear(vector);
+                Array.Clear(narrow);
                 LumaSample.SampleBlock(rgba.AsSpan(offset), stride, scalar);
                 LumaSample.SampleBlockVector128(rgba.AsSpan(offset), stride, vector);
                 Assert.Equal(scalar, vector);
+
+                if (Sse41.IsSupported)
+                {
+                    LumaSample.SampleBlockVector128Narrow(rgba.AsSpan(offset), stride, narrow);
+                    Assert.Equal(scalar, narrow);
+                }
             }
         }
     }
@@ -56,5 +65,29 @@ public class JpegLumaSampleTests
         // 纯红：Y = (19595*255 + 32768) >> 16 = 76，减 128 后为 -52
         Assert.All(scalar, value => Assert.Equal(-52, value));
         Assert.Equal(scalar, vector);
+
+        if (Sse41.IsSupported)
+        {
+            var narrow = new int[64];
+            LumaSample.SampleBlockVector128Narrow(rgba, stride, narrow);
+            Assert.Equal(scalar, narrow);
+        }
+    }
+
+    /// <summary>生产入口必须与标量逐值一致（2026-11-26 起走 128 位满宽版）。</summary>
+    [Fact]
+    public void SampleBlockAuto_MatchesScalar()
+    {
+        var random = new Random(31);
+        var width = 64;
+        var stride = width * 4;
+        var rgba = new byte[stride * 8];
+        random.NextBytes(rgba);
+
+        var scalar = new int[64];
+        var auto = new int[64];
+        LumaSample.SampleBlock(rgba, stride, scalar);
+        LumaSample.SampleBlockAuto(rgba, stride, auto);
+        Assert.Equal(scalar, auto);
     }
 }

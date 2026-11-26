@@ -13,10 +13,15 @@ internal static class LumaSample
     private const int BWeight = 7471;
     private const int Round = 32768;
 
-    /// <summary>按运行时能力选择实现（生产入口）。</summary>
+    /// <summary>
+    /// 按运行时能力选择实现（生产入口）。优先 4 lane 满宽的 128 位版（SSE4.1 pmovzxbd，
+    /// 比 256 位装 8 lane 只填 4 lane 快约 8%，--kernel luma-widen 三次复现 0.917–0.921）；
+    /// 无 SSE4.1 时回退 256 位版，再回退标量。
+    /// </summary>
     public static void SampleBlockAuto(ReadOnlySpan<byte> rgba, int sourceStride, Span<int> block)
     {
-        if (Vector128.IsHardwareAccelerated) SampleBlockVector128(rgba, sourceStride, block);
+        if (Sse41.IsSupported) SampleBlockVector128Narrow(rgba, sourceStride, block);
+        else if (Vector256.IsHardwareAccelerated) SampleBlockVector128(rgba, sourceStride, block);
         else SampleBlock(rgba, sourceStride, block);
     }
 
@@ -63,6 +68,43 @@ internal static class LumaSample
                 var luma = Vector256.Add(Vector256.ShiftRightLogical(sum, 16).AsInt32(), bias);
                 // 只前 4 lane 有效（本半批 4 像素）
                 luma.GetLower().StoreUnsafe(ref MemoryMarshal.GetReference(block), (nuint)(target + half * 4));
+            }
+        }
+    }
+
+    /// <summary>
+    /// 8×8 块 Vector128 采样（4 lane 满宽）：每批 4 像素，宽化用 pmovzxbd 单条，乘加/移位/加偏置全程 128 位。
+    /// 与 <see cref="SampleBlockVector128"/> 逐值等价；后者用 256 位寄存器装 8 lane 但只填 4 lane
+    /// （出口 GetLower 才取回），多占的执行槽在 Zen 4 双泵形态下是净浪费。
+    /// </summary>
+    public static void SampleBlockVector128Narrow(ReadOnlySpan<byte> rgba, int sourceStride, Span<int> block)
+    {
+        var redIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[0, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
+        var greenIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[1, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
+        var blueIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[2, 6, 10, 14, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
+        var rWeight = Vector128.Create(RWeight);
+        var gWeight = Vector128.Create(GWeight);
+        var bWeight = Vector128.Create(BWeight);
+        var round = Vector128.Create(Round);
+        var bias = Vector128.Create(-128);
+        ref var blockRef = ref MemoryMarshal.GetReference(block);
+
+        for (var y = 0; y < 8; y++)
+        {
+            ref var srcRef = ref MemoryMarshal.GetReference(rgba.Slice(y * sourceStride));
+            var target = y * 8;
+            for (var half = 0; half < 2; half++)
+            {
+                var offset = half * 16;
+                var v = Vector128.LoadUnsafe(ref srcRef, (nuint)offset);
+                var r = Sse41.ConvertToVector128Int32(Vector128.Shuffle(v, redIndex));
+                var g = Sse41.ConvertToVector128Int32(Vector128.Shuffle(v, greenIndex));
+                var b = Sse41.ConvertToVector128Int32(Vector128.Shuffle(v, blueIndex));
+                var sum = Vector128.Add(
+                    Vector128.Add(Vector128.Multiply(r, rWeight), Vector128.Multiply(g, gWeight)),
+                    Vector128.Add(Vector128.Multiply(b, bWeight), round));
+                var luma = Vector128.Add(Vector128.ShiftRightLogical(sum, 16), bias);
+                luma.StoreUnsafe(ref blockRef, (nuint)(target + half * 4));
             }
         }
     }
