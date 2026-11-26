@@ -595,6 +595,12 @@ public static class Program
             return JpegMultiSymbolProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "jpeg-table-ab", StringComparison.Ordinal))
+        {
+            // JPEG 熵解码整链同进程基准（9 位快表 对 11 位两级表），改前后各跑一次比末 6 轮中位
+            return JpegTableAbProbe.Run(streamPath ?? Path.Combine("bench", "corpus", "streams", "JPEG"));
+        }
+
         if (string.Equals(kernel, "crc-multistream", StringComparison.Ordinal))
         {
             return CrcMultistreamProbe.Run(streamPath);

@@ -1096,6 +1096,38 @@
       "shareAtRound": "BL-40 曾测「两次查表批量」1.10×，本条的失败原因与之不同",
       "source": "2026-11-26 接入 `DecodeBlock` 后 16 项 JPEG 解码测试失败；已回滚",
       "revival": "无（受 T.81 位流语法约束，与实现无关）"
+    },
+    {
+      "id": "BL-67",
+      "class": "falsified",
+      "module": "jpeg",
+      "segment": "decode.huffman",
+      "technique": "restructure",
+      "variant": "11 位主表 + 长码子表的两级结构（2048 主 + 6×32 子 ≈ 4.4 KB/表，覆盖全部 ≤16 位码字、消除逐位慢路径），并改为一次 peek 16 位同时服务主表索引（高 11 位）与子表索引（低 5 位）",
+      "verdict": "negative",
+      "reason": "同进程交替 24 轮末 6 轮中位（`--kernel jpeg-table-ab`，两轮复测）：WhiteNoise 30.59 → 31.10/31.40（**慢 2%**）、PhotoLike 13.17 → 11.84/12.07（快 9%）、UiLowEntropy 22.62 → 21.42/21.89（快 4%）、Gradient 9.52 → 7.08/7.12（快 25%）、TextLike 16.05 → 15.30/15.47（快 4%）。4/5 语料变快但**判定语料 WhiteNoise 反而慢 2%**：它是符号最密集的语料，`peek 16` 比 `peek 9` 更频繁触发 refill，抵消了消除慢路径的收益。同时 `DecodeAllocationTests` 报 Jpeg 解码分配 12,080 → 20,472 B（超门禁上限 13,288）",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline dec",
+      "shareAtRound": "JPEG 解码熵段占 WhiteNoise 约 80%",
+      "source": "2026-11-26 `--kernel jpeg-table-ab` 同进程两轮 + `--matrix --format JPEG` 三批；改动已回滚",
+      "revival": "若把 peek 宽度与 refill 策略解耦（如子表命中时只 peek 到该码实际需要的长度），可能同时保住白噪不退化；或判定语料不是白噪时重估"
+    },
+    {
+      "id": "BL-68",
+      "class": "bound",
+      "module": "jpeg",
+      "segment": "decode.huffman",
+      "technique": "measurement",
+      "variant": "JPEG 熵解码表形态的系统结论：9 位快表（生产）/ 16 位全域表（BL-65）/ 11 位两级表（BL-67）三条路线均已实测",
+      "verdict": "negative",
+      "reason": "三条路线的判定语料表现：9 位快表为当前最优。16 位全域表在真实解码上慢 6–32%（256 KB 超 L1）；11 位两级表在 4/5 语料快 4–25% 但 WhiteNoise 慢 2% 且分配超门禁。共同规律：**表结构优化的收益在符号密集语料上被 refill 频率抵消**——白噪的码长分布使任何加宽 peek 的方案都更频繁触发字节级 refill。标准亮度 AC 表 162 码字中 86% 长于 9 位，但「消除慢路径」的收益小于「refill 增多」的代价",
+      "type": "方向",
+      "proofType": "n/a",
+      "baselineKey": "JPEG-baseline dec",
+      "shareAtRound": "熵段占 JPEG 解码 60–80%",
+      "source": "2026-11-26 BL-65 / BL-67 两轮实测汇总",
+      "revival": "若要继续，方向应转向「降低 refill 频率」（如 64 位一次性补满 + 位计数），而非加宽查表窗口；但 BL-19 的批量补位实测 0.34× 严重退化，此路已堵"
     }
   ]
 }
