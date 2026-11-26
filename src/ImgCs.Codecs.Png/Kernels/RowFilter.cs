@@ -1,6 +1,8 @@
 // PNG 编码端行滤波（ISO/IEC 15948 第 9 章）。
 // 编码端的预测器输入全部取自未滤波的原始行，五种滤波器之间、行内字节之间都没有依赖链；
 // 解码端的 Sub/Average/Paeth 才因重建值串行而不可并行。因此这里每种滤波器都能整段向量化。
+// kernel: png.row-filter
+// falsified: none
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using V256 = System.Runtime.Intrinsics.Vector256;

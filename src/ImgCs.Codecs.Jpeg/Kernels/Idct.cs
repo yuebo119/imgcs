@@ -2,6 +2,8 @@
 // 变换不引入浮点（ADR-005）。第一级保留未舍入的中间值，第二级用 64 位累加并只做一次舍入，
 // 使峰值误差压到 0.5 LSB 以内（有损判据要求最大误差 ≤3 LSB，色度经 1.77 倍放大后仍有余量）。
 // 生产路径按 8 块批处理（向量通道 = 块序号），标量路径作正确性基准。
+// kernel: jpeg.idct.batch
+// falsified: BL-1
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 

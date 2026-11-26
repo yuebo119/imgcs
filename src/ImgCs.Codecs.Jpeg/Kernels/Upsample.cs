@@ -1,4 +1,6 @@
 ﻿// 上采样与色彩转换（T-M1-06）。全部整数实现（ADR-005），三档 SIMD 输出逐字节一致。
+// kernel: jpeg.upsample
+// falsified: none
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;

@@ -1,5 +1,7 @@
 // 熵编码幅度类别（T.81 Annex F.1.2.1）：|value| 的二进制位数。
 // 生产路径用 Loop 之外的实现前须经 --kernel jpeg-category 沙盒准入（≥1.3×）。
+// kernel: jpeg.entropy.category
+// falsified: none
 using System.Numerics;
 
 namespace ImgCs.Codecs.Jpeg.Kernels;

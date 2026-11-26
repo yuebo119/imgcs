@@ -1,5 +1,7 @@
 // 亮度采样（RGBA → 8×8 的 Y 块，整数 BT.601，块内值减 128）。
 // 编码端生产路径的候选实现：沙盒准入后由 JpegEncoder 接入；三档输出逐字节一致。
+// kernel: jpeg.sample.luma
+// falsified: BL-31
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;

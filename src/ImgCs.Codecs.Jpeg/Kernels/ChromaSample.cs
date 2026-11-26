@@ -1,6 +1,8 @@
 // 色度采样（RGBA → 8×8 的 Cb/Cr 块，2×2 降采样后逐采样转换再取平均）。
 // 与 JpegEncoder.EncodeChromaBlock 的 2×2 路径同构：先对每个采样做整数 BT.601 转换（含舍入），
 // 再累加四个采样、整除 4、减 128。这个顺序是产物逐字节一致的前提，不能改成先平均后转换。
+// kernel: jpeg.sample.chroma
+// falsified: BL-31
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;

@@ -1,4 +1,6 @@
 ﻿// PNG 逆滤波（ISO/IEC 15948 滤波类型 0 至 4）。三档 SIMD 输出逐字节一致。
+// kernel: png.unfilter
+// falsified: BL-2 BL-3 BL-5 BL-6 BL-16 BL-17 BL-24 BL-25 BL-27 BL-30 BL-39 BL-43 BL-48 BL-49 BL-58
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using V128 = System.Runtime.Intrinsics.Vector128;

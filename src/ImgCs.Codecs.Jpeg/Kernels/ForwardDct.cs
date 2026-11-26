@@ -1,4 +1,6 @@
 ﻿// 8×8 正向 DCT（T.81 A.3 变换式）：与 IDCT 相同的定点矩阵，两级 32/64 位累加，单次舍入后量化。
+// kernel: jpeg.fdct
+// falsified: BL-21 BL-32 BL-37 BL-69
 namespace ImgCs.Codecs.Jpeg.Kernels;
 
 internal static class ForwardDct
