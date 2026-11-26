@@ -2238,6 +2238,12 @@ public static class Program
             return AlphaScanProbe.Run();
         }
 
+        if (string.Equals(kernel, "bmp-unpack", StringComparison.Ordinal))
+        {
+            // BMP 32 位 BGRA→RGBA 展开的三档对照（含 alpha=0 抬升分支）
+            return BmpUnpackProbe.Run();
+        }
+
         if (string.Equals(kernel, "qoi-write-ab", StringComparison.Ordinal) && streamPath is not null)
         {
             // 分离 QOI 解码的两段成本：完整 对 跳过像素写出（只留操作码分派与索引维护）。
