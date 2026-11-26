@@ -2250,6 +2250,12 @@ public static class Program
             return WebpLosslessOracleProbe.Run(streamPath ?? Path.Combine("bench", "corpus", "streams", "WebP"));
         }
 
+        if (string.Equals(kernel, "webp-chain", StringComparison.Ordinal))
+        {
+            // WebP 无损整链同进程基准：改前改后各跑一次比末 6 轮中位
+            return WebpChainBench.Run(streamPath ?? Path.Combine("bench", "corpus", "streams", "WebP"));
+        }
+
         if (string.Equals(kernel, "bmp-unpack", StringComparison.Ordinal))
         {
             // BMP 32 位 BGRA→RGBA 展开的三档对照（含 alpha=0 抬升分支）
