@@ -229,13 +229,15 @@ internal static class ColorConvert
     private const int Half = 1 << 15;
 
     /// <summary>
-    /// 按运行时能力选择（ADR-002）。优先 Q7 定点版：Vector128&lt;short&gt; 8 lane，
-    /// 段级 3.4× 于 Q16 的 Vector256&lt;int&gt;（--kernel jpeg-color-q7 三次复现 0.289–0.305），
-    /// 与 Q16 版最大差 1 LSB、PSNR 58 dB；回退 Q16 打包版、再回退 Vector128 标量中转版。
+    /// 按运行时能力选择（ADR-002）。优先 Q7 的 16 像素批量版（Vector256&lt;short&gt; 16 lane），
+    /// 依次回退 Q7 的 8 像素版、Q16 打包版、Vector128 标量中转版。
+    /// 段级相对 Q16 的 Vector256&lt;int&gt; 约 3.4×，16 lane 再比 8 lane 快 1.4–1.5×（--kernel jpeg-color-q7 三次复现，
+    /// 两版逐像素一致）。
     /// </summary>
     public static void YCbCrToRgba(ReadOnlySpan<byte> y, ReadOnlySpan<byte> cb, ReadOnlySpan<byte> cr, Span<byte> destination, int pixelCount)
     {
-        if (Sse41.IsSupported) YCbCrToRgbaQ7(y, cb, cr, destination, pixelCount);
+        if (Avx2.IsSupported) YCbCrToRgbaQ7Vector256(y, cb, cr, destination, pixelCount);
+        else if (Sse41.IsSupported) YCbCrToRgbaQ7(y, cb, cr, destination, pixelCount);
         else if (Vector256.IsHardwareAccelerated) YCbCrToRgbaPacked(y, cb, cr, destination, pixelCount);
         else YCbCrToRgbaVector128(y, cb, cr, destination, pixelCount);
     }
@@ -397,6 +399,82 @@ internal static class ColorConvert
             destination[offset + 3] = 255;
         }
     }
+
+    /// <summary>
+    /// Q7 定点版 16 像素批量（Vector256&lt;short&gt; 16 lane，生产默认）：与 8 像素版逐像素一致
+    /// （同一 Q7 系数与舍入，--kernel jpeg-color-q7 对拍差异 0），每条指令处理两倍数据。
+    /// 布局：r/g/b 各 16 lane 经 Narrow 成 [r0..r15|g0..g15]，低 128 位 r、高 128 位 g。
+    /// </summary>
+    public static void YCbCrToRgbaQ7Vector256(ReadOnlySpan<byte> y, ReadOnlySpan<byte> cb, ReadOnlySpan<byte> cr, Span<byte> destination, int pixelCount)
+    {
+        var cr7 = Vector256.Create((short)179);
+        var cbg7 = Vector256.Create((short)44);
+        var crg7 = Vector256.Create((short)91);
+        var cb7 = Vector256.Create((short)227);
+        var half = Vector256.Create((short)64);
+        var bias = Vector256.Create((short)128);
+        var alpha = Vector256.Create((short)255);
+        ref var dstRef = ref MemoryMarshal.GetReference(destination);
+        var i = 0;
+
+        for (; i + 16 <= pixelCount; i += 16)
+        {
+            var yv = Load16Short(y, i);
+            var cbv = Vector256.Subtract(Load16Short(cb, i), bias);
+            var crv = Vector256.Subtract(Load16Short(cr, i), bias);
+
+            var dr = Vector256.ShiftRightArithmetic(Vector256.Add(Vector256.Multiply(crv, cr7), half), 7);
+            var dg = Vector256.ShiftRightArithmetic(
+                Vector256.Add(Vector256.Add(Vector256.Multiply(cbv, cbg7), Vector256.Multiply(crv, crg7)), half), 7);
+            var db = Vector256.ShiftRightArithmetic(Vector256.Add(Vector256.Multiply(cbv, cb7), half), 7);
+
+            var r = ClampShort256(Vector256.Add(yv, dr));
+            var g = ClampShort256(Vector256.Subtract(yv, dg));
+            var b = ClampShort256(Vector256.Add(yv, db));
+
+            // 走 ushort 重载：Narrow(short,short) 会饱和到 sbyte（200 被压成 127），
+            // 而 r/g/b 已 clamp 到 0..255，用 ushort 饱和到 byte 才是正确语义。
+            // 布局：[r0..r15 | g0..g15] 与 [b0..b15 | a0..a15]，低 128 位是 r/b，高 128 位是 g/a。
+            Vector256<byte> rg = Vector256.Narrow(r.AsUInt16(), g.AsUInt16());
+            Vector256<byte> ba = Vector256.Narrow(b.AsUInt16(), alpha.AsUInt16());
+
+            // 像素 0-7：r/b 取 Lower 低半，g/a 取 Upper 低半
+            Vector128<byte> ab0 = Sse2.UnpackLow(rg.GetLower(), ba.GetLower());
+            Vector128<byte> gh0 = Sse2.UnpackLow(rg.GetUpper(), ba.GetUpper());
+            Vector128.StoreUnsafe(Sse2.UnpackLow(ab0, gh0), ref dstRef, (nuint)(i * 4));
+            Vector128.StoreUnsafe(Sse2.UnpackHigh(ab0, gh0), ref dstRef, (nuint)(i * 4 + 16));
+
+            // 像素 8-15：r/b 取 Lower 高半，g/a 取 Upper 高半
+            Vector128<byte> ab1 = Sse2.UnpackHigh(rg.GetLower(), ba.GetLower());
+            Vector128<byte> gh1 = Sse2.UnpackHigh(rg.GetUpper(), ba.GetUpper());
+            Vector128.StoreUnsafe(Sse2.UnpackLow(ab1, gh1), ref dstRef, (nuint)(i * 4 + 32));
+            Vector128.StoreUnsafe(Sse2.UnpackHigh(ab1, gh1), ref dstRef, (nuint)(i * 4 + 48));
+        }
+
+        for (; i < pixelCount; i++)
+        {
+            var luma = y[i];
+            var blue = cb[i] - 128;
+            var red = cr[i] - 128;
+            var r = luma + ((179 * red + 64) >> 7);
+            var g = luma - ((44 * blue + 91 * red + 64) >> 7);
+            var b = luma + ((227 * blue + 64) >> 7);
+            var offset = i * 4;
+            destination[offset] = Clamp(r);
+            destination[offset + 1] = Clamp(g);
+            destination[offset + 2] = Clamp(b);
+            destination[offset + 3] = 255;
+        }
+    }
+
+    private static Vector256<short> Load16Short(ReadOnlySpan<byte> source, int offset)
+    {
+        ref var srcRef = ref MemoryMarshal.GetReference(source);
+        return Avx2.ConvertToVector256Int16(Vector128.LoadUnsafe(ref srcRef, (nuint)offset));
+    }
+
+    private static Vector256<short> ClampShort256(Vector256<short> value) =>
+        Vector256.Min(Vector256.Max(value, Vector256<short>.Zero), Vector256.Create((short)255));
 
     private static Vector128<short> Load8Short(ReadOnlySpan<byte> source, int offset)
     {
