@@ -119,11 +119,11 @@ internal static class QoiCodec
         bytesWritten = 0;
         error = EncodeError.None;
         var bound = GetMaxEncodedSize(width, height);
-        var channels = 3;
-        for (var i = 3; i < rgba.Length && channels == 3; i += 4)
-        {
-            if (rgba[i] != 255) channels = 4;
-        }
+        // 通道判定走 Vector256 整图 alpha 检查（32 字节一批）；原为逐像素标量循环（1920×1080 为 207 万次迭代）。
+        // 三档口径：内核（--kernel alpha-scan）标量 0.974 / Vector128 0.267 / Vector256 0.131 ms；
+        // 编码端到端 CaseRunner 口径 2.818 → 2.213 ms（1.273×，产物逐字节一致）；
+        // 矩阵端到端两版本同为约 3.9 ms（外层开销与批次噪声掩盖了 0.6 ms 的差）。
+        var channels = ImgCs.Core.Pixels.PixelOps.IsOpaque(rgba, sourceStride, width, height) ? 3 : 4;
 
         var rented = ImgCs.Core.Memory.BufferPool.Rent(bound);
         Span<byte> buffer = rented;

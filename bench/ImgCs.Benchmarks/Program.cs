@@ -2232,6 +2232,12 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "alpha-scan", StringComparison.Ordinal))
+        {
+            // Alpha 扫描的 SIMD 批宽对照：标量 对 Vector128（16B）对 Vector256（32B）
+            return AlphaScanProbe.Run();
+        }
+
         if (string.Equals(kernel, "qoi-write-ab", StringComparison.Ordinal) && streamPath is not null)
         {
             // 分离 QOI 解码的两段成本：完整 对 跳过像素写出（只留操作码分派与索引维护）。
@@ -2239,6 +2245,7 @@ public static class Program
             var stream = File.ReadAllBytes(streamPath);
             var destination = new byte[width * 1080 * 4];
             for (var i = 0; i < 3; i++) ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+
 
             ImgCs.Codecs.Qoi.QoiCodec.SkipWriteForProbe = false;
             var full = CaseRunner.MeasureKernel(new ActionKernelCase("qoi.full", () =>
