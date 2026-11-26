@@ -278,6 +278,11 @@ public static class Program
             return JpegColorQ7Probe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "jpeg-coef-range", StringComparison.Ordinal))
+        {
+            return JpegCoefRangeProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "color16", StringComparison.Ordinal))
         {
             return ColorConvert16Probe.Run(streamPath);
