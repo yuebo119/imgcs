@@ -24,7 +24,7 @@
 //
 // 退出码：0 有方向且方向可信 / 1 不可判定或参数错误 / 2 用法错误 / 3 校准失败。
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, unlinkSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -40,7 +40,7 @@ function usage() {
     console.error(`用法：
   node tools/ab-verify.mjs --kernel <名称> [--kernel-args "<参数>"] [--baseline <ref>]
                           [--rounds 24] [--tail 6] [--metric-regex <正则>] [--metric-line <行内子串>] [--metric-index <n>（0 = 第一处，-1 = 最后一处）]
-                          [--e2e <格式>] [--e2e-key <键名子串>] [--e2e-rounds 3] [--json]
+                          [--e2e <格式>] [--e2e-key <键名子串>] [--e2e-rounds 3] [--e2e-full] [--json]
   node tools/ab-verify.mjs --calibrate [--rounds 24] [--tail 6] [--json]
 
 口径：24 轮进程级交替、取末 6 轮中位；比值落在噪声带内判「不可判定」。
@@ -61,6 +61,7 @@ function parseArgs(argv) {
         e2e: null,
         e2eKey: null,
         e2eRounds: 3,
+        e2eFull: false,
         json: false,
         calibrate: false,
     };
@@ -105,6 +106,10 @@ function parseArgs(argv) {
                 break;
             case '--e2e-rounds':
                 options.e2eRounds = Number.parseInt(next(), 10);
+                break;
+            case '--e2e-full':
+                // 端到端一栏默认走 --quick（省时、只报方向）；需要判定档口径时加这个开关。
+                options.e2eFull = true;
                 break;
             case '--json':
                 options.json = true;
@@ -280,7 +285,8 @@ function measure(options, baselineSide, currentSide) {
  */
 function measureEndToEnd(options, baselineSide, currentSide) {
     const keyFilter = options.e2eKey;
-    const matrixArgs = ['--matrix', '1920', '1080', '--format', options.e2e, '--quick'];
+    const matrixArgs = ['--matrix', '1920', '1080', '--format', options.e2e];
+    if (!options.e2eFull) matrixArgs.push('--quick');
     if (keyFilter) matrixArgs.push(keyFilter);
 
     // 矩阵判定行形态：`BMP@1920x1080 dec | ours 2.28 ms | ref 1.96 ms | ratio 1.162`
@@ -296,16 +302,31 @@ function measureEndToEnd(options, baselineSide, currentSide) {
         return collected;
     };
 
+    // --matrix 会把结果写进 <tree>/bench/results/。端到端一栏只是方向探测，产物不是入库数据，
+    // 每次跑完按输出里的 written 行删掉，避免污染工作树。
+    const windowsSeparator = String.fromCharCode(92);
+    const runMatrix = (tree) => {
+        const text = runProbe(tree, matrixArgs);
+        const written = /written\s+(\S+\.json)/.exec(text);
+        if (written) {
+            const relativePath = written[1].split(windowsSeparator).join('/');
+            const path = join(tree, relativePath);
+            if (existsSync(path)) unlinkSync(path);
+        }
+
+        return text;
+    };
+
     const baselineRuns = [];
     const currentRuns = [];
     for (let round = 0; round < options.e2eRounds; round++) {
         const baselineFirst = round % 2 === 0;
         if (baselineFirst) {
-            baselineRuns.push(collect(runProbe(baselineSide.dir, matrixArgs)));
-            currentRuns.push(collect(runProbe(currentSide.dir, matrixArgs)));
+            baselineRuns.push(collect(runMatrix(baselineSide.dir)));
+            currentRuns.push(collect(runMatrix(currentSide.dir)));
         } else {
-            currentRuns.push(collect(runProbe(currentSide.dir, matrixArgs)));
-            baselineRuns.push(collect(runProbe(baselineSide.dir, matrixArgs)));
+            currentRuns.push(collect(runMatrix(currentSide.dir)));
+            baselineRuns.push(collect(runMatrix(baselineSide.dir)));
         }
     }
 
