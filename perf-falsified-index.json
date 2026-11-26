@@ -967,6 +967,22 @@
       "shareAtRound": "PNG 解码 69% 在反滤波、25% 在 CRC",
       "source": "2026-11-26 `--kernel png-dec <流路径>`（热态 24 轮）",
       "revival": "反滤波的 a→a 依赖链一旦换成跨字节并行的形态（当前 10 条形态已证伪），流式 inflate 才可能带来额外收益"
+    },
+    {
+      "id": "BL-59",
+      "class": "falsified",
+      "module": "qoi",
+      "segment": "encode.alpha-scan",
+      "technique": "simd",
+      "variant": "QOI 编码的通道数判定改显式 SIMD：Vector128 每 16 字节一批比较 alpha 是否全 255，替代逐像素标量比较（1920×1080 为 207 万次迭代）",
+      "verdict": "negative",
+      "reason": "背靠背 A/B（`--matrix --format QOI`）：旧标量 3.03 / 3.02 ms（两次一致）→ 新 SIMD 4.14 / 4.09 / 3.82 ms（三次），慢 0.8–1.1 ms 且抖动更大。推测标量循环已被 .NET 自动向量化，且逐字节读 alpha 的流式访问对预取更友好；显式 SIMD 每 16 B 只用到其中 4 个 alpha 字节，`Vector128.EqualsAll` 还需额外 movmsk 检查，外层按行 Slice 也引入嵌套开销",
+      "type": "手法",
+      "proofType": "measured_slower",
+      "baselineKey": "QOI enc",
+      "shareAtRound": "QOI 编码 3.0–3.2 ms，alpha 扫描占其中不到一成",
+      "source": "2026-11-26 `--matrix --format QOI` 背靠背各 2–3 次；改动已回滚",
+      "revival": "改成整图单层循环（不分行）并先证明 JIT 未自动向量化时重估"
     }
   ]
 }
