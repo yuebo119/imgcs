@@ -266,6 +266,10 @@ internal static class Vp8lDecoder
     /// <summary>诊断：主循环的符号计数（literal 分量 / 复制 / 缓存命中）。</summary>
     internal static (long Green, long OtherComponents, long CopyPixels, long CacheHits) SymbolCounts;
 
+    /// <summary>诊断：LZ77 复制的形态分布。NonOverlap = distance ≥ length（可用批量拷贝），
+    /// Overlap = distance &lt; length（源与目标重叠，必须逐像素前推），CopyOps = 复制操作数。</summary>
+    internal static (long CopyOps, long NonOverlapPixels, long OverlapPixels) CopyShape;
+
     internal static string FailReason = "";
 
     /// <summary>诊断开关：统计逆预测的 mode 分布（[0] 存 modeCount，[1..14] 存 0..13 的计数）。</summary>
@@ -888,6 +892,39 @@ internal static class Vp8lDecoder
 
                 var source = position - distance;
                 if (source < 0) { FailReason = $"copy-source pos={position} dist={distance} len={length}"; return false; }
+                if (PhaseTrace)
+                {
+                    var clipped = Math.Min(length, total - position);
+                    CopyShape.CopyOps++;
+                    if (distance >= length) CopyShape.NonOverlapPixels += clipped;
+                    else CopyShape.OverlapPixels += clipped;
+                }
+
+                var available = Math.Min(length, total - position);
+                if (distance == 1 && available >= 4)
+                {
+                    // distance=1：源恒为左邻像素，整段复制同一个值（Gradient 流占 622 万像素的全部）。
+                    // 用向量广播一次写 8 像素，且哈希只算一次（重复值哈希相同），替代每像素一次乘加。
+                    var fill = pixels[position - 1];
+                    var fillIndex = cache.Length == 0 ? 0 : (int)(unchecked(0x1e35a7bd * fill) >> (32 - cacheBits));
+                    var vec = System.Runtime.Intrinsics.Vector256.Create(fill);
+                    var i = 0;
+                    if (System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated)
+                    {
+                        ref var dst = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(pixels);
+                        for (; i + 8 <= available; i += 8)
+                        {
+                            System.Runtime.Intrinsics.Vector256.StoreUnsafe(vec, ref dst, (nuint)(position + i));
+                        }
+                    }
+
+                    for (; i < available; i++) pixels[position + i] = fill;
+                    position += available;
+                    if (cache.Length != 0) cache[fillIndex] = fill;
+                    if (PhaseTrace) SymbolCounts.CopyPixels += length;
+                    continue;
+                }
+
                 for (var i = 0; i < length && position < total; i++)
                 {
                     var pixel = pixels[position - distance];

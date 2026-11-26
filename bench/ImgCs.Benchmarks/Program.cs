@@ -1560,6 +1560,7 @@ public static class Program
                 ImgCs.Codecs.Webp.Vp8lDecoder.LastSubtractGreenMs = 0;
                 ImgCs.Codecs.Webp.Vp8lDecoder.LastOtherTransformMs = 0;
                 ImgCs.Codecs.Webp.Vp8lDecoder.SymbolCounts = default;
+                ImgCs.Codecs.Webp.Vp8lDecoder.CopyShape = default;
                 // 单次全链路计时与本次分配字节：把「热态 − 两段之和」拆成「段内未覆盖」与「解码器外层开销」。
                 var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
                 var tracedWatch = System.Diagnostics.Stopwatch.StartNew();
@@ -1577,6 +1578,7 @@ public static class Program
                 var lastSubtractGreenMs = ImgCs.Codecs.Webp.Vp8lDecoder.LastSubtractGreenMs;
                 var lastOtherMs = ImgCs.Codecs.Webp.Vp8lDecoder.LastOtherTransformMs;
                 var lastSymbols = ImgCs.Codecs.Webp.Vp8lDecoder.SymbolCounts;
+                var copyShape = ImgCs.Codecs.Webp.Vp8lDecoder.CopyShape;
                 ImgCs.Codecs.Webp.Vp8lDecoder.PhaseTrace = false;
                 var hits = ImgCs.Codecs.Webp.Vp8lDecoder.HuffmanHitCount;
                 var misses = ImgCs.Codecs.Webp.Vp8lDecoder.HuffmanMissCount;
@@ -1615,6 +1617,10 @@ public static class Program
                     $"               逆变换细分：预测 {lastPredictorMs:F2} / 色彩变换 {lastColorMs:F2} / 减绿 {lastSubtractGreenMs:F2} / 色彩索引 {lastOtherMs:F2}"
                     + $" | 符号 {lastSymbols.Green + lastSymbols.OtherComponents}（G {lastSymbols.Green} / 其余分量 {lastSymbols.OtherComponents}）"
                     + $" 复制像素 {lastSymbols.CopyPixels} 缓存命中 {lastSymbols.CacheHits}");
+                Console.WriteLine(
+                    $"               复制形态：操作 {copyShape.CopyOps} 次，不重叠 {copyShape.NonOverlapPixels} 像素（"
+                    + $"{100.0 * copyShape.NonOverlapPixels / Math.Max(1, copyShape.NonOverlapPixels + copyShape.OverlapPixels):F1}%）"
+                    + $" / 重叠 {copyShape.OverlapPixels} 像素");
                 Console.WriteLine(
                     $"               单次全链路 {tracedTotalMs:F2} ms（两段之和 {phases.EntropyMs + phases.InverseMs:F2}，"
                     + $"段内未覆盖 {Math.Max(0, tracedTotalMs - phases.EntropyMs - phases.InverseMs):F2}），"
@@ -2236,6 +2242,12 @@ public static class Program
         {
             // Alpha 扫描的 SIMD 批宽对照：标量 对 Vector128（16B）对 Vector256（32B）
             return AlphaScanProbe.Run();
+        }
+
+        if (string.Equals(kernel, "webp-ll-oracle", StringComparison.Ordinal))
+        {
+            // WebP 无损解码三方核对：本库 / 项目A（只解码 对 访问全部像素）/ 产物逐字节对拍
+            return WebpLosslessOracleProbe.Run(streamPath ?? Path.Combine("bench", "corpus", "streams", "WebP"));
         }
 
         if (string.Equals(kernel, "bmp-unpack", StringComparison.Ordinal))
