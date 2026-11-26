@@ -287,6 +287,11 @@ public static class Program
         {
             return IntVsLongMulProbe.Run(streamPath);
         }
+        if (string.Equals(kernel, "jpeg-fdct-aan", StringComparison.Ordinal))
+        {
+            return JpegAanFdctProbe.Run(streamPath);
+        }
+
 
         if (string.Equals(kernel, "color16", StringComparison.Ordinal))
         {
