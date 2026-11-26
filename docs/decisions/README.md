@@ -1,6 +1,6 @@
 ﻿# ADR 索引
 
-> 全量索引。架构相关 ADR 同时出现在 `docs/architecture.md` 第 10 节；两处冲突时以本文件为准。
+> 全量索引。架构相关 ADR 同时出现在 `docs/architecture.md` 第 13 节；两处冲突时以本文件为准。
 
 ## 已采纳
 

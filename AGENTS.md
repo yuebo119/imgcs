@@ -77,5 +77,5 @@ NR-06 的机械载体（缺一即漏）：写时由 `tools/githooks/commit-msg` 
 |---|---|
 | 新增或删除格式 | `format-scope.md` 矩阵、`perf-thresholds.md` 行、`README.md` 格式清单 |
 | 改变性能目标 | `performance-plan.md` 第 1 节、`perf-thresholds.md` 目标值列 |
-| 架构选择变化 | 新建 ADR，并在 `architecture.md` 第 10 节索引 |
+| 架构选择变化 | 新建 ADR，并在 `architecture.md` 第 13 节索引 |
 | 新增证伪 | `perf-falsified-index.json` 与 `.ai/perf-ledger.md` 表 3 |
