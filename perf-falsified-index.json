@@ -982,7 +982,24 @@
       "baselineKey": "QOI enc",
       "shareAtRound": "QOI 编码 3.0–3.2 ms，alpha 扫描占其中不到一成",
       "source": "2026-11-26 `--matrix --format QOI` 背靠背各 2–3 次；改动已回滚",
-      "revival": "改成整图单层循环（不分行）并先证明 JIT 未自动向量化时重估"
+      "revival": "改成整图单层循环（不分行）并先证明 JIT 未自动向量化时重估",
+      "supersededBy": "BL-60"
+    },
+    {
+      "id": "BL-60",
+      "class": "bound",
+      "module": "qoi",
+      "segment": "encode.alpha-scan",
+      "technique": "simd-width",
+      "variant": "alpha 扫描的批宽选择：Vector128（16 字节/批）对 Vector256（32 字节/批）对逐像素标量，纯字节比较操作",
+      "verdict": "positive-partial",
+      "reason": "内核三档同进程实测（--kernel alpha-scan，1920×1080 PhotoLike）：标量 0.937 ms / Vector128 0.251 ms / Vector256 0.123 ms——Vector256 对标量 7.59×、对 Vector128 2.03×。端到端 CaseRunner 口径（含 gen2 屏障与自适应预热）QOI 编码 2.818 → 2.213 ms（1.273×），产物 932695 字节逐字节一致。**推翻 BL-59**：该条记录的「Vector128 端到端变慢 1 ms」是拿不同批次的历史绝对值（3.02 ms）比较所致——用标量版同批跑矩阵得 3.99 ms，与 Vector256 版 3.76 / 4.02 ms 持平，说明矩阵口径被外层开销与批次噪声掩盖，0.6 ms 的差只有在 CaseRunner 精细口径下才可见；「标量已被 JIT 自动向量化」的推测同时被内核三档数据否证（标量比 Vector128 慢 3.73×）",
+      "type": "形态",
+      "proofType": "n/a",
+      "baselineKey": "QOI enc",
+      "shareAtRound": "QOI 编码 2.2–3.2 ms，alpha 扫描原占约 0.94 ms（30%）",
+      "source": "2026-11-26 `--kernel alpha-scan` + CaseRunner 口径 A/B；commit e4fe426",
+      "revival": "若出现跨通道 shuffle 需求的扫描（如同时查灰度）则回到 Vector128 最优，需重测"
     }
   ]
 }
