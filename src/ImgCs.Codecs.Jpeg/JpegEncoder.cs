@@ -436,7 +436,7 @@ internal static class JpegEncoder
         if (dcCategory > 0)
         {
             var dcAmp = EncodeAmplitude(diff, dcCategory) & ((1 << dcCategory) - 1);
-            codes[count] = ((int)dcTable.CodeOf(dcCategory) << dcCategory) | dcAmp;
+            codes[count] = (dcTable.CodeOf(dcCategory) << dcCategory) | dcAmp;
             lens[count] = (byte)(dcTable.LengthOf(dcCategory) + dcCategory);
         }
         else
@@ -468,7 +468,7 @@ internal static class JpegEncoder
             var size = EntropyCategory.Log2(value);
             var symbol = (run << 4) | size;
             var amp = EncodeAmplitude(value, size) & ((1 << size) - 1);
-            codes[count] = ((int)acTable.CodeOf(symbol) << size) | amp;
+            codes[count] = (acTable.CodeOf(symbol) << size) | amp;
             lens[count] = (byte)(acTable.LengthOf(symbol) + size);
             count++;
             run = 0;
@@ -623,6 +623,7 @@ internal ref struct JpegBitWriter
         for (var i = 0; i < count; i++)
         {
             var length = lens[i];
+            // (uint) 中转是必要的：CS0675 拦截 int→ulong 的符号扩展，先转无符号再转 64 位
             _accumulator = (_accumulator << length) | (ulong)(uint)(codes[i] & ((1 << length) - 1));
             _bitCount += length;
             while (_bitCount >= 32)
