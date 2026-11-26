@@ -79,7 +79,7 @@ internal static class TgaCodec
             {
                 var row = rgba.Slice(y * sourceStride, width * 4);
                 var rowBytes = width * (bpp / 8);
-                if (position + rowBytes > destination.Length) return TooSmall(destination.Length, out bytesWritten, out error);
+                if (position + rowBytes > destination.Length) return TooSmall(GetMaxEncodedSize(width, height), out bytesWritten, out error);
                 if (bpp == 24) PixelOps.RgbaToBgr(row, width * 4, destination[position..], rowBytes, width, 1);
                 else PixelOps.RgbaToBgra(row, width * 4, destination[position..], rowBytes, width, 1);
                 position += rowBytes;
@@ -119,10 +119,10 @@ internal static class TgaCodec
 
                 if (run >= 2)
                 {
-                    if (position + 1 + pixelBytes > destination.Length) return TooSmall(destination.Length, out bytesWritten, out error);
+                    if (position + 1 + pixelBytes > destination.Length) return TooSmall(GetMaxEncodedSize(width, height), out bytesWritten, out error);
                     destination[position++] = (byte)(0x80 | (run - 1));
                     position = WritePixel(destination, position, row, x, bpp, ref error);
-                    if (error != EncodeError.None) { bytesWritten = position; return false; }
+                    if (error != EncodeError.None) return TooSmall(GetMaxEncodedSize(width, height), out bytesWritten, out error);
                     x += run;
                 }
                 else
@@ -130,12 +130,12 @@ internal static class TgaCodec
                     // 原始包：连续不同像素（最多 128）
                     var raw = 1;
                     while (x + raw < width && raw < 128 && !SamePixel(row, x + raw - 1, x + raw)) raw++;
-                    if (position + 1 + raw * pixelBytes > destination.Length) return TooSmall(destination.Length, out bytesWritten, out error);
+                    if (position + 1 + raw * pixelBytes > destination.Length) return TooSmall(GetMaxEncodedSize(width, height), out bytesWritten, out error);
                     destination[position++] = (byte)(raw - 1);
                     for (var i = 0; i < raw; i++)
                     {
                         position = WritePixel(destination, position, row, x + i, bpp, ref error);
-                        if (error != EncodeError.None) { bytesWritten = position; return false; }
+                        if (error != EncodeError.None) return TooSmall(GetMaxEncodedSize(width, height), out bytesWritten, out error);
                     }
 
                     x += raw;
@@ -147,10 +147,11 @@ internal static class TgaCodec
         return true;
     }
 
-    private static bool TooSmall(int length, out int required, out EncodeError error)
+    private static bool TooSmall(int required, out int backfilled, out EncodeError error)
     {
-        _ = length;
-        required = 0;
+        // FR-E-04：容量不足时必须回填所需字节数，供两段式调用直接扩容重试。
+        // 中途失败时实际产物未知，回填同一上界（与头部不足路径一致）。
+        backfilled = required;
         error = EncodeError.BufferTooSmall;
         return false;
     }
