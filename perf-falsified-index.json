@@ -1064,6 +1064,38 @@
       "shareAtRound": "矩阵键 ours 17.14 / ref 8.17 / sdcb 1.34 ms",
       "source": "2026-11-26 `--kernel webp-ll-oracle`；commit 4f3a97b",
       "revival": "若要追平 Gradient 单点，需研究项目A 的重叠复制与熵解码实现（本项目净室约束下只能从规范推导，属独立研究）"
+    },
+    {
+      "id": "BL-65",
+      "class": "falsified",
+      "module": "jpeg",
+      "segment": "decode.huffman",
+      "technique": "simd-width",
+      "variant": "AC 表从 9 位快表改为 16 位单符号宽表（65536 项 × 4 字节 = 256 KB/表，两张 AC 表共 512 KB），覆盖全部 ≤16 位码字、查表 100% 命中、彻底消除逐位慢路径",
+      "verdict": "negative",
+      "reason": "沙盒纯查表循环显示强烈正收益（WhiteNoise 单符号 9 位 10.65 → 16 位 5.56 ns，1.9×；含双符号时五语料 1.33–1.44×），但接入真实解码后方向相反：`--matrix --format JPEG` 三批，JPEG-baseline dec ours 23.41/30.47/31.93 → 24.83/40.19/33.95 ms，同批比值 1.50–1.63 → 1.78–1.90，**慢 6–32%**。根因是 256 KB 表超出 L1（32 KB），每次查表落到 L2，代价超过「9 位命中 + 偶发慢路径」；沙盒循环无真实解码的缓存压力，故测不出这一层。同时 `DecodeAllocationTests` 报 Jpeg 解码单次分配 534,904 B 超基线 12,080 的 10%，确认表是堆分配且未被池化",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline dec",
+      "shareAtRound": "JPEG 解码熵段占 WhiteNoise 约 80%",
+      "source": "2026-11-26 `--kernel jpeg-multisym` 沙盒 + `--matrix --format JPEG` 三批背靠背；改动已回滚",
+      "revival": "表宽落在 L1 内的形态（如 10–11 位单表 + 长码子表的两级结构，总大小 ≤32 KB）可能同时拿到高命中与小体积，需重测；或判定形态改 AOT 使缓存行为不同"
+    },
+    {
+      "id": "BL-66",
+      "class": "bound",
+      "module": "jpeg",
+      "segment": "decode.huffman",
+      "technique": "restructure",
+      "variant": "「双符号预解」——一次查表解出 2 个 AC 系数符号，省掉一次 peek + 查表 + consume",
+      "verdict": "negative",
+      "reason": "原理上不成立，非性能问题：JPEG 的 AC 位流是「符号、幅度位、符号、幅度位」交错，第一个符号后紧跟它自身的幅度位，第二个符号的码字不在固定位置。沙盒里「双符号占比 40–50%」是假象——沙盒只解符号不读幅度位，符号在沙盒内是连续的。真实位流下预解会导致位流错位（接入后 16 项 JPEG 解码测试报 InvalidData）",
+      "type": "方向",
+      "proofType": "spec",
+      "baselineKey": "JPEG-baseline dec",
+      "shareAtRound": "BL-40 曾测「两次查表批量」1.10×，本条的失败原因与之不同",
+      "source": "2026-11-26 接入 `DecodeBlock` 后 16 项 JPEG 解码测试失败；已回滚",
+      "revival": "无（受 T.81 位流语法约束，与实现无关）"
     }
   ]
 }
