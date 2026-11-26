@@ -283,6 +283,11 @@ public static class Program
             return JpegCoefRangeProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "int-vs-long-mul", StringComparison.Ordinal))
+        {
+            return IntVsLongMulProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "color16", StringComparison.Ordinal))
         {
             return ColorConvert16Probe.Run(streamPath);
