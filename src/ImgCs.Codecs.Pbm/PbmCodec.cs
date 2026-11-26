@@ -68,11 +68,34 @@ internal static class PbmCodec
         bytesWritten = 0;
         error = EncodeError.None;
 
-        var (gray, opaque) = PixelOps.ScanGrayAndAlpha(rgba, sourceStride, width, height);
-        if (!opaque)
+        // ASCII 路径需要先知道灰度标志才能选 P2/P3，必须先扫描。
+        // 二进制路径先探测首行：首行有彩色即可确定整图非灰（灰度检测第一个像素不一致就定论），
+        // 于是走「P6 边转换边检测」的单遍路径；首行全灰时才做完整扫描，保证灰度输入不多写一遍 RGB。
+        var ascii = options.Ascii;
+        var gray = false;
+        var opaque = true;
+        var colorConfirmed = false;
+        if (ascii)
         {
-            error = EncodeError.UnsupportedFeature;
-            return false;
+            (gray, opaque) = PixelOps.ScanGrayAndAlpha(rgba, sourceStride, width, height);
+            if (!opaque)
+            {
+                error = EncodeError.UnsupportedFeature;
+                return false;
+            }
+        }
+        else if (!PixelOps.ScanGrayAndAlpha(rgba, sourceStride, width, 1).AllGray)
+        {
+            colorConfirmed = true;
+        }
+        else
+        {
+            (gray, opaque) = PixelOps.ScanGrayAndAlpha(rgba, sourceStride, width, height);
+            if (!opaque)
+            {
+                error = EncodeError.UnsupportedFeature;
+                return false;
+            }
         }
 
         var bound = GetMaxEncodedSize(width, height);
@@ -114,6 +137,22 @@ internal static class PbmCodec
 
                     buffer[position++] = (byte)'\n';
                 }
+            }
+            else if (colorConfirmed)
+            {
+                // 首行已确认彩色：一次转换即完成写出与「全不透明」校验，源数据只读一遍
+                buffer[0] = (byte)'P';
+                buffer[1] = (byte)'6';
+                position = 2;
+                position += WriteAscii(buffer[position..], $"\n{width} {height}\n255\n");
+                var headerEnd = position;
+                if (!PixelOps.RgbaToRgbAndScan(rgba, sourceStride, buffer[position..], width * 3, width, height).AllOpaque)
+                {
+                    error = EncodeError.UnsupportedFeature;
+                    return false;
+                }
+
+                position = headerEnd + width * height * 3;
             }
             else
             {

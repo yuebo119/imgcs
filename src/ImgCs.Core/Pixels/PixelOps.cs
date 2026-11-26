@@ -167,6 +167,50 @@ internal static class PixelOps
         else RgbaToRgbScalar(source, sourceStride, destination, destinationStride, width, height, false);
     }
 
+    /// <summary>RGBA 转 RGB24，同时报告整图是否全灰、是否全不透明。
+    /// 与「先 ScanGrayAndAlpha 再 RgbaToRgb」等价，但整图只读一遍（源数据只搬运一次）。</summary>
+    public static (bool AllGray, bool AllOpaque) RgbaToRgbAndScan(
+        ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        if (!UseSimd)
+        {
+            var (grayScalar, opaqueScalar) = ScanGrayAndAlphaScalar(source, sourceStride, width, height);
+            RgbaToRgbScalar(source, sourceStride, destination, destinationStride, width, height, false);
+            return (grayScalar, opaqueScalar);
+        }
+
+        var gray = true;
+        var opaque = true;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * 4);
+            var target = destination.Slice(y * destinationStride, width * 3);
+            ref var srcRef = ref MemoryMarshal.GetReference(row);
+            ref var dstRef = ref MemoryMarshal.GetReference(target);
+            var x = 0;
+
+            for (; x + 8 <= width; x += 4)
+            {
+                var v = Vector128.LoadUnsafe(ref srcRef, (nuint)(x * 4));
+                if (gray && !Vector128.EqualsAll(v & GrayCompareMask, Vector128.Shuffle(v, SpreadRed) & GrayCompareMask)) gray = false;
+                if (opaque && !Vector128.EqualsAll(v & AlphaBytes, AlphaBytes)) opaque = false;
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, x * 3), Vector128.Shuffle(v, DropAlpha));
+            }
+
+            for (; x < width; x++)
+            {
+                var p = x * 4;
+                if (gray && (row[p] != row[p + 1] || row[p] != row[p + 2])) gray = false;
+                if (opaque && row[p + 3] != 255) opaque = false;
+                target[x * 3] = row[p];
+                target[x * 3 + 1] = row[p + 1];
+                target[x * 3 + 2] = row[p + 2];
+            }
+        }
+
+        return (gray, opaque);
+    }
+
     /// <summary>RGBA 转 BGR24（TGA 存储序）。</summary>
     public static void RgbaToBgr(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
     {
