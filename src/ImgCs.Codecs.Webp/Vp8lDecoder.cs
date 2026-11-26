@@ -925,6 +925,25 @@ internal static class Vp8lDecoder
                     continue;
                 }
 
+                // 颜色缓存关闭且距离够长时，整段复制按周期块搬（memmove）而不是逐像素：
+                // 复制模式以 distance 为周期重复，每次搬 min(distance, 剩余) 个像素必然相位对齐。
+                // 距离 ≥ 8 像素（32 字节）才值得，短距离的块搬调用开销大于逐像素。
+                // 缓存开启时不能走这条：被复制的每个像素都要更新缓存，否则后续缓存码会解错。
+                if (cache.Length == 0 && distance >= 8)
+                {
+                    var remaining = available;
+                    while (remaining > 0)
+                    {
+                        var chunk = Math.Min(distance, remaining);
+                        pixels.Slice(position - distance, chunk).CopyTo(pixels.Slice(position));
+                        position += chunk;
+                        remaining -= chunk;
+                    }
+
+                    if (PhaseTrace) SymbolCounts.CopyPixels += length;
+                    continue;
+                }
+
                 for (var i = 0; i < length && position < total; i++)
                 {
                     var pixel = pixels[position - distance];
