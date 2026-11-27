@@ -1,0 +1,20 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "meta": {
+    "collectedAt": "2026-11-28T01:24:00",
+    "quick": false,
+    "fromStreams": true,
+    "cpuCount": 32,
+    "os": "Microsoft Windows NT 10.0.19045.0",
+    "memoryLoadPct": 26,
+    "availPhysicalMb": 23396,
+    "fillBandwidthGBpsStart": 87.0
+  },
+  "keys": [
+    { "key": "PBM@1920x1080", "op": "dec", "format": "PBM", "oursMs": 0.1398, "refMs": 3.1998, "ratio": 0.0437, "worstProfile": "PhotoLike", "reference": "ImageSharp" },
+    { "key": "PBM-ascii@1920x1080", "op": "dec", "format": "PBM", "oursMs": 29.5353, "refMs": 36.6303, "ratio": 0.8063, "worstProfile": "PhotoLike", "reference": "ImageSharp" },
+    { "key": "PBM@1920x1080", "op": "enc", "format": "PBM", "oursMs": 0.4021, "refMs": 4.8904, "ratio": 0.0822, "worstProfile": "PhotoLike", "oursBytes": 6220817, "refBytes": 2073617, "sizeWorstProfile": "WhiteNoise", "reference": "ImageSharp" }
+  ],
+  "fillBandwidthGBpsEnd": 31.4
+}
