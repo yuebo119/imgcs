@@ -1,5 +1,6 @@
 ﻿// JPEG 解码入口（T-M1-07 基线，T-M1-08 渐进式）。解析（JpegParser）→ 熵解码 → 反量化与 IDCT → 上采样与色彩。
 using System.Buffers;
+using System.Diagnostics;
 using ImgCs.Codecs.Jpeg.Kernels;
 using ImgCs.Core;
 using ImgCs.Core.Huffman;
@@ -114,6 +115,12 @@ internal static class JpegBaselineDecoder
 {
     /// <summary>解码各段耗时（诊断用）：解析 / 熵解码 / 反量化与 IDCT / 行写出（含上采样与色彩转换）。</summary>
     internal static (double ParseMs, double EntropyMs, double TransformMs, double WriteMs) LastPhaseMs;
+
+    /// <summary>诊断：熵段子拆分开关（恒 false；开启后每符号插桩，仅供 --kernel jpeg-entropy-split 归因用）。</summary>
+    internal static bool ProfileEntropy;
+
+    /// <summary>诊断：熵段子拆分累计（ms）：块清零 / DC / AC 查表链 / 幅度位读 / 其余（Extend + zigzag + 反量化 + 写系数）。</summary>
+    internal static (double ClearMs, double DcMs, double TableMs, double ReaderMs, double RestMs) LastEntropySplit;
 
     public static bool TryDecode(JpegFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error)
     {
@@ -310,7 +317,10 @@ internal static class JpegBaselineDecoder
         Span<int> coefficients,
         ref int dcPredictor)
     {
+        var prof = ProfileEntropy;
+        var stamp = prof ? Stopwatch.GetTimestamp() : 0L;
         coefficients.Clear();
+        if (prof) { LastEntropySplit.ClearMs += Tick(stamp); stamp = Stopwatch.GetTimestamp(); }
 
         if (!dcTable.TryDecode(ref reader, out var dcSymbol) || dcSymbol > 11) return false;
         if (dcSymbol > 0)
@@ -319,11 +329,13 @@ internal static class JpegBaselineDecoder
             dcPredictor += Extend(dcBits, dcSymbol);
         }
 
+        if (prof) { LastEntropySplit.DcMs += Tick(stamp); stamp = Stopwatch.GetTimestamp(); }
         coefficients[0] = dcPredictor * quant.Values[0];
 
         for (var k = 1; k < 64;)
         {
             if (!acTable.TryDecode(ref reader, out var symbol)) return false;
+            if (prof) { LastEntropySplit.TableMs += Tick(stamp); stamp = Stopwatch.GetTimestamp(); }
             var run = symbol >> 4;
             var size = symbol & 0x0F;
 
@@ -341,14 +353,19 @@ internal static class JpegBaselineDecoder
             k += run;
             if (k > 63) return false;
             if (!reader.TryReadBits(size, out var bits)) return false;
+            if (prof) { LastEntropySplit.ReaderMs += Tick(stamp); stamp = Stopwatch.GetTimestamp(); }
 
             var value = Extend(bits, size);
             coefficients[ZigZag.ToNatural[k]] = value * quant.Values[k];
             k++;
+            if (prof) { LastEntropySplit.RestMs += Tick(stamp); stamp = Stopwatch.GetTimestamp(); }
         }
 
         return true;
     }
+
+    /// <summary>诊断：把计时戳差转成 ms（仅 <see cref="ProfileEntropy"/> 为 true 时调用）。</summary>
+    private static double Tick(long start) => (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
 
     private static int Extend(int bits, int size)
     {

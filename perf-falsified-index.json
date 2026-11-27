@@ -7,7 +7,7 @@
     "maintenance": "每轮收尾新增条目；条目只增不改，结论翻转时新增一条并给原条目加 supersededBy。"
   },
   "project": "imgcs",
-  "updated": "2026-11-27",
+  "updated": "2026-11-28",
   "modules": [
     "jpeg",
     "png",
@@ -1211,6 +1211,74 @@
       "source": "2026-11-27 `--kernel jpeg-prog-refine`",
       "revival": "位图形态需配合位索引预平移（消除可变移位）且实测判零占比 >40% 才可能翻盘；当前无证据",
       "noteExtra": "与同轮 BL-72（熵段收集 24 周期/符号、瓶颈在 ZigZag 加载链）同向：这些段的成本在串行加载链与位流依赖，不在判断子操作"
+    },
+    {
+      "id": "BL-74",
+      "class": "falsified",
+      "module": "gif",
+      "segment": "decode.lzw.bitreader",
+      "technique": "restructure",
+      "variant": "LZW 位读取的批量补位：一次补 2 字节（16 位）替代逐字节 refill（position+1 越界时退回逐字节）",
+      "verdict": "negative",
+      "reason": "同进程交替 24 轮末 6 轮中位（--kernel gif-bits-ab，五语料，两侧输出索引平面逐字节一致）：Gradient 0.966×、PhotoLike 1.002×、TextLike 1.004×、UiLow 1.025×、WhiteNoise 1.009×，全部在噪声内。位读取段占 LZW 17-20%（--kernel gif-lzw-split），每符号 refill 仅 1-2 次迭代，批量只减少迭代次数不缩短 load 链；与 JPEG BL-19（批量补位 0.34×）同族但方向相反——GIF 的 codeSize 递增方向高度可预测，无分支预测损伤，只是无收益可省",
+      "type": "形态",
+      "proofType": "ab",
+      "baselineKey": "GIF dec",
+      "shareAtRound": "LZW 段占 GIF dec 63%（WhiteNoise 14.85 ms / 23.47 ms，--kernel gif-dec）",
+      "source": "2026-11-28 `--kernel gif-bits-ab`",
+      "revival": "位缓冲升 64 位且一次补 4 字节（需处理跨 4 字节的 codeSize≤12 边界），预期同样无收益；不重开",
+      "noteExtra": "与 JPEG 位读取器系列（BL-7/19）结论一致：位流 refill 已到迭代次数下限"
+    },
+    {
+      "id": "BL-75",
+      "class": "falsified",
+      "module": "gif",
+      "segment": "decode.lzw.split",
+      "technique": "measurement",
+      "variant": "GIF LZW 段子拆分归因（位读取 / 链回溯 / 写出 / 字典与分支），为「多符号链回溯交错」候选做前置取证",
+      "verdict": "negative",
+      "reason": "插桩四段累计（--kernel gif-lzw-split，生产 ProfileSplit 开关门控）：WhiteNoise 位读取 19.8% / 链回溯 20.2% / 写出 20.1% / 字典与分支 39.9%；PhotoLike 18.3 / 26.7 / 18.6 / 36.3；UiLow 16.8 / 28.2 / 21.9 / 33.1。四段均分，无单一子段占绝对主导；链回溯（walk=prefix[walk] 依赖 load 链）只占 20-28%，多符号交错的理论上限（省该段 30%）折合端到端仅 4-5%，低于 harness 噪声可辨阈（±15%）",
+      "type": "形态",
+      "proofType": "attribution",
+      "baselineKey": "GIF dec",
+      "shareAtRound": "LZW 段占 GIF dec 63%；四子段均分",
+      "source": "2026-11-28 `--kernel gif-lzw-split`",
+      "revival": "链回溯需升到 >50% 占比且出现零成本多符号预取形态才值得重开",
+      "noteExtra": "诊断入口已保留（生产开关恒 false，零默认路径开销）"
+    },
+    {
+      "id": "BL-76",
+      "class": "bound",
+      "module": "jpeg",
+      "segment": "decode.entropy",
+      "technique": "measurement",
+      "variant": "JPEG 基线熵段子拆分归因（块清零 / DC / AC 查表链 / 幅度位读 / 其余），验证熵段内部是否藏可批量化子操作（progressive 重建段的标量 Dequantize 即由同剧本定位）",
+      "verdict": "negative",
+      "reason": "插桩五段累计（--kernel jpeg-entropy-split，生产 ProfileEntropy 开关门控）：UiLowEntropy 清零 1.07 / DC 1.20 / 查表链 31.15（34.6%）/ 幅度位 28.06（31.2%）/ 其余 28.55（31.7%）；WhiteNoise 与 PhotoLike 同构（查表链 33.7-35.1%、幅度位 29.9-32.2%、其余 30.1-31.7%）。三段均分：查表链与幅度位分别有 BL-65/67/68 与 BL-50 的证伪记录；其余段（Extend + zigzag + 反量化 + 写系数）经逐项审计无候选——Extend 三元式 JIT 已生成 cmov（BL-72 同族实测手写位运算反而更慢），zigzag[k] 与 quant[k] 同址并行 load 已是依赖最短形态，块内 zigzag 序存储由 BL-56 证伪",
+      "type": "形态",
+      "proofType": "attribution",
+      "baselineKey": "JPEG-baseline dec",
+      "shareAtRound": "熵段占 JPEG-baseline dec 83.4%（UiLowEntropy 17.51 ms / 20.36 ms）",
+      "source": "2026-11-28 `--kernel jpeg-entropy-split`",
+      "revival": "出现能一次解出多符号且不受 T.81 语法约束的表形态（BL-66 原理障碍未除）",
+      "noteExtra": "诊断入口已保留（生产开关恒 false，零默认路径开销）；基线逐符号串行形态下无整块批量点，与 progressive 重建段（64 系数整块）结构性不同"
+    },
+    {
+      "id": "BL-77",
+      "class": "falsified",
+      "module": "gif",
+      "segment": "decode.expand",
+      "technique": "simd",
+      "variant": "GIF 调色板展开（索引→RGBA 查表写）的三种替代形态：ref 直读写去边界检查 / Vector128 四批 / 运行期指针",
+      "verdict": "negative",
+      "reason": "同进程交替 24 轮末 6 轮中位（--kernel gif-dec 归因 + 沙盒三形态，PhotoLike 原实现 4.66 ms）：ref 直读写 4.52、Vector128 四批 4.66、运行指针 4.97 ms，均未达 1.3× 准入线。展开段是「依赖字节加载 → 依赖表加载」的二级 L1 链，2.2 ns/像素即该形态地板；AVX2 gather 内核 1.44-1.48×（--kernel gif-palette-ab）但 GatherVector256 只有指针重载，src 不开 AllowUnsafeBlocks（BL-54 同结论）",
+      "type": "形态",
+      "proofType": "ab",
+      "baselineKey": "GIF dec",
+      "shareAtRound": "展开段占 GIF dec 34%（WhiteNoise 7.90 ms / 23.47 ms）",
+      "source": "2026-11-27 提交 9980ae4（未登记证伪索引，本轮补登）",
+      "revival": "src 开启 AllowUnsafeBlocks 且 gather 收益经真实解码复核后",
+      "noteExtra": "补登缺口：9980ae4 已实测三形态并回滚热路径，但证伪索引未收录"
     }
   ]
 }

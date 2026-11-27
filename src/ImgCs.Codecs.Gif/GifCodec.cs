@@ -524,6 +524,12 @@ internal static class LzwDecoder
     /// <summary>诊断开关：是否记录 LZW 段耗时（供 GIF 解码段归因）。</summary>
     internal static bool ProfileLzw;
 
+    /// <summary>诊断：LZW 段子拆分开关（恒 false；开启后每符号插桩，仅供 --kernel gif-lzw-split 归因用）。</summary>
+    internal static bool ProfileSplit;
+
+    /// <summary>诊断：LZW 段子拆分累计（ms）：位读取 / 链回溯 / 写出 / 字典与分支。</summary>
+    internal static (double BitsMs, double WalkMs, double WriteMs, double DictMs) LastLzwSplit;
+
     public static bool TryDecode(ReadOnlySpan<byte> data, int minCodeSize, byte[] output, int outputLength, out DecodeError error)
     {
         long startTicks = ProfileLzw ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -531,6 +537,9 @@ internal static class LzwDecoder
         if (ProfileLzw) LastLzwMs = (System.Diagnostics.Stopwatch.GetTimestamp() - startTicks) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         return result;
     }
+
+    /// <summary>诊断：把计时戳差转成 ms（仅 <see cref="ProfileSplit"/> 为 true 时调用）。</summary>
+    private static double SplitTick(long start) => (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
     private static bool TryDecodeCore(ReadOnlySpan<byte> data, int minCodeSize, byte[] output, int outputLength, out DecodeError error)
     {
@@ -566,6 +575,7 @@ internal static class LzwDecoder
 
         while (true)
         {
+            var splitStamp = ProfileSplit ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
             while (bitCount < codeSize)
             {
                 if (position >= data.Length)
@@ -582,6 +592,8 @@ internal static class LzwDecoder
             var code = bitBuffer & ((1 << codeSize) - 1);
             bitBuffer >>= codeSize;
             bitCount -= codeSize;
+
+            if (ProfileSplit) { LastLzwSplit.BitsMs += SplitTick(splitStamp); splitStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
 
             if (code == clearCode)
             {
@@ -617,6 +629,7 @@ internal static class LzwDecoder
                 return false;
             }
 
+            if (ProfileSplit) { LastLzwSplit.DictMs += SplitTick(splitStamp); splitStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
             var stackSize = 0;
             var walk = current == -1 ? previous : code;
             while (walk >= 0 && stackSize < stackLength)
@@ -626,6 +639,7 @@ internal static class LzwDecoder
                 walk = System.Runtime.CompilerServices.Unsafe.Add(ref prefixRef, walk);
             }
 
+            if (ProfileSplit) { LastLzwSplit.WalkMs += SplitTick(splitStamp); splitStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
             if (stackSize == 0) { error = DecodeError.InvalidData; return false; }
 
             var firstChar = stack[stackSize - 1];
@@ -656,6 +670,7 @@ internal static class LzwDecoder
                 System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written++) = firstChar;
             }
 
+            if (ProfileSplit) { LastLzwSplit.WriteMs += SplitTick(splitStamp); splitStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
             if (nextCode < 4096)
             {
                 prefix[nextCode] = (short)previous;
@@ -667,6 +682,7 @@ internal static class LzwDecoder
             }
 
             previous = code;
+            if (ProfileSplit) { LastLzwSplit.DictMs += SplitTick(splitStamp); }
         }
 
         if (written != outputLength) { error = DecodeError.Incomplete; return false; }

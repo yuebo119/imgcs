@@ -673,6 +673,12 @@ public static class Program
             return JpegProgRefineProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "jpeg-entropy-split", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 基线熵段子拆分（清零 / DC / 查表链 / 幅度位 / 其余），生产开关门控
+            return JpegEntropySplitProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "jpeg-multisym", StringComparison.Ordinal) && streamPath is not null)
         {
             // 表内预解多符号：2^12 表项直接存「1–2 个符号 + 总位数」，与 BL-40 的两次查表形态不同
@@ -2598,6 +2604,18 @@ public static class Program
             }
 
             return 0;
+        }
+
+        if (string.Equals(kernel, "gif-bits-ab", StringComparison.Ordinal))
+        {
+            // GIF LZW 位读取批量补位对照：逐字节 refill（生产形态）对 2 字节批量，同进程交替
+            return GifBitsAbProbe.Run(streamPath);
+        }
+
+        if (string.Equals(kernel, "gif-lzw-split", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // GIF LZW 段子拆分（位读取 / 链回溯 / 写出 / 字典与分支），生产开关门控
+            return GifLzwSplitProbe.Run(streamPath);
         }
 
         if (string.Equals(kernel, "gif-dec", StringComparison.Ordinal) && streamPath is not null)
