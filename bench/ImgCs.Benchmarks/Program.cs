@@ -2402,6 +2402,12 @@ public static class Program
             return QoiEncProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "jpeg-fdct-ab", StringComparison.Ordinal))
+        {
+            // 生产 FDCT 两态：AAN 8 列并行 对 矩阵法（真实调用链、真实量化表）
+            return JpegFdctAbProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "tiff-enc-ab", StringComparison.Ordinal))
         {
             // TIFF 无压缩档两态：直写目标 对 池租借 raw + 整产物拷贝（同法交替 24 轮、末 6 轮中位）

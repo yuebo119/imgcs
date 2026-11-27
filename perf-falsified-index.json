@@ -7,7 +7,7 @@
     "maintenance": "每轮收尾新增条目；条目只增不改，结论翻转时新增一条并给原条目加 supersededBy。"
   },
   "project": "imgcs",
-  "updated": "2026-11-26",
+  "updated": "2026-11-27",
   "modules": [
     "jpeg",
     "png",
@@ -1144,6 +1144,39 @@
       "shareAtRound": "FDCT 占 JPEG 编码 42%（Gradient 6.65 ms）",
       "source": "2026-11-26 正向蝶形转置推导（数值验证 det 与往返比例）+ BL-32/37/21 已有实测",
       "revival": "出现同时满足四条的形态：无需求逆、无需 8x8 转置、中间值 fit int16、**量化往返 PSNR 差 ≤0.5 dB**；前三条已分别被 BL-69 的①②证伪，第四条被③证伪（6 位是 int16 极限但差 0.77 dB）。除非 JPEG 允许重调量化表（则产物与基线不兼容，需负责人裁决）"
+    },
+    {
+      "id": "BL-70",
+      "class": "bound",
+      "module": "jpeg",
+      "segment": "encode.fdct",
+      "technique": "simd-width",
+      "variant": "AAN 8 列并行（Vector256 8 lane = 矩阵列）的**形态修正版**：修正 f7 符号错（o2/o3 项）、移位分组改 >>11/>>17（PASS1_BITS=2）、常量与向量全部 hoist、转置改返回值版避免 Span/ref 迫使向量驻留栈内存、加 [AggressiveOptimization]",
+      "verdict": "negative",
+      "reason": "沙盒（不含量化、bench 程序集内）AAN **0.081 ms 对矩阵法 1.255 ms（15.5× 更快）**，但接入生产后 `--kernel jpeg-fdct-ab` 实测 **1.928 对 1.266 ms（慢 52%）**，两者差 24×。根因两条：①**Tier0-minopt** —— AAN 是无循环的大直线方法，默认分层 JIT 下只编译成 Tier0-minopt（反汇编确认只有 Tier0 与 Instrumented Tier0，从未到 Tier1），加 [AggressiveOptimization] 强制 FullOpts 才出现 15.5×；②**量化占 FDCT 段 67%**，AAN 的逐行落盘 + 逐元素量化路径比矩阵法的整列量化慢 76%（量化成本 1.589 对 0.902 ms），把变换收益全部吃掉（跳过量化后 AAN 仅 1.08×）。结论：沙盒加速比不能作为准入依据，必须在真实调用链 + 真实量化下测",
+      "type": "形态",
+      "proofType": "ab",
+      "baselineKey": "JPEG-baseline enc",
+      "shareAtRound": "FDCT 占 JPEG 编码 42%",
+      "source": "2026-11-27 `--kernel jpeg-fdct-aan`（沙盒）与 `--kernel jpeg-fdct-ab`（生产两态）",
+      "revival": "同时满足：①方法能稳定进入 FullOpts（不依赖 [AggressiveOptimization] 之外的私有形态，或明确接受该标记）；②量化段的形态改到与矩阵法同宽（例如整块向量量化）。仅满足其一不够 —— 本轮两条各自成立时仍合计为负",
+      "supersedesDetail": "BL-69 的结论「AAN 8 列并行不可行」不变，本条更正其归因：旧记「20+ 向量寄存器溢出」与反汇编不符（FullOpts 下 SIMD 栈溢出为 0），真实原因是 JIT 档位与量化形态"
+    },
+    {
+      "id": "BL-71",
+      "class": "falsified",
+      "module": "jpeg",
+      "segment": "encode.fdct",
+      "technique": "restructure",
+      "variant": "量化段用 ceil(2^32/q) 的 64 位乘法倒数替代整数除法（含 q>>1 替代 q/2、符号用条件取负）",
+      "verdict": "negative",
+      "reason": "等价性成立且验证充分：q∈[1,255]、|c|≤4096 共 2089215 组穷举零不一致，五语料编码产物字节完全相同。但**实测反慢 8–14%**：FDCT 段 WhiteNoise 15.20→17.03、PhotoLike 8.03→9.18、UiLow 12.51→13.52、Gradient 7.13→8.10、TextLike 6.70→7.66 ms。原因是整数除法虽延迟 20–40 周期，但吞吐仅 6 周期且可独立流水线重叠，而 64 次/块的量化循环本就带宽/分支受限；倒数表反而引入额外 L1 访存与 64 位乘法端口压力。量化段的瓶颈是访存与分支，不是除法指令",
+      "type": "形态",
+      "proofType": "ab",
+      "baselineKey": "JPEG-baseline enc",
+      "shareAtRound": "量化占 FDCT 段 67%（0.910 / 1.359 ms，4096 块）",
+      "source": "2026-11-27 `--kernel jpeg-fdct-ab` 与 HEAD 侧构建对照",
+      "revival": "出现证据表明量化循环已不是访存/分支受限（例如量化表全部为 1、或实现改成整块向量化后单周期多系数）时才重新评估"
     }
   ]
 }

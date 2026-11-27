@@ -1,0 +1,112 @@
+// JPEG FDCT 段量化占比（2026-11-27）。
+//
+// 背景：本轮验证 8 列并行 AAN 时发现，FDCT 段的成本大头不在变换本身而在量化。
+// 台账旧记「量化几乎零成本（−1.4%，--kernel jpeg-fdct-quant，2026-11-21）」与实测矛盾，
+// 本探针用 SkipQuantize 开关在同一进程内给出量化段的边际成本。
+//
+// 结论（2026-11-27，4096 块、真实 q85 量化表）：变换 0.37 ms、量化 0.90 ms，量化占段 71%。
+// 由此排除两条候选：①乘法倒数替代整数除法（实测反慢 8–14%，除法可流水线重叠，不占内存带宽）；
+// ②AAN 蝶形（变换本身只快 1.08×，且其量化路径比矩阵法慢 76%）。
+//
+// 用法：--kernel jpeg-fdct-ab [<块数>]，缺省 4096
+using System.Diagnostics;
+using ImgCs.Codecs.Jpeg.Kernels;
+
+namespace ImgCs.Benchmarks;
+
+internal static class JpegFdctAbProbe
+{
+    public static int Run(string? arg)
+    {
+        var blocks = arg is not null && int.TryParse(arg, out var n) ? n : 4096;
+        var pixels = new int[blocks * 64];
+        var random = new Random(0xBEEF);
+        for (var i = 0; i < pixels.Length; i++) pixels[i] = random.Next(-128, 128);
+
+        // 真实量化表（q85 亮度表，zigzag 序）
+        var quant = new byte[64];
+        byte[] baseTable =
+        [
+            16, 11, 10, 16, 24, 40, 51, 61,
+            12, 12, 14, 19, 26, 58, 60, 55,
+            14, 13, 16, 24, 40, 57, 69, 56,
+            14, 17, 22, 29, 51, 87, 80, 62,
+            18, 22, 37, 56, 68, 109, 103, 77,
+            24, 35, 55, 64, 81, 104, 113, 92,
+            49, 64, 78, 87, 103, 121, 120, 101,
+            72, 92, 95, 98, 112, 100, 103, 99,
+        ];
+        for (var i = 0; i < 64; i++) quant[i] = (byte)Math.Max(1, (baseTable[i] * 30 + 50) / 100);
+
+        var scratch = new int[128];
+        var block = new int[64];
+        var output = new int[blocks * 64];
+
+        void RunAll(int[] dst)
+        {
+            for (var b = 0; b < blocks; b++)
+            {
+                pixels.AsSpan(b * 64, 64).CopyTo(block);
+                ForwardDct.Transform(block, scratch, quant);
+                block.CopyTo(dst, b * 64);
+            }
+        }
+
+        try
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                RunAll(output);
+            }
+
+            const int Rounds = 24;
+            var withQ = new double[Rounds];
+            var withoutQ = new double[Rounds];
+            for (var r = 0; r < Rounds; r++)
+            {
+                var doQuantFirst = (r & 1) == 0;
+                if (doQuantFirst)
+                {
+                    ForwardDct.SkipQuantize = false;
+                    withQ[r] = Time(() => RunAll(output));
+                    ForwardDct.SkipQuantize = true;
+                    withoutQ[r] = Time(() => RunAll(output));
+                }
+                else
+                {
+                    ForwardDct.SkipQuantize = true;
+                    withoutQ[r] = Time(() => RunAll(output));
+                    ForwardDct.SkipQuantize = false;
+                    withQ[r] = Time(() => RunAll(output));
+                }
+            }
+
+            static double Median(double[] xs, int from)
+            {
+                var tail = xs[from..];
+                Array.Sort(tail);
+                return tail.Length % 2 == 1 ? tail[tail.Length / 2] : (tail[tail.Length / 2 - 1] + tail[tail.Length / 2]) / 2;
+            }
+
+            var mq = Median(withQ, Rounds - 6);
+            var mn = Median(withoutQ, Rounds - 6);
+            Console.WriteLine(
+                $"jpeg.fdct.ab {blocks} 块 | 变换+量化 {mq:F3} ms | 仅变换 {mn:F3} ms | "
+                + $"量化 {mq - mn:F3} ms（占段 {(mq - mn) * 100 / mq:F1}%）");
+        }
+        finally
+        {
+            ForwardDct.SkipQuantize = false;
+        }
+
+        return 0;
+    }
+
+    private static double Time(Action action)
+    {
+        var sw = Stopwatch.StartNew();
+        action();
+        sw.Stop();
+        return sw.Elapsed.TotalMilliseconds;
+    }
+}
