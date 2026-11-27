@@ -293,6 +293,8 @@ internal static class GifCodec
         var position = 13 + header.GlobalPalette.Length;
 
         // 背景按规范忽略；画布默认透明（alpha=0）以免首帧未覆盖区域出现黑边。
+        // 2026-11-27 实测：全画布无透明时跳过这 8.3 MB 的 Clear 只快 1.2%（PhotoLike 1.012×、
+        // WhiteNoise 0.997×），未达 1.3× 准入线，不设条件分支（--kernel gif-clear-ab）。
         for (var y = 0; y < header.Height; y++)
         {
             destination.Slice(y * stride, header.Width * 4).Clear();
