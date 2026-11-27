@@ -357,13 +357,13 @@ internal static class Unfilter
         var i = bytesPerPixel;
         for (; i + 8 <= length; i += 4)
         {
-            a = PaethStep(a, Widen8(previous, i), Widen8(previous, i - 4), Widen8(current, i), lowByte);
+            a = PaethStepTree(a, Widen8(previous, i), Widen8(previous, i - 4), Widen8(current, i), lowByte);
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(output.Slice(i, 4), V128.Narrow(a, a).AsUInt32().GetElement(0));
         }
 
         for (; i + 4 <= length; i += 4)
         {
-            a = PaethStep(a, Load4(previous, i), Load4(previous, i - 4), Load4(current, i), lowByte);
+            a = PaethStepTree(a, Load4(previous, i), Load4(previous, i - 4), Load4(current, i), lowByte);
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(output.Slice(i, 4), V128.Narrow(a, a).AsUInt32().GetElement(0));
         }
 
@@ -422,8 +422,10 @@ internal static class Unfilter
         var fb = V128.BitwiseAnd(V128.Add(f, b), lowByte);
         var fc = V128.BitwiseAnd(V128.Add(f, c), lowByte);
 
-        var t = V128.BitwiseOr(V128.BitwiseAnd(fb, pickBC), V128.BitwiseAnd(fc, ~pickBC));
-        return V128.BitwiseOr(V128.BitwiseAnd(fa, condA), V128.BitwiseAnd(t, ~condA));
+        // 两级选择用 blendv：原形态每条选择是 3 条 and/or，两条共 6 条；blendv 各 1 条。
+        // 依赖链上省 4 条，且 blendv 只需掩码的高位，不影响等价性。
+        var t = V128.ConditionalSelect(pickBC, fb, fc);
+        return V128.ConditionalSelect(condA, fa, t);
     }
 
     /// <summary>
