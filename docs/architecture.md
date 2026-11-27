@@ -93,6 +93,21 @@ src/
 | 分支 | 数据随机处用无分支写法；可预测处保留分支 |
 | 禁止 | 反射、`dynamic`、运行时代码生成、指针链全面替换（按点实测裁决） |
 
+### 6.1 像素链路类型契约（2026-11-27 建）
+
+原则：每段的类型由该段的数据域与并行度上限决定，不追统一宽度。链路里只允许在段边界转换一次，禁止 byte→int→byte 往返。
+
+| 格式 | 解码链路类型流 | 编码链路类型流 | 依据 |
+|---|---|---|---|
+| JPEG | byte 流 → 系数 int32 → IDCT `Vector256<int>` → 平面 byte → 色彩 `Vector128<short>`（Q7）→ 上采样 `Vector256<ushort>`（16 lane） | RGBA byte → 采样 `Vector128<int>`/`<short>` → FDCT `Vector256<int>` → 系数容器 int16 | 系数与二趟 scratch 量程需 int32（int16 存储已实测净负）；IDCT Vector128 比 Vector256 慢 2.69×；Q7 是 int16 色彩通路的上限 |
+| PNG | byte 流 → inflate byte（跨度入口，零拼接）→ 反滤波 `Vector128<short>`（bpp=4，一轮一像素）→ 目标 byte | byte → 行滤波 → zlib byte | 反滤波并行度上限等于通道数 4，256 位的 8 lane 装不满；128 位是该段唯一正确宽度 |
+| GIF | byte 索引 → LZW 串行 → 调色板 32 位查表 → 目标 byte | RGBA byte → 量化 → LZW → byte | 数据域 8 位，升 16 位只增流量 |
+| WebP 无损 | 位流 → 8 位快表 → ARGB `uint` 累加器 → 逆变换同通道 SWAR → 输出 `Vector128` shuffle | RGBA byte → 预测/减绿 → 位流 | 单通道运算，SWAR 与 32 位累加器已覆盖 |
+| WebP 有损 | 位流 → 布尔解码 → 系数 int（409×128=52352 超 int16）→ 标量紧凑 IDCT → YUV→RGBA `Vector256` | 首版不做（D-07） | 系数上界超 int16；IDCT 向量化 0.48× 已证伪 |
+| QOI / BMP / TGA / PBM | byte 或 uint 直读直写，操作码或行程分派 | 同上 | 8 位格式，链路内不设 16 位中间表示 |
+
+宽度选择规则：满 8 lane 的吞吐段用 `Vector256`；受通道数限制装不满的段（PNG 反滤波 bpp=4）用 `Vector128`；16 位段优先 `Vector128<short>` 走单泵通路。全链路统一 `Vector128<ushort>` 在 QOI alpha 扫描（0.267 对 0.131 ms）与 JPEG IDCT（1.042 对 0.388 ms）两处有实测反证，不采纳。
+
 ## 7. 格式模块内部结构
 
 | 项 | 规则 |
