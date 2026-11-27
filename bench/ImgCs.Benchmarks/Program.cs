@@ -2347,6 +2347,7 @@ public static class Program
                 }), warmup: 3, iterations: 11);
 
                 ImgCs.Codecs.Webp.Vp8lDecoder.PhaseTrace = true;
+                Array.Clear(ImgCs.Codecs.Webp.Vp8lDecoder.PredictModeHistogram);
                 ImgCs.Codecs.Webp.Vp8lDecoder.LastPredictorMs = 0;
                 ImgCs.Codecs.Webp.Vp8lDecoder.LastColorTransformMs = 0;
                 ImgCs.Codecs.Webp.Vp8lDecoder.LastSubtractGreenMs = 0;
