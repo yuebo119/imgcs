@@ -1194,6 +1194,23 @@
       "source": "2026-11-27 `--kernel jpeg-enc-dec`（含 WriteBlock 段计时）；HEAD 侧构建同探针对照",
       "revival": "熵段的符号收集已实测 24 周期/符号（约 20 条指令 + 3 次 L1 加载），瓶颈是 `ZigZag.ToNatural[zigzag]` → `block[i]` 的依赖加载链，而 AVX2 无 scatter、无法把量化输出直接排成 zigzag 序。复活条件 = 目标平台提供 scatter（AVX-512）且项目解除 ADR-002 的单档限制",
       "noteExtra": "与 BL-40（多符号批量 1.10×）、BL-57（codes+lens 合并 −0.6~2.5%）同向：该段的每次尝试都停在测量噪声或小幅负收益"
+    },
+    {
+      "id": "BL-73",
+      "class": "falsified",
+      "module": "jpeg",
+      "segment": "decode.progressive.refine-judge",
+      "technique": "data-structure",
+      "variant": "精修扫描的每系数非零判断：block[natural] int 散读改每块 ulong 非零位图（首扫置位）位测试",
+      "verdict": "negative",
+      "reason": "同进程交替 24 轮末 6 轮中位（4096/16200 块、30% 非零、两形态非零计数语义一致校验通过）：位图 0.802/3.102 ms 对散读 0.738/2.842 ms，慢 1.087-1.092×。位图版可变移位链（map>>natural，1-3 周期且串行）不如可并行 load；块内 64 int=256 B 常驻 L1，散读成本低于预期。精修段成本在 Huffman 码字链与位流修正位读（串行依赖），不在判零子操作",
+      "type": "形态",
+      "proofType": "ab",
+      "baselineKey": "JPEG-progressive dec",
+      "shareAtRound": "精修占渐进式 49-71%（PhotoLike 11.87 ms、WhiteNoise 38.79 ms，--kernel jpeg-prog-phases）",
+      "source": "2026-11-27 `--kernel jpeg-prog-refine`",
+      "revival": "位图形态需配合位索引预平移（消除可变移位）且实测判零占比 >40% 才可能翻盘；当前无证据",
+      "noteExtra": "与同轮 BL-72（熵段收集 24 周期/符号、瓶颈在 ZigZag 加载链）同向：这些段的成本在串行加载链与位流依赖，不在判断子操作"
     }
   ]
 }

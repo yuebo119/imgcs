@@ -3,6 +3,9 @@
 //   · 精修扫描的位序：Huffman 码 → 新系数符号位（1 正、0 负）→ 被跳过的非零历史系数的修正位。
 // 系数缓冲为整图平面（ADR-JPEG-PROG 例外登记），全部扫描完成后逐 MCU 行反量化、IDCT 并写出。
 using System.Buffers;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using ImgCs.Codecs.Jpeg.Kernels;
 using ImgCs.Core;
 using ImgCs.Core.Huffman;
@@ -13,6 +16,18 @@ internal static class JpegProgressiveDecoder
 {
     /// <summary>ADR-JPEG-PROG 登记的系数缓冲上限：256 MB。</summary>
     private const long CoefficientLimitBytes = 256L * 1024 * 1024;
+
+    /// <summary>诊断：是否记录各扫描段耗时（供渐进式段归因）。</summary>
+    internal static bool ProfileScan;
+
+    /// <summary>诊断：首扫（Ah=0）累计耗时（ms），仅 <see cref="ProfileScan"/> 为 true 时记录。</summary>
+    internal static double FirstScanMs;
+
+    /// <summary>诊断：精修扫描（Ah&gt;0）累计耗时（ms），仅 <see cref="ProfileScan"/> 为 true 时记录。</summary>
+    internal static double RefineScanMs;
+
+    /// <summary>诊断：末遍重建（反量化 + IDCT + 写出）耗时（ms），仅 <see cref="ProfileScan"/> 为 true 时记录。</summary>
+    internal static double ReconstructMs;
 
     public static bool TryDecode(JpegFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error)
     {
@@ -63,9 +78,22 @@ internal static class JpegProgressiveDecoder
 
             var writer = new JpegRowWriter(frame, planes);
             var scratch = new int[512];
+
+            // 自然序量化表：每分量一次预排，供末遍重建的向量反量化（系数按 natural 序存储，
+            // 量化表按 zigzag 序存储，预排后两者同序可 8 系数一批向量乘；整数乘法精确，产物不变）
+            var quantNatural = new int[frame.ComponentCount][];
+            for (var c = 0; c < frame.ComponentCount; c++)
+            {
+                var natural = new int[64];
+                var quant = file.QuantTables[frame.Components[c].QuantTableId];
+                for (var zigzag = 0; zigzag < 64; zigzag++) natural[ZigZag.ToNatural[zigzag]] = quant.Values[zigzag];
+                quantNatural[c] = natural;
+            }
+
+            var reconstructStart = ProfileScan ? Stopwatch.GetTimestamp() : 0L;
             for (var mcuRow = 0; mcuRow < frame.McuRows; mcuRow++)
             {
-                ReconstructMcuRow(file, planes, coefficients, mcuRow, scratch);
+                ReconstructMcuRow(file, planes, coefficients, quantNatural, mcuRow, scratch);
                 if (mcuRow >= 1)
                 {
                     writer.WriteRows(mcuRow - 1, destination, stride);
@@ -78,6 +106,7 @@ internal static class JpegProgressiveDecoder
                 writer.WriteRows(frame.McuRows - 1, destination, stride);
             }
 
+            if (ProfileScan) ReconstructMs = (Stopwatch.GetTimestamp() - reconstructStart) * 1000.0 / Stopwatch.Frequency;
             return true;
         }
         finally
@@ -96,6 +125,7 @@ internal static class JpegProgressiveDecoder
         var eobRun = 0;
         var mcuIndex = 0;
         var interleaved = scan.ComponentCount > 1;
+        var scanStart = ProfileScan ? Stopwatch.GetTimestamp() : 0L;
 
         var unitColumns = interleaved ? frame.McuColumns : ActualBlocksWide(frame, scan.Components[0].ComponentIndex);
         var unitRows = interleaved ? frame.McuRows : ActualBlocksHigh(frame, scan.Components[0].ComponentIndex);
@@ -142,6 +172,12 @@ internal static class JpegProgressiveDecoder
 
                 mcuIndex++;
             }
+        }
+
+        if (ProfileScan)
+        {
+            var elapsed = (Stopwatch.GetTimestamp() - scanStart) * 1000.0 / Stopwatch.Frequency;
+            if (scan.ApproxHigh == 0) FirstScanMs += elapsed; else RefineScanMs += elapsed;
         }
 
         return true;
@@ -404,7 +440,7 @@ internal static class JpegProgressiveDecoder
         return true;
     }
 
-    private static void ReconstructMcuRow(JpegFile file, ComponentPlane[] planes, int[][] coefficients, int mcuRow, int[] scratch)
+    private static void ReconstructMcuRow(JpegFile file, ComponentPlane[] planes, int[][] coefficients, int[][] quantNatural, int mcuRow, int[] scratch)
     {
         var frame = file.Frame;
 
@@ -413,7 +449,7 @@ internal static class JpegProgressiveDecoder
             var component = frame.Components[c];
             var plane = planes[c];
             var source = coefficients[c];
-            var quant = file.QuantTables[component.QuantTableId];
+            var quantNat = quantNatural[c];
             var blocksWide = plane.BlocksWide;
             var strip = plane.Slot(mcuRow);
 
@@ -425,7 +461,7 @@ internal static class JpegProgressiveDecoder
                     var blockIndex = (mcuRow * component.VerticalSampling + by) * blocksWide + bx;
                     var block = source.AsSpan(blockIndex * 64, 64);
                     var dequantized = scratch.AsSpan(64, 64);
-                    Dequantize(block, quant, dequantized);
+                    Dequantize(block, quantNat, dequantized);
                     var destination = destinationOffset + bx * 8;
                     // 与基线路径同源：AVX2 下走 8 列并行版（与 FastIdct 逐字节一致），否则回退矩阵法
                     if (IdctVector.IsSupported)
@@ -441,12 +477,30 @@ internal static class JpegProgressiveDecoder
         }
     }
 
-    private static void Dequantize(ReadOnlySpan<int> coefficients, JpegQuantTable quant, Span<int> destination)
+    /// <summary>
+    /// 反量化：系数与量化表均按 natural 序。AVX2 可用时 8 系数一批向量乘（沙盒 5.0–5.6×，逐值一致），
+    /// 否则退化为标量直乘（自然序，无 ZigZag 查表）。
+    /// </summary>
+    private static void Dequantize(ReadOnlySpan<int> coefficients, ReadOnlySpan<int> quantNatural, Span<int> destination)
     {
-        for (var zigzag = 0; zigzag < 64; zigzag++)
+        if (Vector256.IsHardwareAccelerated)
         {
-            var natural = ZigZag.ToNatural[zigzag];
-            destination[natural] = coefficients[natural] * quant.Values[zigzag];
+            ref var c0 = ref MemoryMarshal.GetReference(coefficients);
+            ref var q0 = ref MemoryMarshal.GetReference(quantNatural);
+            ref var d0 = ref MemoryMarshal.GetReference(destination);
+            for (var i = 0; i < 64; i += 8)
+            {
+                var c = Vector256.LoadUnsafe(ref c0, (nuint)i);
+                var q = Vector256.LoadUnsafe(ref q0, (nuint)i);
+                (c * q).StoreUnsafe(ref d0, (nuint)i);
+            }
+        }
+        else
+        {
+            for (var i = 0; i < 64; i++)
+            {
+                destination[i] = coefficients[i] * quantNatural[i];
+            }
         }
     }
 }

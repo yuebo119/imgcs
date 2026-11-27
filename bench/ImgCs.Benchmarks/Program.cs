@@ -658,6 +658,21 @@ public static class Program
             return JpegDecodePhasesProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "jpeg-prog-phases", StringComparison.Ordinal) && streamPath is not null)
+        {
+            return JpegProgPhasesProbe.Run(streamPath);
+        }
+
+        if (string.Equals(kernel, "jpeg-prog-dequant", StringComparison.Ordinal))
+        {
+            return JpegProgDequantProbe.Run(streamPath);
+        }
+
+        if (string.Equals(kernel, "jpeg-prog-refine", StringComparison.Ordinal))
+        {
+            return JpegProgRefineProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "jpeg-multisym", StringComparison.Ordinal) && streamPath is not null)
         {
             // 表内预解多符号：2^12 表项直接存「1–2 个符号 + 总位数」，与 BL-40 的两次查表形态不同
