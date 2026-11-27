@@ -2402,6 +2402,12 @@ public static class Program
             return QoiEncProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "tiff-enc-ab", StringComparison.Ordinal))
+        {
+            // TIFF 无压缩档两态：直写目标 对 池租借 raw + 整产物拷贝（同法交替 24 轮、末 6 轮中位）
+            return TiffEncProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "qoi-write-ab", StringComparison.Ordinal) && streamPath is not null)
         {
             // 分离 QOI 解码的两段成本：完整 对 跳过像素写出（只留操作码分派与索引维护）。
