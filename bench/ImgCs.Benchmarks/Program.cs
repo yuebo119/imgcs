@@ -2320,6 +2320,50 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "qoi-run-ab", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 同进程交替：RUN 段批量写出（Span.Fill）对 逐像素写出，24 轮取末 6 轮中位，逐字节校验。
+            const int width = 1920;
+            var stream = File.ReadAllBytes(streamPath);
+            var destination = new byte[width * 1080 * 4];
+            var reference = new byte[destination.Length];
+            ImgCs.Codecs.Qoi.QoiCodec.RunBatchEnabled = true;
+            ImgCs.ImageCodec.TryDecodeInto(stream, reference, width * 4, out _, out _);
+
+            var batchSamples = new List<double>();
+            var pixelSamples = new List<double>();
+            for (var round = 0; round < 24; round++)
+            {
+                foreach (var enabled in new[] { true, false })
+                {
+                    ImgCs.Codecs.Qoi.QoiCodec.RunBatchEnabled = enabled;
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                    watch.Stop();
+                    if (!destination.AsSpan().SequenceEqual(reference))
+                    {
+                        Console.WriteLine($"qoi.run.ab 批量={enabled} 时输出与基线不一致");
+                        return 1;
+                    }
+
+                    if (round >= 18) (enabled ? batchSamples : pixelSamples).Add(watch.Elapsed.TotalMilliseconds);
+                }
+            }
+
+            ImgCs.Codecs.Qoi.QoiCodec.RunBatchEnabled = true;
+            static double Median6(List<double> v)
+            {
+                v.Sort();
+                var m = v.Count / 2;
+                return v.Count % 2 == 1 ? v[m] : (v[m - 1] + v[m]) / 2;
+            }
+
+            var pixelMs = Median6(pixelSamples);
+            var batchMs = Median6(batchSamples);
+            Console.WriteLine($"qoi.run.ab {Path.GetFileName(streamPath),-38} 逐像素={pixelMs,6:F2} ms 批量={batchMs,6:F2} ms speedup={pixelMs / batchMs:F3}x 逐字节一致=True");
+            return 0;
+        }
+
         if (string.Equals(kernel, "vp8-dequant-ab", StringComparison.Ordinal))
         {
             // 同进程交替：VP8 反量化的整块向量化 对 逐系数标量。

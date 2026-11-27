@@ -97,12 +97,20 @@ internal static class QoiCodec
                     default: // QOI_OP_RUN
                     {
                         var run = (op & 0x3F) + 1;
-                        for (var i = 0; i < run && pixel < total; i++)
+                        if (pixel + run > total) run = (int)(total - pixel);
+                        if (RunBatchEnabled)
                         {
-                            WritePixel(destination, stride, width, r, g, b, a, ref outputOffset, ref rowRemaining);
-                            pixel++;
+                            WriteRunBatch(destination, stride, width, r, g, b, a, ref outputOffset, ref rowRemaining, run);
+                        }
+                        else
+                        {
+                            for (var i = 0; i < run; i++)
+                            {
+                                WritePixel(destination, stride, width, r, g, b, a, ref outputOffset, ref rowRemaining);
+                            }
                         }
 
+                        pixel += run;
                         break;
                     }
                 }
@@ -263,6 +271,79 @@ internal static class QoiCodec
 
     /// <summary>诊断开关：true 时跳过像素写出，用于分离「操作码分派与索引维护」与「写出」两段成本。</summary>
     internal static bool SkipWriteForProbe;
+
+    /// <summary>诊断开关：false 时 RUN 退回逐像素写出，用于同进程交替对照。</summary>
+    internal static bool RunBatchEnabled = true;
+
+    /// <summary>
+    /// RUN 段批量写出：同一像素重复 count 次，按行拆段后 <see cref="Span{T}.Fill"/>。
+    /// RUN 占判定语料（PhotoLike）87.5% 的像素、129127 个操作码、平均 14 像素，
+    /// 逐像素 4 次字节写在这里是纯重复工作。
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static void WriteRunBatch(Span<byte> destination, int stride, int width, byte r, byte g, byte b, byte a, ref int outputOffset, ref int rowRemaining, int count)
+    {
+        if (SkipWriteForProbe)
+        {
+            while (count > 0)
+            {
+                var n = count < rowRemaining ? count : rowRemaining;
+                count -= n;
+                outputOffset += n * 4;
+                if ((rowRemaining -= n) == 0)
+                {
+                    rowRemaining = width;
+                    outputOffset += stride - width * 4;
+                }
+            }
+
+            return;
+        }
+
+        var packed = (uint)(r | (g << 8) | (b << 16) | (a << 24));
+        var wide = (ulong)packed | ((ulong)packed << 32);
+        ref var dst = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(destination);
+        while (count > 0)
+        {
+            var n = count < rowRemaining ? count : rowRemaining;
+            var start = outputOffset;
+            // 语料形态决定分支：PhotoLike/UiLow 的 run 中位 9–32 像素，走 Fill；
+            // TextLike 的 47 万个 run 全是 2–4 像素，Fill 的 Span 构造与循环设置反超直写。
+            if (n == 1)
+            {
+                System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref System.Runtime.CompilerServices.Unsafe.Add(ref dst, start), packed);
+            }
+            else if (n == 2)
+            {
+                System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref System.Runtime.CompilerServices.Unsafe.Add(ref dst, start), wide);
+            }
+            else if (n == 3)
+            {
+                System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref System.Runtime.CompilerServices.Unsafe.Add(ref dst, start), wide);
+                System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref System.Runtime.CompilerServices.Unsafe.Add(ref dst, start + 8), packed);
+            }
+            else if (n == 4)
+            {
+                System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref System.Runtime.CompilerServices.Unsafe.Add(ref dst, start), wide);
+                System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref System.Runtime.CompilerServices.Unsafe.Add(ref dst, start + 8), wide);
+            }
+            else
+            {
+                System.Runtime.InteropServices.MemoryMarshal
+                    .Cast<byte, uint>(destination.Slice(start, n * 4))
+                    .Fill(packed);
+            }
+
+            outputOffset += n * 4;
+            if ((rowRemaining -= n) == 0)
+            {
+                rowRemaining = width;
+                outputOffset += stride - width * 4;
+            }
+
+            count -= n;
+        }
+    }
 
     /// <summary>写一个像素并推进输出偏移；行末跳过 stride 与行宽的差额（无除法）。</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
