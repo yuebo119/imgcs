@@ -2331,6 +2331,51 @@ public static class Program
             return WebpLosslessOracleProbe.Run(streamPath ?? Path.Combine("bench", "corpus", "streams", "WebP"));
         }
 
+        if (string.Equals(kernel, "webp-pred-ab", StringComparison.Ordinal))
+        {
+            // 仓库流（对照侧编码，判定口径）的 WebP 无损段归因：热态全链 + 段计时 + 分配。
+            const int width = 1920;
+            const int height = 1080;
+            var dir = streamPath ?? Path.Combine("bench", "corpus", "streams", "WebP");
+            foreach (var file in Directory.GetFiles(dir, "WebP-lossless-*-1920x1080.bin").OrderBy(x => x))
+            {
+                var stream = File.ReadAllBytes(file);
+                var destination = new byte[width * height * 4];
+                var hot = CaseRunner.MeasureKernel(new ActionKernelCase("webp-ll-repo", () =>
+                {
+                    ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                }), warmup: 3, iterations: 11);
+
+                ImgCs.Codecs.Webp.Vp8lDecoder.PhaseTrace = true;
+                ImgCs.Codecs.Webp.Vp8lDecoder.LastPredictorMs = 0;
+                ImgCs.Codecs.Webp.Vp8lDecoder.LastColorTransformMs = 0;
+                ImgCs.Codecs.Webp.Vp8lDecoder.LastSubtractGreenMs = 0;
+                ImgCs.Codecs.Webp.Vp8lDecoder.LastOtherTransformMs = 0;
+                ImgCs.Codecs.Webp.Vp8lDecoder.SymbolCounts = default;
+                ImgCs.Codecs.Webp.Vp8lDecoder.CopyShape = default;
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                watch.Stop();
+                var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                var phases = ImgCs.Codecs.Webp.Vp8lDecoder.LastPhaseMs;
+                var pred = ImgCs.Codecs.Webp.Vp8lDecoder.LastPredictorMs;
+                var green = ImgCs.Codecs.Webp.Vp8lDecoder.LastSubtractGreenMs;
+                var color = ImgCs.Codecs.Webp.Vp8lDecoder.LastColorTransformMs;
+                var other = ImgCs.Codecs.Webp.Vp8lDecoder.LastOtherTransformMs;
+                var symbols = ImgCs.Codecs.Webp.Vp8lDecoder.SymbolCounts;
+                var copy = ImgCs.Codecs.Webp.Vp8lDecoder.CopyShape;
+                ImgCs.Codecs.Webp.Vp8lDecoder.PhaseTrace = false;
+                var traced = watch.Elapsed.TotalMilliseconds;
+                Console.WriteLine(
+                    $"webp.ll.repo {Path.GetFileName(file),-44} 流 {stream.Length,8} | 热态 {hot,7:F2} | 单次 {traced,6:F2}"
+                    + $" | 熵+拷贝 {phases.EntropyMs,7:F2} | 逆变换 {phases.InverseMs,6:F2}（预测 {pred:F2} / 减绿 {green:F2} / 色彩 {color:F2} / 其余 {other:F2}）"
+                    + $" | 符号 {(long)symbols.Green + symbols.OtherComponents} 复制 {copy.CopyOps} | 分配 {allocated}");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-chain", StringComparison.Ordinal))
         {
             // WebP 无损整链同进程基准：改前改后各跑一次比末 6 轮中位

@@ -1,6 +1,7 @@
 ﻿// WebP 无损解码（VP8L 规范）：LSB 位流、规范前缀码、LZ77 + 颜色缓存、四种逆变换。
 using System.Buffers;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using ImgCs.Core.Memory;
 using ImgCs.Core.Pixels;
 
@@ -252,6 +253,9 @@ internal static class Vp8lDecoder
 
     /// <summary>段归因（诊断用）：主图熵解码与像素拷贝 / 逆变换。</summary>
     internal static (double EntropyMs, double InverseMs) LastPhaseMs;
+
+    /// <summary>诊断开关：false 时逆色彩变换退回逐像素标量，用于同进程交替对照。</summary>
+    internal static bool ColorSimdEnabled = true;
 
     /// <summary>诊断：逆变换各段的累计耗时（PhaseTrace 下累加，下一次解码前由调用方清零）。</summary>
     internal static double LastPredictorMs;
@@ -511,40 +515,94 @@ internal static class Vp8lDecoder
         {
             var sizeBits = transform.Bits;
             var blockWidth = (width + (1 << sizeBits) - 1) >> sizeBits;
+            var data = transform.Data;
+            var dataLength = data.Length;
+            var simd = ColorSimdEnabled && System.Runtime.Intrinsics.X86.Avx2.IsSupported;
+
             for (var y = 0; y < height; y++)
             {
-                for (var x = 0; x < width; x++)
+                var rowStart = y * width;
+                var blockRow = (y >> sizeBits) * blockWidth;
+                var x = 0;
+                while (x < width)
                 {
-                    var block = (y >> sizeBits) * blockWidth + (x >> sizeBits);
-                    if (block >= transform.Data.Length) continue;
-                    var element = transform.Data[block];
-                    var greenToRed = (int)(element >> 16) & 0xFF;      // red 分量存 red_to_blue
-                    var greenToBlue = (int)(element >> 8) & 0xFF;
-                    var redToBlue = (int)element & 0xFF;
-                    _ = greenToRed;
+                    var block = blockRow + (x >> sizeBits);
+                    var blockEnd = Math.Min(((x >> sizeBits) + 1) << sizeBits, width);
+                    if (block >= dataLength)
+                    {
+                        x = blockEnd;
+                        continue;
+                    }
 
-                    var argb = pixels[y * width + x];
-                    var green = (int)((argb >> 8) & 0xFF);
-                    var red = (int)((argb >> 16) & 0xFF);
-                    var blue = (int)(argb & 0xFF);
+                    // element 在整块内不变：旧形态每像素重算一次块索引并重读，16 个像素查 16 次。
+                    var element = data[block];
+                    var g2r = (sbyte)(int)(element & 0xFF);
+                    var g2b = (sbyte)(int)((element >> 8) & 0xFF);
+                    var r2b = (sbyte)(int)((element >> 16) & 0xFF);
 
-                    // element: alpha=255，red=red_to_blue，green=green_to_blue，blue=green_to_red
-                    var g2r = (int)(element & 0xFF);
-                    var g2b = (int)((element >> 8) & 0xFF);
-                    var r2b = (int)((element >> 16) & 0xFF);
+                    if (simd)
+                    {
+                        var vg2r = Vector256.Create((int)g2r);
+                        var vg2b = Vector256.Create((int)g2b);
+                        var vr2b = Vector256.Create((int)r2b);
+                        var lowByte = Vector256.Create(0xFF);
+                        var lowByteU = Vector256.Create(0xFFu);
+                        var keepU = Vector256.Create(0xFF00FF00u);
+                        ref var pixelRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(pixels);
+                        var i = x;
+                        for (; i + 8 <= blockEnd; i += 8)
+                        {
+                            var v = Vector256.LoadUnsafe(ref pixelRef, (nuint)(rowStart + i));
+                            var green = Vector256.ShiftRightLogical(v, 8) & lowByteU;
+                            var red = Vector256.ShiftRightLogical(v, 16) & lowByteU;
+                            var blue = v & lowByteU;
+                            var sg = Vector256.ShiftRightArithmetic(Vector256.ShiftLeft(green, 24).AsInt32(), 24);
+                            var newRed = (red.AsInt32()
+                                + Vector256.ShiftRightArithmetic(System.Runtime.Intrinsics.X86.Avx2.MultiplyLow(vg2r, sg), 5)) & lowByte;
+                            var sr = Vector256.ShiftRightArithmetic(Vector256.ShiftLeft(newRed.AsUInt32(), 24).AsInt32(), 24);
+                            var newBlue = (blue.AsInt32()
+                                + Vector256.ShiftRightArithmetic(System.Runtime.Intrinsics.X86.Avx2.MultiplyLow(vg2b, sg), 5)
+                                + Vector256.ShiftRightArithmetic(System.Runtime.Intrinsics.X86.Avx2.MultiplyLow(vr2b, sr), 5)) & lowByte;
+                            var result = (v & keepU)
+                                | Vector256.ShiftLeft(newRed.AsUInt32(), 16)
+                                | newBlue.AsUInt32();
+                            Vector256.StoreUnsafe(result, ref pixelRef, (nuint)(rowStart + i));
+                        }
 
-                    var newRed = (red + ColorDelta(g2r, green)) & 0xFF;
-                    var newBlue = (blue + ColorDelta(g2b, green) + ColorDelta(r2b, newRed)) & 0xFF;
-                    pixels[y * width + x] = (argb & 0xFF00FF00) | (uint)(newRed << 16) | (uint)newBlue;
+                        for (; i < blockEnd; i++)
+                        {
+                            ScalarColor(pixels, rowStart + i, g2r, g2b, r2b);
+                        }
+                    }
+                    else
+                    {
+                        for (var i = x; i < blockEnd; i++)
+                        {
+                            ScalarColor(pixels, rowStart + i, g2r, g2b, r2b);
+                        }
+                    }
+
+                    x = blockEnd;
                 }
             }
         }
 
-        private static int ColorDelta(int transform, int color)
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private static void ScalarColor(Span<uint> pixels, int index, sbyte g2r, sbyte g2b, sbyte r2b)
         {
-            var t = (sbyte)transform;
+            var argb = pixels[index];
+            var green = (int)((argb >> 8) & 0xFF);
+            var red = (int)((argb >> 16) & 0xFF);
+            var blue = (int)argb & 0xFF;
+            var newRed = (red + ColorDelta(g2r, green)) & 0xFF;
+            var newBlue = (blue + ColorDelta(g2b, green) + ColorDelta(r2b, newRed)) & 0xFF;
+            pixels[index] = (argb & 0xFF00FF00) | (uint)(newRed << 16) | (uint)newBlue;
+        }
+
+        private static int ColorDelta(sbyte transform, int color)
+        {
             var c = (sbyte)color;
-            return (t * c) >> 5;
+            return (transform * c) >> 5;
         }
 
         private static void InversePredictor(Span<uint> pixels, int width, int height, Transform transform)
