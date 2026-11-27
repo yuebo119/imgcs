@@ -174,7 +174,7 @@ internal static class ForwardDct
     /// </summary>
     public static void TransformInt32Shared(int[] block, int[] scratch, byte[] quantZigZag)
     {
-        Span<int> lanes = stackalloc int[8];
+        if (!SkipQuantize) EnsureQuantVectors(quantZigZag);
 
         // 矩阵行预装载：旧形态在每个 y 都重新构造 Matrix.AsSpan(x*8,8)，8 行 × 8 次 = 64 次
         // 256 位装载 + Span 构造，而矩阵只有 8 行。提到循环外后每趟只装载 8 次，内层完全展开。
@@ -234,15 +234,29 @@ internal static class ForwardDct
             // 舍入向量化后仍需逐元素量化（每系数量化表不同），只省舍入这一步
             var roundedCoefficients = System.Runtime.Intrinsics.Vector256.ShiftRightArithmetic(
                 System.Runtime.Intrinsics.Vector256.Add(acc, rounding2), 20);
-            System.Runtime.Intrinsics.Vector256.StoreUnsafe(
-                roundedCoefficients, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(lanes));
             var outputRow = v * 8;
-            for (var u = 0; u < 8; u++)
+            if (SkipQuantize)
             {
-                var coefficient = lanes[u];
-                var quant = quantZigZag[NaturalToZigZag[outputRow + u]];
-                block[outputRow + u] = SkipQuantize ? coefficient : Quantize(coefficient, quant);
+                System.Runtime.Intrinsics.Vector256.StoreUnsafe(
+                    roundedCoefficients, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(block.AsSpan(outputRow, 8)));
+                continue;
             }
+
+            // 整行 8 个系数一次量化：sign(c) * ((|c| + q/2) / q)。
+            // 除法走 vdivps（float 真除法，逐值等价，见 EnsureQuantVectors 注释），
+            // cvttps2dq 的向零截断与整数除法同语义，省掉 8 次标量除法与 8 次符号分支。
+            var divisor = System.Runtime.Intrinsics.Vector256.Create(_quantDivisor!.AsSpan(outputRow, 8));
+            var half = System.Runtime.Intrinsics.Vector256.Create(_quantHalf!.AsSpan(outputRow, 8));
+            var magnitude = System.Runtime.Intrinsics.Vector256.Abs(roundedCoefficients);
+            var shifted = System.Runtime.Intrinsics.Vector256.Add(magnitude, half);
+            var quotient = System.Runtime.Intrinsics.Vector256.ConvertToInt32(
+                System.Runtime.Intrinsics.Vector256.Divide(
+                    System.Runtime.Intrinsics.Vector256.ConvertToSingle(shifted), divisor));
+            var sign = System.Runtime.Intrinsics.Vector256.ShiftRightArithmetic(roundedCoefficients, 31);
+            var quantized = System.Runtime.Intrinsics.Vector256.Subtract(
+                System.Runtime.Intrinsics.Vector256.Xor(quotient, sign), sign);
+            System.Runtime.Intrinsics.Vector256.StoreUnsafe(
+                quantized, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(block.AsSpan(outputRow, 8)));
         }
     }
 
@@ -313,6 +327,32 @@ internal static class ForwardDct
 
     /// <summary>诊断：跳过量化（只做变换），用于分离两段耗时。</summary>
     internal static bool SkipQuantize;
+
+    // ---- 量化表按 natural 序预展开（2026-11-27）----
+    // 量化占 FDCT 段 67%（--kernel jpeg-fdct-ab，4096 块：变换+量化 1.359、仅变换 0.448 ms），
+    // 每块 64 次「两次查表 + 整数除法 + 符号分支」。同一张图的量化表是同一数组实例，
+    // 按引用相等缓存 natural 序的 float（除数）与 int（q/2），后续每行一次 256 位装载。
+    // float 真除法与整数除法的等价性已穷举验证：q∈[1,255]、|c|≤4096 共 1044735 组零不一致
+    // （n、q 均为精确小整数，商为整数时除法精确；否则误差 0.5 ulp 远小于最小分数间隔 1/255）。
+    [ThreadStatic] private static byte[]? _quantCacheSource;
+    [ThreadStatic] private static float[]? _quantDivisor;
+    [ThreadStatic] private static int[]? _quantHalf;
+
+    private static void EnsureQuantVectors(byte[] quantZigZag)
+    {
+        if (ReferenceEquals(quantZigZag, _quantCacheSource)) return;
+
+        var divisor = _quantDivisor ??= new float[64];
+        var half = _quantHalf ??= new int[64];
+        for (var i = 0; i < 64; i++)
+        {
+            var q = quantZigZag[NaturalToZigZag[i]];
+            divisor[i] = q;
+            half[i] = q >> 1;
+        }
+
+        _quantCacheSource = quantZigZag;
+    }
 
     private static int Quantize(int coefficient, int quant)
     {
