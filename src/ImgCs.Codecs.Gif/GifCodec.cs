@@ -372,6 +372,7 @@ internal static class GifCodec
                 var interlaced = (imageFlags & 0x40) != 0;
                 var rowOrder = interlaced ? InterlacedRows(height) : null;
                 var sourceIndex = 0;
+                long expandStart = LzwDecoder.ProfileLzw ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 for (var row = 0; row < height; row++)
                 {
                     var y = top + (rowOrder is null ? row : rowOrder[row]);
@@ -408,6 +409,7 @@ internal static class GifCodec
                         destinationRow[offset + 3] = 255;
                     }
                 }
+                if (LzwDecoder.ProfileLzw) LzwDecoder.LastExpandMs = (System.Diagnostics.Stopwatch.GetTimestamp() - expandStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
             finally
             {
@@ -513,7 +515,24 @@ internal static class LzwDecoder
     [ThreadStatic] private static byte[]? _sharedFirst;
     [ThreadStatic] private static byte[]? _sharedStack;
 
+    /// <summary>诊断：最近一次 LZW 解码耗时（ms），仅 <see cref="ProfileLzw"/> 为 true 时记录。</summary>
+    internal static double LastLzwMs;
+
+    /// <summary>诊断：最近一次索引平面到 RGBA 的展开耗时（ms），仅 <see cref="ProfileLzw"/> 为 true 时记录。</summary>
+    internal static double LastExpandMs;
+
+    /// <summary>诊断开关：是否记录 LZW 段耗时（供 GIF 解码段归因）。</summary>
+    internal static bool ProfileLzw;
+
     public static bool TryDecode(ReadOnlySpan<byte> data, int minCodeSize, byte[] output, int outputLength, out DecodeError error)
+    {
+        long startTicks = ProfileLzw ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        var result = TryDecodeCore(data, minCodeSize, output, outputLength, out error);
+        if (ProfileLzw) LastLzwMs = (System.Diagnostics.Stopwatch.GetTimestamp() - startTicks) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        return result;
+    }
+
+    private static bool TryDecodeCore(ReadOnlySpan<byte> data, int minCodeSize, byte[] output, int outputLength, out DecodeError error)
     {
         error = DecodeError.None;
         var clearCode = 1 << minCodeSize;

@@ -2585,6 +2585,42 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "gif-dec", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // GIF 解码段归因：LZW 对 其余（解析 + 调色板展开 + 行写出）。热态 24 轮取末 6 轮中位。
+            const int width = 1920;
+            const int height = 1080;
+            var stream = File.ReadAllBytes(streamPath);
+            var destination = new byte[width * height * 4];
+            for (var i = 0; i < 3; i++) ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+
+            var totals = new List<double>();
+            var lzws = new List<double>();
+            var expands = new List<double>();
+            for (var round = 0; round < 24; round++)
+            {
+                ImgCs.Codecs.Gif.LzwDecoder.ProfileLzw = true;
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                if (!ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out var err)) { Console.WriteLine($"解码失败：{err}"); return 1; }
+                watch.Stop();
+                ImgCs.Codecs.Gif.LzwDecoder.ProfileLzw = false;
+                if (round >= 18)
+                {
+                    totals.Add(watch.Elapsed.TotalMilliseconds);
+                    lzws.Add(ImgCs.Codecs.Gif.LzwDecoder.LastLzwMs);
+                    expands.Add(ImgCs.Codecs.Gif.LzwDecoder.LastExpandMs);
+                }
+            }
+
+            static double Median(List<double> xs) { xs.Sort(); return xs[xs.Count / 2]; }
+            var total = Median(totals);
+            var lzw = Median(lzws);
+            var expand = Median(expands);
+            Console.WriteLine(
+                $"gif.dec {Path.GetFileName(streamPath),-36} 总 {total,6:F2} ms | LZW {lzw,6:F2}（{lzw * 100 / total,4:F1}%）| 展开 {expand,5:F2}（{expand * 100 / total,3:F0}%）| 其余 {total - lzw - expand,5:F2} ms");
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-lossy-dec", StringComparison.Ordinal))
         {
             // VP8 有损解码段归因：宏块头 / 系数解码与逆变换 / 重建（含帧内预测与环路滤波）/ YUV 输出。
