@@ -64,8 +64,13 @@ for (const v of VERDICTS) {
 }
 
 if (process.argv.includes('--check')) {
-  // 文档 §7 的审计行会引用分布；核对最近一行里出现的四个数字是否与本脚本一致。
-  const section7 = text.slice(text.indexOf('## 7.'));
+  // 文档 §7 的审计行会引用分布；核对最近一行里出现的四个数字是否本脚本一致。
+  // 范围必须限制在 §7 小节内：§8/§9/§10 的历史复核行含同形态文本（如 2026-11-25 行的
+  // 「stop 22 / structure-limit 14 / review 0 / continue 2 不变」），切到文末会把历史
+  // 记载当成最新审计行，导致实测分布一变就假红（2026-11-27 第六十轮实测踩中）。
+  const from = text.indexOf('## 7.');
+  const next = text.indexOf('\n## ', from + 1);
+  const section7 = next < 0 ? text.slice(from) : text.slice(from, next);
   const claims = [...section7.matchAll(/stop (\d+)[^\n]{0,40}?structure-limit (\d+)[^\n]{0,40}?review (\d+)[^\n]{0,40}?continue (\d+)/g)];
   if (claims.length === 0) {
     console.error('\n§7 未找到分布声明，无法核对');
