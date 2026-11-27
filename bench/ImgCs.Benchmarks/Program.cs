@@ -2365,10 +2365,17 @@ public static class Program
                 var other = ImgCs.Codecs.Webp.Vp8lDecoder.LastOtherTransformMs;
                 var symbols = ImgCs.Codecs.Webp.Vp8lDecoder.SymbolCounts;
                 var copy = ImgCs.Codecs.Webp.Vp8lDecoder.CopyShape;
+                var dims = ImgCs.Codecs.Webp.Vp8lDecoder.LastDims;
+                var modeHist = ImgCs.Codecs.Webp.Vp8lDecoder.PredictModeHistogram;
+                var modeText = string.Join("/", Enumerable.Range(0, 14)
+                    .Select(i => (Mode: i, Count: modeHist[1 + i]))
+                    .Where(x => x.Count > 0)
+                    .Select(x => $"m{x.Mode}:{x.Count}"));
                 ImgCs.Codecs.Webp.Vp8lDecoder.PhaseTrace = false;
                 var traced = watch.Elapsed.TotalMilliseconds;
                 Console.WriteLine(
                     $"webp.ll.repo {Path.GetFileName(file),-44} 流 {stream.Length,8} | 热态 {hot,7:F2} | 单次 {traced,6:F2}"
+                    + $" | 工作区 {dims.WorkWidth}x{dims.WorkHeight}({dims.WorkWidth * dims.WorkHeight / 1000}K px) | mode {modeText}"
                     + $" | 熵+拷贝 {phases.EntropyMs,7:F2} | 逆变换 {phases.InverseMs,6:F2}（预测 {pred:F2} / 减绿 {green:F2} / 色彩 {color:F2} / 其余 {other:F2}）"
                     + $" | 符号 {(long)symbols.Green + symbols.OtherComponents} 复制 {copy.CopyOps} | 分配 {allocated}");
             }

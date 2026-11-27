@@ -257,8 +257,16 @@ internal static class Vp8lDecoder
     /// <summary>诊断开关：false 时逆色彩变换退回逐像素标量，用于同进程交替对照。</summary>
     internal static bool ColorSimdEnabled = true;
 
+    /// <summary>诊断开关：false 时 m2（上邻预测）退回逐像素，用于同进程交替对照。</summary>
+    internal static bool M2VectorEnabled = true;
+
     /// <summary>诊断：逆变换各段的累计耗时（PhaseTrace 下累加，下一次解码前由调用方清零）。</summary>
     internal static double LastPredictorMs;
+
+    /// <summary>诊断：工作区尺寸与变换链结束时的行宽（核对段耗时与像素数是否自洽）。</summary>
+    internal static (int WorkWidth, int WorkHeight, int FinalWidth) LastDims;
+
+    /// <summary>诊断：m1 前缀和路径实际处理的像素数（0 表示条件未命中）。</summary>
 
     internal static double LastColorTransformMs;
 
@@ -377,6 +385,7 @@ internal static class Vp8lDecoder
             }
 
             if (currentWidth != width) { FailReason = "inverse-width"; return false; }
+            LastDims = (workWidth, workHeight, currentWidth);
             var stageEnd = System.Diagnostics.Stopwatch.GetTimestamp();
             var ticksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             LastPhaseMs = ((stageMid - stageStart) * ticksToMs, (stageEnd - stageMid) * ticksToMs);
@@ -649,6 +658,64 @@ internal static class Vp8lDecoder
                         {
                             var index = rowStart + i;
                             pixels[index] = Vp8lPredict.Add(pixels[index], pixels[index - 1]);
+                        }
+
+                        tileX = tileEnd;
+                        continue;
+                    }
+
+                    if (tileMode == 2)
+                    {
+                        // m2（T_PRED，预测 = 上邻）：每像素独立，8 像素一批 paddb 即可，
+                        // 无需行内递推。仓库流 Gradient 100% 是 m2（旧形态走通用 14 路分派）。
+                        var start = tileX;
+                        if (!hasTop)
+                        {
+                            // 首行退化为 left（原点取常量），与原语义一致。
+                            if (start == 0)
+                            {
+                                pixels[rowStart] = Vp8lPredict.Add(pixels[rowStart], 0xFF000000u);
+                                start = 1;
+                            }
+
+                            for (var i = start; i < tileEnd; i++)
+                            {
+                                var index = rowStart + i;
+                                pixels[index] = Vp8lPredict.Add(pixels[index], pixels[index - 1]);
+                            }
+                        }
+                        else if (M2VectorEnabled && System.Runtime.Intrinsics.X86.Avx2.IsSupported && tileEnd - start >= 8)
+                        {
+                            // m2 只依赖上邻，每像素独立：8 像素一批 paddb（逐字节模 256，
+                            // 与 Vp8lPredict.Add 的 SWAR 语义一致），无需行内递推。
+                            ref var byteRef = ref System.Runtime.CompilerServices.Unsafe.As<uint, byte>(
+                                ref System.Runtime.InteropServices.MemoryMarshal.GetReference(pixels));
+                            var i = start;
+                            for (; i + 8 <= tileEnd; i += 8)
+                            {
+                                ref var dstRef = ref System.Runtime.CompilerServices.Unsafe.Add(
+                                    ref byteRef, (nint)((rowStart + i) * 4));
+                                ref var topRef = ref System.Runtime.CompilerServices.Unsafe.Add(
+                                    ref byteRef, (nint)((topStart + i) * 4));
+                                var v = Vector256.LoadUnsafe(ref dstRef);
+                                var t = Vector256.LoadUnsafe(ref topRef);
+                                Vector256.StoreUnsafe(Vector256.Add(v, t), ref dstRef);
+                            }
+
+                            for (; i < tileEnd; i++)
+                            {
+                                var index = rowStart + i;
+                                pixels[index] = Vp8lPredict.Add(pixels[index], pixels[topStart + i]);
+                            }
+                        }
+                        else
+                        {
+                            // m2 只依赖上邻，省掉通用路径的 4 次邻域读取与 14 路分派。
+                            for (var i = start; i < tileEnd; i++)
+                            {
+                                var index = rowStart + i;
+                                pixels[index] = Vp8lPredict.Add(pixels[index], pixels[topStart + i]);
+                            }
                         }
 
                         tileX = tileEnd;

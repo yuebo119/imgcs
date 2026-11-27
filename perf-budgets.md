@@ -75,7 +75,7 @@
 | TIFF-packbits@1920x1080 dec | 0.527 | 0.61 |
 | TIFF-strips@1920x1080 dec | 0.351 | 0.40 |
 | TIFF-tiled@1920x1080 dec | 0.631 | 0.73 |
-| WebP-lossless@1920x1080 dec | 1.548 | 1.78 |
+| WebP-lossless@1920x1080 dec | 1.216 | 1.40 |
 | WebP-lossless@1920x1080 enc | 0.619 | 0.71 |
 | WebP-lossy@1920x1080 dec | 1.445 | 1.66 |
 
