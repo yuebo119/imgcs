@@ -416,6 +416,50 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "png-paeth-zero-ab", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 同进程交替：Paeth 零差值整行复制 对 逐像素 Paeth，24 轮取末 6 轮中位，逐字节校验。
+            const int width = 1920;
+            var stream = File.ReadAllBytes(streamPath);
+            var destination = new byte[width * 1080 * 4];
+            var reference = new byte[destination.Length];
+            ImgCs.Codecs.Png.Kernels.Unfilter.ZeroRowProbeEnabled = true;
+            ImgCs.ImageCodec.TryDecodeInto(stream, reference, width * 4, out _, out _);
+
+            var zeroSamples = new List<double>();
+            var paethSamples = new List<double>();
+            for (var round = 0; round < 24; round++)
+            {
+                foreach (var enabled in new[] { true, false })
+                {
+                    ImgCs.Codecs.Png.Kernels.Unfilter.ZeroRowProbeEnabled = enabled;
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                    watch.Stop();
+                    if (!destination.AsSpan().SequenceEqual(reference))
+                    {
+                        Console.WriteLine($"png.paeth.zero.ab 开关={enabled} 时输出与基线不一致");
+                        return 1;
+                    }
+
+                    if (round >= 18) (enabled ? zeroSamples : paethSamples).Add(watch.Elapsed.TotalMilliseconds);
+                }
+            }
+
+            ImgCs.Codecs.Png.Kernels.Unfilter.ZeroRowProbeEnabled = true;
+            static double Median6(List<double> v)
+            {
+                v.Sort();
+                var m = v.Count / 2;
+                return v.Count % 2 == 1 ? v[m] : (v[m - 1] + v[m]) / 2;
+            }
+
+            var paethMs = Median6(paethSamples);
+            var zeroMs = Median6(zeroSamples);
+            Console.WriteLine($"png.paeth.zero.ab {Path.GetFileName(streamPath),-42} 逐像素={paethMs,6:F2} ms 零行复制={zeroMs,6:F2} ms speedup={paethMs / zeroMs:F3}x 逐字节一致=True");
+            return 0;
+        }
+
         if (string.Equals(kernel, "tiff-deflate-ab", StringComparison.Ordinal) && streamPath is not null)
         {
             // 同进程交替：条带 Deflate 零拷贝 对 先拷进池缓冲再解压，24 轮丢弃前 3 轮取中位。

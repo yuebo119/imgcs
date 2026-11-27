@@ -54,6 +54,17 @@ internal static class Unfilter
 
             case 4:
             {
+                // 重复行快路径：Paeth 的 a（本行左侧像素）与 c（上一行同列）相等时，
+                // Paeth(a, b, a) 恒等于 b，故差值全 0 的行输出恰好等于上一行，可整行复制。
+                // 判定语料（TextLike）1080 行全为滤波类型 4，其中 39.7% 的行差值全 0；
+                // 这些行原本也要走完 8.3 MB 的逐像素 Paeth。非全零行多付一次向量 OR 归约
+                // （约整行带宽的 1/25），换来 429 行免算。
+                if (rowLength >= 256 && ZeroRowProbeEnabled && IsZeroRow(current))
+                {
+                    previous.CopyTo(output);
+                    return;
+                }
+
                 for (var i = 0; i < bytesPerPixel && i < rowLength; i++) output[i] = (byte)(current[i] + Paeth(0, previous[i], 0));
                 if (bytesPerPixel == 4)
                 {
@@ -178,6 +189,39 @@ internal static class Unfilter
         }
 
         for (; i < length; i++) output[i] = (byte)(current[i] + previous[i]);
+    }
+
+    /// <summary>诊断开关：false 时关闭 Paeth 零差值整行复制，用于同进程交替对照。</summary>
+    internal static bool ZeroRowProbeEnabled = true;
+
+    /// <summary>整行为 0 判定：Vector256 OR 归约，每 256 字节检查一次以便非零行提前退出。</summary>
+    private static bool IsZeroRow(ReadOnlySpan<byte> row)
+    {
+        var i = 0;
+        if (V256.IsHardwareAccelerated)
+        {
+            ref var rowRef = ref MemoryMarshal.GetReference(row);
+            var acc = Vector256<byte>.Zero;
+            var blocks = 0;
+            for (; i + 32 <= row.Length; i += 32)
+            {
+                acc |= V256.LoadUnsafe(ref rowRef, (nuint)i);
+                if (++blocks == 8)
+                {
+                    if (V256.ExtractMostSignificantBits(V256.Equals(acc, Vector256<byte>.Zero)) != 0xFFFFFFFFu) return false;
+                    blocks = 0;
+                }
+            }
+
+            if (blocks > 0 && V256.ExtractMostSignificantBits(V256.Equals(acc, Vector256<byte>.Zero)) != 0xFFFFFFFFu) return false;
+        }
+
+        for (; i < row.Length; i++)
+        {
+            if (row[i] != 0) return false;
+        }
+
+        return true;
     }
 
     private static byte Paeth(int a, int b, int c)
