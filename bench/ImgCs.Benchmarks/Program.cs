@@ -2396,6 +2396,12 @@ public static class Program
             return BmpUnpackProbe.Run();
         }
 
+        if (string.Equals(kernel, "qoi-enc-ab", StringComparison.Ordinal))
+        {
+            // QOI 编码两态：直写目标 对 池租借 + 整产物拷贝（交替 24 轮取末 6 轮中位，校验产物逐字节一致）
+            return QoiEncProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "qoi-write-ab", StringComparison.Ordinal) && streamPath is not null)
         {
             // 分离 QOI 解码的两段成本：完整 对 跳过像素写出（只留操作码分派与索引维护）。

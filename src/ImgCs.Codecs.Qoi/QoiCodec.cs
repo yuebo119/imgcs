@@ -133,8 +133,11 @@ internal static class QoiCodec
         // 矩阵端到端两版本同为约 3.9 ms（外层开销与批次噪声掩盖了 0.6 ms 的差）。
         var channels = ImgCs.Core.Pixels.PixelOps.IsOpaque(rgba, sourceStride, width, height) ? 3 : 4;
 
-        var rented = ImgCs.Core.Memory.BufferPool.Rent(bound);
-        Span<byte> buffer = rented;
+        // 调用方缓冲达到上界时直写目标，省掉整产物一次拷贝（PhotoLike 判定语料写出边际占 41%，--kernel qoi-write-ab）。
+        // 上界不足时退回池租借，末尾按原语义回填所需大小并报 BufferTooSmall。
+        var direct = destination.Length >= bound;
+        var rented = direct ? null : ImgCs.Core.Memory.BufferPool.Rent(bound);
+        Span<byte> buffer = direct ? destination : rented;
         var position = 0;
         buffer[position++] = (byte)'q';
         buffer[position++] = (byte)'o';
@@ -228,17 +231,22 @@ internal static class QoiCodec
 
         for (var i = 0; i < 8; i++) buffer[position++] = (byte)(i == 7 ? 1 : 0);
 
-        if (destination.Length < position)
+        if (!direct)
         {
-            bytesWritten = position;
-            error = EncodeError.BufferTooSmall;
-            ImgCs.Core.Memory.BufferPool.Return(rented);
-            return false;
+            // 直写模式下 destination.Length >= bound >= position，本分支不可达
+            if (destination.Length < position)
+            {
+                bytesWritten = position;
+                error = EncodeError.BufferTooSmall;
+                ImgCs.Core.Memory.BufferPool.Return(rented!);
+                return false;
+            }
+
+            buffer.Slice(0, position).CopyTo(destination);
+            ImgCs.Core.Memory.BufferPool.Return(rented!);
         }
 
-        buffer.Slice(0, position).CopyTo(destination);
         bytesWritten = position;
-        ImgCs.Core.Memory.BufferPool.Return(rented);
         return true;
     }
 
