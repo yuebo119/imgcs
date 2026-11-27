@@ -1177,6 +1177,23 @@
       "shareAtRound": "量化占 FDCT 段 67%（0.910 / 1.359 ms，4096 块）",
       "source": "2026-11-27 `--kernel jpeg-fdct-ab` 与 HEAD 侧构建对照",
       "revival": "出现证据表明量化循环已不是访存/分支受限（例如量化表全部为 1、或实现改成整块向量化后单周期多系数）时才重新评估"
+    },
+    {
+      "id": "BL-72",
+      "class": "falsified",
+      "module": "jpeg",
+      "segment": "encode.huffman",
+      "technique": "branchless",
+      "variant": "熵段编码的两条微形态：①无分支幅度位取位 `(value + ((value>>31) & mask)) & mask` 替代 `value >= 0 ? value : value + mask`；②逐符号累加即时落盘（JpegBitWriter.Accumulate 内联，if 判 32 位）替代「先收集 codes/lens 再 WriteBlock 批量落盘」",
+      "verdict": "negative",
+      "reason": "①无分支幅度：五语料熵段全部变慢（WhiteNoise 28.38→29.03、UiLow 20.29→20.56、Gradient 4.19→4.57、TextLike 9.83→10.29 ms），JIT 本来就把三元式生成成 cmov，手写位运算反而多两条 ALU。②融合落盘：结果混合且多数微负（WhiteNoise 28.38→27.92 快 1.6%，PhotoLike 9.36→9.70 慢 3.6%，Gradient 4.19→4.46 慢 6.4%），逐符号的 `if (_bitCount>=32)` 比两趟的批量 while 更频繁，抵消了省下的 64 次栈写与读回。两条均产物字节一致、393 项测试全绿",
+      "type": "形态",
+      "proofType": "ab",
+      "baselineKey": "JPEG-baseline enc",
+      "shareAtRound": "熵段占 JPEG 编码 83%（WhiteNoise 27.92/33.91 ms），其中符号收集 75%、位写 25%",
+      "source": "2026-11-27 `--kernel jpeg-enc-dec`（含 WriteBlock 段计时）；HEAD 侧构建同探针对照",
+      "revival": "熵段的符号收集已实测 24 周期/符号（约 20 条指令 + 3 次 L1 加载），瓶颈是 `ZigZag.ToNatural[zigzag]` → `block[i]` 的依赖加载链，而 AVX2 无 scatter、无法把量化输出直接排成 zigzag 序。复活条件 = 目标平台提供 scatter（AVX-512）且项目解除 ADR-002 的单档限制",
+      "noteExtra": "与 BL-40（多符号批量 1.10×）、BL-57（codes+lens 合并 −0.6~2.5%）同向：该段的每次尝试都停在测量噪声或小幅负收益"
     }
   ]
 }
