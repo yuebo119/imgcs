@@ -2,6 +2,7 @@
 using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using ImgCs.Core.Memory;
 using ImgCs.Core.Pixels;
 
@@ -294,6 +295,45 @@ internal static class Vp8lDecoder
 
     /// <summary>插针态：m12 逆预测的 clamp 触发统计（PhaseTrace 门控；前缀和路线的前提是触发率 ≈ 0）。</summary>
     internal static long M12Total, M12ClampHits;
+
+    /// <summary>
+    /// 生产开关：false 时 m12 退回通用逐像素路径（A/B 对照用）。
+    /// 2026-11-28 第七十三轮接入：PhotoLike 判定流同进程交替 24 轮末 6 轮中位两次复测，
+    /// 预测段 19.87/19.89 → 9.83/9.81 ms（2.02×）、整链 21.79/21.66 → 17.57/16.87 ms（1.24-1.28×），
+    /// 五语料产物逐字节一致；其余语料非 m12 流不触发该路径（Gradient/WhiteNoise 整链噪声内）。
+    /// </summary>
+    internal static bool M12PrefixEnabled = true;
+
+    // m12 前缀和的 pshufb 控制向量（字节索引从 dst 字节 0 起，bit7 = 清零）
+    private static readonly Vector128<byte> M12Shift1Ctrl = Vector128.Create(
+        (byte)4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0x80, 0x80, 0x80, 0x80);
+    private static readonly Vector128<byte> M12Shift2Ctrl = Vector128.Create(
+        (byte)8, 9, 10, 11, 12, 13, 14, 15, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80);
+    private static readonly Vector128<byte> M12BcastCtrl = Vector128.Create(
+        (byte)0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3);
+    private static readonly Vector128<byte> M12ShiftRightCtrl = Vector128.Create(
+        (byte)0x80, 0x80, 0x80, 0x80, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);
+    /// <summary>像素 0（低 4 字节）掩码：混合界外值与 shuffle 结果用。</summary>
+    private static readonly Vector128<byte> M12Pixel0Mask = Vector128.Create(
+        (byte)0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    private static readonly Vector128<short> M12Max255 = Vector128.Create((short)255);
+    private static readonly Vector128<short> M12Zero = Vector128.Create((short)0);
+
+    /// <summary>byte 向量（模 256 表示的有符号差分）符号扩展到 short 并宽化到 8 lane。</summary>
+    private static Vector128<short> M12SignExtendWiden(Vector128<byte> value, bool lower)
+    {
+        var w = lower ? Vector128.WidenLower(value) : Vector128.WidenUpper(value);
+        var s = System.Runtime.CompilerServices.Unsafe.As<Vector128<ushort>, Vector128<short>>(ref w);
+        // (w << 8) 算术 >> 8 = 符号扩展（byte 模 256 表示还原为 [-255, 255] 真值）
+        return Sse2.ShiftRightArithmetic(Vector128.ShiftLeft(s, 8), 8);
+    }
+
+    /// <summary>byte 向量零扩展到 short（重建值域 [0,255]，零扩展即真值）。</summary>
+    private static Vector128<short> M12ZeroExtendWiden(Vector128<byte> value, bool lower)
+    {
+        var w = lower ? Vector128.WidenLower(value) : Vector128.WidenUpper(value);
+        return System.Runtime.CompilerServices.Unsafe.As<Vector128<ushort>, Vector128<short>>(ref w);
+    }
 
     /// <summary>清零循环外插针统计（探针每次归因跑一次前调用）。</summary>
     internal static void ResetMetaProfile()
@@ -722,6 +762,105 @@ internal static class Vp8lDecoder
                         {
                             var index = rowStart + i;
                             pixels[index] = Vp8lPredict.Add(pixels[index], pixels[index - 1]);
+                        }
+
+                        tileX = tileEnd;
+                        continue;
+                    }
+
+                    if (tileMode == 12 && M12PrefixEnabled && hasTop && Ssse3.IsSupported && Sse41.IsSupported
+                        && tileEnd - tileX >= 8)
+                    {
+                        // m12（ClampAddSubtractFull，pred = clamp(left + top - topLeft)）前缀和路径。
+                        // 递推 X[i] = clamp(X[i-1] + a[i]) + r[i]，其中 a[i] = top[i] - top[i-1]
+                        // 只依赖上一行（行内可预计算），r[i] 为残差；clamp 不触发时严格退化为
+                        // X[i] = X[i-1] + d[i]（d = a + r）的 byte 域前缀和，4 像素一批。
+                        // 批内 4 步的 clamp 用 short 域精确检测（vX 右移 1 像素插 carry 后与 a
+                        // 相加，逐通道比较 [0,255]）：检测通过则前缀和结果与逐像素递推逐字节一致，
+                        // 不过则该批回退标量重算（结果同样逐字节一致）。PhotoLike 判定流实测
+                        // clamp 触发率 3.027%，约 88.5% 的批走向量路径。
+                        var start = tileX;
+                        if (start == 0)
+                        {
+                            // 首列：m12 退化为 top（left 与 topLeft 为不透明黑时 clamp 饱和到 top）
+                            pixels[rowStart] = Vp8lPredict.Add(pixels[rowStart], pixels[topStart]);
+                            start = 1;
+                        }
+
+                        ref var pixRef = ref System.Runtime.CompilerServices.Unsafe.As<uint, byte>(
+                            ref System.Runtime.InteropServices.MemoryMarshal.GetReference(pixels));
+                        var i = start;
+                        for (; i + 4 <= tileEnd; i += 4)
+                        {
+                            // 批首 carry = 行内前一像素重建值（回退批后从内存取到真实值，链自然接续）
+                            var carry = System.Runtime.CompilerServices.Unsafe.Add(
+                                ref System.Runtime.InteropServices.MemoryMarshal.GetReference(pixels), rowStart + i - 1);
+                            var carryVec = Vector128.CreateScalarUnsafe(carry).AsByte();
+
+                            // r = 残差（写入前的像素值），top = 上一行同列 4 像素
+                            var rVec = Vector128.LoadUnsafe(
+                                ref System.Runtime.CompilerServices.Unsafe.Add(ref pixRef, (nint)((rowStart + i) * 4)));
+                            var topVec = Vector128.LoadUnsafe(
+                                ref System.Runtime.CompilerServices.Unsafe.Add(ref pixRef, (nint)((topStart + i) * 4)));
+
+                            // topShifted[i] = top[i-1]（lane0 为界外值，单独插入）
+                            var topShifted = Ssse3.Shuffle(topVec, M12Shift1Ctrl);
+                            var topPrevVec = Vector128.CreateScalarUnsafe(System.Runtime.CompilerServices.Unsafe.Add(
+                                ref System.Runtime.InteropServices.MemoryMarshal.GetReference(pixels), topStart + i - 1)).AsByte();
+                            topShifted = Sse2.Or(Sse2.AndNot(M12Pixel0Mask, topPrevVec), Sse2.And(M12Pixel0Mask, topShifted));
+
+                            // a = top - topShifted（byte 域模 256），d = a + r
+                            var aVec = Sse2.Subtract(topVec, topShifted);
+                            var dVec = Sse2.Add(aVec, rVec);
+
+                            // byte 域前缀和：shift1（4 字节）+ shift2（8 字节）两级
+                            var v1 = Sse2.Add(dVec, Ssse3.Shuffle(dVec, M12Shift1Ctrl));
+                            var v2 = Sse2.Add(v1, Ssse3.Shuffle(v1, M12Shift2Ctrl));
+
+                            // X = carry + 前缀和（byte 域模 256，即无 clamp 假设下的重建值）
+                            var xVec = Sse2.Add(v2, Ssse3.Shuffle(carryVec, M12BcastCtrl));
+
+                            // clamp 检测：P[j] = X[j-1] + a[j]，X[-1] = carry。
+                            // xExt = [carry, X0, X1, X2]（vX 右移 1 像素，lane0 插 carry）
+                            var xShuffled = Ssse3.Shuffle(xVec, M12ShiftRightCtrl);
+                            var xExt = Sse2.Or(Sse2.AndNot(M12Pixel0Mask, carryVec), Sse2.And(M12Pixel0Mask, xShuffled));
+                            var xLo = M12ZeroExtendWiden(xExt, lower: true);
+                            var xHi = M12ZeroExtendWiden(xExt, lower: false);
+                            var aLo = M12SignExtendWiden(aVec, lower: true);
+                            var aHi = M12SignExtendWiden(aVec, lower: false);
+                            var dLo = Sse2.Add(xLo, aLo);
+                            var dHi = Sse2.Add(xHi, aHi);
+                            var bad = Sse2.Or(
+                                Sse2.Or(Sse2.CompareGreaterThan(dLo, M12Max255), Sse2.CompareGreaterThan(M12Zero, dLo)),
+                                Sse2.Or(Sse2.CompareGreaterThan(dHi, M12Max255), Sse2.CompareGreaterThan(M12Zero, dHi)));
+                            var badMask = Sse2.MoveMask(Sse2.PackSignedSaturate(bad, bad));
+
+                            if (badMask == 0)
+                            {
+                                // 批内 4 步均无 clamp：前缀和结果即真实递推结果
+                                ref var dst = ref System.Runtime.CompilerServices.Unsafe.Add(ref pixRef, (nint)((rowStart + i) * 4));
+                                System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref dst, xVec);
+                            }
+                            else
+                            {
+                                // 有 clamp：该批 4 像素退回逐像素递推（left 从内存取真实值）
+                                for (var j = i; j < i + 4 && j < tileEnd; j++)
+                                {
+                                    var index = rowStart + j;
+                                    pixels[index] = Vp8lPredict.Add(
+                                        pixels[index],
+                                        Vp8lPredict.Predict(12, pixels[index - 1], pixels[topStart + j], 0, pixels[topStart + j - 1]));
+                                }
+                            }
+                        }
+
+                        // 尾部不足 4 像素走逐像素
+                        for (; i < tileEnd; i++)
+                        {
+                            var index = rowStart + i;
+                            pixels[index] = Vp8lPredict.Add(
+                                pixels[index],
+                                Vp8lPredict.Predict(12, pixels[index - 1], pixels[topStart + i], 0, pixels[topStart + i - 1]));
                         }
 
                         tileX = tileEnd;

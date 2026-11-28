@@ -697,6 +697,12 @@ public static class Program
             return WebpLLMetaSplitProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "webp-m12-prefix-ab", StringComparison.Ordinal))
+        {
+            // m12 前缀和路径 A/B（24 轮交替末 6 轮中位 + 五语料产物对拍），生产开关门控
+            return WebpM12PrefixAbProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "vp8-bmode-hist", StringComparison.Ordinal))
         {
             // B_PRED 16 子模式分布（top 模式专用路径候选的前提取证）
