@@ -1,4 +1,5 @@
 // JPEG 段与表结构（T.81 B.2 标记段、B.2.2 帧头、B.2.3 扫描头、B.2.4 表）。
+using ImgCs.Core.Huffman;
 
 namespace ImgCs.Codecs.Jpeg;
 

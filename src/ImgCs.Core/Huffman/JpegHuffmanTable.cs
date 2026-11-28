@@ -2,7 +2,7 @@
 // 单表 ushort 形态（2026-11-26）：三套容器 _fast / _bounds / _values 一次生成、全链路只读，
 // 慢路径所需的 minCode / maxCode / valuePointer 三段各 17 项压进同一个 ushort[]，
 // 替代旧形态的三个 int[]（_maxCode / _minCode / _valuePointer）。
-namespace ImgCs.Codecs.Jpeg;
+namespace ImgCs.Core.Huffman;
 
 /// <summary>
 /// 单张 Huffman 表。构造后只读，可跨线程共享（NFR-05）。

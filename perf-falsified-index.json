@@ -1663,6 +1663,16 @@
    "variant": "方法论发现（非优化候选）：三侧解码分配黑盒诊断（--kernel alloc-compare 一次性探针，已删；GC.GetAllocatedBytesForCurrentThread ÷ 迭代，同流 1920×1080 各 10 次）。JPEG-baseline-444 WhiteNoise：ours 15,920 B/次、ImageSharp 8,309,984 B/次、项目A 8,310,068 B/次；PNG-noninterlaced TextLike：ours 800、ImageSharp 8,298,471、项目A 8,306,028 B/次",
    "verdict": "neutral",
    "reason": "两个结论：①分配维度无优化空间——我们已池化到 0.8-16 KB/次（DecodeAllocationTests 门禁口径同量级），物理上无进一步可降；②判定批口径含义：两侧对照的公开 API 每帧固有 8.3 MB 分配（图像对象模型 + 像素缓冲），该分配的 GC 压力计入 ref 侧耗时，即判定批的 ref 分母背着每帧 8.3MB 开销——项目A（JPEG-444 dec 快 3.1×）是在同样背着 8.3MB/帧的情况下快过我们，差距 100% 在解码算法与指令形态（熵段串行链，100+ 证伪穷尽），不在分配、不在 harness。诊断经 --kernel alloc-compare 一次性探针完成后删除，src/bench 还原零 diff"
+  },
+  {
+   "id": "BL-105",
+   "class": "bound",
+   "module": "jpeg",
+   "segment": "decode.entropy",
+   "technique": "restructure",
+   "variant": "BL-93 的合规回滚记录：BL-93（把 EntropyBitReader 与 JpegHuffmanTable 从 ImgCs.Core 移入 ImgCs.Codecs.Jpeg）违反 BL-42 登记的 revival 条件（「判定形态改为 AOT 时重测；JIT 口径下不再尝试」，当前判定批为 JIT 形态）与 ADR-009 决策 2（不迁代码，改文档标注）。第二十二轮在架构文档审计中发现该违规",
+   "verdict": "neutral",
+   "reason": "BL-93 新增的 JitDisasm 机制证据（每符号 2 次 TryReadBits 跨程序集 call 消除）只确认机制、未改变结论：BL-42 的根因分析（真实生产路径跨程序集调用代价 <5%）与 BL-93 的端到端结果（ab-verify 1.018/1.017 噪声内、判定批 ours 持平）一致。已回滚：两类型移回 Core（含 Core.Huffman 命名空间）、4 个 Codecs.Jpeg 文件与 TestKit/Tests/bench 的 using 还原、BL-93 时期的 3 个无效 AggressiveInlining 提示删除（MF-93b 已证跨程序集不生效）。回滚后 verify.sh 八步全绿（393 项测试 + 架构 + AOT）、判定批 233437 对 BL-93 实施态 223359：JPEG dec 三键 ours 25.75/10.53/52.30 对 26.63/19.91/53.28（progressive 系两侧同向 ×2 机器状态摆动、baseline/444 差 2-3% 且 ref 同向），归一后持平，回滚无性能损失。教训：提「语义正确」的迁移前先查 ADR 与 BL 的 revival 条件（ADR-009 决策 2 已明文警示该模式）"
   }
  ]
 }

@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Diagnostics;
 using ImgCs.Codecs.Jpeg.Kernels;
 using ImgCs.Core;
+using ImgCs.Core.Huffman;
 using ImgCs.Core.Memory;
 
 namespace ImgCs.Codecs.Jpeg;

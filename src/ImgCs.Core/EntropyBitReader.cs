@@ -3,7 +3,7 @@
 // 热路径（每符号一次 Consume）不再维护逐字节偏移队列。
 using System.Runtime.CompilerServices;
 
-namespace ImgCs.Codecs.Jpeg;
+namespace ImgCs.Core;
 
 /// <summary>
 /// 熵编码数据段的位读取器。数据段内的 0xFF 后必须跟 0x00（字节填充）；
@@ -69,7 +69,6 @@ internal ref struct EntropyBitReader
     public readonly int MarkerOffset => _hitMarker ? _offset : -1;
 
     /// <summary>读取 <paramref name="count"/> 位（0 至 32），返回无符号值。</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool TryReadBits(int count, out int value)
     {
         value = 0;
@@ -87,7 +86,6 @@ internal ref struct EntropyBitReader
     public bool TryReadBit(out int value) => TryReadBits(1, out value);
 
     /// <summary>查看接下来的 <paramref name="count"/> 位但不消费。位不足时失败。</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool TryPeekBits(int count, out int value)
     {
         value = 0;
@@ -100,7 +98,6 @@ internal ref struct EntropyBitReader
     }
 
     /// <summary>丢弃 <paramref name="count"/> 位。调用方须确保位足够（用于快表命中后消费）。</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Consume(int count)
     {
         if (count <= 0) return;

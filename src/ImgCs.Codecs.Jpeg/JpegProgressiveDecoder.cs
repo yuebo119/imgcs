@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using ImgCs.Codecs.Jpeg.Kernels;
 using ImgCs.Core;
+using ImgCs.Core.Huffman;
 
 namespace ImgCs.Codecs.Jpeg;
 
