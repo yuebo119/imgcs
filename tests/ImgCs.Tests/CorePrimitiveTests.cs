@@ -1,5 +1,5 @@
 ﻿using ImgCs.Core;
-using ImgCs.Core.Huffman;
+using ImgCs.Codecs.Jpeg;
 using ImgCs.Core.Memory;
 using Xunit;
 

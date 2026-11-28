@@ -4,12 +4,12 @@
 > `falsified` 列是该内核已实测过的死路与下界编号，单一事实源是 `perf-falsified-index.json`；
 > `node tools/kernel-index.mjs --check` 校验文件头、编号可查与生成结果一致（ADR-009 验证体系 V5）。
 
-共 10 个内核，7 个带已证伪记录，引用 21 个不同的 BL 编号。
+共 10 个内核，7 个带已证伪记录，引用 22 个不同的 BL 编号。
 
 | kernel | 文件 | falsified |
 |---|---|---|
 | `jpeg.entropy.category` | `src/ImgCs.Codecs.Jpeg/Kernels/EntropyCategory.cs` | — |
-| `jpeg.fdct` | `src/ImgCs.Codecs.Jpeg/Kernels/ForwardDct.cs` | BL-21 BL-32 BL-37 BL-69 |
+| `jpeg.fdct` | `src/ImgCs.Codecs.Jpeg/Kernels/ForwardDct.cs` | BL-21 BL-32 BL-37 BL-69 BL-97 |
 | `jpeg.idct.batch` | `src/ImgCs.Codecs.Jpeg/Kernels/Idct.cs` | BL-1 |
 | `jpeg.idct.scalar` | `src/ImgCs.Codecs.Jpeg/Kernels/FastIdct.cs` | BL-1 |
 | `jpeg.idct.vector` | `src/ImgCs.Codecs.Jpeg/Kernels/IdctVector.cs` | BL-1 |

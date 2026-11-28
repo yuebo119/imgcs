@@ -2956,7 +2956,7 @@ public static class Program
             var entropy = new byte[1 << 23];
             var bitsRead = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.bits.read", () =>
             {
-                var reader = new ImgCs.Core.EntropyBitReader(entropy);
+                var reader = new ImgCs.Codecs.Jpeg.EntropyBitReader(entropy);
                 var total = 0;
                 for (var i = 0; i < 1_000_000; i++)
                 {
@@ -2978,7 +2978,7 @@ public static class Program
             counts[8] = 128;
             var symbols = new byte[256];
             for (var i = 0; i < 256; i++) symbols[i] = (byte)i;
-            var table = ImgCs.Core.Huffman.JpegHuffmanTable.TryCreate(counts, symbols);
+            var table = ImgCs.Codecs.Jpeg.JpegHuffmanTable.TryCreate(counts, symbols);
             if (table is null)
             {
                 Console.Error.WriteLine("Huffman 表构造失败");
@@ -2990,7 +2990,7 @@ public static class Program
             var currentSum = 0;
             var current = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.huffman.current", () =>
             {
-                var reader = new ImgCs.Core.EntropyBitReader(entropy);
+                var reader = new ImgCs.Codecs.Jpeg.EntropyBitReader(entropy);
                 var sum = 0;
                 for (var i = 0; i < 1_000_000; i++)
                 {

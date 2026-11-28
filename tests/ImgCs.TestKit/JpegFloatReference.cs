@@ -1,9 +1,8 @@
 // 测试侧的双精度 JPEG 解码参考（requirements 2.4）：熵解码沿整数路径，反量化、IDCT、上采样与色彩转换全部双精度。
 // 只进测试工程，不进 src/（ADR-005）。整图缓冲、逐点计算，正确性优先，不作为性能基线。
 using ImgCs;
-using ImgCs.Codecs.Jpeg;
 using ImgCs.Core;
-using ImgCs.Core.Huffman;
+using ImgCs.Codecs.Jpeg;
 
 namespace ImgCs.TestKit;
 

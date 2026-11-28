@@ -1,5 +1,4 @@
 // JPEG 段解析（T-M1-04）：SOF0/SOF1/SOF2、DQT、DHT、DRI、SOS、APPn、COM。
-using ImgCs.Core.Huffman;
 
 namespace ImgCs.Codecs.Jpeg;
 
