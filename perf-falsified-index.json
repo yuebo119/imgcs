@@ -1395,6 +1395,22 @@
       "shareAtRound": "反滤波段占 Gradient 判定流 90%（5.87 / 6.53 ms），PaethStepTree 约 2.2 周期/通道",
       "source": "2026-11-28 第七十五轮 / --kernel png-paeth-hist 与 png-paeth-prefix-ab（已删）",
       "revival": "出现零延迟的通道内 shift（或 256 位双像素批把链延迟摊薄到 8 通道）时；或选择器集中语料上检测可提前到行级（整行一次归约）时"
+    },
+    {
+      "id": "BL-85",
+      "class": "falsified",
+      "module": "webp",
+      "segment": "decode.entropy.symbol",
+      "technique": "restructure",
+      "variant": "字面量符号批量解码：VP8L 字面量 G/R/B/A 四符号在位流上连续（无 JPEG 的幅度位交错，BL-66 的证伪理由在此不适用），green 已解出后一次 peek 24 位连解 red/blue/alpha 三符号（三张 8 位快表按已耗码长 LSB 序右移连续查），合并 3 次 peek/consume 的边界检查与缓冲维护为一次",
+      "verdict": "negative",
+      "reason": "两版实现：①三次 TryFastDecode 实例调用 + null 检查，UiLow 整链 0.926×（on 慢，调用与 null 开销超过节省）；②改 static 三表一次调用（可内联、无中间 out），产物五语料逐字节一致，UiLow 整链 8.86 → 8.49 ms（1.044×）、熵段 8.57 → 8.38 ms（1.022×），远低于 1.3× 准入线；WhiteNoise 0.950×（慢，码长分布均匀使 peek 24 常在边界、refill 增多）。根因是收益基数误判：UiLow 判定流 green 符号 26 万是主循环总轮数，其中 LZ77 轮约 20 万（拷贝 181 万像素、87.6% 像素来自约 0.1 万级大块操作，拷贝段已优化），字面量轮仅约 6 万（23%）；每字面量轮省约 3.5 周期/符号 × 4 符号 ≈ 14 周期，6 万轮折合约 0.2-0.3 ms，与实测 0.19-0.37 ms 一致。死代码已删（TryFastDecode/TryDecodeLiteralBatch/批量分支/探针），green 分布取证（meta-split 探针 SymbolCounts 输出）保留为诊断资产",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "WebP-lossless@1920x1080",
+      "shareAtRound": "字面量轮约 6 万（占主循环 23%），熵段 8.57 ms 中符号子段 61.4%",
+      "source": "2026-11-28 第七十六轮 / --kernel webp-symbol-batch-ab（已删）与 webp-ll-meta-split（增 SymbolCounts 输出）",
+      "revival": "字面量轮占主循环 >60% 的判定流出现时（如无 LZ77 的随机纹理流且该键比值 >1）；或快表覆盖 >8 位码长使回退率为零且字面量占比高时"
     }
   ]
 }

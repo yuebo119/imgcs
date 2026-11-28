@@ -87,6 +87,8 @@ internal static class WebpLLMetaSplitProbe
         var colorMs = ImgCs.Codecs.Webp.Vp8lDecoder.LastColorTransformMs;
         var greenMs = ImgCs.Codecs.Webp.Vp8lDecoder.LastSubtractGreenMs;
         var otherMs = ImgCs.Codecs.Webp.Vp8lDecoder.LastOtherTransformMs;
+        var sc = ImgCs.Codecs.Webp.Vp8lDecoder.SymbolCounts;
+        var literalPixels = sc.Green - sc.CopyPixels - sc.CacheHits;
 
         Console.WriteLine(
             $"{Path.GetFileName(streamPath),-44} 热态 {best,7:F2} ms | 熵段 {entropyMs,7:F2} | 循环外 {outer,7:F2}（{outer * 100 / entropyMs,4:F1}% of 熵段）");
@@ -100,6 +102,9 @@ internal static class WebpLLMetaSplitProbe
         var m12Hits = ImgCs.Codecs.Webp.Vp8lDecoder.M12ClampHits;
         Console.WriteLine(
             $"  m12 逆预测 {m12Total} 像素，clamp 触发 {m12Hits}（{m12Hits * 100.0 / Math.Max(m12Total, 1):F3}%）");
+        var loopTotal = sc.Green;
+        Console.WriteLine(
+            $"  主循环 green 符号 {loopTotal}：字面量像素 {literalPixels}（{literalPixels * 100.0 / Math.Max(loopTotal, 1):F1}%）/ 缓存命中 {sc.CacheHits}（{sc.CacheHits * 100.0 / Math.Max(loopTotal, 1):F1}%）/ LZ77 拷贝像素 {sc.CopyPixels}（{sc.CopyPixels * 100.0 / Math.Max(loopTotal, 1):F1}%）");
 
         return 0;
     }
