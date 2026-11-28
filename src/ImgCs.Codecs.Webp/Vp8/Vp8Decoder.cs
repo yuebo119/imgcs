@@ -274,6 +274,22 @@ internal sealed partial class Vp8Decoder
 
     private static readonly byte[] Scan = [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15];
 
+    /// <summary>
+    /// 合并表：低 8 位 = Scan[position]（zigzag 目标），高 8 位 = CoeffBands[position] × 33（概率表行偏移）。
+    /// 系数循环每系数一次查找替代两次（BL-87 形态，用户授权累积口径接入）；值与原两表逐项一致。
+    /// </summary>
+    private static readonly ushort[] ScanBand = BuildScanBand();
+
+    private static ushort[] BuildScanBand()
+    {
+        var table = new ushort[16];
+        for (var position = 0; position < 16; position++)
+        {
+            table[position] = (ushort)(Scan[position] | (Vp8Tables.CoeffBands[position] * 33 << 8));
+        }
+        return table;
+    }
+
     private readonly int _width;
     private readonly int _height;
     private readonly int _mbColumns;
@@ -854,12 +870,15 @@ internal sealed partial class Vp8Decoder
         var stamp = prof ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
         var hasCoefficients = false;
         var previousWasZero = false;
-        var baseIndex = _dequantOffsets[plane] + context * 11;
+        var dequantBase = _dequantOffsets[plane];
+        var baseIndex = dequantBase + context * 11;
 
         for (var position = firstCoefficient; position < 16; position++)
         {
-            var band = Vp8Tables.CoeffBands[position];
-            var probabilities = _coefficientProbs.AsSpan(baseIndex + band * 33, 11);
+            // Scan（zigzag 目标）与 CoeffBands×33（概率表行偏移）合并为一次 ushort 查找，
+            // 替代每系数两次 byte 表查找加一次乘法（BL-87 形态，用户授权累积口径接入）。
+            var scanAndBand = ScanBand[position];
+            var probabilities = _coefficientProbs.AsSpan(baseIndex + (scanAndBand >> 8), 11);
             var token = previousWasZero
                 ? ReadTokenWithoutEob(tokens, probabilities)
                 : tokens.ReadTree(Vp8Tables.CoeffTree, probabilities);
@@ -910,9 +929,9 @@ internal sealed partial class Vp8Decoder
                 if (prof) { LastBoolSplit.SignMs += BoolTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
             }
 
-            destination[Scan[position]] = value;
+            destination[scanAndBand & 0xFF] = value;
             context = Math.Min(Math.Abs(value), 2);
-            baseIndex = _dequantOffsets[plane] + context * 11;
+            baseIndex = dequantBase + context * 11;
             previousWasZero = value == 0;
             if (prof) { LastBoolSplit.RestMs += BoolTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
         }
