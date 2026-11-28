@@ -1817,6 +1817,22 @@
    "shareAtRound": "熵段占 JPEG-baseline-444 dec 83%（WhiteNoise 判定流）",
    "source": "2026-11-29 --kernel jpeg-table-ab + 判定批 042642/043309；AcInlineEnabled 默认 true",
    "revival": "bulk refill 若被回退（慢路径 Consume 变贵）时收益或放大；progressive 独立路径若要同型优化需单独实现（当前不经 DecodeBlock）"
+  },
+  {
+   "id": "BL-115",
+   "class": "falsified",
+   "module": "jpeg",
+   "segment": "decode.entropy",
+   "technique": "restructure",
+   "variant": "BL-114 寄存器驻留技术应用到 progressive AC 首扫（DecodeAcFirstInline）：同型把 EntropyBitReader 缓冲/位计数提升为局部变量驻留寄存器 + 快表未命中 skip-9 慢路径，语义与 DecodeAcFirst 等价",
+   "verdict": "neutral",
+   "reason": "同进程 ABBA 24 轮末 6 轮中位（--kernel jpeg-prog-inline-ab，bulk 之上，两侧产物逐字节一致）：progressive 全语料 0.978-0.998× 中性偏负（WhiteNoise 0.998×/PhotoLike 0.998×/UiLow 0.992×/Gradient 0.978×/TextLike 0.990×）。与 baseline（BL-114 同技术 +12%）相反：progressive 的 AC 首扫被 eobRun 大量整块跳过（稀疏流跨块跳过，符号解码占比小），寄存器驻留无处发力；inline 的 EnsureBits 同步开销反成微负。**教训**：寄存器驻留的收益取决于「每符号跨调用 spill 是否在热路径且频繁」——baseline 每块必解全部 AC、符号解码密集故受益；progressive eobRun 跳块使符号解码稀疏，同技术不迁移。src/bench 已还原零 diff（grep 零残留）",
+   "type": "形态",
+   "proofType": "measured_slower",
+   "baselineKey": "JPEG-progressive@1920x1080",
+   "shareAtRound": "progressive AC 首扫符号解码占总解码比例小（eobRun 跳块主导，具体占比未取证）",
+   "source": "2026-11-29 --kernel jpeg-prog-inline-ab（已删）",
+   "revival": "progressive 段构成取证显示 AC 首扫符号解码占比 >30% 时；或出现减少 eobRun 跳块的新语料形态（密集 progressive 流）时重测"
   }
  ]
 }
