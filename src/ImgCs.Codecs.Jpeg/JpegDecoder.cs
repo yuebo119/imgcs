@@ -527,8 +527,11 @@ internal static class JpegBaselineDecoder
 
     private static int Extend(int bits, int size)
     {
-        var threshold = 1 << (size - 1);
-        return bits >= threshold ? bits : bits - (1 << size) + 1;
+        // 无分支符号扩展：sign = 振幅最高位（0/1）；sign=1 时 result=bits，sign=0 时 result=bits-(2^size-1)。
+        // 原条件式在随机符号语料（WhiteNoise/UiLow）上分支不可预测、误惩罚约 7.5 周期/系数，无分支版
+        // 在 baseline/444 判定语料整链快 31-47%（BL-116，A/B 产物逐字节一致）。
+        var s = bits >> (size - 1);
+        return bits - ((s - 1) & ((1 << size) - 1));
     }
 
     private static bool Restart(ref EntropyBitReader reader, ref ReadOnlySpan<byte> entropy, int[] dcPredictors, out DecodeError error)

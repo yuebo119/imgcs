@@ -1833,6 +1833,22 @@
    "shareAtRound": "progressive AC 首扫符号解码占总解码比例小（eobRun 跳块主导，具体占比未取证）",
    "source": "2026-11-29 --kernel jpeg-prog-inline-ab（已删）",
    "revival": "progressive 段构成取证显示 AC 首扫符号解码占比 >30% 时；或出现减少 eobRun 跳块的新语料形态（密集 progressive 流）时重测"
+  },
+  {
+   "id": "BL-116",
+   "class": "bound",
+   "module": "jpeg",
+   "segment": "decode.entropy",
+   "technique": "branchless",
+   "variant": "振幅 Extend 符号扩展无分支化：原 bits>=threshold ? bits : bits-(2^size-1) 条件式改为位运算 s=bits>>(size-1); bits-((s-1)&((1<<size)-1))；JpegDecoder 与 JpegProgressiveDecoder 两份 Extend 都改（硬编码，无 flag）",
+   "verdict": "positive",
+   "reason": "A/B（jpeg-extend-ab，ABBA 24 轮末 6 轮中位，bulk + 寄存器驻留之上，两侧产物逐字节一致）：baseline WhiteNoise 1.444×/UiLow 1.312×/PhotoLike 1.129×、baseline-444 WhiteNoise 1.475×/UiLow 1.356×/PhotoLike 1.140×；progressive 0.998-1.041× 中性（eobRun 跳块使 Extend 调用稀疏）。根因：原条件式在随机符号语料（WhiteNoise/UiLow，符号约 50/50）上分支不可预测、误惩罚约 7.5 周期/系数，无分支版彻底消除；偏置符号语料（Gradient/TextLike）分支可预测故近中性。判定批三批（045523/050036/050620）：**JPEG-baseline dec 由 1.121 翻盘到 0.898/0.889/0.900（三批同向 <1.00、区间不跨 1.00，满足 stop 判据，本 /goal 周期第一个翻盘键）**；**JPEG-baseline-444 dec 由 1.246 降到 1.002/0.997/0.976（两批最近 <1.00，045523 批 1.002 为过渡值）**；>1 键由 9 降到 7。389 项测试全绿、byte-identical 全用例、verify.sh 八步全绿。这是本周期单个收益最大的优化（一个分支误预测消除翻盘两个键）",
+   "type": "形态",
+   "proofType": "measured_faster",
+   "baselineKey": "JPEG-baseline@1920x1080",
+   "shareAtRound": "Extend 每系数一次，熵段占 baseline dec 主体",
+   "source": "2026-11-29 --kernel jpeg-extend-ab（已删）+ 判定批 045523/050036/050620",
+   "revival": "无（已落地为正，翻盘 baseline dec 与 baseline-444 dec）"
   }
  ]
 }

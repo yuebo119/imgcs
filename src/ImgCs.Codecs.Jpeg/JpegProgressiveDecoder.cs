@@ -417,8 +417,10 @@ internal static class JpegProgressiveDecoder
 
     private static int Extend(int bits, int size)
     {
-        var threshold = 1 << (size - 1);
-        return bits >= threshold ? bits : bits - (1 << size) + 1;
+        // 无分支符号扩展（同 JpegDecoder.Extend，BL-116）：progressive 的 Extend 调用稀疏（eobRun 跳块），
+        // 收益近中性，但保持两份实现一致、无害。
+        var s = bits >> (size - 1);
+        return bits - ((s - 1) & ((1 << size) - 1));
     }
 
     private static bool Restart(ref EntropyBitReader reader, ref ReadOnlySpan<byte> entropy, int[] dcPredictors, ref int eobRun, out DecodeError error)
