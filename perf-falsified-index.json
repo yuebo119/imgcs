@@ -1111,7 +1111,7 @@
    "baselineKey": "JPEG-baseline dec",
    "shareAtRound": "JPEG 解码熵段占 WhiteNoise 约 80%",
    "source": "2026-11-26 `--kernel jpeg-table-ab` 同进程两轮 + `--matrix --format JPEG` 三批；改动已回滚",
-   "revival": "若把 peek 宽度与 refill 策略解耦（如子表命中时只 peek 到该码实际需要的长度），可能同时保住白噪不退化；或判定语料不是白噪时重估"
+   "revival": "BL-113 已在 bulk refill 之上实测固定 peek 16 版，WhiteNoise -34% 全面更差（bulk 压低了 9 位慢路径成本，两级表价值消失），peek 解耦变体不太可能翻盘；仅当 bulk refill 被回退时重测"
   },
   {
    "id": "BL-68",
@@ -1785,6 +1785,22 @@
    "shareAtRound": "反滤波占 PNG-ni dec 87.5%（TextLike 判定语料）",
    "source": "2026-11-29",
    "revival": "预取器失效的平台（或 raw 缓冲远超 L3 的超大图）上复测"
+  },
+  {
+   "id": "BL-113",
+   "class": "falsified",
+   "module": "jpeg",
+   "segment": "decode.huffman",
+   "technique": "restructure",
+   "variant": "BL-67 两级表在 BL-107 bulk refill 之上的复活实测：11 位主表（2048 项）+ 长码子表（每 11 位前缀一个 32 项块，约 4.6 KB），替代 9 位快表的逐位慢路径，一次 peek 16 同时服务主表高 11 位与子表低 5 位",
+   "verdict": "negative",
+   "reason": "同进程 ABBA 24 轮末 6 轮中位（--kernel jpeg-table-ab，bulk refill 之上，两侧产物逐字节一致）：判定语料 WhiteNoise 全面慢——baseline-444 0.747×、baseline 0.750×、progressive 0.889×；TextLike 0.663-0.800×、UiLow 0.763-0.893×、PhotoLike 0.786-0.899×；仅 Gradient 近持平（1.019-1.035×，稀疏系数少走慢路径故无收益）。复活假设（bulk 消除 peek16 与 peek9 的 refill 差异使 WhiteNoise 转正）被推翻，且比 BL-67 bulk 前的 WhiteNoise -2% 更差（-34%）。根因：bulk refill 已把 9 位快表唯一的弱点（逐位慢路径的 Consume 成本）压到接近零（慢路径 Consume 只是 buffer 移位），两级表「消除慢路径」的价值随之消失；而它自身的 peek 16 触发更频繁 refill（WhiteNoise 密集符号放大该差异）、2048 项主表缓存局部性低于 512 项快表、长码二次子表查找三项开销成为净负担。结论：BL-107 与 BL-67 是替代关系而非互补关系，bulk refill 已覆盖两级表想解决的问题，堆叠无效",
+   "type": "形态",
+   "proofType": "measured_slower",
+   "baselineKey": "JPEG-baseline@1920x1080",
+   "shareAtRound": "熵段占 JPEG-baseline-444 dec 83%（WhiteNoise 判定流）",
+   "source": "2026-11-29 --kernel jpeg-table-ab（9 位对两级，均 bulk 之上）；src/bench 已还原零 diff",
+   "revival": "bulk refill 若被回退、或位读取成本主体回到逐字节且慢路径 Consume 变贵时重测；否则两级表方向在 bulk 之上关闭"
   }
  ]
 }
