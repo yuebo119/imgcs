@@ -1475,6 +1475,38 @@
       "shareAtRound": "GB82 真实图字面量轮 70-99% 的 17 张同流比值 1.31-1.50×（中位 1.34×）",
       "source": "2026-11-28 第八十轮 / --kernel webp-symbol-batch-ab（已删）与 webp-real-profile（保留）",
       "revival": "字面量符号快表回退率实测 <1% 且字面量轮 >60% 的形态出现时（需先插桩计数回退率）；或快表覆盖 >8 位码长（如 16 位宽表且不回退）时"
+    },
+    {
+      "id": "BL-90",
+      "class": "falsified",
+      "module": "jpeg",
+      "segment": "decode.entropy.coeff-loop",
+      "technique": "restructure",
+      "variant": "系数循环等价变换（BL-87 同族，累积口径）：ZigZag.ToNatural 与 quant.Values 引用提到 DecodeBlock 循环外（省每系数的 static 字段加载与字段链访问），DC 与 AC 写入统一用提取后的局部",
+      "verdict": "negative",
+      "reason": "ab-verify（worktree 基线 c65c3b9 vs 当前，24 轮进程级交替末 6 轮中位）：段级 jpeg-enc-dec 基线 32.97 对当前 33.08 ms，比值 1.0032 落在 ±2.00% 噪声带内不可判定；端到端 JPEG-baseline-444 dec 基线 51.39 对当前 52.98 ms，比值 1.031 落在 ±31.5% 噪声带内不可判定。同族形态在 JPEG 侧无效的原因：提取对象（ZigZag static 只读数组与 quant.Values 实例字段）JIT 已有效优化（静态字段加载被提升、字段链访问被消去），与 VP8 侧不同（VP8 是循环内还有 _dequantOffsets[plane] 数组查找 + 两次 byte[] 查找 + 乘法，提取有实体可省）；JPEG RestMs（32.6%）的主体是 Extend 位运算与 Span 写入而非表查找。393 项测试全绿后 src 已还原",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline-444@1920x1080",
+      "shareAtRound": "熵段 RestMs 32.6%（Extend + zigzag + 反量化 + 写系数），最大落后键 1.683",
+      "source": "2026-11-28 第八十二轮 / ab-verify --kernel jpeg-enc-dec --baseline c65c3b9",
+      "revival": "Span 写入改 ref 化（Unsafe.Add 消边界检查，k ≤ 63 与 ToNatural[k] ≤ 63 可证明安全）与本次提取叠加后重测；或 JIT 对静态数组访问的优化退步时"
+    },
+    {
+      "id": "BL-91",
+      "class": "falsified",
+      "module": "jpeg",
+      "segment": "decode.entropy.coeff-loop",
+      "technique": "restructure",
+      "variant": "BL-90 复活条件叠加复测：系数写 ref 化（MemoryMarshal.GetReference + Unsafe.Add 消 Span 边界检查，索引 k ≤ 63 与 ZigZag.ToNatural[k] ≤ 63 可证明安全）与 BL-90 的循环外提取叠加",
+      "verdict": "negative",
+      "reason": "ab-verify（worktree 基线 c65c3b9 vs 当前，24 轮进程级交替末 6 轮中位）：段级 jpeg-enc-dec 基线 33.27 对当前 33.39 ms，比值 1.0036 落在 ±2.00% 噪声带内不可判定；端到端 JPEG-baseline-444 dec 基线 52.09 对当前 53.30 ms，比值 1.023 落在 ±31.6% 噪声带内不可判定。JPEG 系数循环的等价变换空间穷尽：循环外提取（BL-90）与 ref 化消边界检查（本条）叠加后仍无实体收益，说明 RestMs（32.6%）的主体是 Extend 位运算与每系数的固有访存（quant 值读取无法合并，按分量构建合并表的成本在稀疏块上超过收益），而非可消除的表查找或边界检查。src 已还原（393 项测试全绿）",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline-444@1920x1080",
+      "shareAtRound": "熵段 RestMs 32.6%，最大落后键 1.683",
+      "source": "2026-11-28 第八十二轮 / ab-verify --kernel jpeg-enc-dec --baseline c65c3b9（第二次）",
+      "revival": "RestMs 子段构成重新取证显示表查找或边界检查占比 >30% 时（当前为主体是 Extend 与 quant 访存）"
     }
   ]
 }
