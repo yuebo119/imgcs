@@ -1347,6 +1347,22 @@
       "source": "2026-11-28 --kernel vp8-bmode-hist（新探针）+ --kernel vp8-btm-ab（临时 A/B 探针，已删）",
       "revival": "CPU 换代（shuffle 吞吐改善）或新语料形态使 B_TM/B_DC 合计占比 >90% 时复测；B_HE/B_HU 的 4 次写合并估算段级增量仅 0.06×，无复测价值",
       "noteExtra": "4×4 块尺寸是根本限制：16 个输出正好装满 Vector256<short> 的 16 lane，但 widen + shuffle 构造吃掉约一半收益（标量 16 次独立可流水，store 吞吐即瓶颈）；B_DC 的 Fill 已作为零风险等价优化保留在生产"
+    },
+    {
+      "id": "BL-82",
+      "class": "falsified",
+      "module": "webp",
+      "segment": "decode.reconstruct.predict",
+      "technique": "restructure",
+      "variant": "m12（ClampAddSubtractFull）行内递推前缀和化：X[i]=clamp(X[i-1]+a[i])+r[i]（a=top-topLeft 行内可预计算，r=残差），clamp 不触发时退化为 X[i]=X[i-1]+d[i] 的纯前缀和，按 4 像素一批 byte 域 SWAR 前缀和 + 批内越界检测回退标量",
+      "verdict": "negative",
+      "reason": "取证（--kernel webp-ll-meta-split，PhotoLike 判定流 1920x1080 热态 20.69 ms）：逆变换占整链 68.4% 且其中预测段 13.55 ms 占整链 65.4%（m12 集中 99.3%），循环外（缓存+熵图像+码表组）仅 0.17 ms 占整链 0.8%，BL-80 的「循环外 45%」为自编码流口径、判定流不成立。m12 逆预测 2055529 像素中 clamp 触发 62222 次（3.027%）。前缀和数学结构成立（clamp 不触发时严格等价），但便宜的精确越界检测构造不出：byte 域饱和加法无法区分有符号差分（a=top-topLeft ∈ [-255,255]）的越界方向；short 域检测需按通道重排 16 个 short，跨像素 shuffle 重演 ledger 197 第②版「3 次 shuffle 抵消收益」的死因；保守超集检测误报率随批内步数指数增长。按批（4 像素）回退的期望收益约 1.8× 段级，但检测实现有漏报即产出错误像素的风险，未达可交付标准",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "WebP-lossless@1920x1080",
+      "shareAtRound": "逆变换 68.4%（预测段 65.4%），PhotoLike 判定流",
+      "source": "2026-11-28 第七十二轮 / --kernel webp-ll-meta-split",
+      "revival": "出现 byte 域或 short 域的有符号差分越界批量检测手法（如符号-数值分离表示 + 单条 PMOVMSKB 归约，或 VP8L 规范内允许的等价无 clamp 重构）时重测；或 m12 判定流上 clamp 触发率实测 <0.1% 时纯前缀和免检测"
     }
   ]
 }

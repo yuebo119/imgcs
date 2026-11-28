@@ -691,6 +691,12 @@ public static class Program
             return WebpLLEntropySplitProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "webp-ll-meta-split", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 无损熵段循环外子拆分（缓存 / 熵图像 / 码表组构建），生产开关门控
+            return WebpLLMetaSplitProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "vp8-bmode-hist", StringComparison.Ordinal))
         {
             // B_PRED 16 子模式分布（top 模式专用路径候选的前提取证）

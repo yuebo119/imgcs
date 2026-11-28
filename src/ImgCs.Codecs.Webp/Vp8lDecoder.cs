@@ -1,4 +1,4 @@
-﻿// WebP 无损解码（VP8L 规范）：LSB 位流、规范前缀码、LZ77 + 颜色缓存、四种逆变换。
+// WebP 无损解码（VP8L 规范）：LSB 位流、规范前缀码、LZ77 + 颜色缓存、四种逆变换。
 using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
@@ -139,6 +139,7 @@ internal sealed class Vp8lHuffman
 
     public static Vp8lHuffman? Build(ReadOnlySpan<byte> codeLengths)
     {
+        var stamp = Vp8lDecoder.ProfileMetaSplit ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
         var counts = new int[16];
         var nonzero = 0;
         var singleSymbol = -1;
@@ -163,7 +164,13 @@ internal sealed class Vp8lHuffman
             }
         }
 
-        return new Vp8lHuffman(symbols, counts, nonzero == 1 ? singleSymbol : -1);
+        var table = new Vp8lHuffman(symbols, counts, nonzero == 1 ? singleSymbol : -1);
+        if (Vp8lDecoder.ProfileMetaSplit)
+        {
+            Vp8lDecoder.MetaBuildMs += Vp8lDecoder.EntropyTick(stamp);
+            Vp8lDecoder.MetaBuildCalls++;
+        }
+        return table;
     }
 
     /// <summary>把 LSB 序的 8 位反转为 MSB 序：码字按 MSB 布局比较 firstCode。</summary>
@@ -266,8 +273,50 @@ internal static class Vp8lDecoder
     /// <summary>熵段三子段累计（仅 <see cref="ProfileEntropySplit"/> 为 true 时填充）。</summary>
     internal static (double SymbolMs, double CopyMs, double RestMs) LastEntropySplit;
 
-    /// <summary>诊断：把计时戳差转成 ms（仅 <see cref="ProfileEntropySplit"/> 为 true 时调用）。</summary>
-    private static double EntropyTick(long start) => (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+    /// <summary>
+    /// 诊断开关：把熵段里「循环外」部分（颜色缓存分配 / 熵图像子图 / 码表组构建）再拆成
+    /// 缓存 / 子图 / 码长读取 / 表构建四段，并统计 Build 调用次数与 meta 组使用数。
+    /// 生产恒为 false（零默认路径开销），仅供 <c>--kernel webp-ll-meta-split</c> 归因跑一次。
+    /// 存在理由：BL-80 记录熵段 45% 在循环外（meta 熵图像子图解码 + 码表构建）但未做子段拆分，
+    /// 码表构建的 symbols 排序（15×256 双层遍历）与快表填充（256 次 DecodeUpTo8）是固定成本主体，
+    /// 组数多时值得验证其权重后再决定是否优化。
+    /// </summary>
+    internal static bool ProfileMetaSplit;
+
+    /// <summary>循环外四段累计 ms（仅 <see cref="ProfileMetaSplit"/> 为 true 时填充；GroupMs 含 BuildMs，纯码长读取 = GroupMs − BuildMs）。</summary>
+    internal static double MetaCacheMs, MetaSubMs, MetaGroupMs, MetaBuildMs;
+
+    /// <summary>循环外计数（仅 <see cref="ProfileMetaSplit"/> 为 true 时填充）。</summary>
+    internal static int MetaBuildCalls, MetaGroupsRead, MetaMaxCode;
+
+    /// <summary>插针态：标记主循环实际使用过的 meta 组（解码后由 <see cref="CountUsedMetaGroups"/> 统计）。</summary>
+    private static bool[]? _usedGroups;
+
+    /// <summary>插针态：m12 逆预测的 clamp 触发统计（PhaseTrace 门控；前缀和路线的前提是触发率 ≈ 0）。</summary>
+    internal static long M12Total, M12ClampHits;
+
+    /// <summary>清零循环外插针统计（探针每次归因跑一次前调用）。</summary>
+    internal static void ResetMetaProfile()
+    {
+        MetaCacheMs = MetaSubMs = MetaGroupMs = MetaBuildMs = 0;
+        MetaBuildCalls = MetaGroupsRead = MetaMaxCode = 0;
+        _usedGroups = null;
+    }
+
+    /// <summary>插针态：统计主循环实际使用过的 meta 组数。</summary>
+    internal static int CountUsedMetaGroups()
+    {
+        if (_usedGroups is null) return 0;
+        var n = 0;
+        for (var i = 0; i < _usedGroups.Length; i++)
+        {
+            if (_usedGroups[i]) n++;
+        }
+        return n;
+    }
+
+    /// <summary>诊断：把计时戳差转成 ms（仅插针开关为 true 时调用）。</summary>
+    internal static double EntropyTick(long start) => (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
     /// <summary>诊断开关：false 时逆色彩变换退回逐像素标量，用于同进程交替对照。</summary>
     internal static bool ColorSimdEnabled = true;
@@ -767,6 +816,11 @@ internal static class Vp8lDecoder
                         top = pixels[topStart + x];
                         topLeft = pixels[topStart + x - 1];
                         topRight = x + 1 < width ? pixels[topStart + x + 1] : pixels[rowStart];
+                        if (PhaseTrace && tileMode == 12)
+                        {
+                            M12Total++;
+                            if (M12ClampTriggers(left, top, topLeft)) M12ClampHits++;
+                        }
                     }
 
                     pixels[index] = Vp8lPredict.Add(pixels[index], Vp8lPredict.Predict(mode, left, top, topRight, topLeft));
@@ -777,6 +831,17 @@ internal static class Vp8lDecoder
         }
 
         private static int Channel(uint pixel, int shift) => (int)((pixel >> (shift * 8)) & 0xFF);
+
+    /// <summary>插针态：m12 的 clamp 是否会在任一通道触发（left + top - topLeft 越出 [0,255]）。</summary>
+    private static bool M12ClampTriggers(uint left, uint top, uint topLeft)
+    {
+        for (var shift = 0; shift < 4; shift++)
+        {
+            var v = Channel(left, shift) + Channel(top, shift) - Channel(topLeft, shift);
+            if (v < 0 || v > 255) return true;
+        }
+        return false;
+    }
 
         private static int Clamp(int value) => value < 0 ? 0 : value > 255 ? 255 : value;
 
@@ -938,6 +1003,8 @@ internal static class Vp8lDecoder
         var cacheEnabled = reader.ReadBit() != 0;
         var cacheBits = 0;
         var cache = Array.Empty<uint>();
+        var metaProf = ProfileMetaSplit;
+        var outerStamp = metaProf ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
         if (cacheEnabled)
         {
             cacheBits = reader.ReadBits(4);
@@ -945,6 +1012,7 @@ internal static class Vp8lDecoder
             if (cacheBits is < 1 or > 11) { FailReason = "cache-bits"; return false; }
             cache = new uint[1 << cacheBits];
         }
+        if (metaProf) { MetaCacheMs += EntropyTick(outerStamp); outerStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
 
         Vp8lHuffman?[] singleGroup = [];
         Vp8lHuffman?[][]? groups = null;
@@ -970,24 +1038,30 @@ internal static class Vp8lDecoder
                     if (code > maxCode) maxCode = code;
                 }
 
+                if (metaProf) { MetaMaxCode = maxCode; MetaSubMs += EntropyTick(outerStamp); outerStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
                 groups = new Vp8lHuffman?[maxCode + 1][];
+                if (metaProf) _usedGroups = new bool[maxCode + 1];
                 for (var i = 0; i < groups.Length; i++)
                 {
                     groups[i] = ReadGroup(ref reader, cache.Length);
+                    if (metaProf) MetaGroupsRead++;
                     if (groups[i][0] is null) { FailReason = "meta-group:" + FailReason; return false; }
                 }
             }
             else
             {
                 singleGroup = ReadGroup(ref reader, cache.Length);
+                if (metaProf) MetaGroupsRead++;
                 if (singleGroup[0] is null) { FailReason = "single-group:" + FailReason; return false; }
             }
         }
         else
         {
             singleGroup = ReadGroup(ref reader, cache.Length);
+            if (metaProf) MetaGroupsRead++;
             if (singleGroup[0] is null) { FailReason = "sub-group:" + FailReason; return false; }
         }
+        if (metaProf) { MetaGroupMs += EntropyTick(outerStamp); }
 
         var prof = ProfileEntropySplit;
         var stamp = prof ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
@@ -1004,6 +1078,7 @@ internal static class Vp8lDecoder
                 var entropyIndex = (y >> prefixBits) * entropyWidth + (x >> prefixBits);
                 var meta = entropyIndex < entropyImage!.Length ? (int)((entropyImage[entropyIndex] >> 8) & 0xFFFF) : 0;
                 if (meta >= groups.Length) { FailReason = "meta-range"; return false; }
+                if (metaProf && _usedGroups is not null) _usedGroups[meta] = true;
                 group = groups[meta];
             }
 
