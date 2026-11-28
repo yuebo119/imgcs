@@ -426,15 +426,18 @@ internal static class LzwDecoder
         const int endCode = 257;
         // 四张表按 4096 项固定大小：栈上分配（16 KB + 8 KB，远低于默认栈预算），
         // 避免每次解码四条新分配（ADR-003 检查方式第 1 条 < 1 KB/次）。
+        // BL-100：lengths 表记录每码串长，支撑 walk 链直达写（省 stack 中转）。
         Span<short> prefix = stackalloc short[4096];
         Span<byte> suffix = stackalloc byte[4096];
         Span<byte> first = stackalloc byte[4096];
         Span<byte> stack = stackalloc byte[4096];
+        Span<short> lengths = stackalloc short[4096];
         for (var i = 0; i < 256; i++)
         {
             prefix[i] = -1;
             suffix[i] = (byte)i;
             first[i] = (byte)i;
+            lengths[i] = 1;
         }
 
         var nextCode = endCode + 1;
@@ -452,6 +455,7 @@ internal static class LzwDecoder
         ref var suffixRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(suffix);
         ref var prefixRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(prefix);
         ref var firstRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(first);
+        ref var lengthRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(lengths);
         var outLength = output.Length;
 
         while (true)
@@ -489,32 +493,41 @@ internal static class LzwDecoder
             else if (code == nextCode) current = -1;
             else return written;
 
-            var stackSize = 0;
-            var walk = current == -1 ? previous : code;
-            while (walk >= 0 && stackSize < stack.Length)
+            // BL-100 直达写：判定流（PhotoLike）平均链长 17.46（GIF 同构段判定语料仅 1.43，
+            // 故该形态只在 TIFF 侧实施）。原路径每符号 stackSize 次 stack 写 + stackSize 次
+            // stack 读 + stackSize 次 output 写；长度表给出链长后从 output 尾部倒写，
+            // 省去 stack 中转（三次访存变一次写）。空间不足回退原 stack 路径（保持截断语义）。
+            var walkStart = current == -1 ? previous : code;
+            var chainLength = System.Runtime.CompilerServices.Unsafe.Add(ref lengthRef, walkStart);
+            var firstChar = (byte)0;
+            if (written + chainLength <= outLength)
             {
-                System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, stackSize++) =
-                    System.Runtime.CompilerServices.Unsafe.Add(ref suffixRef, walk);
-                walk = System.Runtime.CompilerServices.Unsafe.Add(ref prefixRef, walk);
-            }
-
-            if (stackSize == 0) return written;
-            var firstChar = stack[stackSize - 1];
-
-            // 一段的输出长度是 stackSize，够就无检查整段写，不够退回逐字节检查（保持原截断语义）
-            if (written + stackSize <= outLength)
-            {
-                ref var target = ref System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written);
-                for (var i = stackSize - 1; i >= 0; i--)
+                ref var tail = ref System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written + chainLength - 1);
+                var w = walkStart;
+                for (var i = 0; i < chainLength; i++)
                 {
-                    System.Runtime.CompilerServices.Unsafe.Add(ref target, stackSize - 1 - i) =
-                        System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, i);
+                    var s = System.Runtime.CompilerServices.Unsafe.Add(ref suffixRef, w);
+                    tail = s;
+                    firstChar = s;
+                    w = System.Runtime.CompilerServices.Unsafe.Add(ref prefixRef, w);
+                    tail = ref System.Runtime.CompilerServices.Unsafe.Subtract(ref tail, 1);
                 }
 
-                written += stackSize;
+                written += chainLength;
             }
             else
             {
+                var stackSize = 0;
+                var walk = walkStart;
+                while (walk >= 0 && stackSize < stack.Length)
+                {
+                    System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, stackSize++) =
+                        System.Runtime.CompilerServices.Unsafe.Add(ref suffixRef, walk);
+                    walk = System.Runtime.CompilerServices.Unsafe.Add(ref prefixRef, walk);
+                }
+
+                if (stackSize == 0) return written;
+                firstChar = stack[stackSize - 1];
                 for (var i = stackSize - 1; i >= 0; i--)
                 {
                     if (written >= outLength) return written;
@@ -535,6 +548,9 @@ internal static class LzwDecoder
                 System.Runtime.CompilerServices.Unsafe.Add(ref suffixRef, nextCode) = firstChar;
                 System.Runtime.CompilerServices.Unsafe.Add(ref firstRef, nextCode) =
                     System.Runtime.CompilerServices.Unsafe.Add(ref firstRef, previous);
+                // 新条目串 = previous 串 + 当前串首字符，长度 = previous 长度 + 1
+                System.Runtime.CompilerServices.Unsafe.Add(ref lengthRef, nextCode) =
+                    (short)(System.Runtime.CompilerServices.Unsafe.Add(ref lengthRef, previous) + 1);
                 nextCode++;
                 if (nextCode == (1 << codeSize) - 1 && codeSize < 12) codeSize++;
             }

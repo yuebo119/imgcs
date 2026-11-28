@@ -1613,6 +1613,16 @@
    "variant": "LZW 字典三表合并 packed int 表：prefix(short)/suffix(byte)/first(byte) 三张分散表合并为 packed int[4096]（bits 0-7 suffix、bits 8-15 first、bits 16-31 prefix），每符号字典写入由三次分散数组写（三个缓存行）降为一次（新条目 = (previous<<16) | (((packed[previous]>>8)&0xFF)<<8) | firstChar），walk 链的 suffix 与 prefix 读合并为一次 load。前提取证：WhiteNoise「字典与分支」子段占 LZW 段 39.6%（BL-75 四段拆分）为最大子段",
    "verdict": "neutral",
    "reason": "正确性：393 项测试全绿（GIF 对拍覆盖产物逐字节一致）、语义等价。性能：ab-verify --e2e GIF（--kernel crc32 --baseline a9b8046，24 轮末 6 轮）GIF dec 0.955 ±5.0% 噪声带内不可判定；判定批 223359 对 215920 GIF dec ours 21.99 对 21.96 ms 持平（比值 1.083 对 1.118 的下降全部来自 ref 侧 20.31 对 19.64 的机器状态摆动）。端到端收益低于噪声地板。保留理由：三表→一表净简化（少两个 ThreadStatic 表与两个 ref 变量）、缓存局部性机械更优（每符号 3 缓存行→1）、方向为正。structure-limit 维持"
+  },
+  {
+   "id": "BL-100",
+   "class": "bound",
+   "module": "tiff",
+   "segment": "decode.lzw",
+   "technique": "restructure",
+   "variant": "TIFF LZW 链回溯直达写：lengths 表（short[4096]，初始码长度 1，新条目 = previous 长度 + 1）记录每码串长，walk 前算 chainLength，空间足够时从 output 尾部倒写（tail 游标递减），省去 stack 中转；空间不足回退原 stack 路径（保持截断语义）。与 GIF BL-98 同候选不同结论：BL-98 取证判定语料 WhiteNoise 平均链长 1.43 收益≈0；TIFF-lzw 判定流 PhotoLike 平均链长 17.46（658 符号解出 207 万像素），解压段占 TIFF-lzw dec 87%（--kernel tiff-dec：解压 12.01 / 反预测 0.02 / 行写 1.73）",
+   "verdict": "positive",
+   "reason": "两批判定档同向：matrix3-1920x1080-20261128-224705（ours 8.81 / ref 11.01 / ratio 0.800）与 matrix-1920x1080-20261128-224753 单格式复测（ours 8.92 / ref 11.20 / ratio 0.796）；ours 对实施前（223359 批 10.67）降 17.4%，超出历史区间（10.67-13.03）下沿，超出机器状态可能范围；ref 11.01/11.20 同向（+6.1%/+7.9% 机器状态）不影响 ours 侧归因。393 项测试全绿（TIFF 对拍覆盖产物逐字节一致，含截断回退路径）、verify.sh 八步全绿。TIFF-lzw dec 由 1.027 >1 翻至 0.800/0.796 <1.00，两批同向且区间不跨 1.00，判定翻 stop（tally stop 21→22，continue 4→3）"
   }
  ]
 }
