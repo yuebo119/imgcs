@@ -307,11 +307,14 @@ internal static class Vp8lDecoder
     /// </summary>
     internal static bool M12PrefixEnabled = true;
 
-    // m12 前缀和的 pshufb 控制向量（字节索引从 dst 字节 0 起，bit7 = 清零）
+    // m12 前缀和的 pshufb 控制向量（字节索引从 dst 字节 0 起，bit7 = 清零）。
+    // shift1/shift2 为「左移 1/2 像素」（dst[j] = src[j-4] / src[j-8]，低位补零），
+    // 前缀和与 topShifted（取左上邻）共用；bcast 为 carry 的 4 字节广播；
+    // shiftRight 为 xExt 的「右移 1 像素插 carry」（dst[j] = src[j-4] 后低 4 字节换 carry）。
     private static readonly Vector128<byte> M12Shift1Ctrl = Vector128.Create(
-        (byte)4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0x80, 0x80, 0x80, 0x80);
+        (byte)0x80, 0x80, 0x80, 0x80, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);
     private static readonly Vector128<byte> M12Shift2Ctrl = Vector128.Create(
-        (byte)8, 9, 10, 11, 12, 13, 14, 15, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80);
+        (byte)0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0, 1, 2, 3, 4, 5, 6, 7);
     private static readonly Vector128<byte> M12BcastCtrl = Vector128.Create(
         (byte)0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3);
     private static readonly Vector128<byte> M12ShiftRightCtrl = Vector128.Create(

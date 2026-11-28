@@ -1379,6 +1379,22 @@
       "shareAtRound": "UiLow 熵段 61.4% 符号读取为最大段，但无批量机会（BL-23/40 家族）",
       "source": "2026-11-28 第七十四轮 / --kernel webp-ll-meta-split 与 webp-ll-entropy-split（增 InsertCache 子段）",
       "revival": "出现 m1 集中的判定流（某语料对照侧编码流带 predictor transform 且 mode 以 m1 为主且该键比值 >1）时；或 InsertCache 经 A/B（缓存写与哈希计算分离计时）证实占比 >20% 时重估批量插入"
+    },
+    {
+      "id": "BL-84",
+      "class": "falsified",
+      "module": "png",
+      "segment": "decode.unfilter.paeth",
+      "technique": "restructure",
+      "variant": "Paeth 选择器专用 Sub 前缀和：取证（--kernel png-paeth-hist）显示 Gradient 判定流选择器 99.87% 选 a（PhotoLike 97.4% / UiLow 95.1% / TextLike 91.1% / WhiteNoise 44.7%），选 a 时 Paeth 严格退化为 Sub（左邻递推）即同通道纯前缀和；实现 4 像素一批 byte 域前缀和 + 16 通道选择器精确检测（short 域 |v| ≤ |u| 且 |v| ≤ |u+v|）+ 按批回退 PaethStepTree",
+      "verdict": "negative",
+      "reason": "产物五语料逐字节一致（修正 pshufb 左移语义后），但 A/B 同进程交替 24 轮末 6 轮中位全部语料 on 慢于 off：Gradient 0.895× / UiLow 0.897× / PhotoLike 0.724× / TextLike 0.731× / WhiteNoise 0.597×。根因：PaethSimd 的 blendv 树形选择已把每通道成本压到约 2.2 周期（5.87 ms / 829 万通道），4 通道一批无批内串行链、多像素可乱序重叠；前缀和版每批 16 通道是 pshufb→add→pshufb→add→检测 6 条串行依赖的固定链（pshufb 延迟 3 周期），批内无法重叠，且检测成本（widen×6 + abs×3 + 比较×4 + pack/movemask）与前缀和相当。选择器集中度不足以补偿链式批处理的延迟。死代码已删，分布取证探针（png-paeth-hist）保留",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "反滤波段占 Gradient 判定流 90%（5.87 / 6.53 ms），PaethStepTree 约 2.2 周期/通道",
+      "source": "2026-11-28 第七十五轮 / --kernel png-paeth-hist 与 png-paeth-prefix-ab（已删）",
+      "revival": "出现零延迟的通道内 shift（或 256 位双像素批把链延迟摊薄到 8 通道）时；或选择器集中语料上检测可提前到行级（整行一次归约）时"
     }
   ]
 }

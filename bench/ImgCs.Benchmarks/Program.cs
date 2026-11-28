@@ -1,4 +1,4 @@
-﻿using ImgCs.TestKit;
+using ImgCs.TestKit;
 // 基准入口：--matrix 是唯一矩阵主流程（全格式常用度推进 + 多尺寸 + 快速/判定两档，见 docs/perf-test-system.md）。
 // 辅助入口：--selfcheck 自检、--kernel 内核沙盒、--fuzz 模糊、--profile 采样循环、--bdn 交叉核对（工具链暂阻）。
 // 2026-11-21 精简：退役 --suite（三侧采集已被 MATRIX_IMPLS=3 矩阵覆盖）与 --case（注册表从未填充）。
@@ -701,6 +701,12 @@ public static class Program
         {
             // m12 前缀和路径 A/B（24 轮交替末 6 轮中位 + 五语料产物对拍），生产开关门控
             return WebpM12PrefixAbProbe.Run(streamPath);
+        }
+
+        if (string.Equals(kernel, "png-paeth-hist", StringComparison.Ordinal))
+        {
+            // Paeth 选择器分布取证（专用路径候选的前提取证），生产开关门控
+            return PngPaethHistProbe.Run(streamPath);
         }
 
         if (string.Equals(kernel, "vp8-bmode-hist", StringComparison.Ordinal))

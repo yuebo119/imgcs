@@ -1,8 +1,10 @@
-﻿// PNG 逆滤波（ISO/IEC 15948 滤波类型 0 至 4）。三档 SIMD 输出逐字节一致。
+// PNG 逆滤波（ISO/IEC 15948 滤波类型 0 至 4）。三档 SIMD 输出逐字节一致。
 // kernel: png.unfilter
 // falsified: BL-2 BL-3 BL-5 BL-6 BL-16 BL-17 BL-24 BL-25 BL-27 BL-30 BL-39 BL-43 BL-48 BL-49 BL-58
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using V128 = System.Runtime.Intrinsics.Vector128;
 using V128s = System.Runtime.Intrinsics.Vector128<short>;
 using V256 = System.Runtime.Intrinsics.Vector256;
@@ -17,6 +19,27 @@ internal static class Unfilter
     /// 2 = 无表纯位运算；3 = 4 路展开 + 表；4 = 4 路展开 + 无表。仅供 A/B 探针切换。
     /// </summary>
     internal static int PaethMode = int.TryParse(Environment.GetEnvironmentVariable("IMGCS_PNG_PAETH_MODE"), out var mode) ? mode : 0;
+
+    /// <summary>诊断开关：Paeth 选择器分布统计（环境变量 IMGCS_PNG_PAETH_HIST=1）。</summary>
+    internal static bool PaethHistEnabled = Environment.GetEnvironmentVariable("IMGCS_PNG_PAETH_HIST") == "1";
+
+    /// <summary>Paeth 选择器分布计数（bit0 = 选 b，bit1 = 选 c，0 = 选 a）；仅 <see cref="PaethHistEnabled"/> 为 true 时填充。</summary>
+    internal static readonly long[] PaethSelectorHist = new long[4];
+
+    /// <summary>生产开关：false 时 Paeth 走逐像素 <see cref="PaethSimd"/>（A/B 对照用）。</summary>
+    internal static bool PaethSubPrefixEnabled;
+
+    // Sub 前缀和的 pshufb 控制向量（左移 1/2 像素：dst[j] = src[j-4] / src[j-8]，低位补零）
+    private static readonly System.Runtime.Intrinsics.Vector128<byte> PngShift4Ctrl = System.Runtime.Intrinsics.Vector128.Create(
+        (byte)0x80, 0x80, 0x80, 0x80, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);
+    private static readonly System.Runtime.Intrinsics.Vector128<byte> PngShift8Ctrl = System.Runtime.Intrinsics.Vector128.Create(
+        (byte)0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0, 1, 2, 3, 4, 5, 6, 7);
+    private static readonly Vector128<byte> PngBcastCtrl = V128.Create(
+        (byte)0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3);
+    /// <summary>像素 0（低 4 字节）掩码：混合界外值与 shuffle 结果用。</summary>
+    private static readonly Vector128<byte> PngPixel0Mask = V128.Create(
+        (byte)0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+
 
     /// <summary>标量路径。前一行是本 pass 的上一行（首行为全 0）。按滤波类型分派一次，行内不再逐字节分支。</summary>
     public static void Scalar(byte filter, int bytesPerPixel, ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output)
@@ -346,6 +369,25 @@ internal static class Unfilter
     /// </summary>
     private static void PaethSimd(ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output, int bytesPerPixel)
     {
+        if (PaethHistEnabled)
+        {
+            // 诊断变体（循环外分派，零默认路径开销）：选择器分布统计，
+            // 口径与 SelectTable 的 261 KB 差分表一致（bit0 = 选 b，bit1 = 选 c，0 = 选 a）。
+            var histLength = current.Length;
+            if (histLength > bytesPerPixel)
+            {
+                for (var x = bytesPerPixel; x < histLength; x++)
+                {
+                    var a0 = output[x - bytesPerPixel];
+                    var b0 = previous[x];
+                    var c0 = previous[x - bytesPerPixel];
+                    PaethSelectorHist[PaethSelector[(a0 - c0 + 255) * 511 + (b0 - c0 + 255)] & 3]++;
+                    output[x] = (byte)(current[x] + SelectTable(a0, b0, c0));
+                }
+            }
+            return;
+        }
+
         var length = current.Length;
         var lowByte = V128.Create((short)0xFF);
 
