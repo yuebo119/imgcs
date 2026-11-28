@@ -1737,6 +1737,22 @@
    "shareAtRound": "熵段占 WebP-lossless dec 78%（判定语料 UiLowEntropy）",
    "source": "2026-11-29",
    "revival": "符号解码结构变更（多符号批量等）时复测"
+  },
+  {
+   "id": "BL-110",
+   "class": "bound",
+   "module": "jpeg",
+   "segment": "decode.entropy",
+   "technique": "restructure",
+   "variant": "V3 投机 ILP（多符号批量并行查表，/goal 重启后按验证器指向实施）：JpegHuffmanTable.TryDecodeAcBatch 按位偏移并行取 K 个 9 位窗口的快表项（K=10/24 两组参数，load 互相独立可同时发射，破「peek→load→consume→下一个 peek」的串行负载链），栈数组按链式偏移选取逐个提交，每次调用解 2-3 个符号；带入调用方当前 k 做块边界约束（写入位置越 63 即停且不消费其位，修复「占满 64 系数无 EOB 的密集块越过块末解到下一块 DC」的边界 bug）；ZRL/EOB/快表未命中/段尾位不足回退原单符号路径。EntropyBitReader 同程序集内部访问（EnsureBits/BufferSnapshot/AvailableBits）支撑批量窥视",
+   "verdict": "negative",
+   "reason": "三形态 ABBA 反平衡 24 轮末 6 轮中位（--kernel jpeg-entropy-ab，15 条 1920 判定流）：V3 对 bulk 0.68-0.80×（K=24/max=3：444 WhiteNoise 0.781×、UiLow 0.778×、Gradient 0.684×；K=10/max=2 同向 0.75-0.80×），即慢 1.25-1.47×；progressive 中性（0.996-1.013×，稀疏块批大小封顶）。产物 15 流逐字节一致（块边界修复后）、调试期诊断代码已删、src 回到 bulk 落地态。根因：投机吞吐成本（每批 K 次窗口移位 + K 次 load + K 次栈存，摊到 2-3 个符号即每符号 5-12 倍查找）超过其隐藏的负载延迟——JitDisasm 虽证实每系数有 2 次跨程序集 call 与 ref struct spill，但单次 dependent load 已被 OoO 引擎与 refill/zigzag/quant 工作重叠，且批大小被块边界（k≤63）与 64 位缓冲跨度封顶在 2-3 符号，投机无法摊薄",
+   "type": "形态",
+   "proofType": "measured_slower",
+   "baselineKey": "JPEG-baseline-444@1920x1080",
+   "shareAtRound": "熵段占 JPEG-baseline-444 dec 83%",
+   "source": "2026-11-29",
+   "revival": "位缓冲加宽到 128 位（批大小不再被缓冲跨度封顶）或出现按格式的 SIMD 查找原语时"
   }
  ]
 }
