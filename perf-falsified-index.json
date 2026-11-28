@@ -1623,6 +1623,26 @@
    "variant": "TIFF LZW 链回溯直达写：lengths 表（short[4096]，初始码长度 1，新条目 = previous 长度 + 1）记录每码串长，walk 前算 chainLength，空间足够时从 output 尾部倒写（tail 游标递减），省去 stack 中转；空间不足回退原 stack 路径（保持截断语义）。与 GIF BL-98 同候选不同结论：BL-98 取证判定语料 WhiteNoise 平均链长 1.43 收益≈0；TIFF-lzw 判定流 PhotoLike 平均链长 17.46（658 符号解出 207 万像素），解压段占 TIFF-lzw dec 87%（--kernel tiff-dec：解压 12.01 / 反预测 0.02 / 行写 1.73）",
    "verdict": "positive",
    "reason": "两批判定档同向：matrix3-1920x1080-20261128-224705（ours 8.81 / ref 11.01 / ratio 0.800）与 matrix-1920x1080-20261128-224753 单格式复测（ours 8.92 / ref 11.20 / ratio 0.796）；ours 对实施前（223359 批 10.67）降 17.4%，超出历史区间（10.67-13.03）下沿，超出机器状态可能范围；ref 11.01/11.20 同向（+6.1%/+7.9% 机器状态）不影响 ours 侧归因。393 项测试全绿（TIFF 对拍覆盖产物逐字节一致，含截断回退路径）、verify.sh 八步全绿。TIFF-lzw dec 由 1.027 >1 翻至 0.800/0.796 <1.00，两批同向且区间不跨 1.00，判定翻 stop（tally stop 21→22，continue 4→3）"
+  },
+  {
+   "id": "BL-101",
+   "class": "falsified",
+   "module": "jpeg",
+   "segment": "decode.idct",
+   "technique": "restructure",
+   "variant": "BL-69 复活条件命中候选：H.264 8×8 整数逆变换替代 JPEG IDCT 矩阵法（H.264 正/逆整数变换分别设计、不互为转置，绕开 BL-69 的蝶形转置需求逆死结；逆变换核心为分层蝶形）。查证两个公开来源（Vcodex 4×4 变换推导、H.264 Transform&QDQ 博客）均只提供 4×4 文本系数，8×8 系数在标准附录图片矩阵中未获取",
+   "verdict": "negative",
+   "reason": "上限核算后确认无法翻盘任何键，未投入系数获取与实现：JPEG-baseline-444 dec（ours 53.28、比值 1.619）段构成为熵段约 35.7 ms（67%，查表链 33.9% + 幅度位 32.3% + 其余 32.4%，第十五轮独立复算与历史记载漂移 <0.5pp）+ IDCT 约 13 ms（25%）+ 色彩约 4 + 写出约 1.3；即使 IDCT 完全免费（100% 收益，物理不可能），ours 也只降到约 40 ms、比值约 1.21，仍 >1.00。JPEG-baseline dec（IDCT 占比约 15%）上限约 1.28、progressive 约 1.15。熵段串行下界封顶 IDCT 优化的上限空间，且该候选触碰画质不降硬约束（requirements 2.5，视频级整数近似与 Q7 先例 ±1 LSB/58 dB 性质不同）、段级收益方向存疑（同族证据 BL-69 AAN 8 列并行慢 76-188%）。结论：属累积改善候选而非翻盘候选，且质量前提需用户裁决，不投入"
+  },
+  {
+   "id": "BL-102",
+   "class": "falsified",
+   "module": "png",
+   "segment": "decode.unfilter.paeth",
+   "technique": "restructure",
+   "variant": "行级 Sub 快路径候选：第十五轮先行取证（--kernel png-paeth-hist 加一次性行级插桩，用完已删）发现 TextLike 判定流纯 a 行占 41.3%（651 个 Paeth 行中）、纯 b 行 0.0%、混合行 58.7%；候选为行头检测一次后整行走 Sub 前缀和（X[i]=X[i-bpp]+raw[i]），无 BL-84 的逐批检测与回退开销",
+   "verdict": "negative",
+   "reason": "引用 BL-84 实测结论证伪，未实现：BL-84 已实测前缀和族（4 像素批前缀和 + 检测）全语料慢于 PaethStepTree（Gradient 0.895× / UiLow 0.897× / PhotoLike 0.724× / TextLike 0.731× / WhiteNoise 0.597×），根因是前缀和批内固定串行链（pshufb 3 周期延迟两级）无法重叠，而 PaethStepTree 每像素独立可乱序重叠（约 2.2 周期/通道）。行级检测只省检测成本，不改变前缀和形态本身慢于 PaethStepTree 的本质：41.3% 行走前缀和（按 BL-84 的 0.73× TextLike 值）反而使整体慢约 11%。另：TextLike 段构成本轮取证（--kernel png-phase 一次性探针，已删）为反滤波 3.430 ms 占 87.5%（热态 3.92；历史 8.5 ms 系 WhiteNoise 口径，判定语料需 4.5% 段降幅翻盘，前缀和方向已封死）"
   }
  ]
 }
