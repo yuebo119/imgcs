@@ -697,6 +697,12 @@ public static class Program
             return Vp8BModeHistProbe.Run();
         }
 
+        if (string.Equals(kernel, "webp-cost-ab", StringComparison.Ordinal))
+        {
+            // 模式选择 cost 累加 SIMD 对照（同进程交替 24 轮末 6 轮中位）
+            return WebpCostAbProbe.Run();
+        }
+
         if (string.Equals(kernel, "jpeg-multisym", StringComparison.Ordinal) && streamPath is not null)
         {
             // 表内预解多符号：2^12 表项直接存「1–2 个符号 + 总位数」，与 BL-40 的两次查表形态不同

@@ -1,12 +1,22 @@
 ﻿// WebP 无损编码（VP8L）：首版不做变换、不用颜色缓存与回溯，单前缀组、字面量编码。
 // 依据 VP8L 规范：LSB 位流、规范前缀码、普通/简单码长编码。
 using System.Buffers;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using ImgCs.Core.Memory;
 
 namespace ImgCs.Codecs.Webp;
 
 internal static class Vp8lEncoder
 {
+    /// <summary>
+    /// 诊断开关：模式选择的代价累加（4 通道 abs 和）走 16 位 SIMD 累加器时置 false 回到标量，
+    /// 仅供 <c>--kernel webp-cost-ab</c> 同进程交替对比。生产恒为 true。
+    /// 依据：模式选择段占 WebP-lossless enc 43-58%（--kernel webp-stat），其内循环每像素的
+    /// cost 累加是 4 次 WrappedDelta（and + cmp + 条件减 + add），可被 PABSW 一批替代。
+    /// </summary>
+    internal static bool CostSimd = Ssse3.IsSupported;
+
     internal static List<string>? Log;
     internal static (int Literals, int Runs, int Widths, int Hashes) LastStats;
 
@@ -764,8 +774,19 @@ internal static class Vp8lEncoder
                             if (delta != 0 && delta != leftDelta && delta != previous[col]) unmatchable++;
                             leftDelta = delta;
                             previous[col] = delta;
-                            cost += WrappedDelta((int)(delta >> 24)) + WrappedDelta((int)((delta >> 16) & 0xFF)) +
-                                    WrappedDelta((int)((delta >> 8) & 0xFF)) + WrappedDelta((int)(delta & 0xFF));
+                            if (CostSimd)
+                            {
+                                // 4 通道 abs 和走 PABSB + PSADBW：低 4 lane 是 delta 的 4 个通道
+                                // （CreateScalar 只置 lane 0，其余为 0），SAD 对零求绝对差即绝对值和。
+                                var abs = Ssse3.Abs(Vector128.CreateScalar(delta).AsSByte());
+                                cost += Sse2.SumAbsoluteDifferences(abs, Vector128<byte>.Zero).GetElement(0);
+                            }
+                            else
+                            {
+                                cost += WrappedDelta((int)(delta >> 24)) + WrappedDelta((int)((delta >> 16) & 0xFF)) +
+                                        WrappedDelta((int)((delta >> 8) & 0xFF)) + WrappedDelta((int)(delta & 0xFF));
+                            }
+
                             leftPixel = pixel;
                         }
 
