@@ -44,18 +44,20 @@ internal static class WebpCostAbProbe
 
             for (var i = 0; i < rounds; i++)
             {
-                // 形态 A：位写入逐字节
+                // 形态 A：位写入逐字节 + 遍历分离
                 Vp8lEncoder.CostSimd = true;
                 Vp8lEncoder.CacheResidual = true;
                 Vp8lEncoder.BitWriter.AccumulatorEnabled = false;
+                Vp8lEncoder.FusedScan = false;
                 var watch = Stopwatch.StartNew();
                 if (!ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out var writtenA, out _)) { Console.WriteLine("编码失败"); return 1; }
                 watch.Stop();
                 if (i >= rounds - tail) scalar.Add(watch.Elapsed.TotalMilliseconds);
                 if (writtenA != referenceWritten || !destination.AsSpan(0, writtenA).SequenceEqual(reference.AsSpan(0, referenceWritten))) mismatch = true;
 
-                // 形态 B：位写入 64 位累加器
+                // 形态 B：位写入 64 位累加器 + 遍历合并
                 Vp8lEncoder.BitWriter.AccumulatorEnabled = true;
+                Vp8lEncoder.FusedScan = true;
                 watch.Restart();
                 if (!ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out var writtenB, out _)) { Console.WriteLine("编码失败"); return 1; }
                 watch.Stop();
@@ -65,18 +67,21 @@ internal static class WebpCostAbProbe
 
             // 段级：两形态各跑一次，读三段累计（同进程单发）
             Vp8lEncoder.BitWriter.AccumulatorEnabled = false;
+            Vp8lEncoder.FusedScan = false;
             Vp8lEncoder.ProfilePhase = true;
             Vp8lEncoder.LastPhaseSplit = default;
             ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out _, out _);
             var phaseA = Vp8lEncoder.LastPhaseSplit;
 
             Vp8lEncoder.BitWriter.AccumulatorEnabled = true;
+            Vp8lEncoder.FusedScan = true;
             Vp8lEncoder.LastPhaseSplit = default;
             ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out _, out _);
             var phaseB = Vp8lEncoder.LastPhaseSplit;
 
             Vp8lEncoder.ProfilePhase = false;
             Vp8lEncoder.BitWriter.AccumulatorEnabled = true;
+            Vp8lEncoder.FusedScan = true;
             scalar.Sort();
             simd.Sort();
             var mid = (List<double> l) => (l[l.Count / 2 - 1] + l[l.Count / 2]) / 2;

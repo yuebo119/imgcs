@@ -499,8 +499,9 @@ internal static class Vp8lEncoder
         }
 
         // 指令构成统计（诊断用，见 --kernel webp-stat）
-        AllocMark("instr-scan", ref allocStart);
+        if (!FusedScan)
         {
+            AllocMark("instr-scan", ref allocStart);
             var l = 0; var rn = 0; var w = 0; var h = 0;
             for (var si = 0; si < instructions.Count; si += instructions[si] == 4 ? 8 : 4)
             {
@@ -510,39 +511,58 @@ internal static class Vp8lEncoder
             LastStats = (l, rn, w, h);
         }
 
-        // 五个字母表的频次：G（含长度码）、R、B、A、距离
+        // 五个字母表的频次与指令构成统计合并为一次遍历（原为两遍：instr-scan 与 freqs 分离，
+        // 同一份 instructions 走两遍；106 万条指令的遍历不是小账）
+        // G（含长度码）、R、B、A、距离
         if (ProfilePhase) { LastPhaseSplit.MatchMs += PhaseTick(phaseStamp); phaseStamp = System.Diagnostics.Stopwatch.GetTimestamp(); LastInstructionCount = (instructions.Count, mainPixels.Length); }
         var greenFreq = new int[256 + 24];
         var redFreq = new int[256];
         var blueFreq = new int[256];
         var alphaFreq = new int[256];
         var distanceFreq = new int[40];
+        var literalCount = 0;
+        var runCount = 0;
+        var widthCount = 0;
+        var hashCount = 0;
         for (var i = 0; i < instructions.Count; i += instructions[i] == 4 ? 8 : 4)
         {
-            if (instructions[i] == 0)
+            switch (instructions[i])
             {
-                var pixel = (uint)instructions[i + 1];
-                greenFreq[(int)((pixel >> 8) & 0xFF)]++;
-                redFreq[(int)((pixel >> 16) & 0xFF)]++;
-                blueFreq[(int)(pixel & 0xFF)]++;
-                alphaFreq[(int)(pixel >> 24)]++;
-            }
-            else if (instructions[i] == 4)
-            {
-                greenFreq[256 + instructions[i + 1]]++;
-                distanceFreq[instructions[i + 4]]++; // 线性距离码 d+120 的 prefix 码
-            }
-            else if (instructions[i] == 2)
-            {
-                greenFreq[256 + instructions[i + 1]]++;
-                distanceFreq[0]++; // 距离码 1（prefix 0，无额外位）→ DistanceMap[0] 的 (0,1) → distance = width
-            }
-            else
-            {
-                greenFreq[256 + instructions[i + 1]]++;
-                distanceFreq[13]++; // 距离码 121（prefix 13，5 额外位，extra=24）
+                case 0:
+                {
+                    if (FusedScan) literalCount++;
+                    var pixel = (uint)instructions[i + 1];
+                    greenFreq[(int)((pixel >> 8) & 0xFF)]++;
+                    redFreq[(int)((pixel >> 16) & 0xFF)]++;
+                    blueFreq[(int)(pixel & 0xFF)]++;
+                    alphaFreq[(int)(pixel >> 24)]++;
+                    break;
+                }
+                case 1:
+                {
+                    if (FusedScan) runCount++;
+                    greenFreq[256 + instructions[i + 1]]++;
+                    distanceFreq[13]++; // 距离码 121（prefix 13，5 额外位，extra=24）
+                    break;
+                }
+                case 2:
+                {
+                    if (FusedScan) widthCount++;
+                    greenFreq[256 + instructions[i + 1]]++;
+                    distanceFreq[0]++; // 距离码 1（prefix 0，无额外位）→ DistanceMap[0] 的 (0,1) → distance = width
+                    break;
+                }
+                default:
+                {
+                    if (FusedScan) hashCount++;
+                    greenFreq[256 + instructions[i + 1]]++;
+                    distanceFreq[instructions[i + 4]]++; // 线性距离码 d+120 的 prefix 码
+                    break;
+                }
             }
         }
+
+        if (FusedScan) LastStats = (literalCount, runCount, widthCount, hashCount);
 
         AllocMark("freqs", ref allocStart);
         var greenCode = CodeTable.Build(greenFreq, 15, scratch?.Huffman);
@@ -1203,6 +1223,12 @@ internal static class Vp8lEncoder
     /// （--kernel webp-stat 三段归因），逐字节形态每次 WriteBits 至少一次 Buffer
     /// 读-改-写；累加器形态每 32 位一次 4 字节落盘。
     /// </summary>
+    /// <summary>
+    /// 诊断开关：false 时指令构成统计与频次统计分成两遍遍历（合并前形态），仅供
+    /// <c>--kernel webp-cost-ab</c> 同进程交替对比。生产恒为 true。
+    /// </summary>
+    internal static bool FusedScan = true;
+
     internal sealed class BitWriter
     {
         private ulong _accumulator;
