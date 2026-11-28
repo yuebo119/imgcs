@@ -14,10 +14,13 @@ internal sealed class JpegHuffmanTable
     private const int FastSize = 1 << FastBits;
 
     /// <summary>慢路径边界段长度：17 个码长（0 号位未用，与 1..16 对齐）。</summary>
-    private const int BoundSlots = 17;
+    internal const int BoundSlots = 17;
 
     /// <summary>无码标记：该码长没有码字（ushort 无 -1，用 0xFFFF 代替）。</summary>
-    private const ushort NoCode = 0xFFFF;
+    internal const ushort NoCode = 0xFFFF;
+
+    /// <summary>寄存器驻留 AC 解码开关（A/B 后置 true 为生产形态；false 仅作对照保留）。</summary>
+    public static bool AcInlineEnabled = true;
 
     /// <summary>快表：高 8 位为符号、低 8 位为码长，0 表示未命中（合法条目的码长 ≥ 1，不会与 0 混淆）。</summary>
     private readonly ushort[] _fast;
@@ -37,6 +40,15 @@ internal sealed class JpegHuffmanTable
         _bounds = bounds;
         _values = values;
     }
+
+    /// <summary>寄存器驻留解码用：只读快表（高 8 位符号、低 8 位码长）。</summary>
+    internal ReadOnlySpan<ushort> FastTable => _fast;
+
+    /// <summary>寄存器驻留解码用：只读慢路径边界（minCode/maxCode/valuePointer 三段）。</summary>
+    internal ReadOnlySpan<ushort> BoundsTable => _bounds;
+
+    /// <summary>寄存器驻留解码用：只读符号表。</summary>
+    internal ReadOnlySpan<byte> ValuesTable => _values;
 
     /// <summary>
     /// 由 BITS（16 个长度的码数量）与 HUFFVAL 构造。返回 null 表示表非法：

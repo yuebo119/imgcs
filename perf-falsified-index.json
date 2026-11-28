@@ -1801,6 +1801,22 @@
    "shareAtRound": "熵段占 JPEG-baseline-444 dec 83%（WhiteNoise 判定流）",
    "source": "2026-11-29 --kernel jpeg-table-ab（9 位对两级，均 bulk 之上）；src/bench 已还原零 diff",
    "revival": "bulk refill 若被回退、或位读取成本主体回到逐字节且慢路径 Consume 变贵时重测；否则两级表方向在 bulk 之上关闭"
+  },
+  {
+   "id": "BL-114",
+   "class": "bound",
+   "module": "jpeg",
+   "segment": "decode.entropy",
+   "technique": "restructure",
+   "variant": "寄存器驻留 AC 解码（/goal 周期落地）：EntropyBitReader 的缓冲与位计数提升为 DecodeBlock 局部变量，在整个系数循环里驻留寄存器，消除每次符号/振幅读取跨 ref-struct 调用边界的 spill/reload；快表未命中从长度 10 起的 skip-9 慢路径（以已窥视的 9 位作初值，可证明与现实现从长度 1 起等价）；段尾/标记处回退原 reader 循环。经 EntropyBitReader.Restore/EnsureBits/Buffer/BitCount 与 JpegHuffmanTable.FastTable/BoundsTable/ValuesTable 的 internal 访问器实现，AcInlineEnabled 开关默认 true",
+   "verdict": "positive",
+   "reason": "同进程 ABBA 24 轮末 6 轮中位（--kernel jpeg-table-ab，bulk refill 之上，两侧产物逐字节一致）：baseline WhiteNoise 1.123×/UiLow 1.107×/PhotoLike 1.127×/Gradient 1.272×/TextLike 1.046×；baseline-444 WhiteNoise 1.126×/Gradient 1.310×/UiLow 1.098×/PhotoLike 1.093×/TextLike 1.014×；progressive 全语料 0.996-1.000× 中性（走 JpegProgressiveDecoder 独立路径，不经 DecodeBlock，符合预期）。判定批两批（042642/043309）：baseline dec 比值由 bulk 三批中位 1.211 降至 1.121 中位（inl1/inl2 = 1.128/1.114，ours 13.5 稳定、ref 12.1 稳定，对 bulk3 的 ours 14.75 降约 8%，属干净 inline 效应）；baseline-444 dec 由 1.361 中位降至 1.246 中位（inl1/inl2 = 1.249/1.242，但为慢状态批、ref 同慢更多，比值降幅含机器状态成分，探针 +12.6% 才是干净度量）。两键均改善但均未翻盘（仍 >1.00），structure-limit 维持，tally 不变。389 项测试全绿、byte-identical 全用例确认、无新增分配（复用现有表）。**推翻早前推断**：BL-106（符号+幅度融合，调用边界减半）曾隐含证伪寄存器驻留，但那是错误推断——BL-106 保留 ref-struct 访问与完整慢路径，而本候选是彻底内联 + skip-9，机制更强",
+   "type": "形态",
+   "proofType": "measured_faster",
+   "baselineKey": "JPEG-baseline@1920x1080",
+   "shareAtRound": "熵段占 JPEG-baseline-444 dec 83%（WhiteNoise 判定流）",
+   "source": "2026-11-29 --kernel jpeg-table-ab + 判定批 042642/043309；AcInlineEnabled 默认 true",
+   "revival": "bulk refill 若被回退（慢路径 Consume 变贵）时收益或放大；progressive 独立路径若要同型优化需单独实现（当前不经 DecodeBlock）"
   }
  ]
 }

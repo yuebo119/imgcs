@@ -332,6 +332,11 @@ internal static class JpegBaselineDecoder
         if (prof) { LastEntropySplit.DcMs += Tick(stamp); stamp = Stopwatch.GetTimestamp(); }
         coefficients[0] = dcPredictor * quant.Values[0];
 
+        if (JpegHuffmanTable.AcInlineEnabled)
+        {
+            return DecodeAcInline(ref reader, acTable, quant, coefficients);
+        }
+
         for (var k = 1; k < 64;)
         {
             if (!acTable.TryDecode(ref reader, out var symbol)) return false;
@@ -361,6 +366,159 @@ internal static class JpegBaselineDecoder
             if (prof) { LastEntropySplit.RestMs += Tick(stamp); stamp = Stopwatch.GetTimestamp(); }
         }
 
+        return true;
+    }
+
+    /// <summary>
+    /// 寄存器驻留 AC 解码（候选，<see cref="JpegHuffmanTable.AcInlineEnabled"/> 门控）：把位读取器的缓冲与
+    /// 位计数提升为局部变量，在整个系数循环里驻留寄存器，消除每次符号/振幅读取跨越 ref-struct 调用边界的
+    /// spill/reload。快表未命中 ⟹ 码长 ≥10，慢路径从长度 10 起（以已窥视的 9 位作初值），与现实现从长度 1
+    /// 起等价（现现在 L&lt;10 时 code&gt;max[L] 本就不匹配）。段尾或标记处回退原 reader 循环。
+    /// </summary>
+    private static bool DecodeAcInline(
+        ref EntropyBitReader reader,
+        JpegHuffmanTable acTable,
+        JpegQuantTable quant,
+        Span<int> coefficients)
+    {
+        var fast = acTable.FastTable;
+        var bounds = acTable.BoundsTable;
+        var values = acTable.ValuesTable;
+        var natural = ZigZag.ToNatural;
+        var qvals = quant.Values;
+
+        ulong buffer = reader.Buffer;
+        var bitCount = reader.BitCount;
+        var k = 1;
+
+        while (k < 64)
+        {
+            // 一次系数最多 16 位码长 + 10 位振幅，确保 26 位覆盖整次系数，避免系数内 refill
+            if (bitCount < 26)
+            {
+                reader.Restore(buffer, bitCount);
+                if (!reader.EnsureBits(26))
+                {
+                    return DecodeAcTail(ref reader, acTable, quant, coefficients, k);
+                }
+                buffer = reader.Buffer;
+                bitCount = reader.BitCount;
+            }
+
+            var look = (int)(buffer >> (64 - JpegHuffmanTable.FastBits));
+            var entry = fast[look];
+            int symbol = 0;
+            int codeLen = 0;
+            if (entry != 0)
+            {
+                symbol = entry >> 8;
+                codeLen = entry & 0xFF;
+            }
+            else
+            {
+                var code = look;
+                var matched = false;
+                for (var len = JpegHuffmanTable.FastBits + 1; len <= 16; len++)
+                {
+                    code = (code << 1) | (int)((buffer >> (64 - len)) & 1UL);
+                    var max = bounds[JpegHuffmanTable.BoundSlots + len];
+                    if (max != JpegHuffmanTable.NoCode && code <= max)
+                    {
+                        var min = bounds[len];
+                        var pointer = bounds[JpegHuffmanTable.BoundSlots * 2 + len];
+                        var index = pointer + (code - min);
+                        if ((uint)index >= (uint)values.Length)
+                        {
+                            reader.Restore(buffer, bitCount);
+                            return false;
+                        }
+                        symbol = values[index];
+                        codeLen = len;
+                        matched = true;
+                        break;
+                    }
+                }
+                if (!matched)
+                {
+                    reader.Restore(buffer, bitCount);
+                    return false;
+                }
+            }
+
+            buffer <<= codeLen;
+            bitCount -= codeLen;
+
+            var run = symbol >> 4;
+            var size = symbol & 0x0F;
+            if (size == 0)
+            {
+                if (run == 15)
+                {
+                    k += 16;
+                    continue;
+                }
+                break;
+            }
+
+            k += run;
+            if (k > 63)
+            {
+                reader.Restore(buffer, bitCount);
+                return false;
+            }
+
+            // 防御：正常流 26 位已覆盖码 + 振幅；异常大 size 时补一次
+            if (bitCount < size)
+            {
+                reader.Restore(buffer, bitCount);
+                if (!reader.EnsureBits(size))
+                {
+                    reader.Restore(buffer, bitCount);
+                    return false;
+                }
+                buffer = reader.Buffer;
+                bitCount = reader.BitCount;
+            }
+            var amp = (int)((buffer >> (64 - size)) & ((1UL << size) - 1));
+            buffer <<= size;
+            bitCount -= size;
+
+            coefficients[natural[k]] = Extend(amp, size) * qvals[k];
+            k++;
+        }
+
+        reader.Restore(buffer, bitCount);
+        return true;
+    }
+
+    /// <summary>寄存器驻留 AC 解码的段尾回退：从系数 k 起用原 reader 循环（语义等价现实现）。</summary>
+    private static bool DecodeAcTail(
+        ref EntropyBitReader reader,
+        JpegHuffmanTable acTable,
+        JpegQuantTable quant,
+        Span<int> coefficients,
+        int k)
+    {
+        for (; k < 64;)
+        {
+            if (!acTable.TryDecode(ref reader, out var symbol)) return false;
+            var run = symbol >> 4;
+            var size = symbol & 0x0F;
+            if (size == 0)
+            {
+                if (run == 15)
+                {
+                    k += 16;
+                    continue;
+                }
+                break;
+            }
+            k += run;
+            if (k > 63) return false;
+            if (!reader.TryReadBits(size, out var bits)) return false;
+            coefficients[ZigZag.ToNatural[k]] = Extend(bits, size) * quant.Values[k];
+            k++;
+        }
         return true;
     }
 
