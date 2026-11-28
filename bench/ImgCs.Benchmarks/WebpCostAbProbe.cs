@@ -1,10 +1,9 @@
-// WebP 无损编码模式选择优化对照（2026-11-28）。
+// WebP 无损编码模式选择与位写入优化对照（2026-11-28）。
 //
-// 目的：模式选择段及其第二遍残差计算占 WebP-lossless enc 的大头。
-// 形态 A（基线）：CostSimd 开（已采纳的 PABSB+PSADBW cost 累加）+ CacheResidual 关
-//               （L 获胜也重算第二遍残差）。
-// 形态 B（候选）：再加 CacheResidual 开（L 获胜时用第一遍已算的 delta 作残差，
-//               跳过第二遍整块重算；L 获胜率 82.0% UiLow / 89.5% PhotoLike）。
+// 目的：模式选择与第二遍残差已优化（cost SIMD + L 遍残差缓存），位写入段经三段归因
+// 占判定语料 49.5%（--kernel webp-stat）。
+// 形态 A（基线）：BitWriter 逐字节填位（AccumulatorEnabled = false）。
+// 形态 B（候选）：BitWriter 64 位累加器批量落盘（每 32 位一次 4 字节写）。
 // 同进程交替 24 轮取末 6 轮中位；两侧编码产物逐字节一致是前置条件。
 //
 // 用法：--kernel webp-cost-ab
@@ -45,18 +44,18 @@ internal static class WebpCostAbProbe
 
             for (var i = 0; i < rounds; i++)
             {
-                // 形态 A：cost SIMD 开、残差缓存关
+                // 形态 A：位写入逐字节
                 Vp8lEncoder.CostSimd = true;
-                Vp8lEncoder.CacheResidual = false;
+                Vp8lEncoder.CacheResidual = true;
+                Vp8lEncoder.BitWriter.AccumulatorEnabled = false;
                 var watch = Stopwatch.StartNew();
                 if (!ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out var writtenA, out _)) { Console.WriteLine("编码失败"); return 1; }
                 watch.Stop();
                 if (i >= rounds - tail) scalar.Add(watch.Elapsed.TotalMilliseconds);
                 if (writtenA != referenceWritten || !destination.AsSpan(0, writtenA).SequenceEqual(reference.AsSpan(0, referenceWritten))) mismatch = true;
 
-                // 形态 B：cost SIMD 开、残差缓存开
-                Vp8lEncoder.CostSimd = true;
-                Vp8lEncoder.CacheResidual = true;
+                // 形态 B：位写入 64 位累加器
+                Vp8lEncoder.BitWriter.AccumulatorEnabled = true;
                 watch.Restart();
                 if (!ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out var writtenB, out _)) { Console.WriteLine("编码失败"); return 1; }
                 watch.Stop();
@@ -64,29 +63,26 @@ internal static class WebpCostAbProbe
                 if (writtenB != referenceWritten || !destination.AsSpan(0, writtenB).SequenceEqual(reference.AsSpan(0, referenceWritten))) mismatch = true;
             }
 
-            // 段级：两形态各跑一次，读模式选择段与第二遍残差累计（同进程单发）
-            Vp8lEncoder.CostSimd = true;
-            Vp8lEncoder.CacheResidual = false;
-            Vp8lEncoder.ProfileResidual = true;
-            Vp8lEncoder.LastResidualMs = 0;
+            // 段级：两形态各跑一次，读三段累计（同进程单发）
+            Vp8lEncoder.BitWriter.AccumulatorEnabled = false;
+            Vp8lEncoder.ProfilePhase = true;
+            Vp8lEncoder.LastPhaseSplit = default;
             ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out _, out _);
-            var segA = Vp8lEncoder.LastSelectMs;
-            var resA = Vp8lEncoder.LastResidualMs;
+            var phaseA = Vp8lEncoder.LastPhaseSplit;
 
-            Vp8lEncoder.CacheResidual = true;
-            Vp8lEncoder.LastResidualMs = 0;
+            Vp8lEncoder.BitWriter.AccumulatorEnabled = true;
+            Vp8lEncoder.LastPhaseSplit = default;
             ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out _, out _);
-            var segB = Vp8lEncoder.LastSelectMs;
-            var resB = Vp8lEncoder.LastResidualMs;
+            var phaseB = Vp8lEncoder.LastPhaseSplit;
 
-            Vp8lEncoder.ProfileResidual = false;
-            Vp8lEncoder.CacheResidual = true;
+            Vp8lEncoder.ProfilePhase = false;
+            Vp8lEncoder.BitWriter.AccumulatorEnabled = true;
             scalar.Sort();
             simd.Sort();
             var mid = (List<double> l) => (l[l.Count / 2 - 1] + l[l.Count / 2]) / 2;
             var a = mid(scalar);
             var b = mid(simd);
-            Console.WriteLine($"{profile,-14} bytes {referenceWritten,9} | 基线 {a,7:F2} ms | 候选 {b,7:F2} ms | 端到端比值 {b / a,5:F3} | 模式选择段 {segA,6:F2} → {segB,6:F2}（{segB / segA,5:F3}）残差 {resA,6:F2} → {resB,6:F2} | 产物{(mismatch ? "不一致!!" : "逐字节一致")}");
+            Console.WriteLine($"{profile,-14} bytes {referenceWritten,9} | 基线 {a,7:F2} ms | 候选 {b,7:F2} ms | 端到端比值 {b / a,5:F3} | 位写入段 {phaseA.BitMs,6:F2} → {phaseB.BitMs,6:F2} ms（{phaseB.BitMs / phaseA.BitMs,5:F3}）| 产物{(mismatch ? "不一致!!" : "逐字节一致")}");
         }
 
         return 0;
