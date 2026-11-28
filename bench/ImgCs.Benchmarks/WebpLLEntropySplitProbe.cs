@@ -49,6 +49,7 @@ internal static class WebpLLEntropySplitProbe
         // 归因：开插桩跑一次，读三段累计
         ImgCs.Codecs.Webp.Vp8lDecoder.ProfileEntropySplit = true;
         ImgCs.Codecs.Webp.Vp8lDecoder.LastEntropySplit = default;
+        ImgCs.Codecs.Webp.Vp8lDecoder.EntropyInsertCacheMs = 0;
         ImgCs.Codecs.Webp.Vp8lDecoder.LastPhaseMs = default;
         if (!ImgCs.ImageCodec.TryDecodeInto(bytes, destination, stride, out _, out _))
         {
@@ -58,12 +59,14 @@ internal static class WebpLLEntropySplitProbe
         ImgCs.Codecs.Webp.Vp8lDecoder.ProfileEntropySplit = false;
         var s = ImgCs.Codecs.Webp.Vp8lDecoder.LastEntropySplit;
         var sum = s.SymbolMs + s.CopyMs + s.RestMs;
+        var cacheMs = ImgCs.Codecs.Webp.Vp8lDecoder.EntropyInsertCacheMs;
         var entropy = ImgCs.Codecs.Webp.Vp8lDecoder.LastPhaseMs.EntropyMs;
 
         Console.WriteLine(
             $"{Path.GetFileName(streamPath),-44} 热态 {best,7:F2} ms | 熵段 {entropy,7:F2} | "
             + $"符号 {s.SymbolMs,7:F2}（{s.SymbolMs * 100 / sum,4:F1}%）| 拷贝 {s.CopyMs,7:F2}（{s.CopyMs * 100 / sum,4:F1}%）| "
-            + $"其余 {s.RestMs,7:F2}（{s.RestMs * 100 / sum,4:F1}%）| 三段和 {sum,7:F2}");
+            + $"其余 {s.RestMs,7:F2}（{s.RestMs * 100 / sum,4:F1}%）| 三段和 {sum,7:F2}"
+            + $" | InsertCache {cacheMs,6:F2}（{cacheMs * 100 / Math.Max(s.RestMs, 0.001),4:F1}% of 其余）");
 
         return 0;
     }

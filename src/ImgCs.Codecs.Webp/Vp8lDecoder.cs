@@ -274,6 +274,9 @@ internal static class Vp8lDecoder
     /// <summary>熵段三子段累计（仅 <see cref="ProfileEntropySplit"/> 为 true 时填充）。</summary>
     internal static (double SymbolMs, double CopyMs, double RestMs) LastEntropySplit;
 
+    /// <summary>插针态：主循环 InsertCache（颜色缓存写入）累计 ms（仅 <see cref="ProfileEntropySplit"/> 为 true 时填充）。</summary>
+    internal static double EntropyInsertCacheMs;
+
     /// <summary>
     /// 诊断开关：把熵段里「循环外」部分（颜色缓存分配 / 熵图像子图 / 码表组构建）再拆成
     /// 缓存 / 子图 / 码长读取 / 表构建四段，并统计 Build 调用次数与 meta 组使用数。
@@ -1236,7 +1239,9 @@ internal static class Vp8lDecoder
                 if (Trace && position < 6) Log.Add($"  rgba=({red},{green},{blue},{alpha})");
                 var pixel = (uint)(alpha << 24 | red << 16 | green << 8 | blue);
                 pixels[position++] = pixel;
+                var cacheStamp = prof ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
                 InsertCache(pixel);
+                if (prof) { EntropyInsertCacheMs += EntropyTick(cacheStamp); }
                 if (prof) { LastEntropySplit.SymbolMs += EntropyTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
                 if (prof) { LastEntropySplit.RestMs += EntropyTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
                 continue;

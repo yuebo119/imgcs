@@ -1363,6 +1363,22 @@
       "shareAtRound": "逆变换 68.4%（预测段 65.4%），PhotoLike 判定流",
       "source": "2026-11-28 第七十二轮 / --kernel webp-ll-meta-split",
       "revival": "出现 byte 域或 short 域的有符号差分越界批量检测手法（如符号-数值分离表示 + 单条 PMOVMSKB 归约，或 VP8L 规范内允许的等价无 clamp 重构）时重测；或 m12 判定流上 clamp 触发率实测 <0.1% 时纯前缀和免检测"
+    },
+    {
+      "id": "BL-83",
+      "class": "falsified",
+      "module": "webp",
+      "segment": "decode.entropy.loop",
+      "technique": "restructure",
+      "variant": "m1（V_PRED，pred = left）前缀和批处理：X[i] = X[i-1] + r[i] 无 clamp 免检测，4 像素一批 byte 域前缀和（复用 m12 的 pshufb 常量）",
+      "verdict": "negative",
+      "reason": "实现前取证（--kernel webp-ll-meta-split，UiLowEntropy 判定流 1920x1080 热态 7.75 ms）发现前提不成立：该流熵段 7.86 ms（占整链 101%）而逆变换 0.00 ms、m12 逆预测 0 像素，即 UiLow 判定流（对照侧编码）根本不走逆预测。「UiLow 是 m1 流（mode 分布 m1 占 100%）」的历史记录系本库自编码流口径，与 PhotoLike/Gradient 的口径修正同族（自编码流有 predictor transform，判定流没有）。五语料中无任何流的判定比值 >1 且走 m1（PhotoLike 走 m12 已优化、Gradient 走 m2、TextLike/WhiteNoise 比值已 <1），故 m1 前缀和对「超过对手」无直接作用，未实现。附带取证（--kernel webp-ll-entropy-split 增 InsertCache 子段）：UiLow 熵段主循环插桩态 = 符号 61.4% / LZ77 拷贝 7.3% / 其余 31.3%（其中 InsertCache 占其余 48.9%）；PhotoLike 无颜色缓存（InsertCache 0.6%）。InsertCache 的插桩值含每像素 2 次 GetTimestamp 污染（约 4 ms 量级），真实成本需 A/B 分离；其余可动项（null 检查外提、length 检查外提）单项均低于 1.3× 准入线",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "WebP-lossless@1920x1080",
+      "shareAtRound": "UiLow 熵段 61.4% 符号读取为最大段，但无批量机会（BL-23/40 家族）",
+      "source": "2026-11-28 第七十四轮 / --kernel webp-ll-meta-split 与 webp-ll-entropy-split（增 InsertCache 子段）",
+      "revival": "出现 m1 集中的判定流（某语料对照侧编码流带 predictor transform 且 mode 以 m1 为主且该键比值 >1）时；或 InsertCache 经 A/B（缓存写与哈希计算分离计时）证实占比 >20% 时重估批量插入"
     }
   ]
 }
