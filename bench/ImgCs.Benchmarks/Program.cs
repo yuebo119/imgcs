@@ -2723,12 +2723,19 @@ public static class Program
                 ImgCs.Codecs.Webp.Vp8lEncoder.ProfileResidual = true;
                 ImgCs.Codecs.Webp.Vp8lEncoder.LastResidualMs = 0;
                 Array.Clear(ImgCs.Codecs.Webp.Vp8lEncoder.BestModeHist);
+                ImgCs.Codecs.Webp.Vp8lEncoder.ProfilePhase = true;
+                ImgCs.Codecs.Webp.Vp8lEncoder.LastPhaseSplit = default;
                 ImgCs.ImageCodec.TryEncode(rgba, 1920, 1080, 1920 * 4, ImgCs.ImageFormat.Webp, null, encoded, out _, out _);
                 ImgCs.Codecs.Webp.Vp8lEncoder.ProfileResidual = false;
+                ImgCs.Codecs.Webp.Vp8lEncoder.ProfilePhase = false;
                 var hist = ImgCs.Codecs.Webp.Vp8lEncoder.BestModeHist;
                 var histTotal = hist.Sum();
                 var winners = histTotal == 0 ? "（走调色板路径）" : $"L {hist[1] * 100.0 / histTotal:F1}% / T {hist[2] * 100.0 / histTotal:F1}% / Avg {hist[7] * 100.0 / histTotal:F1}% / Select {hist[11] * 100.0 / histTotal:F1}%（{histTotal} 块）";
+                var phase = ImgCs.Codecs.Webp.Vp8lEncoder.LastPhaseSplit;
+                var ic = ImgCs.Codecs.Webp.Vp8lEncoder.LastInstructionCount;
+                var phaseSum = phase.SelectMs + phase.MatchMs + phase.BitMs;
                 Console.WriteLine($"{profile}: {written} B，字面量 {st.Literals}、距离1 {st.Runs}、距离宽 {st.Widths}、哈希 {st.Hashes}，模式选择 {ImgCs.Codecs.Webp.Vp8lEncoder.LastSelectMs:F1} ms（第二遍残差 {ImgCs.Codecs.Webp.Vp8lEncoder.LastResidualMs:F1} ms）| 获胜模式 {winners}");
+                Console.WriteLine($"    三段：模式选择 {phase.SelectMs,6:F1}（{phase.SelectMs * 100 / phaseSum,4:F1}%）| 指令生成 {phase.MatchMs,6:F1}（{phase.MatchMs * 100 / phaseSum,4:F1}%）| 频率码表与位写入 {phase.BitMs,6:F1}（{phase.BitMs * 100 / phaseSum,4:F1}%）| 合计 {phaseSum,6:F1} ms | 末遍指令 {ic.Instructions} 条 / 像素 {ic.Pixels}");
             }
 
             return 0;

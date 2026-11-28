@@ -39,6 +39,23 @@ internal static class Vp8lEncoder
     /// <summary>诊断：获胜模式直方图（仅 <see cref="ProfileResidual"/> 为 true 时填充；L=1 / T=2 / Avg=7 / Select=11）。</summary>
     internal static readonly int[] BestModeHist = new int[16];
 
+    /// <summary>
+    /// 诊断开关：把 EncodeCore 拆成模式选择 / 指令生成（LZ77 匹配）/ 频率码表与位写入三段累计，
+    /// 生产恒为 false（零默认路径开销），仅供 <c>--kernel webp-stat</c> 归因。
+    /// 存在理由：模式选择与第二遍残差已优化（段级 1.47× + 2.08×），剩余段（指令生成与位写入）
+    /// 的当前权重未经拆分验证。
+    /// </summary>
+    internal static bool ProfilePhase;
+
+    /// <summary>EncodeCore 三段累计（仅 <see cref="ProfilePhase"/> 为 true 时填充；双形态两次调用累加）。</summary>
+    internal static (double SelectMs, double MatchMs, double BitMs) LastPhaseSplit;
+
+    /// <summary>诊断：指令条数与像素数（仅 <see cref="ProfilePhase"/> 为 true 时填充，定位计时区间）。</summary>
+    internal static (int Instructions, int Pixels) LastInstructionCount;
+
+    /// <summary>诊断：把计时戳差转成 ms（仅 <see cref="ProfilePhase"/> 为 true 时调用）。</summary>
+    private static double PhaseTick(long start) => (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
     internal static List<string>? Log;
     internal static (int Literals, int Runs, int Widths, int Hashes) LastStats;
 
@@ -259,6 +276,7 @@ internal static class Vp8lEncoder
         error = EncodeError.None;
         usedPredictor = false;
         selectedModes = null;
+        var phaseStamp = ProfilePhase ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
 
         if (width is < 1 or > 16384 || height is < 1 or > 16384)
         {
@@ -319,6 +337,7 @@ internal static class Vp8lEncoder
                     : scratch.Residual = new uint[pixels.Length];
             }
             mainPixels = BuildPredictorResidual(pixels, width, height, predictorBits, useMatch, step, perBlockHint, out predictorModes, residualBuffer, scratch?.PredictorModes);
+            if (ProfilePhase) { LastPhaseSplit.SelectMs += PhaseTick(phaseStamp); phaseStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
             mainWidth = width;
             usedPredictor = true;
             if (scratch is not null)
@@ -492,6 +511,7 @@ internal static class Vp8lEncoder
         }
 
         // 五个字母表的频次：G（含长度码）、R、B、A、距离
+        if (ProfilePhase) { LastPhaseSplit.MatchMs += PhaseTick(phaseStamp); phaseStamp = System.Diagnostics.Stopwatch.GetTimestamp(); LastInstructionCount = (instructions.Count, mainPixels.Length); }
         var greenFreq = new int[256 + 24];
         var redFreq = new int[256];
         var blueFreq = new int[256];
@@ -610,6 +630,7 @@ internal static class Vp8lEncoder
             }
 
             writer.Flush();
+            if (ProfilePhase) LastPhaseSplit.BitMs += PhaseTick(phaseStamp);
             AllocMark("flush", ref allocStart);
             var length = writer.Length;
             if (destination.Length < length)
