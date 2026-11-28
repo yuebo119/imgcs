@@ -154,6 +154,9 @@ internal sealed partial class Vp8Decoder
     private const int MaxDimension = 16383;
     private const int BModePred = 4;
 
+    /// <summary>诊断：B_PRED 的 16 个子模式直方图（PhaseTrace 时填充，测真实流的模式分布）。</summary>
+    internal static readonly int[] BModeHistogram = new int[10];
+
     /// <summary>诊断：段归因（诊断用）：宏块头 / 系数解码与逆变换 / 重建 / YUV 输出。</summary>
     internal static (double HeaderMs, double CoeffMs, double ReconstructMs, double EmitMs) LastPhaseMs;
 
@@ -729,6 +732,7 @@ internal sealed partial class Vp8Decoder
                 var above = i >= 4 ? modes[i - 4] : _aboveBModes[mbColumn * 4 + (i & 3)];
                 var left = i % 4 == 0 ? _leftBModes[i >> 2] : modes[i - 1];
                 modes[i] = (byte)headers.ReadTree(Vp8Tables.BModeTree, BModeProbabilities(above, left));
+                if (PhaseTrace) BModeHistogram[modes[i]]++;
             }
 
             _mbSubModes[mbIndex] = modes;
@@ -1278,7 +1282,7 @@ internal sealed partial class Vp8Decoder
                 var sum = 4;
                 for (var i = 0; i < 4; i++) sum += above[i] + left[i];
                 var dc = (byte)(sum >> 3);
-                for (var i = 0; i < 16; i++) _prediction4[i] = dc;
+                _prediction4.AsSpan().Fill(dc);
                 break;
             }
             case 1:

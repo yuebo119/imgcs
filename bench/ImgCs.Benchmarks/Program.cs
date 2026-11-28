@@ -691,6 +691,12 @@ public static class Program
             return WebpLLEntropySplitProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "vp8-bmode-hist", StringComparison.Ordinal))
+        {
+            // B_PRED 16 子模式分布（top 模式专用路径候选的前提取证）
+            return Vp8BModeHistProbe.Run();
+        }
+
         if (string.Equals(kernel, "jpeg-multisym", StringComparison.Ordinal) && streamPath is not null)
         {
             // 表内预解多符号：2^12 表项直接存「1–2 个符号 + 总位数」，与 BL-40 的两次查表形态不同
