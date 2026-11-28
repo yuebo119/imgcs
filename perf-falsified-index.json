@@ -1753,6 +1753,22 @@
    "shareAtRound": "熵段占 JPEG-baseline-444 dec 83%",
    "source": "2026-11-29",
    "revival": "位缓冲加宽到 128 位（批大小不再被缓冲跨度封顶）或出现按格式的 SIMD 查找原语时"
+  },
+  {
+   "id": "BL-111",
+   "class": "bound",
+   "module": "jpeg",
+   "segment": "decode.entropy+transform",
+   "technique": "restructure",
+   "variant": "软件流水（熵解码与逆变换指令级交叠，/goal 周期最后一个未试结构）：把「上一行同列 MCU 的逆变换」与「当前 MCU 的熵解码」放进同一循环体（先变换后解码，系数平面为单行环形缓冲、DecodeMcu 的 blockIndex 无行项，WAR 依赖由程序序保证），行写滞后两行（ChromaRow 读下一行下光晕）。动机是段计时显示熵段 61% 为串行依赖链、执行单元大部分闲置，逆变换 39% 是 SIMD 吞吐工作，理论上可被熵链的闲置周期吸收",
+   "verdict": "negative",
+   "reason": "ABBA 反平衡 24 轮末 6 轮中位（--kernel jpeg-entropy-ab，15 条 1920 判定流，产物逐字节一致）：流水线对生产 0.972-0.992×（baseline/444 全语料慢 0.8-2.8%），progressive 中性 0.996-1.003×。调试期修复一个正确性 bug：初版循环体先解码后变换，解码覆盖系数平面导致上一行变换读到当前行系数（首个差异像素 (0,0)、1073 行全差异）；改为先变换后解码后产物 0 差异字节。交叠未发生的根因：熵解码与逆变换竞争同一组执行资源（两者都是负载端口密集型：熵链负载位流与码表、IDCT 每块读 64 系数写 64 像素），且变换指令占满 ROB 反而推迟熵链的关键负载；交错另引入 WAR 串化与代码布局开销",
+   "type": "形态",
+   "proofType": "measured_slower",
+   "baselineKey": "JPEG-baseline@1920x1080",
+   "shareAtRound": "熵段占 JPEG-baseline dec 60.9%、逆变换与写出 39.1%",
+   "source": "2026-11-29",
+   "revival": "熵段串行链缩短（依赖链型优化落地）后复测交叠；或微架构执行资源显著扩宽（更宽 ROB 与更多负载端口）时"
   }
  ]
 }
