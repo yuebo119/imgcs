@@ -596,6 +596,12 @@ public static class Program
             return JpegEntropySplitProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "jpeg-entropy-ab", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // bulk refill（生产）对逐字节 refill（基线）的同进程交替 A/B
+            return JpegEntropyAbProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "vp8-bool-split", StringComparison.Ordinal) && streamPath is not null)
         {
             // 有损布尔熵子拆分（码字 / 幅度位 / 符号位 / 其余），生产开关门控
@@ -2285,6 +2291,18 @@ public static class Program
         {
             // GIF LZW 段子拆分（位读取 / 链回溯 / 写出 / 字典与分支），生产开关门控
             return GifLzwSplitProbe.Run(streamPath);
+        }
+
+        if (string.Equals(kernel, "gif-lzw-ab", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // LZW 位读取 bulk 化（生产）对逐字节（基线）的同进程交替 A/B
+            return GifLzwAbProbe.Run(streamPath);
+        }
+
+        if (string.Equals(kernel, "webp-ll-bits-ab", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // VP8L 位读取 bulk 化（生产）对逐字节（基线）的同进程交替 A/B
+            return WebpLlBitsAbProbe.Run(streamPath);
         }
 
         if (string.Equals(kernel, "gif-dec", StringComparison.Ordinal) && streamPath is not null)

@@ -7,7 +7,7 @@
   "maintenance": "每轮收尾新增条目；条目只增不改，结论翻转时新增一条并给原条目加 supersededBy。"
  },
  "project": "imgcs",
- "updated": "2026-11-28",
+ "updated": "2026-11-29",
  "modules": [
   "jpeg",
   "png",
@@ -1673,6 +1673,70 @@
    "variant": "BL-93 的合规回滚记录：BL-93（把 EntropyBitReader 与 JpegHuffmanTable 从 ImgCs.Core 移入 ImgCs.Codecs.Jpeg）违反 BL-42 登记的 revival 条件（「判定形态改为 AOT 时重测；JIT 口径下不再尝试」，当前判定批为 JIT 形态）与 ADR-009 决策 2（不迁代码，改文档标注）。第二十二轮在架构文档审计中发现该违规",
    "verdict": "neutral",
    "reason": "BL-93 新增的 JitDisasm 机制证据（每符号 2 次 TryReadBits 跨程序集 call 消除）只确认机制、未改变结论：BL-42 的根因分析（真实生产路径跨程序集调用代价 <5%）与 BL-93 的端到端结果（ab-verify 1.018/1.017 噪声内、判定批 ours 持平）一致。已回滚：两类型移回 Core（含 Core.Huffman 命名空间）、4 个 Codecs.Jpeg 文件与 TestKit/Tests/bench 的 using 还原、BL-93 时期的 3 个无效 AggressiveInlining 提示删除（MF-93b 已证跨程序集不生效）。回滚后 verify.sh 八步全绿（393 项测试 + 架构 + AOT）、判定批 233437 对 BL-93 实施态 223359：JPEG dec 三键 ours 25.75/10.53/52.30 对 26.63/19.91/53.28（progressive 系两侧同向 ×2 机器状态摆动、baseline/444 差 2-3% 且 ref 同向），归一后持平，回滚无性能损失。教训：提「语义正确」的迁移前先查 ADR 与 BL 的 revival 条件（ADR-009 决策 2 已明文警示该模式）"
+  },
+  {
+   "id": "BL-106",
+   "class": "bound",
+   "module": "jpeg",
+   "segment": "decode.entropy",
+   "technique": "restructure",
+   "variant": "JPEG 熵解码符号与幅度位融合路径（/goal 重启后新候选）：JpegHuffmanTable.TryDecodeWithValue 单次 25 位窥视同时覆盖码字与幅度位、单次 Consume(len+size)，每系数两次跨程序集调用（TryDecode + TryReadBits）降为一次；快表未命中或段尾位不足逐符号回退原路径。与 BL-50 的差异：BL-50 测「合并读取」（仍是两次调用、快表单数组化）1.015× 噪声内，本候选测「调用次数 2→1」（跨程序集调用不可内联，BL-93 已证实）",
+   "verdict": "negative",
+   "reason": "同进程交替 24 轮末 6 轮中位（--kernel jpeg-entropy-fused，10 条 1920 判定流）：融合单独对基线 0.970-1.019× 噪声内无一致方向；叠加 bulk refill 后反而更差（融合+bulk 1.142-1.150× 对仅 bulk 1.205-1.210×）——25 位窥视在稀疏块上预读过多、融合路径开销不被摊薄。产物三形态逐字节一致、393 项测试全绿。生产路径已删（DecodeBlockFused 与 TryDecodeWithValue 移除），仅留证伪记录。教训：调用次数的收益要在目标形态（bulk）之上测，单独测会给出假信号",
+   "type": "形态",
+   "proofType": "measured_slower",
+   "baselineKey": "JPEG-baseline-444@1920x1080",
+   "shareAtRound": "熵段占 JPEG-baseline-444 dec 83%（--kernel jpeg-entropy-split 复测：查表链 33.7% / 幅度位 32.4% / 其余 32.4%，与历史记录一致）",
+   "source": "2026-11-29",
+   "revival": "跨程序集内联在 JIT 口径下成立时（当前 BL-42/93/105 已三重证否）"
+  },
+  {
+   "id": "BL-107",
+   "class": "bound",
+   "module": "jpeg",
+   "segment": "decode.entropy",
+   "technique": "restructure",
+   "variant": "JPEG 熵段 bulk refill（/goal 重启后落地）：EntropyBitReader 逐字节 refill（每字节 load + FF 判断 + 可变移位 + OR + 计数，串行链）改为无 0xFF 的 8 字节块一次读入（BinaryPrimitives.ReadUInt64BigEndian + SWAR haszero(~chunk) 检测 0xFF，按缓冲余量取 1-8 字节）；块内含 FF 或段尾不足 8 字节回退逐字节路径（标记与填充语义不变）。附带移除死字段 _bitsRead（BitsRead 属性全仓零引用，Consume 每符号一次无谓 add+store）",
+   "verdict": "positive",
+   "reason": "同进程交替 24 轮末 6 轮中位（--kernel jpeg-entropy-ab，15 条 1920 判定流，两轮复现）：444 WhiteNoise 1.183-1.210× / UiLow 1.175-1.205× / PhotoLike 1.071-1.096× / TextLike 1.015-1.027× / Gradient 0.968-0.987×；baseline WhiteNoise 1.184-1.205× / UiLow 1.152-1.209×；progressive 全语料 1.028-1.068×。判定最差语料（WhiteNoise/UiLowEntropy）+15-21%，Gradient -1.3~-3.5%（非最差语料，接受）；产物 10 流逐字节一致、393 项测试全绿、verify.sh 八步全绿。takeBytes 上限 4 的变体更差（密集 1.11×），确认 8 字节形态。判定批两批（012323/013029）：JPEG-baseline dec 比值 1.490→1.211/1.426（均值 1.318，-11.5%）、444 dec 1.690→1.357/1.803（均值 1.580，-6.5%）、progressive 1.238→1.301/1.151（均值 1.226，噪声内）；两批均为快机器状态批（三侧绝对值同向约 2×，比值是有效信号），探针收益（最差语料 1.17-1.19×，ABBA 反平衡复证实无顺序偏差）在判定口径下为 1.07-1.13×，缩水原因系快状态下逐字节 refill 的串行链占比下降。无判定动作翻转",
+   "type": "形态",
+   "proofType": "measured_faster",
+   "baselineKey": "JPEG-baseline-444@1920x1080",
+   "shareAtRound": "熵段占 JPEG-baseline-444 dec 83%",
+   "source": "2026-11-29",
+   "revival": "位缓冲改 128 位或换 refill 策略时复测"
+  },
+  {
+   "id": "BL-108",
+   "class": "bound",
+   "module": "gif",
+   "segment": "decode.lzw",
+   "technique": "restructure",
+   "variant": "GIF LZW 位读取 bulk 化 + 诊断开关 hoist（/goal 重启后落地）：位缓冲由 int 放宽到 ulong，无字节填充的 GIF 码流 4 字节整块读（ReadUInt32LittleEndian）替代逐字节拼装；诊断开关 ProfileSplit 从热循环内每符号 6 次静态字段读 + 分支改为每解码一次本地读（JPEG 解码器同 pattern）",
+   "verdict": "positive",
+   "reason": "同进程交替 24 轮末 6 轮中位（--kernel gif-lzw-ab，5 条 1920 判定流）：WhiteNoise（判定最差语料）1.135× / PhotoLike 1.058× / Gradient 1.057× / UiLow 1.020× / TextLike 1.002×，全语料正收益；产物 5 流逐字节一致、393 项测试全绿、verify.sh 八步全绿。A/B 分离的只是 bulk 项（hoist 两侧同生效，其收益由判定批体现）。fresh 段归因（--kernel gif-lzw-split）：位读取 19.8% / 链回溯 20.1% / 写出 20.3% / 字典与分支 39.8%，四段均分格局未变。判定批两批（012323/013029）：GIF dec 比值 1.095→0.934/1.017（均值 0.976，-10.9%），两批跨 1.00 不满足 stop 判据（ours 9.57/9.54 稳定，ref 10.24/9.38 摆动，该键判定维持 structure-limit）；hoist 的单独贡献未分离（A/B 两侧同生效），判定批 ours 对优化前 21.60 的降幅大部分为机器状态（ref 同向约 2×）",
+   "type": "形态",
+   "proofType": "measured_faster",
+   "baselineKey": "GIF@1920x1080",
+   "shareAtRound": "LZW 段占 GIF dec 63%",
+   "source": "2026-11-29",
+   "revival": "码长批量预测或字典结构变更时复测"
+  },
+  {
+   "id": "BL-109",
+   "class": "bound",
+   "module": "webp",
+   "segment": "decode.lossless.entropy",
+   "technique": "restructure",
+   "variant": "VP8L 位读取 bulk 化（/goal 重启后落地）：Vp8lBitReader 逐字节 refill 改为 8 字节整块读（ReadUInt64LittleEndian，按缓冲余量取 1-8 字节；takeBits==64 时掩码须特判，(1UL << 64) 在 C# 被掩成位移 0）；段尾回退逐字节。VP8L 码流无字节填充，无需 FF 检测",
+   "verdict": "positive",
+   "reason": "同进程交替 24 轮末 6 轮中位（--kernel webp-ll-bits-ab，5 条 1920 判定流，两轮复现）：UiLowEntropy 1.102× / WhiteNoise 1.178× / PhotoLike 1.023× / TextLike 0.993× / Gradient 0.980×。首轮探针（UiLow 1.267× / WhiteNoise 1.424×）经复测确认为探针内机器状态漂移假信号——两侧 48 次解码跨越约 2 分钟，状态切换污染末 6 轮（「沙盒/探针正收益必须复核」纪律的又一实例）。产物 5 流逐字节一致、393 项测试全绿、verify.sh 八步全绿。判定批两批（012323/013029，均为快机器状态批）：WebP-lossless dec 比值 1.217→1.204/1.192（改善 1.6%，在该键历史区间 1.141-1.253 内），探针收益在判定口径下缩水，bulk 保留（净正、无回归）",
+   "type": "形态",
+   "proofType": "measured_faster",
+   "baselineKey": "WebP-lossless@1920x1080",
+   "shareAtRound": "熵段占 WebP-lossless dec 78%（判定语料 UiLowEntropy）",
+   "source": "2026-11-29",
+   "revival": "符号解码结构变更（多符号批量等）时复测"
   }
  ]
 }

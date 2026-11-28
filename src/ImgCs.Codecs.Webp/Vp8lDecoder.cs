@@ -1,5 +1,6 @@
 // WebP 无损解码（VP8L 规范）：LSB 位流、规范前缀码、LZ77 + 颜色缓存、四种逆变换。
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -10,6 +11,12 @@ namespace ImgCs.Codecs.Webp;
 
 internal ref struct Vp8lBitReader
 {
+    /// <summary>
+    /// 候选：位读取 bulk 化开关（2026-11-29 A/B 后默认 true）。
+    /// VP8L 码流无字节填充，8 字节整块读替代逐字节拼装；与逐字节路径产物逐字节一致。
+    /// </summary>
+    public static bool BulkBitsEnabled = true;
+
     private readonly ReadOnlySpan<byte> _data;
     private int _bytePosition;
     private ulong _buffer;
@@ -23,16 +30,64 @@ internal ref struct Vp8lBitReader
         _bitCount = 0;
     }
 
-    public bool TryReadBits(int count, out int value)
+    /// <summary>补足到至少 <paramref name="count"/> 位。bulk 形态一次读入多字节，段尾回退逐字节。</summary>
+    private bool Refill(int count)
     {
-        value = 0;
-        if (count < 0 || count > 24) return false;
+        if (BulkBitsEnabled)
+        {
+            while (_bitCount < count)
+            {
+                if (_bitCount > 64 - 8)
+                {
+                    break; // 缓冲放不下整字节（count ≤ 24 时不会到达，防御性保留）
+                }
+
+                if (_bytePosition + 8 <= _data.Length)
+                {
+                    var chunk = BinaryPrimitives.ReadUInt64LittleEndian(_data.Slice(_bytePosition, 8));
+                    var takeBytes = (64 - _bitCount) >> 3;
+                    if (takeBytes == 0)
+                    {
+                        break;
+                    }
+
+                    if (takeBytes > 8)
+                    {
+                        takeBytes = 8;
+                    }
+
+                    var takeBits = takeBytes << 3;
+                    // takeBits == 64 时 (1UL << 64) 会被 C# 掩成位移 0，掩码须特判
+                    var mask = takeBits >= 64 ? ulong.MaxValue : (1UL << takeBits) - 1;
+                    _buffer |= (chunk & mask) << _bitCount;
+                    _bitCount += takeBits;
+                    _bytePosition += takeBytes;
+                    continue;
+                }
+
+                if (_bytePosition >= _data.Length) return false;
+                _buffer |= (ulong)_data[_bytePosition++] << _bitCount;
+                _bitCount += 8;
+            }
+
+            return _bitCount >= count;
+        }
+
         while (_bitCount < count)
         {
             if (_bytePosition >= _data.Length) return false;
             _buffer |= (ulong)_data[_bytePosition++] << _bitCount;
             _bitCount += 8;
         }
+
+        return true;
+    }
+
+    public bool TryReadBits(int count, out int value)
+    {
+        value = 0;
+        if (count < 0 || count > 24) return false;
+        if (_bitCount < count && !Refill(count)) return false;
 
         value = (int)(_buffer & ((1UL << count) - 1));
         _buffer >>= count;
@@ -47,12 +102,7 @@ internal ref struct Vp8lBitReader
     {
         value = 0;
         if (count < 0 || count > 24) return false;
-        while (_bitCount < count)
-        {
-            if (_bytePosition >= _data.Length) return false;
-            _buffer |= (ulong)_data[_bytePosition++] << _bitCount;
-            _bitCount += 8;
-        }
+        if (_bitCount < count && !Refill(count)) return false;
 
         value = (int)(_buffer & ((1UL << count) - 1));
         return true;
