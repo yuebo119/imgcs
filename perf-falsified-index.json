@@ -1653,6 +1653,16 @@
    "variant": "PaethStepTree 先选后加重排：原形态 fa/fb/fc 三条候选各一次 add + and（共 6 条，均在依赖链外并行）后两级 blendv；候选利用 (f+x)&0xFF 对选择可交换改为先两级 blendv 选出 a/b/c 原值再一次 add + and（4 条），省 4 条 short 指令。393 项测试全绿（产物数学等价）",
    "verdict": "negative",
    "reason": "ab-verify --kernel crc32 --e2e PNG（基线 HEAD，24 轮末 6 轮）：PNG-noninterlaced dec 1.124 ±8.4%（方向不利，机器该轮不安静 crc32 噪声带 ±18.5%），PNG-adam7 0.866 为噪声（adam7 不走 PaethSimdTree）。根因：原实现把 add 放在三条候选上并行（不占依赖链），先选后加把 add 移到两级 blendv 的链尾，延长依赖链 2 级；Paeth 段是 a 递推 + StepTree 串行的延迟受限段而非吞吐受限，省 4 条指令的吞吐收益抵不过链延长。已回滚（仅留证伪注释），产物与性能回原状。教训：审计指令数前先看依赖链与原注释声明的设计意图"
+  },
+  {
+   "id": "MF-93c",
+   "class": "bound",
+   "module": "core",
+   "segment": "measurement",
+   "technique": "measurement",
+   "variant": "方法论发现（非优化候选）：三侧解码分配黑盒诊断（--kernel alloc-compare 一次性探针，已删；GC.GetAllocatedBytesForCurrentThread ÷ 迭代，同流 1920×1080 各 10 次）。JPEG-baseline-444 WhiteNoise：ours 15,920 B/次、ImageSharp 8,309,984 B/次、项目A 8,310,068 B/次；PNG-noninterlaced TextLike：ours 800、ImageSharp 8,298,471、项目A 8,306,028 B/次",
+   "verdict": "neutral",
+   "reason": "两个结论：①分配维度无优化空间——我们已池化到 0.8-16 KB/次（DecodeAllocationTests 门禁口径同量级），物理上无进一步可降；②判定批口径含义：两侧对照的公开 API 每帧固有 8.3 MB 分配（图像对象模型 + 像素缓冲），该分配的 GC 压力计入 ref 侧耗时，即判定批的 ref 分母背着每帧 8.3MB 开销——项目A（JPEG-444 dec 快 3.1×）是在同样背着 8.3MB/帧的情况下快过我们，差距 100% 在解码算法与指令形态（熵段串行链，100+ 证伪穷尽），不在分配、不在 harness。诊断经 --kernel alloc-compare 一次性探针完成后删除，src/bench 还原零 diff"
   }
  ]
 }
