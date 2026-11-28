@@ -1277,8 +1277,25 @@
       "baselineKey": "GIF dec",
       "shareAtRound": "展开段占 GIF dec 34%（WhiteNoise 7.90 ms / 23.47 ms）",
       "source": "2026-11-27 提交 9980ae4（未登记证伪索引，本轮补登）",
-      "revival": "src 开启 AllowUnsafeBlocks 且 gather 收益经真实解码复核后",
-      "noteExtra": "补登缺口：9980ae4 已实测三形态并回滚热路径，但证伪索引未收录"
+      "revival": "已结算（2026-11-28）：用户裁决仅给 GIF 项目开 AllowUnsafeBlocks 后实施 gather 并接入生产，ab-verify 同机交替 24 轮（--kernel gif-dec，WhiteNoise 全链）基线 21.24 对 gather 21.10 ms，比值 0.9936 落在 ±8.72% 噪声带内判不可判定，无收益；已回滚，复活条件关闭",
+      "noteExtra": "补登缺口：9980ae4 已实测三形态并回滚热路径，但证伪索引未收录。真实流程无收益的根因：Zen 4 的 VGATHERDPS 是微编码指令（8 元素拆成约 12-16 个 load 微操作），对比 8 次独立 load（3 load/端口周期）无吞吐优势；沙盒 1.44× 的表全 L1 与 indices 连续热状态在真实流程被 LZW 写入污染"
+    },
+    {
+      "id": "BL-78",
+      "class": "falsified",
+      "module": "gif",
+      "segment": "decode.expand",
+      "technique": "simd",
+      "variant": "调色板展开的 AVX2 gather 生产化：用户裁决仅给 ImgCs.Codecs.Gif 项目开 AllowUnsafeBlocks，主路径加 8 像素一批 pmovsxbd + GatherVector256 + 32 字节写（非 AVX2 回退标量），意图把 BL-77 沙盒 1.44× 落到真实解码",
+      "verdict": "negative",
+      "reason": "ab-verify 同机交替 24 轮取末 6 轮中位（--kernel gif-dec，WhiteNoise 全链，基线 b2b5dde8 对 gather 工作树）：基线 21.24 ms 对 gather 21.10 ms，比值 0.9936，噪声带 ±8.72% 内判不可判定。段级探针（gif-dec 展开段）跨状态对比显示的 12-15% 收益被机器状态差异吞没（健康批 ours 21.59 对低带宽慢批 20.22，带宽更高反而更慢）。393 项测试与 AOT 探针在 gather 版全绿（正确性无问题），纯粹无收益",
+      "type": "形态",
+      "proofType": "ab-verify",
+      "baselineKey": "GIF dec",
+      "shareAtRound": "展开段占 GIF dec 30-43%（WhiteNoise 6.71-7.90 ms，--kernel gif-dec）",
+      "source": "2026-11-28 `--kernel gif-dec` + ab-verify 同机交替",
+      "revival": "gather 在 Intel 平台（VGATHERDPS 吞吐优于 AMD 微编码）或索引分布极度随机（缓存全 miss）时可能有别；本机 Zen 4 无机会",
+      "noteExtra": "BL-77 沙盒 1.44× 属缓存友好假象（表 1 KB 全 L1 + indices 连续热 + 无 LZW 写入污染），是「沙盒正收益必须经真实解码路径复核」纪律的又一实例（同 BL-65）"
     }
   ]
 }
