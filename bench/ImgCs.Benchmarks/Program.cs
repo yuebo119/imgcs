@@ -718,6 +718,12 @@ public static class Program
             return PngPaethHistProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "cpuinfo", StringComparison.Ordinal))
+        {
+            // CPU intrinsic 支持面检测（AVX-512 部署目标评估）
+            return CpuInfoProbe.Run();
+        }
+
         if (string.Equals(kernel, "vp8-bmode-hist", StringComparison.Ordinal))
         {
             // B_PRED 16 子模式分布（top 模式专用路径候选的前提取证）

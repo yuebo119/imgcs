@@ -1507,6 +1507,22 @@
       "shareAtRound": "熵段 RestMs 32.6%，最大落后键 1.683",
       "source": "2026-11-28 第八十二轮 / ab-verify --kernel jpeg-enc-dec --baseline c65c3b9（第二次）",
       "revival": "RestMs 子段构成重新取证显示表查找或边界检查占比 >30% 时（当前为主体是 Extend 与 quant 访存）"
+    },
+    {
+      "id": "BL-92",
+      "class": "falsified",
+      "module": "png",
+      "segment": "decode.unfilter.paeth",
+      "technique": "simd-width",
+      "variant": "BL-84 复活版：AVX-512 版 Paeth 选择器专用前缀和。512 位 16 像素一批 byte 域前缀和（VPERMB 四级 shift 4/8/16/32 + 每级掩码清零低位）+ 64 通道选择器检测（4 块 Vector128<short>）+ 检测不过该批回退 16 像素逐像素。复活条件依据：Avx512Vbmi.VPERMB 满足「零延迟通道内 shift」，本机 cpuinfo 实测支持完整 AVX-512（F/BW/CD/DQ/VBMI/VBMI2）",
+      "verdict": "negative",
+      "reason": "A/B 同进程交替 24 轮末 6 轮中位：五语料产物全部逐字节一致（393 项测试在开启态全绿，实现期修两处 bug：VPERMB 低位占位指向 src[0] 导致前缀和重复累加、漏第四级 shift32），但 on 全部慢于 off：Gradient 0.822×、PhotoLike 0.496×、TextLike 0.482×、UiLow 0.536×、WhiteNoise 0.637×。根因：①Zen4 的 AVX-512 是双 256 位泵实现，512 位指令吞吐无增益（不等于 Intel Xeon 的单发射 512 位），VPERMB 延迟亦非单周期；②16 像素批的回退粒度太粗——批全过概率 = 选择器集中度的 64 次方（Gradient 99.87% 选 a 仅 0.92、PhotoLike 97.4% 仅 0.19、UiLow 更低），回退批成本 = 前缀和 + 检测 + 16 次逐像素，比原路径（16 次 PaethStepTree）更贵；③64 通道检测成本（4 块 16 通道 short 域）与前缀和相当。结论：Zen4 的 AVX-512 部署目标对本形态无收益，ADR-002 的「未实测收益、消费级降频风险」判断在双泵微架构上成立",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "PNG-noninterlaced@1920x1080",
+      "shareAtRound": "反滤波段占 Gradient 判定流 90%（5.87 / 6.53 ms）",
+      "source": "2026-11-28 第八十四轮 / --kernel png-paeth-avx512-ab（已删）与 cpuinfo（保留）",
+      "revival": "部署目标为 Intel Xeon/SPR 级单发射 512 位微架构（VPERMB 单周期 + 真 512 吞吐）且选择器集中度 >99.99% 的语料（批回退率 <1%）时；或回退粒度细化到 4 像素且检测成本降到前缀和的 1/4 以下时"
     }
   ]
 }
