@@ -697,6 +697,12 @@ public static class Program
             return WebpLLMetaSplitProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "webp-real-profile", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 真实图 VP8L 段归因（PNG 编码为无损后跑四段），插桩门控
+            return WebpRealProfileProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "webp-m12-prefix-ab", StringComparison.Ordinal))
         {
             // m12 前缀和路径 A/B（24 轮交替末 6 轮中位 + 五语料产物对拍），生产开关门控

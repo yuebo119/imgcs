@@ -1443,6 +1443,22 @@
       "shareAtRound": "布尔熵四子段其余 23.0%（插桩态 36.28 ms），UiLow 判定流",
       "source": "2026-11-28 第七十八轮 / --kernel vp8-table-merge-ab（已删）",
       "revival": "判定语料变为稀疏系数流（表查找占每系数成本 >40%）时；或与 TokenMs 树遍历的查表合并（候选 4 形态）组合后合计段级 ≥1.3× 时"
+    },
+    {
+      "id": "BL-88",
+      "class": "falsified",
+      "module": "webp",
+      "segment": "decode.entropy.symbol",
+      "technique": "n/a",
+      "variant": "新语料形态取证（用户裁决「引入新语料形态」）：external 观察批 WebP dec 真实图中位 1.42-1.45×、baby-lossless.png 576×576 达 3.205×（ours 22.86 对 ref 7.13），疑似真实图特有形态；对该图（参照编码 VP8L 流 236816 B）做段归因并同流两侧热态对比",
+      "verdict": "negative",
+      "reason": "两个结论：①**3.205× 系测量口径假象**：同流同机热态 ours 8.52 ms 对 ref（项目B）7.16 ms = 1.190×，与合成判定语料同量级。external quick 批的 22.86 ms 来自 本库侧解码用例 封装对小图的固定开销放大（ ours 热态 8.52 → 批值 22.86，×2.7；ref 7.16 → 7.13，×1.0），两侧 harness 不对称使小图比值虚高 2.7×；external 观察批的 ours/ref 比值在亚 1920 尺寸上不可直接采信（ harness 对称化属 ADR-004 范畴，登记未决）。②**新形态数据有效但候选仍低于准入**：baby 参照流字面量轮 183339/260297 = 70.4%（> BL-85 复活条件的 60% 阈值）、LZ77 拷贝仅 29.6%、缓存命中 0%、熵段占 75%（符号子段 65.5%）、m2/m1/m12 混合（3504/2336/2432 tile）；符号批量候选在该形态按 UiLow 实测（23% 字面量整链 1.044×）外推约 1.15× 段级，仍低于 1.3× 准入线，未实现",
+      "type": "方向",
+      "proofType": "measured_slower",
+      "baselineKey": "WebP-lossless@1920x1080",
+      "shareAtRound": "external 观察批 WebP dec 中位 1.424×（35 图），baby 单图 3.205×（假象）",
+      "source": "2026-11-28 第七十九轮 / --kernel webp-real-profile（新探针保留）",
+      "revival": "external 观察批 harness 对称化（两侧同封装同计时口径）后重出真实图比值；或字面量 >60% 且同流热态比值 >1.3× 的形态出现时重测符号批量"
     }
   ]
 }
