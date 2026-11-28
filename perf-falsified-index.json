@@ -1411,6 +1411,22 @@
       "shareAtRound": "字面量轮约 6 万（占主循环 23%），熵段 8.57 ms 中符号子段 61.4%",
       "source": "2026-11-28 第七十六轮 / --kernel webp-symbol-batch-ab（已删）与 webp-ll-meta-split（增 SymbolCounts 输出）",
       "revival": "字面量轮占主循环 >60% 的判定流出现时（如无 LZ77 的随机纹理流且该键比值 >1）；或快表覆盖 >8 位码长使回退率为零且字面量占比高时"
+    },
+    {
+      "id": "BL-86",
+      "class": "falsified",
+      "module": "jpeg",
+      "segment": "decode.bitreader",
+      "technique": "restructure",
+      "variant": "固定 16 位补位（BL-19 复活条件指向的恒定补位粒度）：Refill 每次补位循环固定处理 2 字节（16 位，各带 0xFF 填充检查），循环条件留 2 字节余量；与原按需逐字节补位语义等价（补多少不影响读出位，只改变 _bitCount 轨迹）",
+      "verdict": "negative",
+      "reason": "A/B 同进程交替 24 轮末 6 轮中位：六语料（含 WhiteNoise 与 444-WhiteNoise 判定流）产物全部逐字节一致（语义等价预期验证），但整链与熵段全部持平——WhiteNoise 0.999/1.002×、444-WhiteNoise 0.999/1.001×、Gradient 0.991/1.007×、PhotoLike 0.995/0.999×、TextLike 0.990/1.002×、UiLow 1.004/1.004×。BL-19 复活条件未兑现：其失败根因不是补位粒度（4 字节）本身，而是位读取的成本主体（每字节 0xFF 检查 + 缓冲装载 + 循环）与补位粒度无关，减半的循环迭代只占其中一小部分且被指令缓存与分支预测的既有稳态吞没。JPEG 熵段（查表链 33.7% + 幅度位 32.2%）的位读取成本已按字节计费，无粒度红利。src 已还原（含重构的 TryRefillOneByte 提取一并回退，避免每字节一次方法调用的性能风险）",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "JPEG-baseline@1920x1080",
+      "shareAtRound": "熵段占 WhiteNoise 判定流绝大部分，位读取相关子段 65.9%",
+      "source": "2026-11-28 第七十七轮 / --kernel jpeg-bits-fixed16-ab（已删）",
+      "revival": "位读取成本主体改变时（如 0xFF 检查可向量化预删、或 _buffer 加宽到 128 位使补位跨越更多字节）"
     }
   ]
 }
