@@ -2719,7 +2719,16 @@ public static class Program
                 var encoded = new byte[bound];
                 ImgCs.ImageCodec.TryEncode(rgba, 1920, 1080, 1920 * 4, ImgCs.ImageFormat.Webp, null, encoded, out var written, out _);
                 var st = ImgCs.Codecs.Webp.Vp8lEncoder.LastStats;
-                Console.WriteLine($"{profile}: {written} B，字面量 {st.Literals}、距离1 {st.Runs}、距离宽 {st.Widths}、哈希 {st.Hashes}，模式选择 {ImgCs.Codecs.Webp.Vp8lEncoder.LastSelectMs:F1} ms");
+                // 第二遍残差归因（插桩跑一次，不计入热态）
+                ImgCs.Codecs.Webp.Vp8lEncoder.ProfileResidual = true;
+                ImgCs.Codecs.Webp.Vp8lEncoder.LastResidualMs = 0;
+                Array.Clear(ImgCs.Codecs.Webp.Vp8lEncoder.BestModeHist);
+                ImgCs.ImageCodec.TryEncode(rgba, 1920, 1080, 1920 * 4, ImgCs.ImageFormat.Webp, null, encoded, out _, out _);
+                ImgCs.Codecs.Webp.Vp8lEncoder.ProfileResidual = false;
+                var hist = ImgCs.Codecs.Webp.Vp8lEncoder.BestModeHist;
+                var histTotal = hist.Sum();
+                var winners = histTotal == 0 ? "（走调色板路径）" : $"L {hist[1] * 100.0 / histTotal:F1}% / T {hist[2] * 100.0 / histTotal:F1}% / Avg {hist[7] * 100.0 / histTotal:F1}% / Select {hist[11] * 100.0 / histTotal:F1}%（{histTotal} 块）";
+                Console.WriteLine($"{profile}: {written} B，字面量 {st.Literals}、距离1 {st.Runs}、距离宽 {st.Widths}、哈希 {st.Hashes}，模式选择 {ImgCs.Codecs.Webp.Vp8lEncoder.LastSelectMs:F1} ms（第二遍残差 {ImgCs.Codecs.Webp.Vp8lEncoder.LastResidualMs:F1} ms）| 获胜模式 {winners}");
             }
 
             return 0;

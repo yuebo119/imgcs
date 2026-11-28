@@ -17,6 +17,28 @@ internal static class Vp8lEncoder
     /// </summary>
     internal static bool CostSimd = Ssse3.IsSupported;
 
+    /// <summary>
+    /// 诊断开关：L 模式获胜时用第一遍已算的 delta 作残差、跳过第二遍整块重算，置 false
+    /// 回到恒重算，仅供 <c>--kernel webp-cost-ab</c> 同进程交替对比。生产恒为 true。
+    /// 依据：--kernel webp-stat 实测 L 获胜占 82.0%（UiLow）/ 89.5%（PhotoLike），
+    /// 第二遍残差段比模式选择段大 1.8-2.1 倍。
+    /// </summary>
+    internal static bool CacheResidual = true;
+
+    /// <summary>
+    /// 诊断开关：把模式选择后的第二遍残差计算（全块 PredictAt + Subtract）单独计时，
+    /// 生产恒为 false（零默认路径开销），仅供 <c>--kernel webp-stat</c> 归因。
+    /// 存在理由：第二遍与第一遍的候选试预测算的是同一批 delta，「缓存第一遍结果」
+    /// 候选需要先知道它占模式选择段的比例。
+    /// </summary>
+    internal static bool ProfileResidual;
+
+    /// <summary>诊断：第二遍残差计算的累计耗时（ms，仅 <see cref="ProfileResidual"/> 为 true 时填充）。</summary>
+    internal static double LastResidualMs;
+
+    /// <summary>诊断：获胜模式直方图（仅 <see cref="ProfileResidual"/> 为 true 时填充；L=1 / T=2 / Avg=7 / Select=11）。</summary>
+    internal static readonly int[] BestModeHist = new int[16];
+
     internal static List<string>? Log;
     internal static (int Literals, int Runs, int Widths, int Hashes) LastStats;
 
@@ -688,6 +710,12 @@ internal static class Vp8lEncoder
         var residual = residualBuffer ?? new uint[pixels.Length];
         Span<int> candidates = [1, 2, 7, 11]; // 默认四模式
         Span<uint> previous = stackalloc uint[blockSize]; // 块宽上限 16，循环外分配（CA2014）
+        // 残差缓存：只有全像素遍（step=1，稠密遍）能缓存——抽样遍（step=2）只算偶数行，
+        // 写残差会漏奇数行。L 恒为首位候选（candidates[0]=1），其 delta 在第一遍已经算过，
+        // 直接写进残差缓冲；L 获胜时跳过第二遍整块重算。
+        // 依据：--kernel webp-stat 实测获胜模式 L 占 82.0%（UiLow）/ 89.5%（PhotoLike），
+        // 且第二遍残差（46.8 / 39.4 ms 插桩态）比模式选择段（22.2 ms）大 1.8-2.1 倍。
+        var cacheResidual = CacheResidual && step == 1;
 
         var selectWatch = System.Diagnostics.Stopwatch.StartNew();
         for (var by = 0; by < blocksHigh; by++)
@@ -727,6 +755,10 @@ internal static class Vp8lEncoder
                     var unmatchable = 0;
                     var cost = 0L;
                     var pruned = false;
+                    // L 遍（首位候选）顺带把 delta 写进残差缓冲：L 的预测就是左邻像素，
+                    // 与第二遍 PredictAt(mode=1) 的边界规则一致（原点 0xFF000000、顶行左邻、
+                    // 左列上邻），逐字节等价由 A/B 对拍与体积测试锁定。
+                    var writeResidual = cacheResidual && mode == 1;
                     previous.Fill(0xFFFF_FFFFu); // 块首行哨兵：无上一行参照
                     // 专用邻居路径：四个候选只需 1~3 个邻居，通用 PredictAt 每像素固定取 4 个
                     // 并做三次边界判断。边界覆盖规则与其一致（原点哨兵、顶行强制 L、左列强制 T）。
@@ -771,6 +803,7 @@ internal static class Vp8lEncoder
                             }
 
                             var delta = Vp8lPredict.Subtract(pixel, predicted);
+                            if (writeResidual) residual[y * width + x] = delta;
                             if (delta != 0 && delta != leftDelta && delta != previous[col]) unmatchable++;
                             leftDelta = delta;
                             previous[col] = delta;
@@ -808,6 +841,14 @@ internal static class Vp8lEncoder
                 }
 
                 modes.Add(0xFF000000u | ((uint)bestMode << 8));
+                if (cacheResidual && bestMode == 1)
+                {
+                    // L 获胜：残差已由第一遍写好（L 遍内联路径与 PredictAt(mode=1) 逐字节等价）
+                    if (ProfileResidual) BestModeHist[bestMode]++;
+                    continue;
+                }
+
+                System.Diagnostics.Stopwatch? residualWatch = ProfileResidual ? System.Diagnostics.Stopwatch.StartNew() : null;
                 for (var y = y0; y < y1; y++)
                 {
                     for (var x = x0; x < x1; x++)
@@ -816,6 +857,8 @@ internal static class Vp8lEncoder
                         residual[y * width + x] = Vp8lPredict.Subtract(pixels[y * width + x], predicted);
                     }
                 }
+
+                if (residualWatch is not null) LastResidualMs += residualWatch.Elapsed.TotalMilliseconds;
             }
         }
 
