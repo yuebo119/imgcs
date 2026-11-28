@@ -724,6 +724,12 @@ public static class Program
             return CpuInfoProbe.Run();
         }
 
+        if (string.Equals(kernel, "paeth-avx512-sandbox", StringComparison.Ordinal))
+        {
+            // Paeth AVX-512 前缀和沙盒（BL-92 复活路径资产化：对拍 + A/B，换机后复制进 Unfilter）
+            return PaethAvx512Sandbox.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "vp8-bmode-hist", StringComparison.Ordinal))
         {
             // B_PRED 16 子模式分布（top 模式专用路径候选的前提取证）
