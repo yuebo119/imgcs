@@ -1459,6 +1459,22 @@
       "shareAtRound": "external 观察批 WebP dec 中位 1.424×（35 图），baby 单图 3.205×（假象）",
       "source": "2026-11-28 第七十九轮 / --kernel webp-real-profile（新探针保留）",
       "revival": "external 观察批 harness 对称化（两侧同封装同计时口径）后重出真实图比值；或字面量 >60% 且同流热态比值 >1.3× 的形态出现时重测符号批量"
+    },
+    {
+      "id": "BL-89",
+      "class": "falsified",
+      "module": "webp",
+      "segment": "decode.entropy.symbol",
+      "technique": "restructure",
+      "variant": "字面量符号批量复活复测（BL-85 复活条件「字面量轮 >60% 的判定流出现时重测」）：GB82 25 张真实图同流热态取证显示字面量轮 70-99% 的 17 张同流比值 1.31-1.50×（字面量 99% 的 dog/mies/nyc/prudential/waves/sand/sumac 1.31-1.50×；缓存命中 92% 的 bulb/haze/house/night/rain 仅 1.11-1.23×），字面量符号解码是真实图差距主体；重写三表一次调用版符号批量，在 25 张真实图 + 合成五语料上 A/B",
+      "verdict": "negative",
+      "reason": "A/B 同进程交替 24 轮末 6 轮中位：30 个用例产物全部逐字节一致，但 on 全部慢于或持平 off：真实图 0.931-1.001×（字面量 99% 的 mies 0.931×、sand 0.958×、dog 0.963×、sumac 0.980×、waves 0.976×；字面量 70% 的 baby 0.981×；缓存命中 92% 的 bulb 0.884× 熵段最差），合成五语料 0.904-1.009×（UiLow 熵段 0.997×、Gradient 0.904×、TextLike 0.927×）。BL-85 复活条件的形式部分（字面量 >60%）满足但实质否决：真实图的符号快表回退率显著高于合成语料（参照编码器的熵调优使字面量码长 >8 位占比升高 [推断]，未插桩计数），peek 24 位 + 三次查表 + 分支判定的固定开销在回退路径上成为纯浪费；UiLow 上第二版曾 1.044× 的正收益在该形态被回退吞没。符号批量方向彻底关闭",
+      "type": "形态",
+      "proofType": "measured_slower",
+      "baselineKey": "WebP-lossless@1920x1080",
+      "shareAtRound": "GB82 真实图字面量轮 70-99% 的 17 张同流比值 1.31-1.50×（中位 1.34×）",
+      "source": "2026-11-28 第八十轮 / --kernel webp-symbol-batch-ab（已删）与 webp-real-profile（保留）",
+      "revival": "字面量符号快表回退率实测 <1% 且字面量轮 >60% 的形态出现时（需先插桩计数回退率）；或快表覆盖 >8 位码长（如 16 位宽表且不回退）时"
     }
   ]
 }

@@ -68,7 +68,10 @@ public static class Program
 
         if (string.Equals(args[0], "--kernel", StringComparison.Ordinal))
         {
-            return RunKernel(args.Length > 1 ? args[1] : "idct", args.Length > 2 ? args[2] : null);
+            var realIdx = Array.IndexOf(args, "--real");
+            var realDir = realIdx >= 0 && realIdx + 1 < args.Length ? args[realIdx + 1] : null;
+            var posPath = args.Length > 2 && args[2] != "--real" && (realIdx < 0 || 2 != realIdx + 1) ? args[2] : null;
+            return RunKernel(args.Length > 1 ? args[1] : "idct", posPath, realDir);
         }
 
         if (string.Equals(args[0], "--fuzz", StringComparison.Ordinal))
@@ -215,7 +218,7 @@ public static class Program
         return ok ? 0 : ExitSelfCheckFailed;
     }
 
-    private static int RunKernel(string kernel, string? streamPath = null)
+    private static int RunKernel(string kernel, string? streamPath = null, string? extraPath = null)
     {
         static double EntropyFromHistogram(ReadOnlySpan<int> hist, int total)
         {
