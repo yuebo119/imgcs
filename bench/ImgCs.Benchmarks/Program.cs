@@ -614,12 +614,6 @@ public static class Program
             return WebpLLMetaSplitProbe.Run(streamPath);
         }
 
-        if (string.Equals(kernel, "webp-real-profile", StringComparison.Ordinal) && streamPath is not null)
-        {
-            // 真实图 VP8L 段归因（PNG 编码为无损后跑四段），插桩门控
-            return WebpRealProfileProbe.Run(streamPath);
-        }
-
         if (string.Equals(kernel, "png-paeth-hist", StringComparison.Ordinal))
         {
             // Paeth 选择器分布取证（专用路径候选的前提取证），生产开关门控
@@ -2108,12 +2102,6 @@ public static class Program
             }
 
             return 0;
-        }
-
-        if (string.Equals(kernel, "webp-chain", StringComparison.Ordinal))
-        {
-            // WebP 无损整链同进程基准：改前改后各跑一次比末 6 轮中位
-            return WebpChainBench.Run(streamPath ?? Path.Combine("bench", "corpus", "streams", "WebP"));
         }
 
         if (string.Equals(kernel, "jpeg-fdct-ab", StringComparison.Ordinal))
