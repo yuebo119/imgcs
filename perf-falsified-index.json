@@ -1593,6 +1593,26 @@
    "variant": "方法论发现（非优化候选）：[MethodImpl(AggressiveInlining)] 对跨程序集调用无效。对 ImgCs.Core.EntropyBitReader.TryReadBits/TryPeekBits/Consume 加 AggressiveInlining 后 JitDisasm 复采：JpegProgressiveDecoder:DecodeBlock 中 TryReadBits 跨程序集 call 保留（2 处不变），移动类型到同程序集后才消除",
    "verdict": "neutral",
    "reason": "RyuJIT 的 inline 决策受程序集边界限制（inline 提示放宽大小阈值但不跨越程序集）。BL-51/52 的「inline 提示无效」结论补上机制解释：那时无效不是因为方法大，而是因为跨程序集。跨程序集热路径要内联只有移动类型一途（BL-93）"
+  },
+  {
+   "id": "BL-98",
+   "class": "falsified",
+   "module": "gif",
+   "segment": "decode.lzw",
+   "technique": "restructure",
+   "variant": "LZW 链回溯 stack 中转消除候选：walk 链压 stack 再逆序写出 output（每符号 stackSize 次 stack 写 + stackSize 次 stack 读 + stackSize 次 output 写），候选为长度表 + walk 直接倒写 output 尾部（省 stack 中转）。前提取证：--kernel gif-lzw-split 加临时链长分布插桩（恒 false，用完已删），跑三语料判定流",
+   "verdict": "negative",
+   "reason": "判定语料 WhiteNoise 平均链长仅 1.43、最长 5、直通码（≤1）占比 60.8%——stack 中转化在判定语料上几乎无成本可省（链长 1-2 时中转即直通）；长链语料 TextLike 平均链长 239.33、链回溯占 LZW 段 59.1% 但非判定 argmax（GIF dec worst 为 WhiteNoise）。PhotoLike 平均链长 6.06。候选在判定语料收益≈0，未实现"
+  },
+  {
+   "id": "BL-99",
+   "class": "bound",
+   "module": "gif",
+   "segment": "decode.lzw.dict",
+   "technique": "restructure",
+   "variant": "LZW 字典三表合并 packed int 表：prefix(short)/suffix(byte)/first(byte) 三张分散表合并为 packed int[4096]（bits 0-7 suffix、bits 8-15 first、bits 16-31 prefix），每符号字典写入由三次分散数组写（三个缓存行）降为一次（新条目 = (previous<<16) | (((packed[previous]>>8)&0xFF)<<8) | firstChar），walk 链的 suffix 与 prefix 读合并为一次 load。前提取证：WhiteNoise「字典与分支」子段占 LZW 段 39.6%（BL-75 四段拆分）为最大子段",
+   "verdict": "neutral",
+   "reason": "正确性：393 项测试全绿（GIF 对拍覆盖产物逐字节一致）、语义等价。性能：ab-verify --e2e GIF（--kernel crc32 --baseline a9b8046，24 轮末 6 轮）GIF dec 0.955 ±5.0% 噪声带内不可判定；判定批 223359 对 215920 GIF dec ours 21.99 对 21.96 ms 持平（比值 1.083 对 1.118 的下降全部来自 ref 侧 20.31 对 19.64 的机器状态摆动）。端到端收益低于噪声地板。保留理由：三表→一表净简化（少两个 ThreadStatic 表与两个 ref 变量）、缓存局部性机械更优（每符号 3 缓存行→1）、方向为正。structure-limit 维持"
   }
  ]
 }

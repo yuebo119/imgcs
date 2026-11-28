@@ -510,9 +510,10 @@ internal static class LzwDecoder
     // LZW 的四张表固定 4096 项、与图像尺寸无关；原为每次解码 new 一次，共约 24 KB，
     // 占 GIF 解码分配基线（33,336 B）的主体。改进程级复用（单线程口径 C-13）。
     // 复用的安全依据：nextCode 每次从 endCode+1 递增，旧槽位只在被写之后才可能被读到。
-    [ThreadStatic] private static short[]? _sharedPrefix;
-    [ThreadStatic] private static byte[]? _sharedSuffix;
-    [ThreadStatic] private static byte[]? _sharedFirst;
+    // BL-99：prefix(short)/suffix(byte)/first(byte) 三张分散表合并为 packed int 表
+    // （bits 0-7 suffix、bits 8-15 first、bits 16-31 prefix），每符号字典写入由三次
+    // 分散数组写（三个缓存行）降为一次；walk 链的 suffix 与 prefix 读合并为一次 load。
+    [ThreadStatic] private static int[]? _sharedPacked;
     [ThreadStatic] private static byte[]? _sharedStack;
 
     /// <summary>诊断：最近一次 LZW 解码耗时（ms），仅 <see cref="ProfileLzw"/> 为 true 时记录。</summary>
@@ -546,18 +547,15 @@ internal static class LzwDecoder
         error = DecodeError.None;
         var clearCode = 1 << minCodeSize;
         var endCode = clearCode + 1;
-        var prefix = _sharedPrefix ??= new short[4096];
-        var suffix = _sharedSuffix ??= new byte[4096];
-        var first = _sharedFirst ??= new byte[4096];
+        var packed = _sharedPacked ??= new int[4096];
         var nextCode = endCode + 1;
         var codeSize = minCodeSize + 1;
         var stack = _sharedStack ??= new byte[4096];
 
         for (var i = 0; i < clearCode; i++)
         {
-            prefix[i] = -1;
-            suffix[i] = (byte)i;
-            first[i] = (byte)i;
+            // 初始码：prefix = -1（0xFFFF 高位）、first = i、suffix = i
+            packed[i] = unchecked((int)(0xFFFF0000u | (uint)(i << 8) | (uint)i));
         }
 
         var position = 0;
@@ -569,8 +567,7 @@ internal static class LzwDecoder
         // 输出与字典表的逐字节访问改 ref 直读写（每段一次剩余空间判断，替代每字节边界检查）
         ref var outRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(output.AsSpan());
         ref var stackRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(stack.AsSpan());
-        ref var suffixRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(suffix.AsSpan());
-        ref var prefixRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(prefix.AsSpan());
+        ref var packedRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(packed.AsSpan());
         var stackLength = stack.Length;
 
         while (true)
@@ -634,9 +631,9 @@ internal static class LzwDecoder
             var walk = current == -1 ? previous : code;
             while (walk >= 0 && stackSize < stackLength)
             {
-                System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, stackSize++) =
-                    System.Runtime.CompilerServices.Unsafe.Add(ref suffixRef, walk);
-                walk = System.Runtime.CompilerServices.Unsafe.Add(ref prefixRef, walk);
+                var entry = System.Runtime.CompilerServices.Unsafe.Add(ref packedRef, walk);
+                System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, stackSize++) = (byte)entry;
+                walk = entry >> 16;
             }
 
             if (ProfileSplit) { LastLzwSplit.WalkMs += SplitTick(splitStamp); splitStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
@@ -673,9 +670,10 @@ internal static class LzwDecoder
             if (ProfileSplit) { LastLzwSplit.WriteMs += SplitTick(splitStamp); splitStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
             if (nextCode < 4096)
             {
-                prefix[nextCode] = (short)previous;
-                suffix[nextCode] = firstChar;
-                first[nextCode] = first[previous];
+                // 新条目 = previous 串 + 当前串首字符：suffix = firstChar、first = first[previous]（一次读）、prefix = previous
+                var prevEntry = System.Runtime.CompilerServices.Unsafe.Add(ref packedRef, previous);
+                System.Runtime.CompilerServices.Unsafe.Add(ref packedRef, nextCode) =
+                    (previous << 16) | (((prevEntry >> 8) & 0xFF) << 8) | firstChar;
                 nextCode++;
                 // 与编码端同相：字典条目数到达 2^codeSize 时切换码长（实测对照流按此规则可完整解码）
                 if (nextCode == (1 << codeSize) && codeSize < 12) codeSize++;
