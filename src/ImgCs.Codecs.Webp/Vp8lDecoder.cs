@@ -254,6 +254,21 @@ internal static class Vp8lDecoder
     /// <summary>段归因（诊断用）：主图熵解码与像素拷贝 / 逆变换。</summary>
     internal static (double EntropyMs, double InverseMs) LastPhaseMs;
 
+    /// <summary>
+    /// 诊断开关：把主图熵段拆成 Huffman 符号读取 / LZ77 拷贝 / 其余三段累计。
+    /// 生产恒为 false（零默认路径开销），仅供 <c>--kernel webp-ll-entropy-split</c> 归因跑一次。
+    /// 存在理由：熵段占 WebP-lossless dec 78%（PhotoLike 判定语料），第 57 轮只优化了其中的
+    /// LZ77 复制子段（UiLow 1.17×），符号读取与拷贝的当前权重未经拆分验证；与 JPEG 熵段
+    /// （BL-76）、GIF LZW 段（BL-75）、VP8 布尔熵段（BL-79）的子段拆分同形态。
+    /// </summary>
+    internal static bool ProfileEntropySplit;
+
+    /// <summary>熵段三子段累计（仅 <see cref="ProfileEntropySplit"/> 为 true 时填充）。</summary>
+    internal static (double SymbolMs, double CopyMs, double RestMs) LastEntropySplit;
+
+    /// <summary>诊断：把计时戳差转成 ms（仅 <see cref="ProfileEntropySplit"/> 为 true 时调用）。</summary>
+    private static double EntropyTick(long start) => (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
     /// <summary>诊断开关：false 时逆色彩变换退回逐像素标量，用于同进程交替对照。</summary>
     internal static bool ColorSimdEnabled = true;
 
@@ -974,6 +989,8 @@ internal static class Vp8lDecoder
             if (singleGroup[0] is null) { FailReason = "sub-group:" + FailReason; return false; }
         }
 
+        var prof = ProfileEntropySplit;
+        var stamp = prof ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
         var position = 0;
         var total = width * height;
 
@@ -990,6 +1007,8 @@ internal static class Vp8lDecoder
                 group = groups[meta];
             }
 
+            if (prof) { LastEntropySplit.RestMs += EntropyTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
+
             var green = group[0]?.Decode(ref reader) ?? 0;
             if (PhaseTrace) SymbolCounts.Green++;
             if (Trace && position < 12) Log.Add($"pos={position} s={green}");
@@ -1004,6 +1023,8 @@ internal static class Vp8lDecoder
                 var pixel = (uint)(alpha << 24 | red << 16 | green << 8 | blue);
                 pixels[position++] = pixel;
                 InsertCache(pixel);
+                if (prof) { LastEntropySplit.SymbolMs += EntropyTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
+                if (prof) { LastEntropySplit.RestMs += EntropyTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
                 continue;
             }
 
@@ -1024,6 +1045,8 @@ internal static class Vp8lDecoder
                     if (distance >= length) CopyShape.NonOverlapPixels += clipped;
                     else CopyShape.OverlapPixels += clipped;
                 }
+
+                if (prof) { LastEntropySplit.SymbolMs += EntropyTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
 
                 var available = Math.Min(length, total - position);
                 if (distance == 1 && available >= 4)
@@ -1047,6 +1070,7 @@ internal static class Vp8lDecoder
                     position += available;
                     if (cache.Length != 0) cache[fillIndex] = fill;
                     if (PhaseTrace) SymbolCounts.CopyPixels += length;
+                    if (prof) { LastEntropySplit.CopyMs += EntropyTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
                     continue;
                 }
 
@@ -1066,6 +1090,7 @@ internal static class Vp8lDecoder
                     }
 
                     if (PhaseTrace) SymbolCounts.CopyPixels += length;
+                    if (prof) { LastEntropySplit.CopyMs += EntropyTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
                     continue;
                 }
 
@@ -1077,6 +1102,7 @@ internal static class Vp8lDecoder
                 }
 
                 if (PhaseTrace) SymbolCounts.CopyPixels += length;
+                if (prof) { LastEntropySplit.CopyMs += EntropyTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
 
                 continue;
             }
@@ -1087,6 +1113,7 @@ internal static class Vp8lDecoder
             var cached = cache[cacheIndex];
             pixels[position++] = cached;
             InsertCache(cached);
+            if (prof) { LastEntropySplit.RestMs += EntropyTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
         }
 
         if (Trace) Log.Add($"exit {width}x{height} pixels={total} cache={cache.Length}");

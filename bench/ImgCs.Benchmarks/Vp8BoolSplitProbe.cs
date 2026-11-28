@@ -1,0 +1,71 @@
+// WebP 有损布尔熵子段拆分归因（2026-11-28）。
+//
+// 目的：系数段（布尔熵解码）占 WebP-lossy dec 89%（webp-lossy-dec 段归因），
+// BL-50/52 只在段级证伪「码字+幅度位合并读取」与「位读取器内联」；段内是否藏
+// 可批量子操作未经拆分验证。本探针经生产开关 Vp8Decoder.ProfileBoolSplit 把
+// 每个 token 拆成码字 / 幅度位 / 符号位 / 其余四段累计，与 JPEG 熵段（BL-76）、
+// GIF LZW 段（BL-75）的子段拆分同形态。
+//
+// 用法：--kernel vp8-bool-split <WebP-lossy 流路径>
+using System.Diagnostics;
+using ImgCs.Codecs.Webp.Vp8;
+
+namespace ImgCs.Benchmarks;
+
+internal static class Vp8BoolSplitProbe
+{
+    public static int Run(string? streamPath)
+    {
+        if (streamPath is null || !File.Exists(streamPath))
+        {
+            Console.WriteLine("用法：--kernel vp8-bool-split <WebP-lossy 流路径>");
+            return 1;
+        }
+
+        var bytes = File.ReadAllBytes(streamPath);
+        var info = default(ImgCs.ImageInfo);
+        if (!ImgCs.ImageCodec.TryReadInfo(bytes, out info, out var infoError))
+        {
+            Console.WriteLine($"读取信息失败：{infoError}");
+            return 1;
+        }
+
+        var destination = new byte[info.Width * info.Height * 4];
+        var stride = info.Width * 4;
+
+        // 热态 24 轮（不开插桩），确认整链耗时与矩阵口径一致
+        var best = double.MaxValue;
+        for (var i = 0; i < 24; i++)
+        {
+            var watch = Stopwatch.StartNew();
+            if (!ImgCs.ImageCodec.TryDecodeInto(bytes, destination, stride, out _, out var decodeError))
+            {
+                Console.WriteLine($"解码失败：{decodeError}");
+                return 1;
+            }
+            watch.Stop();
+            if (i >= 18 && watch.Elapsed.TotalMilliseconds < best) best = watch.Elapsed.TotalMilliseconds;
+        }
+
+        // 归因：开插桩跑一次，读四段累计
+        Vp8Decoder.ProfileBoolSplit = true;
+        Vp8Decoder.LastBoolSplit = default;
+        Vp8Decoder.LastPhaseMs = default;
+        if (!ImgCs.ImageCodec.TryDecodeInto(bytes, destination, stride, out _, out _))
+        {
+            Console.WriteLine("插桩解码失败");
+            return 1;
+        }
+        Vp8Decoder.ProfileBoolSplit = false;
+        var s = Vp8Decoder.LastBoolSplit;
+        var sum = s.TokenMs + s.ExtraMs + s.SignMs + s.RestMs;
+        var coeff = Vp8Decoder.LastPhaseMs.CoeffMs;
+
+        Console.WriteLine(
+            $"{Path.GetFileName(streamPath),-44} 热态 {best,7:F2} ms | 系数段 {coeff,7:F2} | "
+            + $"码字 {s.TokenMs,7:F2}（{s.TokenMs * 100 / sum,4:F1}%）| 幅度位 {s.ExtraMs,6:F2}（{s.ExtraMs * 100 / sum,4:F1}%）| "
+            + $"符号位 {s.SignMs,6:F2}（{s.SignMs * 100 / sum,4:F1}%）| 其余 {s.RestMs,7:F2}（{s.RestMs * 100 / sum,4:F1}%）| 四段和 {sum,7:F2}");
+
+        return 0;
+    }
+}

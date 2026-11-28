@@ -154,8 +154,23 @@ internal sealed partial class Vp8Decoder
     private const int MaxDimension = 16383;
     private const int BModePred = 4;
 
-    /// <summary>段归因（诊断用）：宏块头 / 系数解码与逆变换 / 重建 / YUV 输出。</summary>
+    /// <summary>诊断：段归因（诊断用）：宏块头 / 系数解码与逆变换 / 重建 / YUV 输出。</summary>
     internal static (double HeaderMs, double CoeffMs, double ReconstructMs, double EmitMs) LastPhaseMs;
+
+    /// <summary>
+    /// 诊断开关：把系数 token 解码（布尔熵）拆成 token 码字 / 幅度位 / 符号位 / 其余四段累计。
+    /// 生产恒为 false（零默认路径开销），仅供 <c>--kernel vp8-bool-split</c> 归因跑一次。
+    /// 存在理由：系数段（布尔熵解码）占 WebP-lossy dec 89%，BL-50/52 只在段级证伪
+    /// 「码字+幅度位合并读取」与「位读取器内联」，段内是否藏可批量子操作未经拆分验证
+    /// （JPEG 熵段与 GIF LZW 段的子段拆分均由同形态探针完成，见 BL-75/76）。
+    /// </summary>
+    internal static bool ProfileBoolSplit;
+
+    /// <summary>布尔熵四子段累计（仅 <see cref="ProfileBoolSplit"/> 为 true 时填充）。</summary>
+    internal static (double TokenMs, double ExtraMs, double SignMs, double RestMs) LastBoolSplit;
+
+    /// <summary>诊断：把计时戳差转成 ms（仅 <see cref="ProfileBoolSplit"/> 为 true 时调用）。</summary>
+    private static double BoolTick(long start) => (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
     /// <summary>诊断：每个 token 分区的已消费位数与声明长度（位）。</summary>
     internal static (int Partition, int ConsumedBits, int LengthBits, bool Failed)[] PartitionUsage = [];
@@ -831,6 +846,8 @@ internal sealed partial class Vp8Decoder
     private bool DecodeBlock(Vp8BoolDecoder tokens, int plane, int firstCoefficient, int context, Span<int> destination, out int bitsUsed)
     {
         var startBits = PhaseTrace ? tokens.ReadCount : 0;
+        var prof = ProfileBoolSplit;
+        var stamp = prof ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
         var hasCoefficients = false;
         var previousWasZero = false;
         var baseIndex = _dequantOffsets[plane] + context * 11;
@@ -848,32 +865,52 @@ internal sealed partial class Vp8Decoder
                 if (token is >= 8 and <= 10 && BigTokenLog.Count < 40) BigTokenLog.Add((_diagMbIndex, token, tokens.BitsConsumed));
             }
 
+            if (prof) { LastBoolSplit.TokenMs += BoolTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
+
             if (token == 11) break;
 
             var value = 0;
             if (token != 0)
             {
                 hasCoefficients = true;
-                value = token switch
+                if (token <= 4)
                 {
-                    1 => 1,
-                    2 => 2,
-                    3 => 3,
-                    4 => 4,
-                    5 => 5 + ReadExtra(tokens, Vp8Tables.Pcat1),
-                    6 => 7 + ReadExtra(tokens, Vp8Tables.Pcat2),
-                    7 => 11 + ReadExtra(tokens, Vp8Tables.Pcat3),
-                    8 => 19 + ReadExtra(tokens, Vp8Tables.Pcat4),
-                    9 => 35 + ReadExtra(tokens, Vp8Tables.Pcat5),
-                    _ => 67 + ReadExtra(tokens, Vp8Tables.Pcat6),
-                };
+                    value = token;
+                }
+                else
+                {
+                    // 幅度位与基数分开：插桩需要把 ReadExtra 的耗时单独累计（行为与 switch 表达式版等价）。
+                    var baseValue = token switch
+                    {
+                        5 => 5,
+                        6 => 7,
+                        7 => 11,
+                        8 => 19,
+                        9 => 35,
+                        _ => 67,
+                    };
+                    var extra = token switch
+                    {
+                        5 => ReadExtra(tokens, Vp8Tables.Pcat1),
+                        6 => ReadExtra(tokens, Vp8Tables.Pcat2),
+                        7 => ReadExtra(tokens, Vp8Tables.Pcat3),
+                        8 => ReadExtra(tokens, Vp8Tables.Pcat4),
+                        9 => ReadExtra(tokens, Vp8Tables.Pcat5),
+                        _ => ReadExtra(tokens, Vp8Tables.Pcat6),
+                    };
+                    value = baseValue + extra;
+                }
+
+                if (prof) { LastBoolSplit.ExtraMs += BoolTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
                 if (tokens.ReadBit(128) != 0) value = -value;
+                if (prof) { LastBoolSplit.SignMs += BoolTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
             }
 
             destination[Scan[position]] = value;
             context = Math.Min(Math.Abs(value), 2);
             baseIndex = _dequantOffsets[plane] + context * 11;
             previousWasZero = value == 0;
+            if (prof) { LastBoolSplit.RestMs += BoolTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
         }
 
         bitsUsed = PhaseTrace ? tokens.ReadCount - startBits : 0;

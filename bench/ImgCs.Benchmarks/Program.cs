@@ -679,6 +679,18 @@ public static class Program
             return JpegEntropySplitProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "vp8-bool-split", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 有损布尔熵子拆分（码字 / 幅度位 / 符号位 / 其余），生产开关门控
+            return Vp8BoolSplitProbe.Run(streamPath);
+        }
+
+        if (string.Equals(kernel, "webp-ll-entropy-split", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 无损熵段子拆分（符号读取 / LZ77 拷贝 / 其余），生产开关门控
+            return WebpLLEntropySplitProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "jpeg-multisym", StringComparison.Ordinal) && streamPath is not null)
         {
             // 表内预解多符号：2^12 表项直接存「1–2 个符号 + 总位数」，与 BL-40 的两次查表形态不同

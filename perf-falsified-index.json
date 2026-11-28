@@ -1296,6 +1296,40 @@
       "source": "2026-11-28 `--kernel gif-dec` + ab-verify 同机交替",
       "revival": "gather 在 Intel 平台（VGATHERDPS 吞吐优于 AMD 微编码）或索引分布极度随机（缓存全 miss）时可能有别；本机 Zen 4 无机会",
       "noteExtra": "BL-77 沙盒 1.44× 属缓存友好假象（表 1 KB 全 L1 + indices 连续热 + 无 LZW 写入污染），是「沙盒正收益必须经真实解码路径复核」纪律的又一实例（同 BL-65）"
+    },
+    {
+      "id": "BL-79",
+      "class": "falsified",
+      "module": "webp",
+      "segment": "decode.coeff",
+      "technique": "structure",
+      "variant": "VP8 有损布尔熵（系数 token 解码）的子段拆分归因：码字树 / 幅度位 / 符号位 / 其余四段",
+      "verdict": "negative",
+      "reason": "生产内子段拆分探针（--kernel vp8-bool-split，Vp8Decoder.ProfileBoolSplit 开关门控，恒 false 零默认开销）五语料实测：判定语料 UiLowEntropy 码字 42.7% / 幅度位 16.0% / 符号位 18.4% / 其余 22.9%；PhotoLike 44.6/14.7/17.6/23.1、WhiteNoise 42.1/19.2/18.6/20.1、Gradient 59.8/10.4/10.7/19.0。判定语料码字未过半、无单点批量机会；符号位（每非零系数一次 ReadBit(128)）与幅度位合并读取已由 BL-50 段级证伪（1.015×），子段级数据与之一致",
+      "type": "归因",
+      "proofType": "segment-split",
+      "baselineKey": "WebP-lossy dec",
+      "shareAtRound": "系数段（布尔熵）占 WebP-lossy dec 89%（webp-lossy-dec 段归因）",
+      "source": "2026-11-28 --kernel vp8-bool-split（新探针，生产开关门控）",
+      "revival": "出现可一次读出多符号码字的表结构（BL-66 已证伪双符号预解受语法约束不成立；VP8 的 token 是概率树逐位依赖，比 JPEG 快表更无批量空间）",
+      "noteExtra": "四段和 167.48 ms 对热态 78.14 ms 是插桩开销（每 token 6 次 GetTimestamp），段值只用比例不用绝对值，同 BL-75/76 口径"
+    },
+    {
+      "id": "BL-80",
+      "class": "falsified",
+      "module": "webp",
+      "segment": "decode.entropy",
+      "technique": "structure",
+      "variant": "VP8L 无损熵段（主图熵解码与像素拷贝）的子段拆分归因：Huffman 符号读取 / LZ77 拷贝 / 其余三段",
+      "verdict": "negative",
+      "reason": "生产内子段拆分探针（--kernel webp-ll-entropy-split，Vp8lDecoder.ProfileEntropySplit 开关门控）五语料实测：判定语料 PhotoLike 主循环 符号 25.4% / 拷贝 35.2% / 其余 39.5%，循环外（meta 熵图像子图解码 + N 组码表构建）占熵段 45%（9.5/21.36 ms）；UiLow 41.5/11.1/47.4、WhiteNoise 46.3/0.0/53.7、Gradient 8.2/30.1/61.7、TextLike 19.5/24.5/56.0。拷贝子段已由第 57 轮周期块搬 + distance==1 广播优化（UiLow 1.17×），其余段主体是 InsertCache 每像素哈希与循环分派，无批量空间",
+      "type": "归因",
+      "proofType": "segment-split",
+      "baselineKey": "WebP-lossless dec",
+      "shareAtRound": "熵段占 WebP-lossless dec 78%（PhotoLike 判定语料）",
+      "source": "2026-11-28 --kernel webp-ll-entropy-split（新探针，生产开关门控）",
+      "revival": "颜色缓存的批量更新（拷贝路径按周期重复的索引序列）无向量化空间（缓存写是 scatter）；meta 子图与码表构建是规范要求的常数项（第 39 轮已评估池化收益不对等）",
+      "noteExtra": "PhotoLike 熵段 21.36 ms 中 45% 在循环外：meta entropy image 子图解码（prefixBits 决定尺寸）+ maxCode+1 组 × 5 张 Huffman 表构建；该构成本身是 VP8L 标准特性非冗余"
     }
   ]
 }
