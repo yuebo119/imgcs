@@ -26,9 +26,6 @@ internal static class Unfilter
     /// <summary>Paeth 选择器分布计数（bit0 = 选 b，bit1 = 选 c，0 = 选 a）；仅 <see cref="PaethHistEnabled"/> 为 true 时填充。</summary>
     internal static readonly long[] PaethSelectorHist = new long[4];
 
-    /// <summary>生产开关：false 时 Paeth 走逐像素 <see cref="PaethSimd"/>（A/B 对照用）。</summary>
-    internal static bool PaethSubPrefixEnabled;
-
     // Sub 前缀和的 pshufb 控制向量（左移 1/2 像素：dst[j] = src[j-4] / src[j-8]，低位补零）
     private static readonly System.Runtime.Intrinsics.Vector128<byte> PngShift4Ctrl = System.Runtime.Intrinsics.Vector128.Create(
         (byte)0x80, 0x80, 0x80, 0x80, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);

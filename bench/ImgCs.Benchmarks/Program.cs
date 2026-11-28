@@ -261,69 +261,18 @@ public static class Program
             return EntropyFromHistogram(hist, total);
         }
 
-        if (string.Equals(kernel, "simd-width", StringComparison.Ordinal))
-        {
-            return SimdWidthProbe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "luma-widen", StringComparison.Ordinal))
-        {
-            return LumaWidenProbe.Run(streamPath);
-        }
-
         if (string.Equals(kernel, "jpeg-color-load", StringComparison.Ordinal))
         {
             return JpegColorLoadProbe.Run(streamPath);
         }
 
-        if (string.Equals(kernel, "jpeg-color-q7", StringComparison.Ordinal))
-        {
-            return JpegColorQ7Probe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "jpeg-coef-range", StringComparison.Ordinal))
-        {
-            return JpegCoefRangeProbe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "int-vs-long-mul", StringComparison.Ordinal))
-        {
-            return IntVsLongMulProbe.Run(streamPath);
-        }
         if (string.Equals(kernel, "jpeg-fdct-aan", StringComparison.Ordinal))
         {
             return JpegAanFdctProbe.Run(streamPath);
         }
-        if (string.Equals(kernel, "jpeg-int-dct", StringComparison.Ordinal))
-        {
-            return JpegIntDctProbe.Run(streamPath);
-        }
-
-
-
-        if (string.Equals(kernel, "color16", StringComparison.Ordinal))
-        {
-            return ColorConvert16Probe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "fdct-butterfly", StringComparison.Ordinal))
-        {
-            return FdctButterflyProbe.Run(streamPath);
-        }
-
         if (string.Equals(kernel, "idct-vec", StringComparison.Ordinal))
         {
             return IdctVecProbe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "jpeg-sparsity", StringComparison.Ordinal))
-        {
-            return JpegSparsityProbe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "sidecheck", StringComparison.Ordinal))
-        {
-            return SideCheckProbe.Run(streamPath ?? "JPEG");
         }
 
         if (string.Equals(kernel, "png-paeth", StringComparison.Ordinal))
@@ -641,41 +590,6 @@ public static class Program
             return 0;
         }
 
-        if (string.Equals(kernel, "jpeg-huffman-batch", StringComparison.Ordinal) && streamPath is not null)
-        {
-            return JpegHuffmanBatchProbe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "jpeg-hufflen", StringComparison.Ordinal) && streamPath is not null)
-        {
-            return JpegHufflenProbe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "jpeg-fasttable", StringComparison.Ordinal) && streamPath is not null)
-        {
-            return JpegFastTableProbe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "jpeg-dec-phases", StringComparison.Ordinal) && streamPath is not null)
-        {
-            return JpegDecodePhasesProbe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "jpeg-prog-phases", StringComparison.Ordinal) && streamPath is not null)
-        {
-            return JpegProgPhasesProbe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "jpeg-prog-dequant", StringComparison.Ordinal))
-        {
-            return JpegProgDequantProbe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "jpeg-prog-refine", StringComparison.Ordinal))
-        {
-            return JpegProgRefineProbe.Run(streamPath);
-        }
-
         if (string.Equals(kernel, "jpeg-entropy-split", StringComparison.Ordinal) && streamPath is not null)
         {
             // 基线熵段子拆分（清零 / DC / 查表链 / 幅度位 / 其余），生产开关门控
@@ -704,12 +618,6 @@ public static class Program
         {
             // 真实图 VP8L 段归因（PNG 编码为无损后跑四段），插桩门控
             return WebpRealProfileProbe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "webp-m12-prefix-ab", StringComparison.Ordinal))
-        {
-            // m12 前缀和路径 A/B（24 轮交替末 6 轮中位 + 五语料产物对拍），生产开关门控
-            return WebpM12PrefixAbProbe.Run(streamPath);
         }
 
         if (string.Equals(kernel, "png-paeth-hist", StringComparison.Ordinal))
@@ -742,41 +650,10 @@ public static class Program
             return WebpCostAbProbe.Run();
         }
 
-        if (string.Equals(kernel, "jpeg-multisym", StringComparison.Ordinal) && streamPath is not null)
-        {
-            // 表内预解多符号：2^12 表项直接存「1–2 个符号 + 总位数」，与 BL-40 的两次查表形态不同
-            return JpegMultiSymbolProbe.Run(streamPath);
-        }
-
         if (string.Equals(kernel, "jpeg-table-ab", StringComparison.Ordinal))
         {
             // JPEG 熵解码整链同进程基准（9 位快表 对 11 位两级表），改前后各跑一次比末 6 轮中位
             return JpegTableAbProbe.Run(streamPath ?? Path.Combine("bench", "corpus", "streams", "JPEG"));
-        }
-
-        if (string.Equals(kernel, "crc-multistream", StringComparison.Ordinal))
-        {
-            return CrcMultistreamProbe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "png-paeth-adam7", StringComparison.Ordinal))
-        {
-            return PngPaethAdam7Probe.Run();
-        }
-
-        if (string.Equals(kernel, "png-paeth-simd", StringComparison.Ordinal) && streamPath is not null)
-        {
-            return PngPaethSimdProbe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "png-filter-oracle", StringComparison.Ordinal))
-        {
-            return PngFilterOracleProbe.Run();
-        }
-
-        if (string.Equals(kernel, "png-crc-oracle", StringComparison.Ordinal) && streamPath is not null)
-        {
-            return PngCrcOracleProbe.Run(streamPath);
         }
 
         if (string.Equals(kernel, "png-paeth-modes", StringComparison.Ordinal) && streamPath is not null)
@@ -1522,110 +1399,6 @@ public static class Program
             return writeSpeedup >= 1.3 ? 0 : 1;
         }
 
-        if (string.Equals(kernel, "tga-rle", StringComparison.Ordinal))
-        {
-            // 行程展开：逐像素通用路径（现状）对按段整段写（候选，重复段 Span<uint>.Fill + 字面量段 PixelOps）
-            var profiles = new[]
-            {
-                TestCorpusProfile.WhiteNoise, TestCorpusProfile.Gradient, TestCorpusProfile.UiLowEntropy,
-                TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike,
-            };
-            var width = TgaRleKernel.Width;
-            var height = TgaRleKernel.Height;
-            var stride = width * 4;
-            var minSpeedup = double.MaxValue;
-            foreach (var profile in profiles)
-            {
-                var stream = TgaRleKernel.BuildStream(profile);
-                var referenceStream = TgaRleKernel.BuildReferenceStream(profile);
-                Console.WriteLine($"{profile} 本库流 {TgaRleKernel.Header(stream)}；参考流 {TgaRleKernel.Header(referenceStream)}");
-                Console.WriteLine($"{profile} 参考流形态：{TgaRleKernel.Describe(referenceStream, width, height)}");
-                var reference = new byte[stride * height];
-                var candidate = new byte[stride * height];
-                var production = new byte[stride * height];
-                if (!TgaRleKernel.DecodeScalar(stream, reference, width, height) ||
-                    !TgaRleKernel.DecodeRowBatch(stream, candidate, width, height))
-                {
-                    Console.Error.WriteLine($"{profile}: 解码失败");
-                    return ExitSelfCheckFailed;
-                }
-
-                if (!reference.AsSpan().SequenceEqual(candidate))
-                {
-                    Console.Error.WriteLine($"{profile}: 两版产物不一致");
-                    return ExitSelfCheckFailed;
-                }
-
-                if (!ImgCs.ImageCodec.TryDecodeInto(stream, production, stride, out _, out var decodeError))
-                {
-                    Console.Error.WriteLine($"{profile}: 生产路径解码失败：{decodeError}");
-                    return ExitSelfCheckFailed;
-                }
-
-                if (!reference.AsSpan().SequenceEqual(production))
-                {
-                    Console.Error.WriteLine($"{profile}: 沙盒路径与生产路径产物不一致");
-                    return ExitSelfCheckFailed;
-                }
-
-                var productionMs = CaseRunner.MeasureKernel(new ActionKernelCase("tga.rle.production", () =>
-                    ImgCs.ImageCodec.TryDecodeInto(referenceStream, production, stride, out _, out _)));
-                var (productionEndToEnd, _) = CaseRunner.Measure(new OurDecodeCase("tga-rle", referenceStream, width, height));
-                Console.WriteLine($"tga.rle.{profile} production(参考流)={productionMs:F3} ms 端到端规程={productionEndToEnd:F3} ms");
-                var rleScalar = CaseRunner.MeasureKernel(new TgaRleDecodeCase($"tga.rle.{profile}.scalar", stream, reference, width, height, batched: false));
-                var rleBatched = CaseRunner.MeasureKernel(new TgaRleDecodeCase($"tga.rle.{profile}.rowbatch", stream, candidate, width, height, batched: true));
-                var candidate256 = new byte[stride * height];
-                if (!TgaRleKernel.DecodeRowBatch256(stream, candidate256, width, height) || !reference.AsSpan().SequenceEqual(candidate256))
-                {
-                    Console.Error.WriteLine($"{profile}: Vector256 路径产物不一致");
-                    return ExitSelfCheckFailed;
-                }
-
-                var rleBatched256 = CaseRunner.MeasureKernel(new ActionKernelCase("tga.rle.rowbatch256",
-                    () => TgaRleKernel.DecodeRowBatch256(stream, candidate256, width, height)));
-                var candidateShort = new byte[stride * height];
-                if (!TgaRleKernel.DecodeRowBatchShort(stream, candidateShort, width, height) || !reference.AsSpan().SequenceEqual(candidateShort))
-                {
-                    Console.Error.WriteLine($"{profile}: 短段内联路径产物不一致");
-                    return ExitSelfCheckFailed;
-                }
-
-                var rleShort = CaseRunner.MeasureKernel(new ActionKernelCase("tga.rle.rowbatchshort",
-                    () => TgaRleKernel.DecodeRowBatchShort(stream, candidateShort, width, height)));
-                var candidateStore4 = new byte[stride * height];
-                if (!TgaRleKernel.DecodeRowBatchStore4(stream, candidateStore4, width, height) || !reference.AsSpan().SequenceEqual(candidateStore4))
-                {
-                    Console.Error.WriteLine($"{profile}: 4 像素整块写路径产物不一致");
-                    return ExitSelfCheckFailed;
-                }
-
-                var rleStore4 = CaseRunner.MeasureKernel(new ActionKernelCase("tga.rle.rowbatchstore4",
-                    () => TgaRleKernel.DecodeRowBatchStore4(stream, candidateStore4, width, height)));
-                var candidateCombined = new byte[stride * height];
-                if (!TgaRleKernel.DecodeCombined(stream, candidateCombined, width, height) || !reference.AsSpan().SequenceEqual(candidateCombined))
-                {
-                    Console.Error.WriteLine($"{profile}: 合成路径产物不一致");
-                    return ExitSelfCheckFailed;
-                }
-
-                var rleCombined = CaseRunner.MeasureKernel(new ActionKernelCase("tga.rle.combined",
-                    () => TgaRleKernel.DecodeCombined(stream, candidateCombined, width, height)));
-                var rleSpeedup = rleScalar / rleBatched;
-                var rleSpeedup256 = rleScalar / rleBatched256;
-                var rleSpeedupShort = rleScalar / rleShort;
-                var rleSpeedupStore4 = rleScalar / rleStore4;
-                var rleSpeedupCombined = rleScalar / rleCombined;
-                // 准入按采纳的合成变体计；其余变体只作参照打印
-                minSpeedup = Math.Min(minSpeedup, rleSpeedupCombined);
-                Console.WriteLine($"{profile}: {TgaRleKernel.Describe(stream, width, height)}");
-                Console.WriteLine($"tga.rle.{profile} scalar={rleScalar:F3} rowbatch={rleBatched:F3} ({rleSpeedup:F2}x) v256={rleBatched256:F3} ({rleSpeedup256:F2}x) store4={rleStore4:F3} ({rleSpeedupStore4:F2}x) combined={rleCombined:F3} ({rleSpeedupCombined:F2}x)");
-            }
-
-            Console.WriteLine($"tga-rle 五语料最小加速比 {minSpeedup:F2}x");
-            Console.WriteLine(minSpeedup >= 1.3 ? "阶段 2 准入：达标（≥1.3×）" : "阶段 2 准入：未达标（<1.3×）");
-            return minSpeedup >= 1.3 ? 0 : 1;
-        }
-
         if (string.Equals(kernel, "webp-huffman", StringComparison.Ordinal))
         {
             // VP8L 规范前缀码解码吞吐回归入口（8 位快表，码长 >8 由生产实现自行回退）。
@@ -1791,81 +1564,6 @@ public static class Program
                     + $"段内未覆盖 {Math.Max(0, tracedTotalMs - phases.EntropyMs - phases.InverseMs):F2}），"
                     + $"热态差额 {hot - tracedTotalMs:F2}，本次分配 {tracedAllocated:N0} B，稳态分配 {repeatAllocated:N0} B");
                 if (modeHistogram.Length > 0) Console.WriteLine($"               mode 直方图 {modeHistogram}");
-            }
-
-            return 0;
-        }
-
-        if (string.Equals(kernel, "webp-lossy-token-oracle", StringComparison.Ordinal))
-        {
-            // 独立对拍：Vp8TokenProbe 按 RFC 6386 独立重写 token 解码，与生产实现逐宏块比对起始位偏移。
-            foreach (var size in new[] { 512, 1920 })
-            {
-                var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, size, size, 0xBEEF);
-                using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, size, size);
-                using var stream = new MemoryStream();
-                image.Save(stream, new SixLabors.ImageSharp.Formats.Webp.WebpEncoder { Quality = 75 });
-                var webp = stream.ToArray();
-
-                var destination = new byte[size * size * 4];
-                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeSnapshotReady = false;
-                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
-                ImgCs.ImageCodec.TryDecodeInto(webp, destination, size * 4, out _, out var decodeError);
-                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
-
-                if (!ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeSnapshotReady)
-                {
-                    Console.WriteLine($"{size}x{size} 快照未就绪（err={decodeError}）");
-                    continue;
-                }
-
-                var production = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.MbStartBitLog.ToArray();
-                var (probeProdDecoder, probeProdFailed) = Vp8TokenProbe.RunWithProductionDecoder(
-                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePayload!,
-                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePartitionOffset,
-                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePartitionLength,
-                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeCoeffProbs!,
-                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbModes,
-                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbColumns);
-                Console.WriteLine($"   变体（对拍块解码 + 生产 bool 解码器）末位 {probeProdDecoder[^1]} failed={probeProdFailed}");
-                var (probe, probeFailed) = Vp8TokenProbe.Run(
-                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePayload!,
-                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePartitionOffset,
-                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePartitionLength,
-                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeCoeffProbs!,
-                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbModes,
-                    ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbColumns);
-
-                // 两边 BitsConsumed 的预读基准差一个字节，用相对偏移比对
-                var diff = -1;
-                var count = Math.Min(production.Length, probe.Length);
-                var baseProd = production[0];
-                var baseProbe = probe[0];
-                for (var i = 0; i < count; i++)
-                {
-                    if (production[i] - baseProd != probe[i] - baseProbe)
-                    {
-                        diff = i;
-                        break;
-                    }
-                }
-
-                var partOff = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePartitionOffset;
-                var partLen = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePartitionLength;
-                using var refImg = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(new MemoryStream(webp));
-                var refBytes = new byte[size * size * 4];
-                refImg.CopyPixelDataTo(refBytes);
-                var quality = ImgCs.TestKit.Oracle.Compare(refBytes, destination);
-                Console.WriteLine($"{size}x{size} 宏块 {count} | 生产末位 {production[^1]} | 声明 {ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePartitionLength * 8} | PSNR {quality.Psnr:F2}");
-                Console.WriteLine($"   分区: offset={partOff} len={partLen} 结束={partOff + partLen} 载荷={ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePayload!.Length} | 未覆盖尾部 {ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbePayload.Length - (partOff + partLen)} 字节");
-                if (diff < 0)
-                {
-                    Console.WriteLine("   逐宏块起始位偏移完全一致");
-                }
-                else
-                {
-                    Console.WriteLine($"   第一个分歧宏块 {diff}（行 {diff / ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbColumns} 列 {diff % ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeMbColumns}）：相对偏移 生产 {production[diff] - baseProd} vs 对拍 {probe[diff] - baseProbe}");
-                }
             }
 
             return 0;
@@ -2353,62 +2051,6 @@ public static class Program
             return 0;
         }
 
-        if (string.Equals(kernel, "gif-palette-ab", StringComparison.Ordinal))
-        {
-            // GIF 调色板行展开的内核对比：生产标量形态 对 AVX2 gather 形态。
-            // src 未开 AllowUnsafeBlocks，gather 只有指针重载，故在 bench（允许 unsafe）里取证，
-            // 收益够大再请示是否在 src 按点开启。索引分两种分布：随机（gather 最坏）与分块（真实 GIF 形态）。
-            const int width = 1920;
-            const int rows = 1080;
-            var random = new Random(5);
-            var palette = new byte[256 * 4];
-            random.NextBytes(palette);
-            var table = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(palette.AsSpan()).ToArray();
-            var destination = new byte[width * rows * 4];
-
-            foreach (var (name, blocked) in new[] { ("随机索引", false), ("16x16 分块索引", true) })
-            {
-                var indices = new byte[width * rows];
-                if (blocked)
-                {
-                    for (var by = 0; by < rows; by += 16)
-                    {
-                        for (var bx = 0; bx < width; bx += 16)
-                        {
-                            var color = (byte)random.Next(256);
-                            for (var y = by; y < by + 16 && y < rows; y++)
-                            {
-                                Array.Fill(indices, color, y * width + bx, Math.Min(16, width - bx));
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    random.NextBytes(indices);
-                }
-
-                var scalarMs = CaseRunner.MeasureKernel(new ActionKernelCase("gif.palette.scalar", () =>
-                    GifPaletteExpandProbe.Scalar(indices, width, rows, table, destination)), warmup: 3, iterations: 21);
-                var gatherMs = CaseRunner.MeasureKernel(new ActionKernelCase("gif.palette.gather", () =>
-                    GifPaletteExpandProbe.Gather(indices, width, rows, table, destination)), warmup: 3, iterations: 21);
-
-                var reference = new byte[destination.Length];
-                GifPaletteExpandProbe.Scalar(indices, width, rows, table, reference);
-                GifPaletteExpandProbe.Gather(indices, width, rows, table, destination);
-                var same = reference.AsSpan().SequenceEqual(destination);
-                Console.WriteLine($"gif.palette {name,-14} 标量={scalarMs,6:F2} ms gather={gatherMs,6:F2} ms speedup={scalarMs / gatherMs:F2}x 一致={same}");
-            }
-
-            return 0;
-        }
-
-        if (string.Equals(kernel, "alpha-scan", StringComparison.Ordinal))
-        {
-            // Alpha 扫描的 SIMD 批宽对照：标量 对 Vector128（16B）对 Vector256（32B）
-            return AlphaScanProbe.Run();
-        }
-
         if (string.Equals(kernel, "webp-ll-oracle", StringComparison.Ordinal))
         {
             // WebP 无损解码三方核对：本库 / 项目A（只解码 对 访问全部像素）/ 产物逐字节对拍
@@ -2474,28 +2116,10 @@ public static class Program
             return WebpChainBench.Run(streamPath ?? Path.Combine("bench", "corpus", "streams", "WebP"));
         }
 
-        if (string.Equals(kernel, "bmp-unpack", StringComparison.Ordinal))
-        {
-            // BMP 32 位 BGRA→RGBA 展开的三档对照（含 alpha=0 抬升分支）
-            return BmpUnpackProbe.Run();
-        }
-
-        if (string.Equals(kernel, "qoi-enc-ab", StringComparison.Ordinal))
-        {
-            // QOI 编码两态：直写目标 对 池租借 + 整产物拷贝（交替 24 轮取末 6 轮中位，校验产物逐字节一致）
-            return QoiEncProbe.Run(streamPath);
-        }
-
         if (string.Equals(kernel, "jpeg-fdct-ab", StringComparison.Ordinal))
         {
             // 生产 FDCT 两态：AAN 8 列并行 对 矩阵法（真实调用链、真实量化表）
             return JpegFdctAbProbe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "tiff-enc-ab", StringComparison.Ordinal))
-        {
-            // TIFF 无压缩档两态：直写目标 对 池租借 raw + 整产物拷贝（同法交替 24 轮、末 6 轮中位）
-            return TiffEncProbe.Run(streamPath);
         }
 
         if (string.Equals(kernel, "qoi-write-ab", StringComparison.Ordinal) && streamPath is not null)
@@ -2669,12 +2293,6 @@ public static class Program
             return 0;
         }
 
-        if (string.Equals(kernel, "gif-bits-ab", StringComparison.Ordinal))
-        {
-            // GIF LZW 位读取批量补位对照：逐字节 refill（生产形态）对 2 字节批量，同进程交替
-            return GifBitsAbProbe.Run(streamPath);
-        }
-
         if (string.Equals(kernel, "gif-lzw-split", StringComparison.Ordinal) && streamPath is not null)
         {
             // GIF LZW 段子拆分（位读取 / 链回溯 / 写出 / 字典与分支），生产开关门控
@@ -2777,12 +2395,6 @@ public static class Program
                 Console.WriteLine($"    三段：模式选择 {phase.SelectMs,6:F1}（{phase.SelectMs * 100 / phaseSum,4:F1}%）| 指令生成 {phase.MatchMs,6:F1}（{phase.MatchMs * 100 / phaseSum,4:F1}%）| 频率码表与位写入 {phase.BitMs,6:F1}（{phase.BitMs * 100 / phaseSum,4:F1}%）| 合计 {phaseSum,6:F1} ms | 末遍指令 {ic.Instructions} 条 / 像素 {ic.Pixels}");
             }
 
-            return 0;
-        }
-
-        if (string.Equals(kernel, "webp-color", StringComparison.Ordinal))
-        {
-            WebpColorProbe.Run();
             return 0;
         }
 
@@ -3158,19 +2770,6 @@ public static class Program
             return 0;
         }
 
-        if (string.Equals(kernel, "webp-debug", StringComparison.Ordinal))
-        {
-            WebpDebugProbe.Run();
-            return 0;
-        }
-
-        if (string.Equals(kernel, "webp-size", StringComparison.Ordinal))
-        {
-            // 体积域探针：扫描哈希链深度对五形态体积的影响（R7 的 UiLow 1.369× / TextLike 1.50× 缺口）
-            WebpSizeProbe.Run();
-            return 0;
-        }
-
         if (string.Equals(kernel, "webp-groups", StringComparison.Ordinal))
         {
             // 多前缀组收益探针：对每个形态比较「全局字节熵」与「2×2 分块自治熵」，
@@ -3220,36 +2819,6 @@ public static class Program
             }));
             Console.WriteLine($"crc32 8MB slice16 {slice:F4} ms（{(8.0 * 1024 * 1024) / (slice * 1e6):F2} GB/s）| bytewise {bytewise:F4} ms（{(8.0 * 1024 * 1024) / (bytewise * 1e6):F2} GB/s）| 加速 {bytewise / slice:F2}x | 结果一致={ImgCs.Core.Crc32.Compute(data) == ImgCs.Core.Crc32.ComputeBytewise(data)} result=0x{crcSink:X8}");
             return 0;
-        }
-
-        if (string.Equals(kernel, "crc32-cold", StringComparison.Ordinal))
-        {
-            return CrcColdProbe.Run();
-        }
-
-        if (string.Equals(kernel, "crc-shape", StringComparison.Ordinal))
-        {
-            return CrcShapeProbe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "crc-chunked", StringComparison.Ordinal))
-        {
-            return CrcChunkProbe.Run(streamPath);
-        }
-
-        if (string.Equals(kernel, "zlib-levels", StringComparison.Ordinal))
-        {
-            return ZlibLevelProbe.Run();
-        }
-
-        if (string.Equals(kernel, "deflate-gate", StringComparison.Ordinal))
-        {
-            return DeflateGateProbe.Run();
-        }
-
-        if (string.Equals(kernel, "jpeg-fdct-pmaddwd", StringComparison.Ordinal))
-        {
-            return JpegFdctPmaddwdProbe.Run();
         }
 
         if (string.Equals(kernel, "jpeg-category", StringComparison.Ordinal))
@@ -3746,53 +3315,3 @@ public static class Program
     }
 }
 
-file static class GifPaletteExpandProbe
-{
-    // 与 src 的生产形态同构：每像素一次 32 位查表、一次 32 位写
-    public static void Scalar(byte[] indices, int width, int rows, uint[] table, byte[] destination)
-    {
-        ref var targetRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(destination.AsSpan());
-        ref var tableRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(table.AsSpan());
-        ref var sourceRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(indices.AsSpan());
-        for (var row = 0; row < rows; row++)
-        {
-            var first = row * width;
-            for (var x = 0; x < width; x++)
-            {
-                var color = System.Runtime.CompilerServices.Unsafe.Add(ref tableRef, System.Runtime.CompilerServices.Unsafe.Add(ref sourceRef, first + x));
-                System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref System.Runtime.CompilerServices.Unsafe.Add(ref targetRef, (first + x) * 4), color);
-            }
-        }
-    }
-
-    // AVX2 gather：8 像素一批
-    public static unsafe void Gather(byte[] indices, int width, int rows, uint[] table, byte[] destination)
-    {
-        ref var targetRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(destination.AsSpan());
-        ref var sourceRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(indices.AsSpan());
-        fixed (uint* tablePtr = &System.Runtime.InteropServices.MemoryMarshal.GetReference(table.AsSpan()))
-        {
-            for (var row = 0; row < rows; row++)
-            {
-                var first = row * width;
-                var x = 0;
-                for (; x + 8 <= width; x += 8)
-                {
-                    ulong rawValue = System.Runtime.CompilerServices.Unsafe.ReadUnaligned<ulong>(
-                        ref System.Runtime.CompilerServices.Unsafe.Add(ref sourceRef, first + x));
-                    var rawUlong = System.Runtime.Intrinsics.Vector128.Create(rawValue);
-                    var raw = System.Runtime.CompilerServices.Unsafe.BitCast<System.Runtime.Intrinsics.Vector128<ulong>, System.Runtime.Intrinsics.Vector128<byte>>(rawUlong);
-                    var index = System.Runtime.Intrinsics.X86.Avx2.ConvertToVector256Int32(raw);
-                    System.Runtime.Intrinsics.Vector256<uint> pixels = System.Runtime.Intrinsics.X86.Avx2.GatherVector256(tablePtr, index, 4);
-                    System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref System.Runtime.CompilerServices.Unsafe.Add(ref targetRef, (first + x) * 4), pixels);
-                }
-
-                for (; x < width; x++)
-                {
-                    var color = table[System.Runtime.CompilerServices.Unsafe.Add(ref sourceRef, first + x)];
-                    System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref System.Runtime.CompilerServices.Unsafe.Add(ref targetRef, (first + x) * 4), color);
-                }
-            }
-        }
-    }
-}

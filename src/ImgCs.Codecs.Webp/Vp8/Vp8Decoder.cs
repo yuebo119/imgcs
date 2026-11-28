@@ -190,9 +190,7 @@ internal sealed partial class Vp8Decoder
     /// <summary>诊断：导出亮度平面（PhaseTrace 为真时在 EmitRgba 前填充）。</summary>
     internal static byte[]? DumpY;
 
-    internal static int DumpYStride;
-
-        /// <summary>诊断：跳过系数概率表更新（用默认表），隔离「更新值读取」与「解码逻辑」。</summary>
+    /// <summary>诊断：跳过系数概率表更新（用默认表），隔离「更新值读取」与「解码逻辑」。</summary>
     internal static bool IgnoreCoeffProbUpdates;
 
     /// <summary>诊断：每宏块的 token 消费位数与模式（PhaseTrace 时填充）。</summary>
@@ -206,11 +204,7 @@ internal sealed partial class Vp8Decoder
     /// <summary>诊断：逐块消费位数 (mbIndex, kind, bits)；kind 0=Y2、1..16=Y、17..20=U、21..24=V。</summary>
     internal static readonly List<(int Mb, int Kind, int Bits)> BlockBitLog = [];
 
-    /// <summary>诊断快照（供独立对拍器重算）：token 分区数据、偏移、长度、系数概率表、逐宏块模式。</summary>
-    internal static byte[]? ProbePayload;
-    internal static int ProbePartitionOffset;
-    internal static int ProbePartitionLength;
-    internal static byte[]? ProbeCoeffProbs;
+    /// <summary>诊断快照（供独立对拍器重算）：逐宏块模式。</summary>
     internal static (bool Skip, int YMode, int UvMode)[] ProbeMbModes = [];
 
     /// <summary>诊断快照：B_PRED 宏块的 16 个子模式（非 B_PRED 宏块为空数组）。</summary>
@@ -246,16 +240,6 @@ internal sealed partial class Vp8Decoder
     private static bool hasY2Snapshot(int yMode) => yMode != BModePred;
     internal static int ProbeMbColumns;
     internal static bool ProbeSnapshotReady;
-
-    /// <summary>诊断：生产实现每宏块开始时的 token 位偏移（与独立对拍器逐项比对）。</summary>
-    internal static readonly List<int> MbStartBitLog = [];
-
-
-    /// <summary>诊断：前若干个 Y 块的 (mb, context, plane, firstProb)；用于核对 context 变化后的概率取值。</summary>
-    internal static readonly List<(int Mb, int Context, int Plane, int FirstProb)> ProbLog = [];
-
-
-
 
     /// <summary>重建段内归因（诊断用）：帧内预测 / 反量化 + 逆变换。默认关闭，开启时逐宏块计时。</summary>
     internal static (double PredictMs, double TransformMs) ReconstructBreakdown;
@@ -633,7 +617,6 @@ internal sealed partial class Vp8Decoder
             BlockBitLog.Clear();
             ProbeMbCoeffs.Clear();
             ProbeMbQuantizers.Clear();
-            MbStartBitLog.Clear();
             Array.Clear(TokenHistogram);
             BigTokenLog.Clear();
             MbBitsLog.Clear();
@@ -654,7 +637,6 @@ internal sealed partial class Vp8Decoder
                 // RFC 6386 9.5 / 20.4：token 分区按宏块行分派（mb_row % num_partitions），不是按宏块序号。
                 // 多分区码流（低熵大图常见 2/4/8）下按序号取会让整段 token 错位。
                 var tokenDecoder = tokens[mbRow % _partitionCount];
-                if (trace) MbStartBitLog.Add(tokenDecoder.BitsConsumed);
                 var readsBefore = trace ? tokenDecoder.ReadCount : 0;
                 var hasCoefficients = DecodeMacroblockCoefficients(tokenDecoder, mbIndex);
                 _mbHasCoefficients[mbIndex] = hasCoefficients;
@@ -700,10 +682,6 @@ internal sealed partial class Vp8Decoder
                 _coefficientProbs[3 * 264], _coefficientProbs[3 * 264 + 11]);
             if (!ProbeSnapshotReady && _partitionCount == 1)
             {
-                ProbePayload = payload;
-                ProbePartitionOffset = _partitionOffsets[0];
-                ProbePartitionLength = _partitionLengths[0];
-                ProbeCoeffProbs = (byte[])_coefficientProbs.Clone();
                 ProbeMbModes = new (bool, int, int)[_mbCount];
                 for (var i = 0; i < _mbCount; i++) ProbeMbModes[i] = (_mbSkip[i], _mbYMode[i], _mbUvMode[i]);
                 ProbeMbSubModes = new byte[_mbCount][];
@@ -1633,7 +1611,6 @@ internal sealed partial class Vp8Decoder
     {
         if (PhaseTrace)
         {
-            DumpYStride = _width;
             var dump = new byte[_width * _height];
             for (var y = 0; y < _height; y++)
             {
