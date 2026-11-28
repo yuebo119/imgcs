@@ -1849,6 +1849,22 @@
    "shareAtRound": "Extend 每系数一次，熵段占 baseline dec 主体",
    "source": "2026-11-29 --kernel jpeg-extend-ab（已删）+ 判定批 045523/050036/050620",
    "revival": "无（已落地为正，翻盘 baseline dec 与 baseline-444 dec）"
+  },
+  {
+   "id": "BL-117",
+   "class": "bound",
+   "module": "gif",
+   "segment": "decode.lzw",
+   "technique": "restructure",
+   "variant": "LZW walk 链直达写（BL-100 TIFF-lzw 技术迁移到 GIF）：新增 lengths 表（short[4096]）记录每码串长（root 码长 1、新条目长 = prefix 长 + 1），walk 前算 chainLength，输出空间足够时从 output 尾部一趟倒写省去 stack 中转与逆拷贝；空间不足回退原 stack 路径，截断语义不变",
+   "verdict": "positive",
+   "reason": "A/B（--kernel gif-directwrite-ab，同进程 ABBA 24 轮末 6 轮中位，两侧产物逐字节一致）：UiLowEntropy 1.129×/Gradient 1.117×/TextLike 1.137×/PhotoLike 1.089×/WhiteNoise 0.983×（链短无收益，与 BL-98 同结论）。根因：BL-98 当年因判定语料是 WhiteNoise（链长 1.43）证伪直达写，但 GIF dec 判定语料已漂到 UiLowEntropy（低熵→长链，链回溯 27.8% + 写出 21.0%），直达写把「walk 入 stack + 逆拷贝」两趟并为一趟倒写，长链上逆拷贝成本大故收益显著。落地后 GIF dec worst 语料由 UiLowEntropy 切到 WhiteNoise（直达写把 UiLowEntropy 压到 WhiteNoise 之下），GIF dec 比值 ~1.007-1.012 由 WhiteNoise 把持（链短在 floor），故判定未翻盘但 4/5 语料真实增益、byte-identical。389 项测试全绿、verify.sh 八步全绿。**教训**：BL-98 的证伪是语料依赖的，判定语料漂移可让旧证伪候选复活（同 BL-67/bulk 前提变化）",
+   "type": "形态",
+   "proofType": "measured_faster",
+   "baselineKey": "GIF@1920x1080",
+   "shareAtRound": "LZW 段占 GIF dec 主体，链回溯 + 写出 = 48.8%（UiLowEntropy 判定语料）",
+   "source": "2026-11-29 --kernel gif-directwrite-ab + 判定批 054739-060339；DirectWriteEnabled 默认 true",
+   "revival": "无（已落地为正）；GIF dec 判定翻盘需当前 worst 语料 WhiteNoise 出现可优化候选"
   }
  ]
 }

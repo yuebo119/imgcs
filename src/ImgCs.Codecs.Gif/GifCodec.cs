@@ -516,6 +516,17 @@ internal static class LzwDecoder
     [ThreadStatic] private static int[]? _sharedPacked;
     [ThreadStatic] private static byte[]? _sharedStack;
 
+    /// <summary>每码串长表（BL-100 同技术迁移到 GIF）：root 码长 1，新条目长 = prefix 长 + 1。供直达写预算倒写位置。</summary>
+    [ThreadStatic] private static short[]? _sharedLengths;
+
+    /// <summary>
+    /// 候选：LZW walk 链直达写开关（A/B 后置 true 为生产形态）。长链语料（判定语料 UiLowEntropy）上，
+    /// 原「walk 入 stack + 逆拷贝」的两趟并为一趟倒写（用 lengths 表预算位置，省 stack 中转），
+    /// A/B 判定语料 UiLowEntropy +12.9%、Gradient +11.7%、TextLike +13.7%、PhotoLike +8.9%，
+    /// WhiteNoise 0.983×（链短无收益，BL-98）；两侧产物逐字节一致。空间不足回退原 stack 路径。
+    /// </summary>
+    internal static bool DirectWriteEnabled = true;
+
     /// <summary>诊断：最近一次 LZW 解码耗时（ms），仅 <see cref="ProfileLzw"/> 为 true 时记录。</summary>
     internal static double LastLzwMs;
 
@@ -555,6 +566,7 @@ internal static class LzwDecoder
         var clearCode = 1 << minCodeSize;
         var endCode = clearCode + 1;
         var packed = _sharedPacked ??= new int[4096];
+        var lengths = _sharedLengths ??= new short[4096];
         var nextCode = endCode + 1;
         var codeSize = minCodeSize + 1;
         var stack = _sharedStack ??= new byte[4096];
@@ -563,6 +575,7 @@ internal static class LzwDecoder
         {
             // 初始码：prefix = -1（0xFFFF 高位）、first = i、suffix = i
             packed[i] = unchecked((int)(0xFFFF0000u | (uint)(i << 8) | (uint)i));
+            lengths[i] = 1; // root 码串长 1
         }
 
         var position = 0;
@@ -576,10 +589,12 @@ internal static class LzwDecoder
         ref var outRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(output.AsSpan());
         ref var stackRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(stack.AsSpan());
         ref var packedRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(packed.AsSpan());
+        ref var lengthsRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(lengths.AsSpan());
         var stackLength = stack.Length;
 
         // 诊断开关每解码读一次（热循环内用本地副本，替代每符号 6 次静态字段读与分支）
         var prof = ProfileSplit;
+        var directWrite = DirectWriteEnabled;
 
         while (true)
         {
@@ -648,44 +663,71 @@ internal static class LzwDecoder
             }
 
             if (prof) { LastLzwSplit.DictMs += SplitTick(splitStamp); splitStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
-            var stackSize = 0;
-            var walk = current == -1 ? previous : code;
-            while (walk >= 0 && stackSize < stackLength)
-            {
-                var entry = System.Runtime.CompilerServices.Unsafe.Add(ref packedRef, walk);
-                System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, stackSize++) = (byte)entry;
-                walk = entry >> 16;
-            }
 
-            if (prof) { LastLzwSplit.WalkMs += SplitTick(splitStamp); splitStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
-            if (stackSize == 0) { error = DecodeError.InvalidData; return false; }
+            var chainWalk = current == -1 ? previous : code;
+            var chainBytes = System.Runtime.CompilerServices.Unsafe.Add(ref lengthsRef, chainWalk);
+            var totalBytes = current == -1 ? chainBytes + 1 : chainBytes;
 
-            var firstChar = stack[stackSize - 1];
-            if (written + stackSize <= outputLength)
+            int firstChar;
+            if (directWrite && written + totalBytes <= outputLength)
             {
-                ref var target = ref System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written);
-                for (var i = stackSize - 1; i >= 0; i--)
+                // 直达写：lengths 表预算位置，walk 链一趟倒写到 output 尾部，省 stack 中转与逆拷贝
+                var pos = written + chainBytes - 1;
+                var w = chainWalk;
+                while (w >= 0)
                 {
-                    System.Runtime.CompilerServices.Unsafe.Add(ref target, stackSize - 1 - i) =
-                        System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, i);
+                    var entry = System.Runtime.CompilerServices.Unsafe.Add(ref packedRef, w);
+                    System.Runtime.CompilerServices.Unsafe.Add(ref outRef, pos--) = (byte)entry;
+                    w = entry >> 16;
                 }
-
-                written += stackSize;
+                firstChar = System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written);
+                if (current == -1)
+                {
+                    System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written + chainBytes) = (byte)firstChar;
+                }
+                written += totalBytes;
             }
             else
             {
-                for (var i = stackSize - 1; i >= 0; i--)
+                var stackSize = 0;
+                var walk = chainWalk;
+                while (walk >= 0 && stackSize < stackLength)
+                {
+                    var entry = System.Runtime.CompilerServices.Unsafe.Add(ref packedRef, walk);
+                    System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, stackSize++) = (byte)entry;
+                    walk = entry >> 16;
+                }
+
+                if (prof) { LastLzwSplit.WalkMs += SplitTick(splitStamp); splitStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
+                if (stackSize == 0) { error = DecodeError.InvalidData; return false; }
+
+                firstChar = stack[stackSize - 1];
+                if (written + stackSize <= outputLength)
+                {
+                    ref var target = ref System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written);
+                    for (var i = stackSize - 1; i >= 0; i--)
+                    {
+                        System.Runtime.CompilerServices.Unsafe.Add(ref target, stackSize - 1 - i) =
+                            System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, i);
+                    }
+
+                    written += stackSize;
+                }
+                else
+                {
+                    for (var i = stackSize - 1; i >= 0; i--)
+                    {
+                        if (written >= outputLength) { error = DecodeError.InvalidData; return false; }
+                        System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written++) =
+                            System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, i);
+                    }
+                }
+
+                if (current == -1)
                 {
                     if (written >= outputLength) { error = DecodeError.InvalidData; return false; }
-                    System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written++) =
-                        System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, i);
+                    System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written++) = (byte)firstChar;
                 }
-            }
-
-            if (current == -1)
-            {
-                if (written >= outputLength) { error = DecodeError.InvalidData; return false; }
-                System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written++) = firstChar;
             }
 
             if (prof) { LastLzwSplit.WriteMs += SplitTick(splitStamp); splitStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
@@ -695,6 +737,8 @@ internal static class LzwDecoder
                 var prevEntry = System.Runtime.CompilerServices.Unsafe.Add(ref packedRef, previous);
                 System.Runtime.CompilerServices.Unsafe.Add(ref packedRef, nextCode) =
                     (previous << 16) | (((prevEntry >> 8) & 0xFF) << 8) | firstChar;
+                System.Runtime.CompilerServices.Unsafe.Add(ref lengthsRef, nextCode) =
+                    (short)(System.Runtime.CompilerServices.Unsafe.Add(ref lengthsRef, previous) + 1);
                 nextCode++;
                 // 与编码端同相：字典条目数到达 2^codeSize 时切换码长（实测对照流按此规则可完整解码）
                 if (nextCode == (1 << codeSize) && codeSize < 12) codeSize++;

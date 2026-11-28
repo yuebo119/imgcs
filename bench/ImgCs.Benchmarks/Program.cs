@@ -656,6 +656,12 @@ public static class Program
             return JpegTableAbProbe.Run(streamPath ?? Path.Combine("bench", "corpus", "streams", "JPEG"));
         }
 
+        if (string.Equals(kernel, "gif-directwrite-ab", StringComparison.Ordinal))
+        {
+            // GIF LZW walk 链直达写 A/B（stack 路径 对 倒写路径）
+            return GifDirectWriteAbProbe.Run(streamPath ?? Path.Combine("bench", "corpus", "streams", "GIF"));
+        }
+
         if (string.Equals(kernel, "png-paeth-modes", StringComparison.Ordinal) && streamPath is not null)
         {
             // 生产流形态的 Paeth 四形态同进程交替：0 表+掩码（现状）、1 无表位运算、
