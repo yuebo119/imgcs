@@ -4,7 +4,7 @@
 > `falsified` 列是该内核已实测过的死路与下界编号，单一事实源是 `perf-falsified-index.json`；
 > `node tools/kernel-index.mjs --check` 校验文件头、编号可查与生成结果一致（ADR-009 验证体系 V5）。
 
-共 10 个内核，7 个带已证伪记录，引用 22 个不同的 BL 编号。
+共 10 个内核，7 个带已证伪记录，引用 26 个不同的 BL 编号。
 
 | kernel | 文件 | falsified |
 |---|---|---|
@@ -17,4 +17,4 @@
 | `jpeg.sample.luma` | `src/ImgCs.Codecs.Jpeg/Kernels/LumaSample.cs` | BL-31 |
 | `jpeg.upsample` | `src/ImgCs.Codecs.Jpeg/Kernels/Upsample.cs` | — |
 | `png.row-filter` | `src/ImgCs.Codecs.Png/Kernels/RowFilter.cs` | — |
-| `png.unfilter` | `src/ImgCs.Codecs.Png/Kernels/Unfilter.cs` | BL-2 BL-3 BL-5 BL-6 BL-16 BL-17 BL-24 BL-25 BL-27 BL-30 BL-39 BL-43 BL-48 BL-49 BL-58 |
+| `png.unfilter` | `src/ImgCs.Codecs.Png/Kernels/Unfilter.cs` | BL-2 BL-3 BL-5 BL-6 BL-16 BL-17 BL-24 BL-25 BL-27 BL-30 BL-39 BL-43 BL-48 BL-49 BL-58 BL-84 BL-92 BL-102 BL-103 |

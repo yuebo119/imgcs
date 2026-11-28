@@ -1,6 +1,6 @@
 // PNG 逆滤波（ISO/IEC 15948 滤波类型 0 至 4）。三档 SIMD 输出逐字节一致。
 // kernel: png.unfilter
-// falsified: BL-2 BL-3 BL-5 BL-6 BL-16 BL-17 BL-24 BL-25 BL-27 BL-30 BL-39 BL-43 BL-48 BL-49 BL-58
+// falsified: BL-2 BL-3 BL-5 BL-6 BL-16 BL-17 BL-24 BL-25 BL-27 BL-30 BL-39 BL-43 BL-48 BL-49 BL-58 BL-84 BL-92 BL-102 BL-103
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
@@ -463,6 +463,8 @@ internal static class Unfilter
 
         // 两级选择用 blendv：原形态每条选择是 3 条 and/or，两条共 6 条；blendv 各 1 条。
         // 依赖链上省 4 条，且 blendv 只需掩码的高位，不影响等价性。
+        // 加法保持在链外并行（BL-103 已证伪「先选后加」：把 add 移进选择链尾延长 2 级，
+        // 而本段是 a 递推 + StepTree 的延迟受限段，ab-verify noninterlaced 1.124 方向不利）。
         var t = V128.ConditionalSelect(pickBC, fb, fc);
         return V128.ConditionalSelect(condA, fa, t);
     }

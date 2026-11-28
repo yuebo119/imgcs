@@ -1643,6 +1643,16 @@
    "variant": "行级 Sub 快路径候选：第十五轮先行取证（--kernel png-paeth-hist 加一次性行级插桩，用完已删）发现 TextLike 判定流纯 a 行占 41.3%（651 个 Paeth 行中）、纯 b 行 0.0%、混合行 58.7%；候选为行头检测一次后整行走 Sub 前缀和（X[i]=X[i-bpp]+raw[i]），无 BL-84 的逐批检测与回退开销",
    "verdict": "negative",
    "reason": "引用 BL-84 实测结论证伪，未实现：BL-84 已实测前缀和族（4 像素批前缀和 + 检测）全语料慢于 PaethStepTree（Gradient 0.895× / UiLow 0.897× / PhotoLike 0.724× / TextLike 0.731× / WhiteNoise 0.597×），根因是前缀和批内固定串行链（pshufb 3 周期延迟两级）无法重叠，而 PaethStepTree 每像素独立可乱序重叠（约 2.2 周期/通道）。行级检测只省检测成本，不改变前缀和形态本身慢于 PaethStepTree 的本质：41.3% 行走前缀和（按 BL-84 的 0.73× TextLike 值）反而使整体慢约 11%。另：TextLike 段构成本轮取证（--kernel png-phase 一次性探针，已删）为反滤波 3.430 ms 占 87.5%（热态 3.92；历史 8.5 ms 系 WhiteNoise 口径，判定语料需 4.5% 段降幅翻盘，前缀和方向已封死）"
+  },
+  {
+   "id": "BL-103",
+   "class": "falsified",
+   "module": "png",
+   "segment": "decode.unfilter.paeth",
+   "technique": "inline",
+   "variant": "PaethStepTree 先选后加重排：原形态 fa/fb/fc 三条候选各一次 add + and（共 6 条，均在依赖链外并行）后两级 blendv；候选利用 (f+x)&0xFF 对选择可交换改为先两级 blendv 选出 a/b/c 原值再一次 add + and（4 条），省 4 条 short 指令。393 项测试全绿（产物数学等价）",
+   "verdict": "negative",
+   "reason": "ab-verify --kernel crc32 --e2e PNG（基线 HEAD，24 轮末 6 轮）：PNG-noninterlaced dec 1.124 ±8.4%（方向不利，机器该轮不安静 crc32 噪声带 ±18.5%），PNG-adam7 0.866 为噪声（adam7 不走 PaethSimdTree）。根因：原实现把 add 放在三条候选上并行（不占依赖链），先选后加把 add 移到两级 blendv 的链尾，延长依赖链 2 级；Paeth 段是 a 递推 + StepTree 串行的延迟受限段而非吞吐受限，省 4 条指令的吞吐收益抵不过链延长。已回滚（仅留证伪注释），产物与性能回原状。教训：审计指令数前先看依赖链与原注释声明的设计意图"
   }
  ]
 }
