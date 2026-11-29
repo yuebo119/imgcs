@@ -11,6 +11,7 @@ public enum TestCorpusProfile
     UiLowEntropy,
     PhotoLike,
     TextLike,
+    MixedPanels,
 }
 
 /// <summary>固定种子的确定性 RGBA8 语料生成器。</summary>
@@ -95,6 +96,75 @@ public static class TestCorpus
                         bytes[i] = 20;
                         bytes[i + 1] = 20;
                         bytes[i + 2] = 24;
+                    }
+                }
+                break;
+
+            case TestCorpusProfile.MixedPanels:
+                // 四分屏混合语料（2026-11-29 入库，复核触发「新语料入库」）：白噪 / 照片状低频 /
+                // 文字状 / 梯度四面板各占 1/4 面积，段权重均衡暴露——一个语料同时压测 JPEG 的
+                // FDCT、采样、熵三段与 VP8L 的熵、逆变换、复制三子段；白噪面板覆盖 VP8L
+                // 普通像素密集区（BL-119 甜区特征：普通像素占比接近 100%、快表命中率高）。
+                // 生成参数：SplitMix64（种子由调用方给）、RGBA8、面板边界取半宽半高。
+                {
+                    var halfWidth = width / 2;
+                    var halfHeight = height / 2;
+                    for (var row = 0; row < height; row++)
+                    {
+                        // 照片面板行级低频块值（每行一次）与文字面板的行参数按行预取，
+                        // 保证同一 rng 序列下两次生成逐字节一致。
+                        var blockValue = (byte)(rng.NextByte() / 8);
+                        var glyphShift = (int)(rng.Next() % 6);
+                        for (var col = 0; col < width; col++)
+                        {
+                            var i = (row * width + col) * 4;
+                            var right = col >= halfWidth;
+                            var bottom = row >= halfHeight;
+                            var panel = (right ? 1 : 0) + (bottom ? 2 : 0);
+                            switch (panel)
+                            {
+                                case 0:
+                                    // 白噪面板
+                                    bytes[i] = rng.NextByte();
+                                    bytes[i + 1] = rng.NextByte();
+                                    bytes[i + 2] = rng.NextByte();
+                                    bytes[i + 3] = 255;
+                                    break;
+                                case 1:
+                                    // 照片状面板：行级低频色块 + 每 16 列一次扰动
+                                    bytes[i] = blockValue;
+                                    bytes[i + 1] = (byte)((blockValue * 2) % 256);
+                                    bytes[i + 2] = (byte)((blockValue + 17) % 256);
+                                    bytes[i + 3] = 255;
+                                    if ((col & 15) == 0) bytes[i] = rng.NextByte();
+                                    break;
+                                case 2:
+                                    // 文字状面板：白底 + 周期笔画（相对面板坐标）
+                                    bytes[i] = 250;
+                                    bytes[i + 1] = 250;
+                                    bytes[i + 2] = 248;
+                                    bytes[i + 3] = 255;
+                                    var localRow = row - halfHeight;
+                                    var localCol = col;
+                                    var inGlyphRow = (localRow % 24) is >= 4 and <= 19;
+                                    var stroke = ((localCol + glyphShift) % 6) < 2;
+                                    if (inGlyphRow && stroke)
+                                    {
+                                        bytes[i] = 20;
+                                        bytes[i + 1] = 20;
+                                        bytes[i + 2] = 24;
+                                    }
+                                    break;
+                                default:
+                                    // 梯度面板：连续渐变 + 固定中蓝
+                                    var pixel = row * width + col;
+                                    bytes[i] = (byte)((pixel + 13) % 256);
+                                    bytes[i + 1] = (byte)((pixel / 3 + 29) % 256);
+                                    bytes[i + 2] = 128;
+                                    bytes[i + 3] = 255;
+                                    break;
+                            }
+                        }
                     }
                 }
                 break;

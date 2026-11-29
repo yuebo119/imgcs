@@ -21,6 +21,7 @@ internal static class MatrixRunner
         TestCorpusProfile.UiLowEntropy,
         TestCorpusProfile.PhotoLike,
         TestCorpusProfile.TextLike,
+        TestCorpusProfile.MixedPanels,
     ];
 
     private sealed record DecodeKey(string Name, Func<byte[], int, int, (byte[] Encoded, string Reference)?> Encode);

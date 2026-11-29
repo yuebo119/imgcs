@@ -666,7 +666,7 @@ public static class Program
             // GIF 编码段归因：透明扫描 / 量化（统计 + MedianCut + 映射）/ LZW。
             const int width = 1920;
             const int height = 1080;
-            foreach (var profile in new[] { TestCorpusProfile.WhiteNoise, TestCorpusProfile.PhotoLike, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.Gradient, TestCorpusProfile.TextLike })
+            foreach (var profile in Enum.GetValues<TestCorpusProfile>())
             {
                 var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
                 var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Gif, null);
@@ -696,7 +696,7 @@ public static class Program
             var use444 = string.Equals(kernel, "jpeg-enc-444", StringComparison.Ordinal);
             const int width = 1920;
             const int height = 1080;
-            foreach (var profile in new[] { TestCorpusProfile.WhiteNoise, TestCorpusProfile.PhotoLike, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.Gradient, TestCorpusProfile.TextLike })
+            foreach (var profile in Enum.GetValues<TestCorpusProfile>())
             {
                 var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
                 var options = new ImgCs.JpegEncodeOptions { Quality = 85, Sampling = use444 ? ImgCs.JpegSampling.Ycbcr444 : ImgCs.JpegSampling.Ycbcr420 };
@@ -842,7 +842,7 @@ public static class Program
             // VP8L 解码段归因：主图熵解码（含颜色缓存与距离拷贝）/ 逆变换。
             const int width = 1920;
             const int height = 1080;
-            foreach (var profile in new[] { TestCorpusProfile.UiLowEntropy, TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike, TestCorpusProfile.Gradient, TestCorpusProfile.WhiteNoise })
+            foreach (var profile in Enum.GetValues<TestCorpusProfile>())
             {
                 var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
                 var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Webp, null);
@@ -1155,7 +1155,7 @@ public static class Program
             // 2026-11-22 已修复：Gradient 曾因 B_PRED skip 误清 Y2 上下文掉到 9.01 dB，修复后 46.12 dB（历史见 .ai/perf-ledger.md）。
             const int width = 1920;
             const int height = 1080;
-            foreach (var profile in new[] { TestCorpusProfile.UiLowEntropy, TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike, TestCorpusProfile.Gradient, TestCorpusProfile.WhiteNoise })
+            foreach (var profile in Enum.GetValues<TestCorpusProfile>())
             {
                 var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
                 using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
@@ -1384,7 +1384,7 @@ public static class Program
             // 本库不做有损编码（D-07），流由对照编码器黑盒产生（compliance CR-07 允许位置）。
             const int width = 1920;
             const int height = 1080;
-            foreach (var profile in new[] { TestCorpusProfile.UiLowEntropy, TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike, TestCorpusProfile.Gradient, TestCorpusProfile.WhiteNoise })
+            foreach (var profile in Enum.GetValues<TestCorpusProfile>())
             {
                 var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
                 using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
@@ -1446,7 +1446,7 @@ public static class Program
             // JPEG dec 段归因：解析 / 熵解码 / 反量化与 IDCT / 行写出（上采样与色彩转换）。
             const int width = 1920;
             const int height = 1080;
-            foreach (var profile in new[] { TestCorpusProfile.WhiteNoise, TestCorpusProfile.PhotoLike, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.Gradient, TestCorpusProfile.TextLike })
+            foreach (var profile in Enum.GetValues<TestCorpusProfile>())
             {
                 var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
                 using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
@@ -1506,7 +1506,7 @@ public static class Program
             }
             else
             {
-                foreach (var profile in new[] { TestCorpusProfile.WhiteNoise, TestCorpusProfile.PhotoLike, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.Gradient, TestCorpusProfile.TextLike })
+                foreach (var profile in Enum.GetValues<TestCorpusProfile>())
                 {
                     var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
                     using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
