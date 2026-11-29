@@ -1046,9 +1046,8 @@ internal sealed partial class Vp8Decoder
             {
                 for (var bx = 0; bx < 4; bx++)
                 {
-                    DequantizeBlock(_blocks.AsSpan((1 + by * 4 + bx) * 16, 16), _dequant[2], _dequant[3], _dequantized);
-                    _dequantized[0] += _wht[by * 4 + bx];
-                    IdctAdd(_dequantized, _prediction16, by * 4 * 16 + bx * 4, 16, _y, _yStride, x0 + bx * 4, y0 + by * 4);
+                    DequantIdctAdd(_blocks.AsSpan((1 + by * 4 + bx) * 16, 16), _dequant[2], _dequant[3], _wht[by * 4 + bx],
+                        _prediction16, by * 4 * 16 + bx * 4, 16, _y, _yStride, x0 + bx * 4, y0 + by * 4);
                 }
             }
 
@@ -1075,8 +1074,8 @@ internal sealed partial class Vp8Decoder
                     blockStart = afterPredict;
                 }
 
-                DequantizeBlock(_blocks.AsSpan((1 + i) * 16, 16), _dequant[2], _dequant[3], _dequantized);
-                IdctAdd(_dequantized, _prediction4, 0, 4, _y, _yStride, px, py);
+                DequantIdctAdd(_blocks.AsSpan((1 + i) * 16, 16), _dequant[2], _dequant[3], 0,
+                    _prediction4, 0, 4, _y, _yStride, px, py);
                 if (trace) transformTicks += System.Diagnostics.Stopwatch.GetTimestamp() - blockStart;
             }
 
@@ -1102,8 +1101,8 @@ internal sealed partial class Vp8Decoder
             {
                 var bx = j & 1;
                 var by = j >> 1;
-                DequantizeBlock(_blocks.AsSpan((17 + chroma * 4 + j) * 16, 16), _dequant[4], _dequant[5], _dequantized);
-                IdctAdd(_dequantized, _prediction8, by * 4 * 8 + bx * 4, 8, plane, _uvStride, cx + bx * 4, cy + by * 4);
+                DequantIdctAdd(_blocks.AsSpan((17 + chroma * 4 + j) * 16, 16), _dequant[4], _dequant[5], 0,
+                    _prediction8, by * 4 * 8 + bx * 4, 8, plane, _uvStride, cx + bx * 4, cy + by * 4);
             }
 
             if (trace) _reconstructTransformTicks += System.Diagnostics.Stopwatch.GetTimestamp() - predictStart;
@@ -1478,6 +1477,85 @@ internal sealed partial class Vp8Decoder
     /// <summary>4 个字节零扩展为 4 个 int32（0x80 索引置零）。</summary>
     private static readonly Vector128<byte> ByteToInt32 = Vector128.Create<byte>(
         (ReadOnlySpan<byte>)[0, 0x80, 0x80, 0x80, 1, 0x80, 0x80, 0x80, 2, 0x80, 0x80, 0x80, 3, 0x80, 0x80, 0x80]);
+
+    /// <summary>
+    /// 块级全融合（W-N20，数据流一次填充）：Dequantize + InverseDct + 预测加 + 饱和写
+    /// 三级中转（_dequantized[64] / _idctScratch[16] / prediction 行读）消为寄存器直传。
+    /// Dequant 的 low/high（Vector256）拆半即 InverseDct 的 x0-x3（Vector128×4）；
+    /// WHT 加（Y 块的 _dequantized[0] += _wht[...]）在 lane0 完成；IDCT 两趟蝶变与
+    /// 4×4 转置全寄存器；输出 g0-g3 直接在行循环加预测、饱和、整行 32 位写。
+    /// 数值路径与原 DequantizeBlock + InverseDct + IdctAdd 完全一致（纯数据流重排），
+    /// 产物逐字节相同；非 AVX 路径回退原两函数。whtAdd 非 0 时加在 DC（lane0）。
+    /// </summary>
+    private void DequantIdctAdd(
+        ReadOnlySpan<int> coefficients, int dcFactor, int acFactor, int whtAdd,
+        byte[] prediction, int predictionOffset, int predictionStride,
+        byte[] plane, int stride, int x, int y)
+    {
+        if (!Vector128.IsHardwareAccelerated)
+        {
+            DequantizeBlock(coefficients, dcFactor, acFactor, _dequantized);
+            if (whtAdd != 0) _dequantized[0] += whtAdd;
+            IdctAdd(_dequantized, prediction, predictionOffset, predictionStride, plane, stride, x, y);
+            return;
+        }
+
+        // Dequant（DequantizeBlock 向量体，输出留寄存器不落内存）
+        ref var sourceRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(coefficients);
+        var ac = System.Runtime.Intrinsics.Vector256.Create(acFactor);
+        var low = System.Runtime.Intrinsics.Vector256.Multiply(
+            System.Runtime.Intrinsics.Vector256.LoadUnsafe(ref sourceRef), ac);
+        var high = System.Runtime.Intrinsics.Vector256.Multiply(
+            System.Runtime.Intrinsics.Vector256.LoadUnsafe(ref sourceRef, 8), ac);
+        var dcMask = System.Runtime.Intrinsics.Vector256.Create(-1, 0, 0, 0, 0, 0, 0, 0);
+        var dcValue = System.Runtime.Intrinsics.Vector256.Create(coefficients[0] * dcFactor);
+        low = System.Runtime.Intrinsics.Vector256.BitwiseOr(
+            System.Runtime.Intrinsics.Vector256.BitwiseAnd(dcMask, dcValue),
+            System.Runtime.Intrinsics.Vector256.AndNot(low, dcMask));
+        if (whtAdd != 0)
+        {
+            low = System.Runtime.Intrinsics.Vector256.Add(
+                low, System.Runtime.Intrinsics.Vector256.Create(whtAdd, 0, 0, 0, 0, 0, 0, 0));
+        }
+
+        // 拆半喂 IDCT：low = [x0(0..3) | x1(4..7)]、high = [x2(8..11) | x3(12..15)]
+        var x0 = low.GetLower();
+        var x1 = low.GetUpper();
+        var x2 = high.GetLower();
+        var x3 = high.GetUpper();
+
+        DctButterfly(x0, x1, x2, x3, 0, out var f0, out var f1, out var f2, out var f3);
+        Transpose4x4(ref f0, ref f1, ref f2, ref f3);
+        DctButterfly(f0, f1, f2, f3, 3, out var g0, out var g1, out var g2, out var g3);
+        Transpose4x4(ref g0, ref g1, ref g2, ref g3);
+
+        // 行循环加预测 + 饱和 + 整行 32 位写（g0-g3 为行 0-3）
+        WriteFusedRow(g0, prediction, predictionOffset + 0 * predictionStride, plane, stride, x, y + 0);
+        WriteFusedRow(g1, prediction, predictionOffset + 1 * predictionStride, plane, stride, x, y + 1);
+        WriteFusedRow(g2, prediction, predictionOffset + 2 * predictionStride, plane, stride, x, y + 2);
+        WriteFusedRow(g3, prediction, predictionOffset + 3 * predictionStride, plane, stride, x, y + 3);
+    }
+
+    /// <summary>融合块的单行写出：读 4 预测字节零扩展 + 系数 + 饱和 + 32 位写（与 IdctAdd 向量路径同形态）。</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static void WriteFusedRow(
+        System.Runtime.Intrinsics.Vector128<int> coefficientRow, byte[] prediction, int predictionOffset,
+        byte[] plane, int stride, int x, int y)
+    {
+        var raw = System.Runtime.CompilerServices.Unsafe.ReadUnaligned<uint>(
+            ref prediction[predictionOffset]);
+        var predicted = System.Runtime.Intrinsics.Vector128.Shuffle(
+            System.Runtime.Intrinsics.Vector128.Create(raw).AsByte(), ByteToInt32).AsInt32();
+        var sum = System.Runtime.Intrinsics.Vector128.Add(predicted, coefficientRow);
+        var clamped = System.Runtime.Intrinsics.Vector128.Min(
+            System.Runtime.Intrinsics.Vector128.Max(sum, System.Runtime.Intrinsics.Vector128<int>.Zero),
+            System.Runtime.Intrinsics.Vector128.Create(255));
+        var bytes = System.Runtime.Intrinsics.X86.Sse2.PackUnsignedSaturate(
+            System.Runtime.Intrinsics.X86.Sse2.PackSignedSaturate(clamped, clamped),
+            System.Runtime.Intrinsics.X86.Sse2.PackSignedSaturate(clamped, clamped));
+        System.Runtime.CompilerServices.Unsafe.WriteUnaligned(
+            ref plane[(y + 1) * stride + x + 1], bytes.AsUInt32().GetElement(0));
+    }
 
     private void IdctAdd(ReadOnlySpan<int> coefficients, byte[] prediction, int predictionOffset, int predictionStride, byte[] plane, int stride, int x, int y)
     {
