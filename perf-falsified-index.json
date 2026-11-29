@@ -1865,6 +1865,22 @@
    "shareAtRound": "LZW 段占 GIF dec 主体，链回溯 + 写出 = 48.8%（UiLowEntropy 判定语料）",
    "source": "2026-11-29 --kernel gif-directwrite-ab + 判定批 054739-060339；DirectWriteEnabled 默认 true",
    "revival": "无（已落地为正）；GIF dec 判定翻盘需当前 worst 语料 WhiteNoise 出现可优化候选"
+  },
+  {
+   "id": "BL-119",
+   "class": "falsified",
+   "module": "webp",
+   "segment": "decode.entropy",
+   "technique": "batching",
+   "variant": "VP8L 熵解码 R+B+A 三符号批量：普通像素路径（green<256）一次 24 位窥视串联 R/B/A 三张 8 位快表（Vp8lHuffman.TryDecodeTriple），把三次 peek+consume 的 reader 逻辑合并为一次；任一表未命中（码长>8 或单符号表）、三符号总长超 24 位或段尾窥视失败时返回 false，位流不被消费任何位，回退逐符号路径，产物严格一致",
+   "verdict": "positive-partial",
+   "reason": "仓库流判定口径 A/B（ab-verify --kernel webp-pred-ab，UiLowEntropy，24 轮交替末 6 轮中位）：基线 6.88 ms 对当前 6.66 ms，比值 0.968（快 3.2%，出 ±2.40% 噪声带），低于项目 5% 单项门槛。判定流结构决定上限：UiLowEntropy 仓库流 87.6% 像素走 LZ77 复制路径（2025 次复制操作覆盖约 181.6 万像素，distance=1 广播已优化），普通像素 4 符号路径仅占 12.4%；批量只压缩该路径的 reader 逻辑（peek/consume 边界检查，占符号解码约 25-30%），理论端到端上限即 3-4%，实测已近上限。代码净增一方法加调用侧分支、无简化收益，按 BL-74 同族先例（marginal reader 优化不采纳）回退",
+   "type": "形态",
+   "proofType": "measured_faster",
+   "baselineKey": "WebP-lossless@1920x1080",
+   "shareAtRound": "熵+拷贝段占判定语料约 60%（本轮 webp-dec 探针）；普通像素路径占判定流像素 12.4%",
+   "source": "2026-11-29 第一百一十二轮（A/B 日志 bench/logs/webp-ll-batch-ab.log；实现未提交即回退）",
+   "revival": "普通像素路径占比显著上升的新语料（非 LZ77 主导流）入库，或快表命中率下降的长码流使 reader 逻辑占比升过 40%"
   }
  ]
 }
