@@ -154,7 +154,9 @@ function sizePanel(op) {
       if (!ks.length) return '<div class="col"><span class="val"></span><div class="bar none"></div></div>';
       const worst = Math.max(...ks.map((k) => Math.max(k.oursMs, k.refMs) / Math.min(k.oursMs, k.refMs)));
       const aFast = ks.every((k) => k.oursMs <= k.refMs) ? 'fast' : '';
-      return `<div class="col"><span class="val ${aFast}">${f2(worst)}</span><div class="bar i" style="height:${hPct(worst).toFixed(2)}%"></div></div>`;
+      // 超 Y_MAX 的比值与主面板同语义：标签加 ↑、柱带 clip（柱高仍裁到顶，真实值看标签）
+      const wClip = clipped(worst);
+      return `<div class="col"><span class="val ${aFast}">${f2(worst)}${wClip ? '↑' : ''}</span><div class="bar i${wClip ? ' clip' : ''}" style="height:${hPct(worst).toFixed(2)}%"></div></div>`;
     }).join('');
     return `<div class="grp"><div class="cols">${cols}</div><div class="lbl">${fmt}</div></div>`;
   }).join('');
