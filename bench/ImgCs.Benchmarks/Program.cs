@@ -281,6 +281,12 @@ public static class Program
             return IdctSroaAbProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "upsample-wide-ab", StringComparison.Ordinal))
+        {
+            // 色度上采样 byte/ushort 域往返（/goal 2026-11-30 T-N3a）
+            return UpsampleWideAbProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "png-paeth", StringComparison.Ordinal))
         {
             var branch = CaseRunner.MeasureKernel(new PngPaethBranchKernel(), warmup: 3, iterations: 21);
