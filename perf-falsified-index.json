@@ -1879,8 +1879,8 @@
    "proofType": "measured_faster",
    "baselineKey": "WebP-lossless@1920x1080",
    "shareAtRound": "熵+拷贝段占判定语料约 60%（本轮 webp-dec 探针）；普通像素路径占判定流像素 12.4%",
-   "source": "2026-11-29 第一百一十二轮（A/B 日志 bench/logs/webp-ll-batch-ab.log；实现未提交即回退）",
-   "revival": "普通像素路径占比显著上升的新语料（非 LZ77 主导流）入库，或快表命中率下降的长码流使 reader 逻辑占比升过 40%"
+   "source": "2026-11-29 第一百一十二轮（A/B 日志 bench/logs/webp-ll-batch-ab.log（UiLow）+ bench/logs/webp-ll-census-ab-sand.log（sand 流）；实现两次均未提交即回退）",
+   "revival": "普通像素占比上升的新语料不足以复活（sand 实测反慢）；充分条件 = 快表命中率 >99.5% 且码长 ≤4 位为主的语料（三连命中 >99%、移位链 ≤12 位），或reader 逻辑占符号解码比例升过 60% 的新形态"
   }
  ]
 }
