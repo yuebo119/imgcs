@@ -1341,6 +1341,12 @@ public static class Program
             return JpegFdctAbProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "jpeg-fdct-fuse-ab", StringComparison.Ordinal))
+        {
+            // FDCT「两趟全展开 + 消 scratch 中转」对现实现（/goal 2026-11-30）
+            return JpegFdctFuseAbProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "gif-lzw-split", StringComparison.Ordinal) && streamPath is not null)
         {
             // GIF LZW 段子拆分（位读取 / 链回溯 / 写出 / 字典与分支），生产开关门控

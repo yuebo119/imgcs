@@ -447,6 +447,10 @@ internal static class JpegEncoder
         ref var blockRef = ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(block);
         ref var codesRef = ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(codeBuffer);
         ref var lensRef = ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(lenBuffer);
+        // ZigZag 映射入口提一次 ref（汇编级简化 2026-11-30 ENC-N2）：原形态每符号
+        // 一次 imm64 静态地址装载 + 索引 load；ReadOnlySpan 常量提出引用后循环内
+        // 只剩 Unsafe.Add 索引 load。
+        ref var zzRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(ZigZag.ToNatural);
         var count = 0;
 
         var dc = block[0];
@@ -454,16 +458,19 @@ internal static class JpegEncoder
         dcPredictor = dc;
 
         var dcCategory = EntropyCategory.Log2(diff);
+        var dcEntry = dcTable.EntryOf(dcCategory);
+        var dcCode = (int)(dcEntry >> 16);
+        var dcLength = (int)(dcEntry & 0xFFFF);
         if (dcCategory > 0)
         {
             var dcAmp = EncodeAmplitude(diff, dcCategory) & ((1 << dcCategory) - 1);
-            System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = (dcTable.CodeOf(dcCategory) << dcCategory) | dcAmp;
-            System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = (byte)(dcTable.LengthOf(dcCategory) + dcCategory);
+            System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = (dcCode << dcCategory) | dcAmp;
+            System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = (byte)(dcLength + dcCategory);
         }
         else
         {
-            System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = dcTable.CodeOf(0);
-            System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = dcTable.LengthOf(0);
+            System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = dcCode;
+            System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = (byte)dcLength;
         }
 
         count++;
@@ -471,7 +478,7 @@ internal static class JpegEncoder
         var run = 0;
         for (var zigzag = 1; zigzag < 64; zigzag++)
         {
-            var value = System.Runtime.CompilerServices.Unsafe.Add(ref blockRef, ZigZag.ToNatural[zigzag]);
+            var value = System.Runtime.CompilerServices.Unsafe.Add(ref blockRef, System.Runtime.CompilerServices.Unsafe.Add(ref zzRef, zigzag));
             if (value == 0)
             {
                 run++;
@@ -480,8 +487,9 @@ internal static class JpegEncoder
 
             while (run > 15)
             {
-                System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = acTable.CodeOf(0xF0);
-                System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = acTable.LengthOf(0xF0);
+                var zrl = acTable.EntryOf(0xF0);
+                System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = (int)(zrl >> 16);
+                System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = (byte)(zrl & 0xFFFF);
                 count++;
                 run -= 16;
             }
@@ -489,8 +497,9 @@ internal static class JpegEncoder
             var size = EntropyCategory.Log2(value);
             var symbol = (run << 4) | size;
             var amp = EncodeAmplitude(value, size) & ((1 << size) - 1);
-            System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = (acTable.CodeOf(symbol) << size) | amp;
-            System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = (byte)(acTable.LengthOf(symbol) + size);
+            var entry = acTable.EntryOf(symbol);
+            System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = ((int)(entry >> 16) << size) | amp;
+            System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = (byte)((entry & 0xFFFF) + size);
             count++;
             run = 0;
         }
@@ -498,8 +507,9 @@ internal static class JpegEncoder
         // 只有尾部还有零时才需要 EOB；末系数非零时写 EOB 会污染后续块
         if (run > 0)
         {
-            System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = acTable.CodeOf(0);
-            System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = acTable.LengthOf(0);
+            var eob = acTable.EntryOf(0);
+            System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = (int)(eob >> 16);
+            System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = (byte)(eob & 0xFFFF);
             count++;
         }
 
@@ -712,11 +722,17 @@ internal ref struct JpegBitWriter
     }
 }
 
-/// <summary>编码用 Huffman 表：规范码（MSB 优先写出）。码字用 ushort，码长用 byte，调用方无 int 转换。</summary>
+/// <summary>编码用 Huffman 表：规范码（MSB 优先写出）。</summary>
+/// <remarks>
+/// 汇编级简化（2026-11-30 ENC-N1，JitDisasm 驱动）：原形态 _codes(ushort[]) 与 _lengths(byte[])
+/// 双数组，每符号两次 load（word + byte）且每次解引用数组各带一次 null check
+/// （汇编 `cmp byte ptr [r9], r9b` ×2）。合并为单表 uint[]：一项 = (code &lt;&lt; 16) | length，
+/// 每符号一次 32 位 load、一次 null check；length 兜底（未定义符号 length=1）移到建表期
+/// 一次 256 项填充，热路径无 cmove。产物与原实现逐字节一致。
+/// </remarks>
 internal sealed class HuffmanEncodeTable
 {
-    private readonly ushort[] _codes = new ushort[256];
-    private readonly byte[] _lengths = new byte[256];
+    private readonly uint[] _entries = new uint[256];
 
     private HuffmanEncodeTable()
     {
@@ -733,33 +749,29 @@ internal sealed class HuffmanEncodeTable
             {
                 if (index >= values.Length) break;
                 var symbol = values[index++];
-                table._codes[symbol] = (ushort)code;
-                table._lengths[symbol] = (byte)length;
+                table._entries[symbol] = ((uint)code << 16) | (uint)length;
                 code++;
             }
 
             code <<= 1;
         }
 
+        // 未定义符号：code=0、length 兜底 1（与原 LengthOf 的 cmove 同语义，移到建表期）
+        for (var symbol = 0; symbol < 256; symbol++)
+        {
+            if ((table._entries[symbol] & 0xFFFF) == 0) table._entries[symbol] = 1;
+        }
+
         return table;
     }
 
-    /// <summary>符号对应的规范码字（未定义符号返回 0，码长按 1 兜底）。</summary>
-    /// <remarks>汇编级简化（2026-11-29 K9，JitDisasm 驱动）：EncodeBlock 汇编显示每符号
-    /// CodeOf/LengthOf 各残留一次 cmp+jae bounds check。符号值域由调用方保证
-    /// （DC category ≤ 15、AC 符号 = run&lt;&lt;4|size ≤ 0xFF、ZRL/EOB 为 0xF0/0x00），
-    /// 表长 256 恒定，改 Unsafe.Add 消去检查（GetArrayDataReference 是 JIT intrinsic）。</remarks>
+    /// <summary>符号对应的打包项（高 16 位码字、低 16 位码长）。</summary>
+    /// <remarks>汇编级简化（2026-11-29 K9）：EncodeBlock 汇编显示每符号 CodeOf/LengthOf 各残留
+    /// 一次 cmp+jae bounds check。符号值域由调用方保证（DC category ≤ 15、AC 符号 = run&lt;&lt;4|size ≤ 0xFF、
+    /// ZRL/EOB 为 0xF0/0x00），表长 256 恒定，改 Unsafe.Add 消去检查（GetArrayDataReference 是 JIT intrinsic）。
+    /// 2026-11-30 ENC-N1：双表合并后每次取用只剩一次 load 与一次数组引用 null check。</remarks>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public ushort CodeOf(int symbol) =>
+    public uint EntryOf(int symbol) =>
         System.Runtime.CompilerServices.Unsafe.Add(
-            ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(_codes), symbol);
-
-    /// <summary>符号对应的码长（未定义符号返回 1，与历史 Write 的兜底一致）。</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public byte LengthOf(int symbol)
-    {
-        var length = System.Runtime.CompilerServices.Unsafe.Add(
-            ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(_lengths), symbol);
-        return length != 0 ? length : (byte)1;
-    }
+            ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(_entries), symbol);
 }
