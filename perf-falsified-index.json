@@ -1942,9 +1942,9 @@
    "segment": "encode.entropy.symbol",
    "technique": "zero-bitmap+packed-lut",
    "variant": "EncodeBlock 符号生成段重构：一次扫描建 63 位非零位图，tzcnt 只访问非零位（消逐系数零分支），Huffman 双表合并（code<<16|len 一次 load），保留 WriteBlock 批量落盘（不融合单符号写）",
-   "verdict": "positive-partial",
-   "reason": "AB 沙盒（--kernel jpeg-enc-sym-ab，五语料全链，24 轮交替）：产物五语料逐字节一致。UiLow 0.749、WhiteNoise 0.778、PhotoLike 0.911 大幅正向（判定语料全链 -22~-25%），但 Gradient 1.064、TextLike 1.041 退化。根因：位图扫描对零少语料（Gradient 双峰形态）是纯增量。判定 worst 近三批为 WhiteNoise（JPEG-baseline enc 预计 1.286→约 1.00 骑线），但 JPEG-444 enc 的 worst=Gradient 会退化到约 1.63，且 worst 语料在 Gradient/WhiteNoise 间摆动，收益不稳定。形态依赖型，不满足全语料准入，进待优化列表待用户裁决",
-   "revival": "块级 popcount 分派补上扫描成本后全语料净正；或判定语料稳定在 WhiteNoise/UiLow 且接受 Gradient 退化"
+   "verdict": "negative",
+   "reason": "AB 沙盒（--kernel jpeg-enc-sym-ab，五语料全链，24 轮交替）：产物五语料逐字节一致。UiLow 0.749、WhiteNoise 0.778、PhotoLike 0.911 大幅正向（判定语料全链 -22~-25%），但 Gradient 1.064、TextLike 1.041 退化。根因：位图扫描对零少语料（Gradient 双峰形态）是纯增量。判定 worst 近三批为 WhiteNoise（JPEG-baseline enc 预计 1.286→约 1.00 骑线），但 JPEG-444 enc 的 worst=Gradient 会退化到约 1.63，且 worst 语料在 Gradient/WhiteNoise 间摆动，收益不稳定。形态依赖型，不满足全语料准入，进待优化列表待用户裁决 【2026-11-29 接入验证（第一百一十八轮，判定批两批 + ab-verify）】：ab-verify worktree 对照确认收益真实（UiLow 段级口径 0.8385，快 16.1%，出 ±2% 噪声带），但判定批接入后 ours 无改善：135209/145649 两批 JPEG-baseline enc 的 worstProfile 均为 Gradient（V1 退化语料，ours 8.11 持平、比值 1.251/1.224 无改善，444 enc worst 为 TextLike 同退化），三批判定 worst 全部落在退化语料上，收益被判定口径完全绕过。src 改动已回退。结论：V1 不需要用户裁决接入——判定 worst 语料选择使其无效，唯一翻盘路径证否。",
+   "revival": "判定 worst 语料切换为 UiLow/WhiteNoise 口径（语料集或 worst 选取规则变更）时"
   },
   {
    "class": "falsified",
