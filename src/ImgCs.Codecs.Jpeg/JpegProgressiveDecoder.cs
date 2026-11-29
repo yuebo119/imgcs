@@ -262,9 +262,38 @@ internal static class JpegProgressiveDecoder
             return true;
         }
 
+        // 首扫段双符号预解（BL-126）：一次宽 peek 解两个码字与第一个幅度位，第二符号幅度位
+        // 由 pending 状态按序读。s2 越段尾（块尾自然结束，位流紧接下一块）或 ZRL/EOB 时
+        // TryDecodeTwoFirstScan 返回 0 且不消费，安全回退下面的单符号路径。
         var k = spectralStart;
-        while (k <= spectralEnd)
+        var pendingSymbol = 0;
+        var hasPending = false;
+        while (k <= spectralEnd || hasPending)
         {
+            if (hasPending)
+            {
+                var pendingSize = pendingSymbol & 0x0F;
+                if (!reader.TryReadBits(pendingSize, out var pendingBits)) { error = DecodeError.Truncated; return false; }
+                k += pendingSymbol >> 4;
+                if (k > spectralEnd) { error = DecodeError.InvalidData; return false; }
+                block[ZigZag.ToNatural[k]] = Extend(pendingBits, pendingSize) * (1 << approximationLow);
+                k++;
+                hasPending = false;
+                continue;
+            }
+
+            var decoded = table.TryDecodeTwoFirstScan(ref reader, k, spectralEnd, out var symbol1, out var amplitude1, out var symbol2);
+            if (decoded == 2)
+            {
+                k += symbol1 >> 4;
+                if (k > spectralEnd) { error = DecodeError.InvalidData; return false; }
+                block[ZigZag.ToNatural[k]] = Extend(amplitude1, symbol1 & 0x0F) * (1 << approximationLow);
+                k++;
+                pendingSymbol = symbol2;
+                hasPending = true;
+                continue;
+            }
+
             if (!table.TryDecode(ref reader, out var symbol)) { error = DecodeError.InvalidData; return false; }
             var run = symbol >> 4;
             var size = symbol & 0x0F;

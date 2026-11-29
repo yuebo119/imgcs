@@ -201,6 +201,47 @@ internal sealed class JpegHuffmanTable
         return 2;
     }
 
+    /// <summary>
+    /// 首扫段双符号预解（BL-126 / ledger 表 7，2026-11-29 第一百一十八轮接入）：一次宽 peek
+    /// 同时解出两个码字与第一个的幅度位。位流布局（MSB 优先）：[码1 len1 位][幅1 size1 位][码2 ...]。
+    /// 只在两个码字都命中 9 位快表、size1 &gt; 0（有幅度位）且第二符号位置不越过
+    /// <paramref name="spectralEnd"/> 时返回 2 并消费 len1+size1+len2 位；symbol2 的幅度位未消费，
+    /// 由调用方按序接着读。第二符号属于下一块（块尾自然结束无 EOB 时位流紧接下一块）或任何条件
+    /// 不满足时返回 0 且不消费任何位（peek 不消费，回退安全）。
+    /// AB 沙盒（24 轮交替末 6 轮中位，全链）：PhotoLike 0.952 正向，UiLow 1.003 / Gradient 1.009
+    /// 噪声内，五语料无退化、产物逐字节一致。
+    /// </summary>
+    public int TryDecodeTwoFirstScan(ref EntropyBitReader bits, int currentK, int spectralEnd, out int symbol1, out int amplitude1, out int symbol2)
+    {
+        symbol1 = 0;
+        amplitude1 = 0;
+        symbol2 = 0;
+
+        if (!bits.TryPeekBits(FastBits, out var look1)) return 0;
+        var e1 = _fast[look1];
+        if (e1 == 0) return 0;
+
+        var len1 = e1 & 0xFF;
+        symbol1 = e1 >> 8;
+        var size1 = symbol1 & 0x0F;
+        if (size1 == 0) return 0; // ZRL/EOB 无幅度位，不构成双符号形态
+
+        if (!bits.TryPeekBits(len1 + size1 + FastBits, out var wide)) return 0;
+        var e2 = _fast[wide & 0x1FF];
+        if (e2 == 0) return 0;
+
+        symbol2 = e2 >> 8;
+        if ((symbol2 & 0x0F) == 0) return 0; // 第二符号是 ZRL/EOB（无幅度位），回退保语义
+
+        // 第二符号位置 = 第一符号位置 + 1 + run2；越过段尾说明它属于下一块（块尾自然结束）
+        var secondPosition = currentK + (symbol1 >> 4) + 1 + (symbol2 >> 4);
+        if (secondPosition > spectralEnd) return 0;
+
+        amplitude1 = (wide >> FastBits) & ((1 << size1) - 1);
+        bits.Consume(len1 + size1 + (e2 & 0xFF));
+        return 2;
+    }
+
     /// <summary>接受任意长度的位串（用于禁止码测试）。</summary>
     public bool IsEmpty => _values.Length == 0;
 

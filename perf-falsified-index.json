@@ -1959,7 +1959,7 @@
    "technique": "predict4-mode1-simd",
    "variant": "Predict4 mode 1（TrueMotion）SIMD 化：16 像素 = 4 行 ×（left[row]+above[i]-topLeft）clamp，short 域 Vector128<ushort> 8 像素一批（两行）+ Sse2.PackUnsignedSaturate 窄化一次写 8 字节",
    "verdict": "positive-partial",
-   "reason": "AB 沙盒（--kernel webp-pred4-ab，五语料全链，24 轮交替）：产物五语料逐字节一致，无退化。UiLow 0.988、Gradient 0.971 有提升（mode 1 占判定语料 39.3%，--kernel webp-bmode），其余噪声内。幅度小：预测段仅占全链 8.8%（webp-lossy-dec 探针 4.91/55.99），mode1 SIMD 上限即全链约 1.6%。进待优化列表，与 mode 3/9 的 SIMD 化打包做更有意义",
+   "reason": "AB 沙盒（--kernel webp-pred4-ab，五语料全链，24 轮交替）：产物五语料逐字节一致，无退化。UiLow 0.988、Gradient 0.971 有提升（mode 1 占判定语料 39.3%，--kernel webp-bmode），其余噪声内。幅度小：预测段仅占全链 8.8%（webp-lossy-dec 探针 4.91/55.99），mode1 SIMD 上限即全链约 1.6%。进待优化列表，与 mode 3/9 的 SIMD 化打包做更有意义 【2026-11-29 接入（第一百一十八轮）】：已接入生产（默认开）。判定批两批（150450/150527）WebP-lossy dec 比值 1.423/1.432 两批同向，较 130009 批 1.444 降 1.2-1.5%（与 AB 沙盒 UiLow 0.988 吻合）；未翻盘，保留接入（无退化、产物逐字节一致），待用户裁决保留或回退。",
    "revival": "同段其他模式（3/9）SIMD 化后打包接入，累积口径"
   },
   {
@@ -1986,7 +1986,7 @@
    "technique": "two-symbol-prefetch",
    "variant": "首扫段双符号预解：一次宽 peek（码1 len1 + 幅1 size1 + 码2 的 9 位窗口）同时解两个码字与第一个的幅度位，第二符号幅度位由调用方 pending 状态按序读。两处关键修复：①s2 是 ZRL/EOB 时回退（无幅度位）；②s2 位置越过 spectralEnd 时回退（块尾自然结束无 EOB，位流紧接下一块，peek 到的下一块首符号不可在本块提交）",
    "verdict": "positive-partial",
-   "reason": "AB 沙盒（--kernel jpeg-first-two-ab，流仓库 progressive 流，24 轮交替末 6 轮中位）：两处修复后产物三语料逐字节一致、无退化。PhotoLike 0.952（快 4.8%，出 ±2% 噪声带）、UiLow 1.003、Gradient 1.009（噪声内）。判定 worst 语料在 UiLow/PhotoLike 间摆动：PhotoLike 口径 progressive dec 1.056→约 1.005 骑线未翻盘，UiLow 口径噪声内。收益受首扫段占比限制（UiLow 15%）与块尾回退率限制（每块尾一次回退，平滑语料块内符号少命中率低）。低于 5% 单项门槛，进待优化列表",
+   "reason": "AB 沙盒（--kernel jpeg-first-two-ab，流仓库 progressive 流，24 轮交替末 6 轮中位）：两处修复后产物三语料逐字节一致、无退化。PhotoLike 0.952（快 4.8%，出 ±2% 噪声带）、UiLow 1.003、Gradient 1.009（噪声内）。判定 worst 语料在 UiLow/PhotoLike 间摆动：PhotoLike 口径 progressive dec 1.056→约 1.005 骑线未翻盘，UiLow 口径噪声内。收益受首扫段占比限制（UiLow 15%）与块尾回退率限制（每块尾一次回退，平滑语料块内符号少命中率低）。低于 5% 单项门槛，进待优化列表 【2026-11-29 接入（第一百一十八轮）】：已接入生产（默认开）。判定批两批（150314/150356）progressive dec 比值 1.245/1.259，worst=Gradient（收益语料 PhotoLike 非判定 worst，与 V1 同型）；两批低于历史快批口径 1.345 约 6-8% 但判定口径无稳定收益；未翻盘，保留接入（五语料无退化、产物逐字节一致、390 测试绿），待用户裁决保留或回退。",
    "revival": "与精修段或其余段优化叠加后累积过门槛；或判定语料稳定 PhotoLike",
    "type": "optimization",
    "proofType": "ab-sandbox",

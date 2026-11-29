@@ -1239,6 +1239,30 @@ internal sealed partial class Vp8Decoder
             }
             case 1:
             {
+                // TrueMotion 16 像素 = 4 行 ×（left[row] + above[i] - topLeft）clamp[0,255]。
+                // SIMD（BL-124 / ledger 表 7，2026-11-29 接入）：short 域 Vector128<ushort>
+                // 8 像素一批（两行：行内 above4 重复 2 次成 8 lane 的行 r/r+1），加 left 广播、
+                // 减 topLeft，clamp 后 Sse2.PackUnsignedSaturate 窄化一次写 8 字节。
+                // 判定语料 mode 1 占 39.3%；AB 沙盒 UiLow 0.988 / Gradient 0.971 无退化。
+                if (Vector128.IsHardwareAccelerated && Sse2.IsSupported)
+                {
+                    var tl = Vector128.Create((short)topLeft);
+                    var above8 = Vector128.Create((short)above[0], (short)above[1], (short)above[2], (short)above[3],
+                                                  (short)above[0], (short)above[1], (short)above[2], (short)above[3]);
+                    for (var pair = 0; pair < 2; pair++)
+                    {
+                        var l = Vector128.Create((short)left[pair * 2], (short)left[pair * 2], (short)left[pair * 2], (short)left[pair * 2],
+                                                (short)left[pair * 2 + 1], (short)left[pair * 2 + 1], (short)left[pair * 2 + 1], (short)left[pair * 2 + 1]);
+                        var v = Vector128.Add(Vector128.Subtract(l, tl), above8);
+                        v = Vector128.Min(Vector128.Max(v, Vector128<short>.Zero), Vector128.Create((short)255));
+                        var packed = Sse2.PackUnsignedSaturate(v, v);
+                        System.Runtime.CompilerServices.Unsafe.WriteUnaligned(
+                            ref _prediction4[pair * 8], packed.GetLower());
+                    }
+
+                    break;
+                }
+
                 for (var row = 0; row < 4; row++)
                 {
                     for (var i = 0; i < 4; i++)
