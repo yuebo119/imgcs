@@ -569,6 +569,17 @@
   "reason": "split 是运行时 range 的函数（非 2 的幂），表空间随位数指数增长；查表化只对固定概率短码有效，VP8 系数概率逐 band/ctx 不同",
   "revival": "出现按上下文聚类的少概率集合（如全 128 段）时"
  },
+ {
+  "id": "BL-133",
+  "date": "2026-11-29",
+  "area": "webp-lossless-dec",
+  "segment": "inverse-predictor-m12",
+  "candidate": "carry 寄存器前馈修正版（回退批也从标量循环寄存器提取末值，全程无分支）",
+  "result": "falsified",
+  "data": "两次 ab-verify 0.9669 ±4.19% / 1.0310 ±3.35%，噪声内双向摆动无稳定方向；src 已回退",
+  "reason": "JitDisasm 指令级复查：向量路径每批约 35 条指令、IPC 0.5，停顿在批内依赖链（carry→dVec→v1→v2→xVec→检测约 25-30 周期）与 shuffle 端口竞争，不在 carry 的 store-to-load（OoO 已隐藏该装载）",
+  "revival": "出现能缩短批内依赖链的形态（如两级前缀和改一级宽 shuffle）时"
+ },
   {
    "id": "BL-32",
    "class": "bound",
