@@ -1253,6 +1253,12 @@ public static class Program
             return WebpLosslessOracleProbe.Run(streamPath ?? Path.Combine("bench", "corpus", "streams", "WebP"));
         }
 
+        if (string.Equals(kernel, "webp-ll-census", StringComparison.Ordinal))
+        {
+            // 语料形态普查（BL-119 复活取证，临时）：五形态仓库流 + 真实图参照编码流的普通像素占比
+            return WebpLLCensusProbe.Run(streamPath ?? Path.Combine("bench", "corpus", "streams", "WebP"));
+        }
+
         if (string.Equals(kernel, "webp-pred-ab", StringComparison.Ordinal))
         {
             // 仓库流（对照侧编码，判定口径）的 WebP 无损段归因：热态全链 + 段计时 + 分配。
