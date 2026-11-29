@@ -1993,6 +1993,22 @@
    "baselineKey": "JPEG-progressive@1920x1080",
    "shareAtRound": "",
    "source": "2026-11-29 第一百一十八轮"
+  },
+  {
+   "id": "BL-127",
+   "class": "falsified",
+   "module": "jpeg",
+   "segment": "encode.entropy.symbol",
+   "technique": "simd-bitmap-dispatch",
+   "variant": "V1 的 SIMD 建图补丁版：8 批 Vector256<byte> CompareEqual + MoveMask + 每 4 字节折叠建 natural 非零位图（稀疏表示 bit 4i），分派前移（零少块 ≤20 走原顺序循环免 zigzag 重组，零多块重组 + tzcnt）",
+   "verdict": "negative",
+   "reason": "AB 沙盒（--kernel jpeg-enc-v6-ab，五语料全链，24 轮交替末 6 轮中位）：产物五语料逐字节一致，但候选全面退化 16.0-40.7%（WhiteNoise 1.216 / PhotoLike 1.183 / UiLow 1.178 / Gradient 1.160 / TextLike 1.407）。根因：分派判据（popcount）本身需要建图，零少块付 SIMD 建图成本（约 120 周期/块：8 批 load+cmp+movemask+3 移位折叠）却无收益，比 V1 的标量扫描（约 189 周期）只便宜一点但仍净负；TextLike 退化最大（非零极多，重组 + tzcnt 全链路成本）。V1 家族第三变体证伪，位图化路线（标量扫描 V1、popcount 分派 V4、SIMD 建图 V6）全部关闭",
+   "revival": "块形态零成本预判（不建图即可分派）成立时",
+   "type": "optimization",
+   "proofType": "ab-sandbox",
+   "baselineKey": "JPEG-baseline@1920x1080",
+   "shareAtRound": "",
+   "source": "2026-11-29 第一百一十八轮"
   }
  ]
 }
