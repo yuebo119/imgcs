@@ -1890,12 +1890,12 @@
    "technique": "prefix-sum",
    "variant": "m1 左邻递推 X[i]=X[i-1]+r[i] 的 4 像素前缀和向量化（两级 pshufb 前缀和 + carry 广播，复用 m12 的 shift/bcast 控制常量）：Vp8lPredict.Add 是纯模 256 SWAR 加、m1 预测器就是左邻原值，链路上无 clamp 环节，前缀和与逐像素递推严格等价，无需 m12 那样的 clamp 检测与按批回退；尾部不足 4 像素走标量",
    "verdict": "negative",
-   "reason": "ab-verify 判定口径（--kernel webp-pred-ab，UiLowEntropy 仓库流，24 轮交替末 6 轮中位）0.9898 ±2.21% 噪声带内不可判定。收益核算（每像素成本独立验证）：m1 递推段真实占比 = 普通像素 25.9 万 × 每像素 1 次 SWAR 加（递推链约 2 周期）≈ 0.15 ms / 全链 6.85 ms = 2.2%，前缀和减半的理论上限 1.08%，与实测 1.02% 吻合。**预估错误根因**：立项时用插桩探针「逆变换段占 37%」口径估出 7-15% 收益，未做每像素成本核算；插桩态段计时被 PhaseTrace 开销扭曲（同探针输出「逆变换 2.82 vs 预测段 8.48」自相矛盾即为信号，被忽略）。教训：段占比插桩用于定位热点，收益估算必须用每像素/每符号成本核算交叉验证",
+   "reason": "ab-verify 判定口径（--kernel webp-pred-ab，UiLowEntropy 仓库流，24 轮交替末 6 轮中位）0.9898 ±2.21% 噪声带内不可判定。收益核算（每像素成本独立验证）：m1 递推段真实占比 = 普通像素 25.9 万 × 每像素 1 次 SWAR 加（递推链约 2 周期）≈ 0.15 ms / 全链 6.85 ms = 2.2%，前缀和减半的理论上限 1.08%，与实测 1.02% 吻合。**预估错误根因**：立项时用插桩探针「逆变换段占 37%」口径估出 7-15% 收益，未做每像素成本核算；插桩态段计时被 PhaseTrace 开销扭曲（同探针输出「逆变换 2.82 vs 预测段 8.48」自相矛盾即为信号，被忽略）。教训：段占比插桩用于定位热点，收益估算必须用每像素/每符号成本核算交叉验证 【2026-11-29 复测（J0 后链路，五语料全测 24 轮交替 + 产物对拍）】：UiLow 0.997 / PhotoLike 0.993 / Gradient 0.978 / TextLike 1.006 / WhiteNoise 1.000，五语料产物逐字节一致；判定语料 UiLow 0.997 噪声内（Gradient 0.978 为亚语料 2.2%，非判定 worst），与首测结论一致，维持证伪。",
    "type": "形态",
    "proofType": "ab",
    "baselineKey": "WebP-lossless@1920x1080",
    "shareAtRound": "m1 递推段占判定语料全链约 2.2%（每像素成本核算）；插桩口径曾显示逆变换 37%（被 PhaseTrace 扭曲，不可用于收益估算）",
-   "source": "2026-11-29 第一百一十四轮（ab-verify 日志 bench/logs/webp-ll-m1-prefix-ab.log）；oracle 五语料逐字节一致、Webp 24 项测试全绿；src 改动未提交即回退",
+   "source": "2026-11-29 第一百一十七至一十八轮",
    "revival": "熵段成本大降的新形态（使逆变换占比升过 40%）或 m1 流像素数远超判定语的超大图"
   },
   {
@@ -1961,6 +1961,22 @@
    "verdict": "positive-partial",
    "reason": "AB 沙盒（--kernel webp-pred4-ab，五语料全链，24 轮交替）：产物五语料逐字节一致，无退化。UiLow 0.988、Gradient 0.971 有提升（mode 1 占判定语料 39.3%，--kernel webp-bmode），其余噪声内。幅度小：预测段仅占全链 8.8%（webp-lossy-dec 探针 4.91/55.99），mode1 SIMD 上限即全链约 1.6%。进待优化列表，与 mode 3/9 的 SIMD 化打包做更有意义",
    "revival": "同段其他模式（3/9）SIMD 化后打包接入，累积口径"
+  },
+  {
+   "id": "BL-125",
+   "class": "falsified",
+   "module": "jpeg",
+   "segment": "decode.progressive.refine",
+   "technique": "zrl-bitmap",
+   "variant": "精修段 ZRL 沿途位图化（修复版）：块入口建 63 位非零位图，ZRL 的 16 位置扫描改 tzcnt 只访问非零位；修复两处初版 bug——①rel 与剩余零数比较用 >=（第 16 个零先到达时不读窗口外非零的修正位，初版用 > 会多读一位致位流失步 InvalidData）；②新系数路径同步 bitmap 置位（初版快照漏掉同块先于 ZRL 出现的新非零）",
+   "verdict": "negative",
+   "reason": "AB 沙盒（--kernel jpeg-zrl-ab，流仓库 progressive 流，24 轮交替末 6 轮中位）：两处修复后产物三语料逐字节一致，但候选慢 8.0-30.3%（UiLow 1.080 / PhotoLike 1.138 / Gradient 1.303）。根因与 BL-121（EOB0 位图化）同族：入口建图 63 次循环对所有块收取，ZRL 位图迭代省下的逐位置 load 不够填；Gradient 退化最大（ZRL 占比高 + 建图成本占比高）。progressive 精修段的位图化路线（ZRL 与 EOB0 两处）均净负，该区域扫描循环的形态优化关闭",
+   "revival": "位图有其他消费者可分摊建图成本时",
+   "type": "optimization",
+   "proofType": "ab-sandbox",
+   "baselineKey": "JPEG-progressive@1920x1080",
+   "shareAtRound": "",
+   "source": "2026-11-29 第一百一十八轮"
   }
  ]
 }
