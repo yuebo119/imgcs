@@ -428,6 +428,8 @@ internal static class JpegEncoder
         Span<byte> lens = stackalloc byte[64];
         var count = 0;
 
+        if (ProfileSymbols) _symStart = System.Diagnostics.Stopwatch.GetTimestamp();
+
         var dc = block[0];
         var diff = dc - dcPredictor;
         dcPredictor = dc;
@@ -482,8 +484,22 @@ internal static class JpegEncoder
             count++;
         }
 
+        // 诊断细分：符号生成段（zigzag 扫描 + Log2 + 查表拼接）与位写段分开计时，
+        // 用于熵段内部构成取证（PhaseTrace 式开关，生产零开销）。
+        if (ProfileSymbols) SymbolTicks += System.Diagnostics.Stopwatch.GetTimestamp() - _symStart;
+
         writer.WriteBlock(codes, lens, count);
     }
+
+
+    /// <summary>诊断：符号生成段起点（仅 <see cref="ProfileSymbols"/> 下有意义）。</summary>
+    private static long _symStart;
+
+    /// <summary>诊断：符号生成段累计 tick（仅 <see cref="ProfileSymbols"/> 下累加）。</summary>
+    internal static long SymbolTicks;
+
+    /// <summary>诊断：符号生成段计时开关（仅取证时开）。</summary>
+    internal static bool ProfileSymbols;
 
     private static int EncodeAmplitude(int value, int category) =>
         value >= 0 ? value : value + (1 << category) - 1;
@@ -620,6 +636,7 @@ internal ref struct JpegBitWriter
     /// </summary>
     public void WriteBlock(scoped ReadOnlySpan<int> codes, scoped ReadOnlySpan<byte> lens, int count)
     {
+        var wStart = ProfileWrites ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
         for (var i = 0; i < count; i++)
         {
             var length = lens[i];
@@ -651,6 +668,8 @@ internal ref struct JpegBitWriter
                 }
             }
         }
+
+        if (ProfileWrites) WriteTicks += System.Diagnostics.Stopwatch.GetTimestamp() - wStart;
     }
 
     public void Flush()
