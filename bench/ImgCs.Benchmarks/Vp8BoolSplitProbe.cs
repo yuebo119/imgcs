@@ -51,6 +51,10 @@ internal static class Vp8BoolSplitProbe
         Vp8Decoder.ProfileBoolSplit = true;
         Vp8Decoder.LastBoolSplit = default;
         Vp8Decoder.LastPhaseMs = default;
+        Array.Clear(Vp8Decoder.ProbHistogram);
+        Vp8Decoder.ProbLastValue = -1;
+        Vp8Decoder.ProbSameRun = 0;
+        Vp8Decoder.Prob128RunBits = 0;
         if (!ImgCs.ImageCodec.TryDecodeInto(bytes, destination, stride, out _, out _))
         {
             Console.WriteLine("插桩解码失败");
@@ -61,10 +65,25 @@ internal static class Vp8BoolSplitProbe
         var sum = s.TokenMs + s.ExtraMs + s.SignMs + s.RestMs;
         var coeff = Vp8Decoder.LastPhaseMs.CoeffMs;
 
+        // probability 分布取证：prob=128 占比与连续段（供 prob=128 批量候选）
+        var hist = Vp8Decoder.ProbHistogram;
+        long probTotal = 0, prob128 = 0, probLow = 0, probHigh = 0;
+        for (var p = 0; p < 256; p++)
+        {
+            probTotal += hist[p];
+            if (p == 128) prob128 += hist[p];
+            else if (p < 128) probLow += hist[p];
+            else probHigh += hist[p];
+        }
+
         Console.WriteLine(
             $"{Path.GetFileName(streamPath),-44} 热态 {best,7:F2} ms | 系数段 {coeff,7:F2} | "
             + $"码字 {s.TokenMs,7:F2}（{s.TokenMs * 100 / sum,4:F1}%）| 幅度位 {s.ExtraMs,6:F2}（{s.ExtraMs * 100 / sum,4:F1}%）| "
             + $"符号位 {s.SignMs,6:F2}（{s.SignMs * 100 / sum,4:F1}%）| 其余 {s.RestMs,7:F2}（{s.RestMs * 100 / sum,4:F1}%）| 四段和 {sum,7:F2}");
+        Console.WriteLine(
+            $"               ReadBit 共 {probTotal} 次：prob=128 占 {prob128 * 100.0 / Math.Max(1, probTotal):F1}%、"
+            + $"<128 占 {probLow * 100.0 / Math.Max(1, probTotal):F1}%、>128 占 {probHigh * 100.0 / Math.Max(1, probTotal):F1}%；"
+            + $"连续 prob=128 段（≥2 位）合计 {Vp8Decoder.Prob128RunBits} 位（{Vp8Decoder.Prob128RunBits * 100.0 / Math.Max(1, probTotal):F1}%）");
 
         return 0;
     }

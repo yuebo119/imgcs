@@ -428,17 +428,26 @@ internal static class JpegEncoder
     /// 汇编级简化（2026-11-29，JitDisasm 驱动）：block 与 Huffman 双表索引走 Unsafe.Add
     /// （ToNatural 值域 [0,63]、block.Length=64、符号 ≤255 表长 256，消每符号 bounds check）。
     /// 产物与原实现逐字节一致。注：[SkipLocalsInit] 需 /unsafe 编译选项，src 不开
-    /// （src-no-unsafe-blocks 裁决），栈清零保留（每块 320 B，4 条 zmm store）。
+    /// （src-no-unsafe-blocks 裁决），故 codes/lens 缓冲改 [ThreadStatic] 复用达到同一目的
+    /// （K9 续）：消 localloc 每块 320 B 清零（汇编 6 条 zmm store）与两次栈探针。
+    /// codes/lens 索引同步改 Unsafe.Add（count ≤ 64 由 T.81 块结构保证：DC 1 + AC ≤ 63，
+    /// ZRL 与 EOB 计入后最坏 64）。单线程口径（C-13），ThreadStatic 每线程独立，
+    /// 不同实例并发安全（NFR-05）。
     /// </summary>
+    [ThreadStatic] private static int[]? _codeBuffer;
+    [ThreadStatic] private static byte[]? _lenBuffer;
+
     private static void EncodeBlock(ref JpegBitWriter writer, int[] block, HuffmanEncodeTable dcTable, HuffmanEncodeTable acTable, ref int dcPredictor)
     {
-        Span<int> codes = stackalloc int[64];
-        Span<byte> lens = stackalloc byte[64];
-        var count = 0;
+        var codeBuffer = _codeBuffer ??= new int[64];
+        var lenBuffer = _lenBuffer ??= new byte[64];
 
         if (ProfileSymbols) _symStart = System.Diagnostics.Stopwatch.GetTimestamp();
 
         ref var blockRef = ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(block);
+        ref var codesRef = ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(codeBuffer);
+        ref var lensRef = ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(lenBuffer);
+        var count = 0;
 
         var dc = block[0];
         var diff = dc - dcPredictor;
@@ -448,13 +457,13 @@ internal static class JpegEncoder
         if (dcCategory > 0)
         {
             var dcAmp = EncodeAmplitude(diff, dcCategory) & ((1 << dcCategory) - 1);
-            codes[count] = (dcTable.CodeOf(dcCategory) << dcCategory) | dcAmp;
-            lens[count] = (byte)(dcTable.LengthOf(dcCategory) + dcCategory);
+            System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = (dcTable.CodeOf(dcCategory) << dcCategory) | dcAmp;
+            System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = (byte)(dcTable.LengthOf(dcCategory) + dcCategory);
         }
         else
         {
-            codes[count] = dcTable.CodeOf(0);
-            lens[count] = dcTable.LengthOf(0);
+            System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = dcTable.CodeOf(0);
+            System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = dcTable.LengthOf(0);
         }
 
         count++;
@@ -471,8 +480,8 @@ internal static class JpegEncoder
 
             while (run > 15)
             {
-                codes[count] = acTable.CodeOf(0xF0);
-                lens[count] = acTable.LengthOf(0xF0);
+                System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = acTable.CodeOf(0xF0);
+                System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = acTable.LengthOf(0xF0);
                 count++;
                 run -= 16;
             }
@@ -480,8 +489,8 @@ internal static class JpegEncoder
             var size = EntropyCategory.Log2(value);
             var symbol = (run << 4) | size;
             var amp = EncodeAmplitude(value, size) & ((1 << size) - 1);
-            codes[count] = (acTable.CodeOf(symbol) << size) | amp;
-            lens[count] = (byte)(acTable.LengthOf(symbol) + size);
+            System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = (acTable.CodeOf(symbol) << size) | amp;
+            System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = (byte)(acTable.LengthOf(symbol) + size);
             count++;
             run = 0;
         }
@@ -489,8 +498,8 @@ internal static class JpegEncoder
         // 只有尾部还有零时才需要 EOB；末系数非零时写 EOB 会污染后续块
         if (run > 0)
         {
-            codes[count] = acTable.CodeOf(0);
-            lens[count] = acTable.LengthOf(0);
+            System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = acTable.CodeOf(0);
+            System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = acTable.LengthOf(0);
             count++;
         }
 
@@ -498,7 +507,7 @@ internal static class JpegEncoder
         // 用于熵段内部构成取证（PhaseTrace 式开关，生产零开销）。
         if (ProfileSymbols) SymbolTicks += System.Diagnostics.Stopwatch.GetTimestamp() - _symStart;
 
-        writer.WriteBlock(codes, lens, count);
+        writer.WriteBlock(codeBuffer, lenBuffer, count);
     }
 
 
@@ -736,12 +745,21 @@ internal sealed class HuffmanEncodeTable
     }
 
     /// <summary>符号对应的规范码字（未定义符号返回 0，码长按 1 兜底）。</summary>
-    public ushort CodeOf(int symbol) => _codes[symbol];
+    /// <remarks>汇编级简化（2026-11-29 K9，JitDisasm 驱动）：EncodeBlock 汇编显示每符号
+    /// CodeOf/LengthOf 各残留一次 cmp+jae bounds check。符号值域由调用方保证
+    /// （DC category ≤ 15、AC 符号 = run&lt;&lt;4|size ≤ 0xFF、ZRL/EOB 为 0xF0/0x00），
+    /// 表长 256 恒定，改 Unsafe.Add 消去检查（GetArrayDataReference 是 JIT intrinsic）。</remarks>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public ushort CodeOf(int symbol) =>
+        System.Runtime.CompilerServices.Unsafe.Add(
+            ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(_codes), symbol);
 
     /// <summary>符号对应的码长（未定义符号返回 1，与历史 Write 的兜底一致）。</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public byte LengthOf(int symbol)
     {
-        var length = _lengths[symbol];
+        var length = System.Runtime.CompilerServices.Unsafe.Add(
+            ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(_lengths), symbol);
         return length != 0 ? length : (byte)1;
     }
 }

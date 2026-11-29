@@ -69,6 +69,17 @@ internal sealed class Vp8BoolDecoder
     public int ReadBit(int probability)
     {
         if (Vp8Decoder.PhaseTrace) ReadCount++;
+        if (Vp8Decoder.ProfileBoolSplit)
+        {
+            Vp8Decoder.ProbHistogram[probability]++;
+            if (probability == Vp8Decoder.ProbLastValue) Vp8Decoder.ProbSameRun++;
+            else
+            {
+                if (Vp8Decoder.ProbLastValue == 128 && Vp8Decoder.ProbSameRun >= 2) Vp8Decoder.Prob128RunBits += Vp8Decoder.ProbSameRun;
+                Vp8Decoder.ProbLastValue = probability;
+                Vp8Decoder.ProbSameRun = 1;
+            }
+        }
 
         // 汇编级简化（2026-11-29，JitDisasm 驱动）：_range/_value/_bitCount 提为局部。
         // JitDisasm 显示 ref class 字段原先每 bit 多次堆内存移位（shl dword ptr [rax+0x1C]）；
@@ -117,8 +128,54 @@ internal sealed class Vp8BoolDecoder
     public int ReadLiteral(int bits)
     {
         var value = 0;
-        while (bits-- > 0) value = (value << 1) + ReadBit(128);
+        while (bits-- > 0) value = (value << 1) + ReadBit128();
         return value;
+    }
+
+    /// <summary>
+    /// prob=128 特化（符号位与 ReadLiteral 用）：split = 1 + (((range - 1) * 128) &gt;&gt; 8)
+    /// 精确等价于 (range &gt;&gt; 1) + (range &amp; 1)（range ∈ [128,255] 穷举一致），
+    /// 消去链上 imul 的 3 周期延迟。取证（2026-11-29）：判定流 ReadBit 中 prob=128
+    /// 单点占 11–16%（符号位 18.4% 段 + ReadLiteral），连续段仅 0.7% 故不做段批量。
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public int ReadBit128()
+    {
+        if (Vp8Decoder.PhaseTrace) ReadCount++;
+
+        var range = _range;
+        var value = _value;
+        var bitCount = _bitCount;
+
+        var split = (range >> 1) + (range & 1);
+        var bigSplit = split << 8;
+
+        var take = value >= bigSplit ? 1u : 0u;
+        var mask = 0u - take;
+        range = ((range - split) & mask) | (split & ~mask);
+        value -= bigSplit & mask;
+
+        var shift = System.Numerics.BitOperations.LeadingZeroCount(range) - 24;
+        range <<= shift;
+        var total = bitCount + shift;
+        if (total < 8)
+        {
+            value <<= shift;
+            bitCount = total;
+        }
+        else
+        {
+            var before = 8 - bitCount;
+            value = (value << before) | ReadByte();
+            value <<= total - 8;
+            bitCount = total - 8;
+        }
+
+        _range = range;
+        _value = value;
+        _bitCount = bitCount;
+
+        return (int)take;
     }
 
     public int ReadTree(ReadOnlySpan<sbyte> tree, ReadOnlySpan<byte> probabilities)
@@ -151,6 +208,12 @@ internal sealed partial class Vp8Decoder
     /// （JPEG 熵段与 GIF LZW 段的子段拆分均由同形态探针完成，见 BL-75/76）。
     /// </summary>
     internal static bool ProfileBoolSplit;
+
+    /// <summary>诊断：ReadBit 的 probability 直方图与连续同概率段统计（仅 <see cref="ProfileBoolSplit"/> 下累计，供 prob=128 批量候选取证）。</summary>
+    internal static readonly int[] ProbHistogram = new int[256];
+    internal static int ProbLastValue = -1;
+    internal static int ProbSameRun;
+    internal static long Prob128RunBits;
 
     /// <summary>布尔熵四子段累计（仅 <see cref="ProfileBoolSplit"/> 为 true 时填充）。</summary>
     internal static (double TokenMs, double ExtraMs, double SignMs, double RestMs) LastBoolSplit;
@@ -886,7 +949,7 @@ internal sealed partial class Vp8Decoder
                 }
 
                 if (prof) { LastBoolSplit.ExtraMs += BoolTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
-                if (tokens.ReadBit(128) != 0) value = -value;
+                if (tokens.ReadBit128() != 0) value = -value;
                 if (prof) { LastBoolSplit.SignMs += BoolTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
             }
 

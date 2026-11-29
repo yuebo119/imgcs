@@ -326,6 +326,12 @@ public static class Program
             return JpegEntropySplitProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "jpeg-prog-split", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // JPEG progressive 段拆分（首扫 / 精修 / 重建 + 继承 eobRun 尾部统计），生产开关门控
+            return JpegProgSplitProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "vp8-bool-split", StringComparison.Ordinal) && streamPath is not null)
         {
             // 有损布尔熵子拆分（码字 / 幅度位 / 符号位 / 其余），生产开关门控
@@ -862,9 +868,10 @@ public static class Program
                 var lastSymbols = ImgCs.Codecs.Webp.Vp8lDecoder.SymbolCounts;
                 var copyShape = ImgCs.Codecs.Webp.Vp8lDecoder.CopyShape;
                 ImgCs.Codecs.Webp.Vp8lDecoder.PhaseTrace = false;
-                var hits = ImgCs.Codecs.Webp.Vp8lDecoder.HuffmanHitCount;
+                // 命中统计随快路径内联下沉（V-N9，2026-11-29）：命中 = 主循环符号总数 - 慢路径 miss
                 var misses = ImgCs.Codecs.Webp.Vp8lDecoder.HuffmanMissCount;
-                var total = hits + misses;
+                var total = lastSymbols.Green + lastSymbols.OtherComponents;
+                var hits = total - misses;
                 if (total > 0)
                 {
                     Console.WriteLine($"   Huffman 快表：命中 {hits} / 回退 {misses}（{100.0 * misses / total:F2}% 未覆盖）");
@@ -902,7 +909,9 @@ public static class Program
                 Console.WriteLine(
                     $"               复制形态：操作 {copyShape.CopyOps} 次，不重叠 {copyShape.NonOverlapPixels} 像素（"
                     + $"{100.0 * copyShape.NonOverlapPixels / Math.Max(1, copyShape.NonOverlapPixels + copyShape.OverlapPixels):F1}%）"
-                    + $" / 重叠 {copyShape.OverlapPixels} 像素");
+                    + $" / 重叠 {copyShape.OverlapPixels} 像素"
+                    + $"；平均 distance {(copyShape.CopyOps == 0 ? 0 : (double)ImgCs.Codecs.Webp.Vp8lDecoder.CopyTotalDistance / copyShape.CopyOps):F1}"
+                    + $"，cache 大小 {ImgCs.Codecs.Webp.Vp8lDecoder.LastCacheSize}");
                 Console.WriteLine(
                     $"               单次全链路 {tracedTotalMs:F2} ms（两段之和 {phases.EntropyMs + phases.InverseMs:F2}，"
                     + $"段内未覆盖 {Math.Max(0, tracedTotalMs - phases.EntropyMs - phases.InverseMs):F2}），"

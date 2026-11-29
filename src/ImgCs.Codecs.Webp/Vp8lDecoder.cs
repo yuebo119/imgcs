@@ -79,6 +79,14 @@ internal ref struct Vp8lBitReader
         return true;
     }
 
+    /// <summary>LSB 序查看低 8 位（不补位不消费；调用方须先用 <see cref="HasBits"/> 确认）。</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public int PeekLsb8() => (int)(_buffer & 0xFF);
+
+    /// <summary>缓冲中可用位数是否已达 <paramref name="count"/>（不含补位）。</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public bool HasBits(int count) => _bitCount >= count;
+
     public int ReadBits(int count) => TryReadBits(count, out var value) ? value : 0;
 
     /// <summary>查看接下来的 <paramref name="count"/> 位但不消费（LSB 序，最低位是下一位）。</summary>
@@ -236,50 +244,80 @@ internal sealed class Vp8lHuffman
         return (0, 0);
     }
 
+    /// <summary>
+    /// 解码一个符号。超快路径（single 直返 / 8 位快表命中）保持最小体量强制内联，
+    /// 其余（码长 &gt; 8 逐位续解 / 段尾不足 8 位 / 补位）拆到 <see cref="DecodeSlow"/>。
+    /// 拆分依据（2026-11-29 JitDisasm）：拆分前主循环 DecodeImage 汇编里五个 Decode
+    /// 调用点全部是真实 call（方法体含慢路径循环与 PhaseTrace 检查超出内联预算）；
+    /// 诊断统计（HuffmanMissCount）随慢路径下沉，命中率改由总符号数减 miss 推导。
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public int Decode(ref Vp8lBitReader bits)
     {
         if (_single) return _singleSymbol;
 
+        if (bits.HasBits(8))
+        {
+            var entry = _fast[bits.PeekLsb8() & 0xFF];
+            if (entry != FastMiss)
+            {
+                bits.Consume((int)(entry >> 16));
+                return (int)(entry & 0xFFFF);
+            }
+
+            return DecodeLong(ref bits, bits.PeekLsb8());
+        }
+
+        return DecodeTail(ref bits);
+    }
+
+    /// <summary>长码路径：缓冲已有 ≥8 位且 8 位快表未命中（码长 &gt; 8），从第 9 位续解。不内联。</summary>
+    private int DecodeLong(ref Vp8lBitReader bits, int raw)
+    {
+        if (Vp8lDecoder.PhaseTrace) Vp8lDecoder.HuffmanMissCount++;
+
+        bits.Consume(8);
+        var longCode = Reverse8(raw & 0xFF);
+        for (var length = 9; length <= 15; length++)
+        {
+            var nextBit = bits.ReadBit();
+            longCode = (longCode << 1) | nextBit;
+            var limit = _firstCode[length] + _counts[length];
+            if (longCode < limit)
+            {
+                var index = _firstSymbol[length] + longCode - _firstCode[length];
+                return index < _symbols.Length ? _symbols[index] : 0;
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>段尾路径：缓冲不足 8 位，先尝试补位（补足后仍走快表与长码），补不了才逐位解。不内联。</summary>
+    private int DecodeTail(ref Vp8lBitReader bits)
+    {
         if (bits.TryPeekBits(8, out var raw))
         {
             var entry = _fast[raw & 0xFF];
             if (entry != FastMiss)
             {
-                if (Vp8lDecoder.PhaseTrace) Vp8lDecoder.HuffmanHitCount++;
                 bits.Consume((int)(entry >> 16));
                 return (int)(entry & 0xFFFF);
             }
 
-            if (Vp8lDecoder.PhaseTrace) Vp8lDecoder.HuffmanMissCount++;
-
-            // 码长 > 8：前 8 位已确认不满足任何短码，消费后从第 9 位继续。
-            bits.Consume(8);
-            var longCode = Reverse8(raw & 0xFF);
-            for (var length = 9; length <= 15; length++)
-            {
-                var nextBit = bits.ReadBit();
-                longCode = (longCode << 1) | nextBit;
-                var limit = _firstCode[length] + _counts[length];
-                if (longCode < limit)
-                {
-                    var index = _firstSymbol[length] + longCode - _firstCode[length];
-                    return index < _symbols.Length ? _symbols[index] : 0;
-                }
-            }
-
-            return 0;
+            return DecodeLong(ref bits, raw);
         }
 
         // 段尾不足 8 位：完整逐位路径。
-        var slowCode = 0;
-        for (var slowLength = 1; slowLength <= 15; slowLength++)
+        var code = 0;
+        for (var length = 1; length <= 15; length++)
         {
-            var nextBit = bits.ReadBit();
-            slowCode = (slowCode << 1) | nextBit;
-            var limit = _firstCode[slowLength] + _counts[slowLength];
-            if (slowCode < limit)
+            if (!bits.TryReadBit(out var bit)) return 0;
+            code = (code << 1) | bit;
+            var limit = _firstCode[length] + _counts[length];
+            if (code < limit)
             {
-                var index = _firstSymbol[slowLength] + slowCode - _firstCode[slowLength];
+                var index = _firstSymbol[length] + code - _firstCode[length];
                 return index < _symbols.Length ? _symbols[index] : 0;
             }
         }
@@ -425,6 +463,10 @@ internal static class Vp8lDecoder
     /// <summary>诊断：LZ77 复制的形态分布。NonOverlap = distance ≥ length（可用批量拷贝），
     /// Overlap = distance &lt; length（源与目标重叠，必须逐像素前推），CopyOps = 复制操作数。</summary>
     internal static (long CopyOps, long NonOverlapPixels, long OverlapPixels) CopyShape;
+
+    /// <summary>诊断：copy 路径的 distance 累计与 color cache 大小（仅 PhaseTrace 下写，用于 LZ77 批量候选取证）。</summary>
+    internal static long CopyTotalDistance;
+    internal static int LastCacheSize;
 
     internal static string FailReason = "";
 
@@ -1244,6 +1286,7 @@ internal static class Vp8lDecoder
 
         var prof = ProfileEntropySplit;
         var stamp = prof ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
+        if (PhaseTrace) LastCacheSize = cache.Length;
         var position = 0;
         var total = width * height;
 
@@ -1277,7 +1320,7 @@ internal static class Vp8lDecoder
                 var pixel = (uint)(alpha << 24 | red << 16 | green << 8 | blue);
                 pixels[position++] = pixel;
                 var cacheStamp = prof ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
-                InsertCache(pixel);
+                if (cache.Length != 0) InsertCache(pixel);
                 if (prof) { EntropyInsertCacheMs += EntropyTick(cacheStamp); }
                 if (prof) { LastEntropySplit.SymbolMs += EntropyTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
                 if (prof) { LastEntropySplit.RestMs += EntropyTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
@@ -1298,6 +1341,7 @@ internal static class Vp8lDecoder
                 {
                     var clipped = Math.Min(length, total - position);
                     CopyShape.CopyOps++;
+                    CopyTotalDistance += distance;
                     if (distance >= length) CopyShape.NonOverlapPixels += clipped;
                     else CopyShape.OverlapPixels += clipped;
                 }
@@ -1354,7 +1398,7 @@ internal static class Vp8lDecoder
                 {
                     var pixel = pixels[position - distance];
                     pixels[position++] = pixel;
-                    InsertCache(pixel);
+                    if (cache.Length != 0) InsertCache(pixel);
                 }
 
                 if (PhaseTrace) SymbolCounts.CopyPixels += length;
@@ -1363,12 +1407,12 @@ internal static class Vp8lDecoder
                 continue;
             }
 
-            var cacheIndex = green - 280;
-            if (PhaseTrace) SymbolCounts.CacheHits++;
-            if (cacheIndex >= cache.Length) { FailReason = "cache-index"; return false; }
-            var cached = cache[cacheIndex];
-            pixels[position++] = cached;
-            InsertCache(cached);
+        var cacheIndex = green - 280;
+        if (PhaseTrace) SymbolCounts.CacheHits++;
+        if (cacheIndex >= cache.Length) { FailReason = "cache-index"; return false; }
+        var cached = cache[cacheIndex];
+        pixels[position++] = cached;
+        if (cache.Length != 0) InsertCache(cached);
             if (prof) { LastEntropySplit.RestMs += EntropyTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
         }
 

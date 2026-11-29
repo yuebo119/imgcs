@@ -27,6 +27,10 @@ internal static class JpegProgressiveDecoder
     /// <summary>诊断：精修扫描（Ah&gt;0）累计耗时（ms），仅 <see cref="ProfileScan"/> 为 true 时记录。</summary>
     internal static double RefineScanMs;
 
+    /// <summary>诊断：精修段继承 eobRun 尾部路径统计（仅 <see cref="ProfileScan"/> 下累计，供修正位批量候选取证）。</summary>
+    internal static long RefineTailBlocks;
+    internal static long RefineTailCorrections;
+
     /// <summary>诊断：末遍重建（反量化 + IDCT + 写出）耗时（ms），仅 <see cref="ProfileScan"/> 为 true 时记录。</summary>
     internal static double ReconstructMs;
 
@@ -34,6 +38,15 @@ internal static class JpegProgressiveDecoder
     {
         error = DecodeError.None;
         var frame = file.Frame;
+
+        if (ProfileScan)
+        {
+            FirstScanMs = 0;
+            RefineScanMs = 0;
+            ReconstructMs = 0;
+            RefineTailBlocks = 0;
+            RefineTailCorrections = 0;
+        }
 
         if (!JpegBaselineDecoder.ValidateSampling(frame, out error)) return false;
 
@@ -420,15 +433,23 @@ internal static class JpegProgressiveDecoder
 
         if (inheritedRun || eobInThisBlock)
         {
+            var tailCorrections = 0;
             while (k <= spectralEnd)
             {
                 var natural = ZigZag.ToNatural[k];
                 if (block[natural] != 0)
                 {
                     if (!ApplyCorrection(ref reader, block, natural, delta)) { error = DecodeError.Truncated; return false; }
+                    tailCorrections++;
                 }
 
                 k++;
+            }
+
+            if (ProfileScan)
+            {
+                RefineTailBlocks++;
+                RefineTailCorrections += tailCorrections;
             }
 
             // 当前块计入本次运行；只有继承的运行才需要在进入时消耗计数。
