@@ -964,6 +964,11 @@ internal sealed partial class Vp8Decoder
         return hasCoefficients;
     }
 
+    /// <summary>前系数为零时的 token 读取（EOB 分支不可能命中，树索引从 2 起）。</summary>
+    /// <remarks>AggressiveInlining（2026-11-30 WP-N1，JitDisasm 驱动）：DecodeBlock 汇编
+    /// 显示本方法是热路径唯一残留 call（ReadTree 已被 JIT 自动内联），每系数一次；
+    /// 内联后与 ReadTree 同形态，同时消 Span 参数的调用边界构造。</remarks>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static int ReadTokenWithoutEob(Vp8BoolDecoder tokens, ReadOnlySpan<byte> probabilities)
     {
         var index = 2;
