@@ -689,15 +689,17 @@ public static class Program
             return 0;
         }
 
-        if (string.Equals(kernel, "jpeg-enc-dec", StringComparison.Ordinal))
+        if (string.Equals(kernel, "jpeg-enc-dec", StringComparison.Ordinal) || string.Equals(kernel, "jpeg-enc-444", StringComparison.Ordinal))
         {
             // JPEG 编码段归因：色彩采样 / FDCT 与量化 / Huffman 写位。
+            // jpeg-enc-444 变体：Ycbcr444 采样（块数翻倍，4:4:4 色度路径单独取证）。
+            var use444 = string.Equals(kernel, "jpeg-enc-444", StringComparison.Ordinal);
             const int width = 1920;
             const int height = 1080;
             foreach (var profile in new[] { TestCorpusProfile.WhiteNoise, TestCorpusProfile.PhotoLike, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.Gradient, TestCorpusProfile.TextLike })
             {
                 var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
-                var options = new ImgCs.JpegEncodeOptions { Quality = 85 };
+                var options = new ImgCs.JpegEncodeOptions { Quality = 85, Sampling = use444 ? ImgCs.JpegSampling.Ycbcr444 : ImgCs.JpegSampling.Ycbcr420 };
                 var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Jpeg, options);
                 var destination = new byte[Math.Max(bound, 1024)];
 
@@ -717,6 +719,13 @@ public static class Program
                 ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Jpeg, options, destination, out _, out _);
                 ImgCs.Codecs.Jpeg.JpegBitWriter.ProfileWrites = false;
                 var writeMs = ImgCs.Codecs.Jpeg.JpegBitWriter.WriteTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                if (use444 && written > 0)
+                {
+                    var ff = 0;
+                    for (var q = 0; q < written; q++) if (destination[q] == 0xFF) ff++;
+                    Console.WriteLine($"              444 产物 0xFF 字节 {ff} / {written}（{100.0 * ff / written:F2}%，位写慢路径上界参考）");
+                }
+
                 Console.WriteLine(
                     $"{profile,-14} bytes {written,8} | 热态 {hot,7:F2} | 采样 {phases.SampleMs,6:F2} | FDCT {phases.DctMs,7:F2} | 熵编码 {phases.HuffmanMs,6:F2}（其中位写 {writeMs:F2}，占熵段 {writeMs * 100 / Math.Max(0.01, phases.HuffmanMs):F0}%） | 三段和 {sum,7:F2} | 总 {phases.TotalMs,7:F2} ms | err={encodeError}");
             }
