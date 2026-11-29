@@ -6,10 +6,16 @@
 // 与 FastIdct 的关系：两者是同一 Loeffler 整数蝶形，区别在并行维度。
 // FastIdct 一次算 1 块（16 次标量蝶形，8 列 × 2 趟）；本实现一次算 1 块的 8 列
 // （每趟 1 次向量蝶形，向量通道 = 矩阵列，8 列的数据依赖完全相同）。
-// 台账 BL-1 试的是「8 块并行（通道 = 块序号）」，与这里不是同一维度。
 //
 // 数值形态与 FastIdct 逐字节一致（同一组定点常量、同一 Descale 位置：只在一趟后与出口各一次），
 // 由 --kernel idct-vec 的 4096 块对拍锁定。
+//
+// 2026-11-30 SROA 化（/goal 轮「全寄存器操作」候选，idct-sroa-ab 沙盒 A/B 实测）：
+// 原形态用 `Span<Vector256<int>> v = stackalloc [8]` 承载两趟蝶形与两次转置中间态。
+// stackalloc 的 Span 元素访问不走 JIT SROA（指针逃逸分析保守），每趟 8 读 + 8 写 32 B
+// 栈访问，全程 4×16 = 64 次 L1 栈往返/块。改为 8 个具名局部（ref Vector256 参数 +
+// AggressiveInlining 辅助方法，JIT 内联后由局部寄存器分配接管）后：
+// 4096 块同进程交替 24 轮末 6 轮中位 **1.032 → 0.460 ms（2.25×）**，产物逐字节一致。
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -30,27 +36,51 @@ internal static class IdctVector
     /// <summary>与 FastIdct.Transform 同签名、同输出。</summary>
     public static void Transform(ReadOnlySpan<int> coefficients, Span<byte> destination, int destinationOffset, int stride)
     {
-        Span<Vector256<int>> v = stackalloc Vector256<int>[8];
+        // 8 个中间态全程具名局部（SROA）：不再经 stackalloc Span 栈数组中转
         var rows = MemoryMarshal.Cast<int, Vector256<int>>(coefficients[..64]);
-        for (var r = 0; r < 8; r++) v[r] = rows[r];
+        var f0 = rows[0];
+        var f1 = rows[1];
+        var f2 = rows[2];
+        var f3 = rows[3];
+        var f4 = rows[4];
+        var f5 = rows[5];
+        var f6 = rows[6];
+        var f7 = rows[7];
 
-        Butterflies(v, ConstBits - Pass1Bits);
-        Transpose(v);
-        Butterflies(v, descaleShift: 0);
-        Transpose(v);
+        Butterflies(ref f0, ref f1, ref f2, ref f3, ref f4, ref f5, ref f6, ref f7, ConstBits - Pass1Bits);
+        Transpose(ref f0, ref f1, ref f2, ref f3, ref f4, ref f5, ref f6, ref f7);
+        Butterflies(ref f0, ref f1, ref f2, ref f3, ref f4, ref f5, ref f6, ref f7, descaleShift: 0);
+        Transpose(ref f0, ref f1, ref f2, ref f3, ref f4, ref f5, ref f6, ref f7);
 
         var rounding = Vector256.Create(1 << (OutputShift - 1));
         var offset = Vector256.Create(128);
         var max = Vector256.Create(255);
-        for (var r = 0; r < 8; r++)
-        {
-            var shifted = Vector256.ShiftRightArithmetic(v[r] + rounding, OutputShift) + offset;
-            var clamped = Vector256.Min(Vector256.Max(shifted, Vector256<int>.Zero), max);
-            BinaryPrimitives.WriteUInt64LittleEndian(destination.Slice(destinationOffset + r * stride, 8), Pack8(clamped));
-        }
+        var zero = Vector256<int>.Zero;
+        StoreRow(destination, destinationOffset, stride, 0, f0, rounding, offset, max, zero);
+        StoreRow(destination, destinationOffset, stride, 1, f1, rounding, offset, max, zero);
+        StoreRow(destination, destinationOffset, stride, 2, f2, rounding, offset, max, zero);
+        StoreRow(destination, destinationOffset, stride, 3, f3, rounding, offset, max, zero);
+        StoreRow(destination, destinationOffset, stride, 4, f4, rounding, offset, max, zero);
+        StoreRow(destination, destinationOffset, stride, 5, f5, rounding, offset, max, zero);
+        StoreRow(destination, destinationOffset, stride, 6, f6, rounding, offset, max, zero);
+        StoreRow(destination, destinationOffset, stride, 7, f7, rounding, offset, max, zero);
     }
 
-    private static void Butterflies(Span<Vector256<int>> v, int descaleShift)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StoreRow(
+        Span<byte> destination, int destinationOffset, int stride, int row,
+        Vector256<int> value, Vector256<int> rounding, Vector256<int> pixelOffset, Vector256<int> max, Vector256<int> zero)
+    {
+        var shifted = Vector256.ShiftRightArithmetic(value + rounding, OutputShift) + pixelOffset;
+        var clamped = Vector256.Min(Vector256.Max(shifted, zero), max);
+        BinaryPrimitives.WriteUInt64LittleEndian(
+            destination.Slice(destinationOffset + row * stride, 8), Pack8(clamped));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Butterflies(
+        ref Vector256<int> f0, ref Vector256<int> f1, ref Vector256<int> f2, ref Vector256<int> f3,
+        ref Vector256<int> f4, ref Vector256<int> f5, ref Vector256<int> f6, ref Vector256<int> f7, int descaleShift)
     {
         var c0541 = Vector256.Create(4433);
         var c0765 = Vector256.Create(6270);
@@ -64,15 +94,6 @@ internal static class IdctVector
         var c2562 = Vector256.Create(20995);
         var c1961 = Vector256.Create(16069);
         var c0390 = Vector256.Create(3196);
-
-        var f0 = v[0];
-        var f1 = v[1];
-        var f2 = v[2];
-        var f3 = v[3];
-        var f4 = v[4];
-        var f5 = v[5];
-        var f6 = v[6];
-        var f7 = v[7];
 
         var z1 = (f2 + f6) * c0541;
         var tmp2 = z1 + f6 * -c1847;
@@ -111,25 +132,25 @@ internal static class IdctVector
 
         if (descaleShift > 0)
         {
-            v[0] = Descale(tmp10 + t3, descaleShift);
-            v[7] = Descale(tmp10 - t3, descaleShift);
-            v[1] = Descale(tmp11 + t2, descaleShift);
-            v[6] = Descale(tmp11 - t2, descaleShift);
-            v[2] = Descale(tmp12 + t1, descaleShift);
-            v[5] = Descale(tmp12 - t1, descaleShift);
-            v[3] = Descale(tmp13 + t0, descaleShift);
-            v[4] = Descale(tmp13 - t0, descaleShift);
+            f0 = Descale(tmp10 + t3, descaleShift);
+            f7 = Descale(tmp10 - t3, descaleShift);
+            f1 = Descale(tmp11 + t2, descaleShift);
+            f6 = Descale(tmp11 - t2, descaleShift);
+            f2 = Descale(tmp12 + t1, descaleShift);
+            f5 = Descale(tmp12 - t1, descaleShift);
+            f3 = Descale(tmp13 + t0, descaleShift);
+            f4 = Descale(tmp13 - t0, descaleShift);
         }
         else
         {
-            v[0] = tmp10 + t3;
-            v[7] = tmp10 - t3;
-            v[1] = tmp11 + t2;
-            v[6] = tmp11 - t2;
-            v[2] = tmp12 + t1;
-            v[5] = tmp12 - t1;
-            v[3] = tmp13 + t0;
-            v[4] = tmp13 - t0;
+            f0 = tmp10 + t3;
+            f7 = tmp10 - t3;
+            f1 = tmp11 + t2;
+            f6 = tmp11 - t2;
+            f2 = tmp12 + t1;
+            f5 = tmp12 - t1;
+            f3 = tmp13 + t0;
+            f4 = tmp13 - t0;
         }
     }
 
@@ -138,16 +159,19 @@ internal static class IdctVector
         => Vector256.ShiftRightArithmetic(value + Vector256.Create(1 << (shift - 1)), shift);
 
     /// <summary>8×8 int32 转置：32 位粒度交错取列对，64 位粒度交错排成完整列，再按 128 位 lane 合并。</summary>
-    private static void Transpose(Span<Vector256<int>> m)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Transpose(
+        ref Vector256<int> m0, ref Vector256<int> m1, ref Vector256<int> m2, ref Vector256<int> m3,
+        ref Vector256<int> m4, ref Vector256<int> m5, ref Vector256<int> m6, ref Vector256<int> m7)
     {
-        var t0 = Avx2.UnpackLow(m[0], m[1]);
-        var t1 = Avx2.UnpackHigh(m[0], m[1]);
-        var t2 = Avx2.UnpackLow(m[2], m[3]);
-        var t3 = Avx2.UnpackHigh(m[2], m[3]);
-        var t4 = Avx2.UnpackLow(m[4], m[5]);
-        var t5 = Avx2.UnpackHigh(m[4], m[5]);
-        var t6 = Avx2.UnpackLow(m[6], m[7]);
-        var t7 = Avx2.UnpackHigh(m[6], m[7]);
+        var t0 = Avx2.UnpackLow(m0, m1);
+        var t1 = Avx2.UnpackHigh(m0, m1);
+        var t2 = Avx2.UnpackLow(m2, m3);
+        var t3 = Avx2.UnpackHigh(m2, m3);
+        var t4 = Avx2.UnpackLow(m4, m5);
+        var t5 = Avx2.UnpackHigh(m4, m5);
+        var t6 = Avx2.UnpackLow(m6, m7);
+        var t7 = Avx2.UnpackHigh(m6, m7);
 
         var u0 = Avx.UnpackLow(t0.AsDouble(), t2.AsDouble()).AsInt32();
         var u1 = Avx.UnpackHigh(t0.AsDouble(), t2.AsDouble()).AsInt32();
@@ -158,14 +182,14 @@ internal static class IdctVector
         var u6 = Avx.UnpackLow(t5.AsDouble(), t7.AsDouble()).AsInt32();
         var u7 = Avx.UnpackHigh(t5.AsDouble(), t7.AsDouble()).AsInt32();
 
-        m[0] = Vector256.Create(u0.GetLower(), u4.GetLower());
-        m[1] = Vector256.Create(u1.GetLower(), u5.GetLower());
-        m[2] = Vector256.Create(u2.GetLower(), u6.GetLower());
-        m[3] = Vector256.Create(u3.GetLower(), u7.GetLower());
-        m[4] = Vector256.Create(u0.GetUpper(), u4.GetUpper());
-        m[5] = Vector256.Create(u1.GetUpper(), u5.GetUpper());
-        m[6] = Vector256.Create(u2.GetUpper(), u6.GetUpper());
-        m[7] = Vector256.Create(u3.GetUpper(), u7.GetUpper());
+        m0 = Vector256.Create(u0.GetLower(), u4.GetLower());
+        m1 = Vector256.Create(u1.GetLower(), u5.GetLower());
+        m2 = Vector256.Create(u2.GetLower(), u6.GetLower());
+        m3 = Vector256.Create(u3.GetLower(), u7.GetLower());
+        m4 = Vector256.Create(u0.GetUpper(), u4.GetUpper());
+        m5 = Vector256.Create(u1.GetUpper(), u5.GetUpper());
+        m6 = Vector256.Create(u2.GetUpper(), u6.GetUpper());
+        m7 = Vector256.Create(u3.GetUpper(), u7.GetUpper());
     }
 
     /// <summary>8 个 int32（0..255）打包成 8 字节，一次 64 位写。</summary>

@@ -275,6 +275,12 @@ public static class Program
             return IdctVecProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "idct-sroa-ab", StringComparison.Ordinal))
+        {
+            // IDCT Span 栈数组对具名局部 SROA（/goal 2026-11-30）
+            return IdctSroaAbProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "png-paeth", StringComparison.Ordinal))
         {
             var branch = CaseRunner.MeasureKernel(new PngPaethBranchKernel(), warmup: 3, iterations: 21);
