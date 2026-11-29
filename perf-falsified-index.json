@@ -1881,6 +1881,22 @@
    "shareAtRound": "熵+拷贝段占判定语料约 60%（本轮 webp-dec 探针）；普通像素路径占判定流像素 12.4%",
    "source": "2026-11-29 第一百一十二轮（A/B 日志 bench/logs/webp-ll-batch-ab.log（UiLow）+ bench/logs/webp-ll-census-ab-sand.log（sand 流）；实现两次均未提交即回退）",
    "revival": "普通像素占比上升的新语料不足以复活（sand 实测反慢）；充分条件 = 快表命中率 >99.5% 且码长 ≤4 位为主的语料（三连命中 >99%、移位链 ≤12 位），或reader 逻辑占符号解码比例升过 60% 的新形态"
+  },
+  {
+   "id": "BL-120",
+   "class": "falsified",
+   "module": "webp",
+   "segment": "decode.lossless.predictor",
+   "technique": "prefix-sum",
+   "variant": "m1 左邻递推 X[i]=X[i-1]+r[i] 的 4 像素前缀和向量化（两级 pshufb 前缀和 + carry 广播，复用 m12 的 shift/bcast 控制常量）：Vp8lPredict.Add 是纯模 256 SWAR 加、m1 预测器就是左邻原值，链路上无 clamp 环节，前缀和与逐像素递推严格等价，无需 m12 那样的 clamp 检测与按批回退；尾部不足 4 像素走标量",
+   "verdict": "negative",
+   "reason": "ab-verify 判定口径（--kernel webp-pred-ab，UiLowEntropy 仓库流，24 轮交替末 6 轮中位）0.9898 ±2.21% 噪声带内不可判定。收益核算（每像素成本独立验证）：m1 递推段真实占比 = 普通像素 25.9 万 × 每像素 1 次 SWAR 加（递推链约 2 周期）≈ 0.15 ms / 全链 6.85 ms = 2.2%，前缀和减半的理论上限 1.08%，与实测 1.02% 吻合。**预估错误根因**：立项时用插桩探针「逆变换段占 37%」口径估出 7-15% 收益，未做每像素成本核算；插桩态段计时被 PhaseTrace 开销扭曲（同探针输出「逆变换 2.82 vs 预测段 8.48」自相矛盾即为信号，被忽略）。教训：段占比插桩用于定位热点，收益估算必须用每像素/每符号成本核算交叉验证",
+   "type": "形态",
+   "proofType": "ab",
+   "baselineKey": "WebP-lossless@1920x1080",
+   "shareAtRound": "m1 递推段占判定语料全链约 2.2%（每像素成本核算）；插桩口径曾显示逆变换 37%（被 PhaseTrace 扭曲，不可用于收益估算）",
+   "source": "2026-11-29 第一百一十四轮（ab-verify 日志 bench/logs/webp-ll-m1-prefix-ab.log）；oracle 五语料逐字节一致、Webp 24 项测试全绿；src 改动未提交即回退",
+   "revival": "熵段成本大降的新形态（使逆变换占比升过 40%）或 m1 流像素数远超判定语的超大图"
   }
  ]
 }
