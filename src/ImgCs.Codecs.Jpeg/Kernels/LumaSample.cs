@@ -113,10 +113,7 @@ internal static class LumaSample
 
     /// <summary>字节零扩展为 32 位。AVX2 用单条 vpmovzxbd，否则两次 WidenLower。</summary>
     private static Vector256<uint> WidenToUInt32(Vector128<byte> bytes) =>
-        UseAvx2Widen && Avx2.IsSupported
+        Avx2.IsSupported
             ? Avx2.ConvertToVector256Int32(bytes).AsUInt32()
             : Vector128.WidenLower(Vector128.WidenLower(bytes)).AsUInt32().ToVector256();
-
-    /// <summary>诊断开关：两态对比用（--kernel luma-widen）。</summary>
-    internal static bool UseAvx2Widen = true;
 }

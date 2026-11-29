@@ -88,19 +88,8 @@ internal static class ForwardDct
     }
 
     /// <summary>Vector256 路径：第一遍按 u 八通道并行（int32 安全），第二遍宽化到 int64 后累加。</summary>
-    /// <summary>诊断：一趟 / 二趟 / 量化提取三段的累计 tick。</summary>
-    internal static long Pass1Ticks;
-
-    internal static long Pass2Ticks;
-
-    internal static long QuantTicks;
-
-    internal static bool Profile;
-
     public static void TransformVector256(int[] block, int[] scratch, byte[] quantZigZag)
     {
-        var profile = Profile;
-        long t0 = profile ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         Span<int> lanes = stackalloc int[8];
         Span<long> sums = stackalloc long[8];
         Span<long> lowLanes = stackalloc long[4];
@@ -119,13 +108,6 @@ internal static class ForwardDct
 
             System.Runtime.Intrinsics.Vector256.StoreUnsafe(accumulators, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(lanes));
             for (var u = 0; u < 8; u++) scratch[rowBase + u] = lanes[u];
-        }
-
-        if (profile)
-        {
-            var t1 = System.Diagnostics.Stopwatch.GetTimestamp();
-            Pass1Ticks += t1 - t0;
-            t0 = t1;
         }
 
         // 二级：按 v 逐列，8 个 u 分两个 int64 向量累加
@@ -149,13 +131,6 @@ internal static class ForwardDct
                 sums[4 + i] = highLanes[i];
             }
 
-            if (profile && v == 7)
-            {
-                var t2 = System.Diagnostics.Stopwatch.GetTimestamp();
-                Pass2Ticks += t2 - t0;
-                t0 = t2;
-            }
-
             var outputRow = v * 8;
             for (var u = 0; u < 8; u++)
             {
@@ -164,8 +139,6 @@ internal static class ForwardDct
                 block[outputRow + u] = SkipQuantize ? coefficient : Quantize(coefficient, quant);
             }
         }
-
-        if (profile) QuantTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
     }
 
     /// <summary>
@@ -257,69 +230,6 @@ internal static class ForwardDct
                 System.Runtime.Intrinsics.Vector256.Xor(quotient, sign), sign);
             System.Runtime.Intrinsics.Vector256.StoreUnsafe(
                 quantized, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(block.AsSpan(outputRow, 8)));
-        }
-    }
-
-    /// <summary>
-    /// 候选：两趟都用 int32 + 矩阵转置（标准 CONST_BITS/PASS1_BITS 形态），
-    /// 取代第二趟的 64 位 Widen 累加。一趟后右移 14 位控制量级，末移位 20 位。
-    /// </summary>
-    public static void TransformInt32Both(int[] block, int[] scratch, byte[] quantZigZag)
-    {
-        Span<int> lanes = stackalloc int[8];
-        Span<int> tmp = stackalloc int[64];
-
-        // 一趟：按行，8 通道并行
-        for (var y = 0; y < 8; y++)
-        {
-            var rowBase = y * 8;
-            var acc = System.Runtime.Intrinsics.Vector256<int>.Zero;
-            for (var x = 0; x < 8; x++)
-            {
-                var value = System.Runtime.Intrinsics.Vector256.Create(block[rowBase + x]);
-                var matrixRow = System.Runtime.Intrinsics.Vector256.Create<int>(Matrix.AsSpan(x * 8, 8));
-                acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(value, matrixRow));
-            }
-
-            System.Runtime.Intrinsics.Vector256.StoreUnsafe(acc, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(lanes));
-            for (var u = 0; u < 8; u++)
-            {
-                var v = lanes[u];
-                scratch[rowBase + u] = (v + (1 << 13)) >> 14;
-            }
-        }
-
-        // 转置：scratch[y][u] → tmp[u][y]
-        for (var y = 0; y < 8; y++)
-        {
-            for (var u = 0; u < 8; u++) tmp[u * 8 + y] = scratch[y * 8 + u];
-        }
-
-        // 二趟：对转置后的每行做同样的 8 通道并行，结果再转置回来
-        for (var v = 0; v < 8; v++)
-        {
-            var rowBase = v * 8;
-            var acc = System.Runtime.Intrinsics.Vector256<int>.Zero;
-            for (var y = 0; y < 8; y++)
-            {
-                var value = System.Runtime.Intrinsics.Vector256.Create(tmp[rowBase + y]);
-                var matrixRow = System.Runtime.Intrinsics.Vector256.Create<int>(Matrix.AsSpan(y * 8, 8));
-                acc = System.Runtime.Intrinsics.Vector256.Add(acc, System.Runtime.Intrinsics.Vector256.Multiply(value, matrixRow));
-            }
-
-            System.Runtime.Intrinsics.Vector256.StoreUnsafe(acc, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(lanes));
-            for (var u = 0; u < 8; u++)
-            {
-                // tmp 的 [v][u] 即真实结果 [u][v]，写回时按 v*8+u 转置
-                var value = lanes[u];
-                scratch[u * 8 + v] = (value + (1 << 19)) >> 20;
-            }
-        }
-
-        for (var i = 0; i < 64; i++)
-        {
-            var quant = quantZigZag[NaturalToZigZag[i]];
-            block[i] = Quantize(scratch[i], quant);
         }
     }
 

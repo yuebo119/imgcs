@@ -507,25 +507,16 @@ internal static class GifCodec
 /// <summary>GIF LZW 解码（LSB 优先打包，码长随字典增长）。</summary>
 internal static class LzwDecoder
 {
-    // LZW 的四张表固定 4096 项、与图像尺寸无关；原为每次解码 new 一次，共约 24 KB，
+    // LZW 的三张表固定 4096 项、与图像尺寸无关；原为每次解码 new 一次，共约 24 KB，
     // 占 GIF 解码分配基线（33,336 B）的主体。改进程级复用（单线程口径 C-13）。
     // 复用的安全依据：nextCode 每次从 endCode+1 递增，旧槽位只在被写之后才可能被读到。
     // BL-99：prefix(short)/suffix(byte)/first(byte) 三张分散表合并为 packed int 表
     // （bits 0-7 suffix、bits 8-15 first、bits 16-31 prefix），每符号字典写入由三次
     // 分散数组写（三个缓存行）降为一次；walk 链的 suffix 与 prefix 读合并为一次 load。
     [ThreadStatic] private static int[]? _sharedPacked;
-    [ThreadStatic] private static byte[]? _sharedStack;
 
     /// <summary>每码串长表（BL-100 同技术迁移到 GIF）：root 码长 1，新条目长 = prefix 长 + 1。供直达写预算倒写位置。</summary>
     [ThreadStatic] private static short[]? _sharedLengths;
-
-    /// <summary>
-    /// 候选：LZW walk 链直达写开关（A/B 后置 true 为生产形态）。长链语料（判定语料 UiLowEntropy）上，
-    /// 原「walk 入 stack + 逆拷贝」的两趟并为一趟倒写（用 lengths 表预算位置，省 stack 中转），
-    /// A/B 判定语料 UiLowEntropy +12.9%、Gradient +11.7%、TextLike +13.7%、PhotoLike +8.9%，
-    /// WhiteNoise 0.983×（链短无收益，BL-98）；两侧产物逐字节一致。空间不足回退原 stack 路径。
-    /// </summary>
-    internal static bool DirectWriteEnabled = true;
 
     /// <summary>诊断：最近一次 LZW 解码耗时（ms），仅 <see cref="ProfileLzw"/> 为 true 时记录。</summary>
     internal static double LastLzwMs;
@@ -538,13 +529,6 @@ internal static class LzwDecoder
 
     /// <summary>诊断：LZW 段子拆分开关（恒 false；开启后每符号插桩，仅供 --kernel gif-lzw-split 归因用）。</summary>
     internal static bool ProfileSplit;
-
-    /// <summary>
-    /// 候选：LZW 位读取 bulk 化开关（2026-11-29 A/B 后默认 true）。
-    /// GIF 码流无字节填充，4 字节整块读替代逐字节拼装；位缓冲相应放宽到 64 位。
-    /// 与逐字节路径产物逐字节一致（同一批字节以同一顺序进入同一缓冲位置）。
-    /// </summary>
-    internal static bool BulkBitsEnabled = true;
 
     /// <summary>诊断：LZW 段子拆分累计（ms）：位读取 / 链回溯 / 写出 / 字典与分支。</summary>
     internal static (double BitsMs, double WalkMs, double WriteMs, double DictMs) LastLzwSplit;
@@ -569,7 +553,6 @@ internal static class LzwDecoder
         var lengths = _sharedLengths ??= new short[4096];
         var nextCode = endCode + 1;
         var codeSize = minCodeSize + 1;
-        var stack = _sharedStack ??= new byte[4096];
 
         for (var i = 0; i < clearCode; i++)
         {
@@ -583,18 +566,14 @@ internal static class LzwDecoder
         var bitCount = 0;
         var previous = -1;
         var written = 0;
-        var bulkBits = BulkBitsEnabled;
 
         // 输出与字典表的逐字节访问改 ref 直读写（每段一次剩余空间判断，替代每字节边界检查）
         ref var outRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(output.AsSpan());
-        ref var stackRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(stack.AsSpan());
         ref var packedRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(packed.AsSpan());
         ref var lengthsRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(lengths.AsSpan());
-        var stackLength = stack.Length;
 
         // 诊断开关每解码读一次（热循环内用本地副本，替代每符号 6 次静态字段读与分支）
         var prof = ProfileSplit;
-        var directWrite = DirectWriteEnabled;
 
         while (true)
         {
@@ -608,7 +587,7 @@ internal static class LzwDecoder
                     return false;
                 }
 
-                if (bulkBits && position + 4 <= data.Length)
+                if (position + 4 <= data.Length)
                 {
                     // GIF 码流无字节填充：4 字节整块读（LSB 优先），一次拼装替代逐字节
                     var chunk = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(position, 4));
@@ -669,7 +648,7 @@ internal static class LzwDecoder
             var totalBytes = current == -1 ? chainBytes + 1 : chainBytes;
 
             int firstChar;
-            if (directWrite && written + totalBytes <= outputLength)
+            if (written + totalBytes <= outputLength)
             {
                 // 直达写：lengths 表预算位置，walk 链一趟倒写到 output 尾部，省 stack 中转与逆拷贝
                 var pos = written + chainBytes - 1;
@@ -689,44 +668,30 @@ internal static class LzwDecoder
             }
             else
             {
-                var stackSize = 0;
-                var walk = chainWalk;
-                while (walk >= 0 && stackSize < stackLength)
+                // 剩余空间放不下整条链（只可能来自截断流）：从 output 尾部倒写，放不下的
+                // 链头部丢弃，与原 stack 路径逐字节截断的语义一致。链首字符仍要入字典：
+                // walk 结束于 root，其 suffix 即链首字符（与 stack 路径 stack[size-1] 同值）。
+                var pos = outputLength - 1;
+                var w = chainWalk;
+                var remaining = outputLength - written;
+                firstChar = 0;
+                while (w >= 0)
                 {
-                    var entry = System.Runtime.CompilerServices.Unsafe.Add(ref packedRef, walk);
-                    System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, stackSize++) = (byte)entry;
-                    walk = entry >> 16;
-                }
-
-                if (prof) { LastLzwSplit.WalkMs += SplitTick(splitStamp); splitStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
-                if (stackSize == 0) { error = DecodeError.InvalidData; return false; }
-
-                firstChar = stack[stackSize - 1];
-                if (written + stackSize <= outputLength)
-                {
-                    ref var target = ref System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written);
-                    for (var i = stackSize - 1; i >= 0; i--)
+                    var entry = System.Runtime.CompilerServices.Unsafe.Add(ref packedRef, w);
+                    firstChar = (byte)entry;
+                    if (remaining > 0)
                     {
-                        System.Runtime.CompilerServices.Unsafe.Add(ref target, stackSize - 1 - i) =
-                            System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, i);
+                        System.Runtime.CompilerServices.Unsafe.Add(ref outRef, pos--) = (byte)entry;
+                        remaining--;
                     }
-
-                    written += stackSize;
+                    w = entry >> 16;
                 }
-                else
-                {
-                    for (var i = stackSize - 1; i >= 0; i--)
-                    {
-                        if (written >= outputLength) { error = DecodeError.InvalidData; return false; }
-                        System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written++) =
-                            System.Runtime.CompilerServices.Unsafe.Add(ref stackRef, i);
-                    }
-                }
-
+                written = outputLength;
                 if (current == -1)
                 {
-                    if (written >= outputLength) { error = DecodeError.InvalidData; return false; }
-                    System.Runtime.CompilerServices.Unsafe.Add(ref outRef, written++) = (byte)firstChar;
+                    // 新码还要多写一个首字符，已无空间
+                    error = DecodeError.InvalidData;
+                    return false;
                 }
             }
 

@@ -13,13 +13,6 @@ namespace ImgCs.Codecs.Png.Kernels;
 
 internal static class Unfilter
 {
-    /// <summary>
-    /// 诊断：Paeth（滤波类型 4，bpp=4）的实现形态。
-    /// 0 = 生产（4 通道 Vector128 逐像素，2.30× 于表法）；1 = 261 KB 选择器表 + 掩码（旧生产）；
-    /// 2 = 无表纯位运算；3 = 4 路展开 + 表；4 = 4 路展开 + 无表。仅供 A/B 探针切换。
-    /// </summary>
-    internal static int PaethMode = int.TryParse(Environment.GetEnvironmentVariable("IMGCS_PNG_PAETH_MODE"), out var mode) ? mode : 0;
-
     /// <summary>诊断开关：Paeth 选择器分布统计（环境变量 IMGCS_PNG_PAETH_HIST=1）。</summary>
     internal static bool PaethHistEnabled = Environment.GetEnvironmentVariable("IMGCS_PNG_PAETH_HIST") == "1";
 
@@ -79,7 +72,7 @@ internal static class Unfilter
                 // 判定语料（TextLike）1080 行全为滤波类型 4，其中 39.7% 的行差值全 0；
                 // 这些行原本也要走完 8.3 MB 的逐像素 Paeth。非全零行多付一次向量 OR 归约
                 // （约整行带宽的 1/25），换来 429 行免算。
-                if (rowLength >= 256 && ZeroRowProbeEnabled && IsZeroRow(current))
+                if (rowLength >= 256 && IsZeroRow(current))
                 {
                     previous.CopyTo(output);
                     return;
@@ -91,36 +84,8 @@ internal static class Unfilter
                     // 选择器查表 + 掩码混合。WhiteNoise 类语料的选择器在 0/1/2 间随机，
                     // 三态分支的误预测约 15 周期/像素；掩码版把选择压成 6 条 ALU 指令。
                     // 生产形态（1080 行真实流）同进程交替 A/B：总耗时 59.24 → 29.90 ms（1.98×）。
-                    switch (PaethMode)
-                    {
-                        case 1:
-                            PaethTableMasked(current, previous, output, bytesPerPixel);
-                            return;
-
-                        case 2:
-                            PaethNoTable(current, previous, output, bytesPerPixel);
-                            return;
-
-                        case 3:
-                            PaethFourWayTable(current, previous, output, bytesPerPixel);
-                            return;
-
-                        case 4:
-                            PaethFourWayNoTable(current, previous, output, bytesPerPixel);
-                            return;
-
-                        case 5:
-                            PaethSimdPipelined(current, previous, output, bytesPerPixel);
-                            return;
-
-                        case 6:
-                            PaethSimdTree(current, previous, output, bytesPerPixel);
-                            return;
-
-                        default:
-                            PaethSimd(current, previous, output, bytesPerPixel);
-                            return;
-                    }
+                    PaethSimd(current, previous, output, bytesPerPixel);
+                    return;
                 }
 
                 for (var x = bytesPerPixel; x < rowLength; x++)
@@ -184,7 +149,7 @@ internal static class Unfilter
     public static void Vector128(byte filter, int bytesPerPixel, ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output) =>
         Scalar(filter, bytesPerPixel, current, previous, output);
 
-    /// <summary>候选：类型 2（Up）逐字节无依赖，可整段向量化。其余类型退回标量。</summary>
+    /// <summary>类型 2（Up）逐字节无依赖，整段向量化。其余类型退回标量。</summary>
     public static void UpVectorized(byte filter, int bytesPerPixel, ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output)
     {
         if (filter != 2 || current.Length != previous.Length)
@@ -210,9 +175,6 @@ internal static class Unfilter
 
         for (; i < length; i++) output[i] = (byte)(current[i] + previous[i]);
     }
-
-    /// <summary>诊断开关：false 时关闭 Paeth 零差值整行复制，用于同进程交替对照。</summary>
-    internal static bool ZeroRowProbeEnabled = true;
 
     /// <summary>整行为 0 判定：Vector256 OR 归约，每 256 字节检查一次以便非零行提前退出。</summary>
     private static bool IsZeroRow(ReadOnlySpan<byte> row)
@@ -253,111 +215,6 @@ internal static class Unfilter
         return (byte)(pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
     }
 
-    /// <summary>
-    /// 形态 1：无表纯位运算。选择器由 (a-c, b-c) 的符号位比较得出，不访问 261 KB 选择表。
-    /// 全部比较写成移位-掩码形式，避免 JIT 为 &amp;&amp; 生成短路分支（WhiteNoise 的选择器随机，
-    /// 分支误预测约 15 周期/字节）。
-    /// </summary>
-    private static void PaethNoTable(ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output, int bytesPerPixel)
-    {
-        var rowLength = current.Length;
-        for (var x = bytesPerPixel; x < rowLength; x++)
-        {
-            var a = output[x - bytesPerPixel];
-            var b = previous[x];
-            var c = previous[x - bytesPerPixel];
-            output[x] = (byte)(current[x] + PaethMasked(a, b, c));
-        }
-    }
-
-    /// <summary>
-    /// 形态 2：4 路展开 + 选择器表。x 只依赖 x-4，因此同轮的 4 个字节属于 4 条互不依赖的通道链，
-    /// JIT 可把它们交错调度；写仍为逐字节（BL-27 的 32 位合并写单独证伪过）。
-    /// </summary>
-    private static void PaethFourWayTable(ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output, int bytesPerPixel)
-    {
-        var rowLength = current.Length;
-        var x = bytesPerPixel;
-        for (; x + 4 <= rowLength; x += 4)
-        {
-            var a0 = output[x - 4];
-            var a1 = output[x - 3];
-            var a2 = output[x - 2];
-            var a3 = output[x - 1];
-            var b0 = previous[x];
-            var b1 = previous[x + 1];
-            var b2 = previous[x + 2];
-            var b3 = previous[x + 3];
-            var c0 = previous[x - 4];
-            var c1 = previous[x - 3];
-            var c2 = previous[x - 2];
-            var c3 = previous[x - 1];
-            output[x] = (byte)(current[x] + SelectTable(a0, b0, c0));
-            output[x + 1] = (byte)(current[x + 1] + SelectTable(a1, b1, c1));
-            output[x + 2] = (byte)(current[x + 2] + SelectTable(a2, b2, c2));
-            output[x + 3] = (byte)(current[x + 3] + SelectTable(a3, b3, c3));
-        }
-
-        for (; x < rowLength; x++)
-        {
-            output[x] = (byte)(current[x] + SelectTable(output[x - 4], previous[x], previous[x - 4]));
-        }
-    }
-
-    /// <summary>形态 3：4 路展开 + 无表位运算。</summary>
-    private static void PaethFourWayNoTable(ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output, int bytesPerPixel)
-    {
-        var rowLength = current.Length;
-        var x = bytesPerPixel;
-        for (; x + 4 <= rowLength; x += 4)
-        {
-            var a0 = output[x - 4];
-            var a1 = output[x - 3];
-            var a2 = output[x - 2];
-            var a3 = output[x - 1];
-            var b0 = previous[x];
-            var b1 = previous[x + 1];
-            var b2 = previous[x + 2];
-            var b3 = previous[x + 3];
-            var c0 = previous[x - 4];
-            var c1 = previous[x - 3];
-            var c2 = previous[x - 2];
-            var c3 = previous[x - 1];
-            output[x] = (byte)(current[x] + PaethMasked(a0, b0, c0));
-            output[x + 1] = (byte)(current[x + 1] + PaethMasked(a1, b1, c1));
-            output[x + 2] = (byte)(current[x + 2] + PaethMasked(a2, b2, c2));
-            output[x + 3] = (byte)(current[x + 3] + PaethMasked(a3, b3, c3));
-        }
-
-        for (; x < rowLength; x++)
-        {
-            output[x] = (byte)(current[x] + PaethMasked(output[x - 4], previous[x], previous[x - 4]));
-        }
-    }
-
-    /// <summary>旧生产形态：选择器表 + 掩码混合（保留为 A/B 对照与回退入口）。</summary>
-    private static void PaethTableMasked(ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output, int bytesPerPixel)
-    {
-        var rowLength = current.Length;
-        for (var x = bytesPerPixel; x < rowLength; x++)
-        {
-            var a = output[x - bytesPerPixel];
-            var b = previous[x];
-            var c = previous[x - bytesPerPixel];
-            var selector = PaethSelector[(a - c + 255) * 511 + (b - c + 255)];
-            var maskB = -(selector & 1);
-            var maskC = -((selector >> 1) & 1);
-            var maskA = ~(maskB | maskC);
-            output[x] = (byte)(current[x] + ((a & maskA) | (b & maskB) | (c & maskC)));
-        }
-    }
-
-    /// <summary>
-    /// 生产形态：4 通道 Vector128&lt;short&gt; 逐像素。x[i] 依赖 x[i-4]，并行度上限就是
-    /// 4 个通道，故一轮 1 像素（4 lane）；输入用一次 8 字节读取 + WidenLower 构造。
-    /// 沙盒 2.30× 于表法（1080 行真实流，2.24 → 8.24 ms 相对），产物逐字节一致。
-    /// Vector128 的 Abs/LessThanOrEqual/BitwiseAnd 均为可移植 API，AOT 下可用。
-    /// </summary>
     /// <summary>
     /// 生产形态：4 通道 Vector128&lt;short&gt; 逐像素。x[i] 依赖 x[i-4]，并行度上限就是
     /// 4 个通道，故一轮 1 像素（4 lane）；输入用一次 8 字节读取 + WidenLower 构造。
@@ -412,38 +269,6 @@ internal static class Unfilter
         }
     }
 
-    /// <summary>
-    /// 形态 6：缩短依赖链候选。原 PaethStep 的链是
-    /// a → o=a-c → pb/pc → condA → condB(~condA &amp; cmpBC) → condC(~(condA|condB)) → 三路 AND/OR → 加 f → 取低字节。
-    /// 这里把选择改成两级树（先按 pb≤pc 在 b/c 间选，再用 condA 让 a 覆盖），condA 与 cmpBC 都只依赖比较结果；
-    /// 加法与取低字节提前到三条候选 fa/fb/fc 上，不占依赖链。输出等价：condA 时取 fa，否则按 cmpBC 取 fb 或 fc。
-    /// </summary>
-    private static void PaethSimdTree(ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output, int bytesPerPixel)
-    {
-        var length = current.Length;
-        var lowByte = V128.Create((short)0xFF);
-        if (length <= bytesPerPixel) return;
-
-        var a = Load4(output, 0);
-        var i = bytesPerPixel;
-        for (; i + 8 <= length; i += 4)
-        {
-            a = PaethStepTree(a, Widen8(previous, i), Widen8(previous, i - 4), Widen8(current, i), lowByte);
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(output.Slice(i, 4), V128.Narrow(a, a).AsUInt32().GetElement(0));
-        }
-
-        for (; i + 4 <= length; i += 4)
-        {
-            a = PaethStepTree(a, Load4(previous, i), Load4(previous, i - 4), Load4(current, i), lowByte);
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(output.Slice(i, 4), V128.Narrow(a, a).AsUInt32().GetElement(0));
-        }
-
-        for (; i < length; i++)
-        {
-            output[i] = (byte)(current[i] + SelectTable(output[i - 4], previous[i], previous[i - 4]));
-        }
-    }
-
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static V128s PaethStepTree(V128s a, V128s b, V128s c, V128s f, V128s lowByte)
     {
@@ -469,110 +294,6 @@ internal static class Unfilter
         return V128.ConditionalSelect(condA, fa, t);
     }
 
-    /// <summary>
-    /// 形态 5：软件流水线候选。把 p = b - c 与 pa = |p| 提前到上一轮（它们不依赖 a），
-    /// 与「a → o → pb/pc → 选择 → 加」这条串行链重叠。仅供 <c>png-paeth-pipe-ab</c> 对比。
-    /// </summary>
-    private static void PaethSimdPipelined(ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output, int bytesPerPixel)
-    {
-        var length = current.Length;
-        var lowByte = V128.Create((short)0xFF);
-
-        // 首像素已由 Scalar 的 case 4 入口处理；此处只接着往后走。
-        // （就地模式下 output 与 current 是同一区间，重复处理会叠加两次预测值。）
-        if (length <= bytesPerPixel) return;
-
-        var a = Load4(output, 0);
-        var i = bytesPerPixel;
-
-        // 软件流水线：p = b - c 与 pa = |p| 不依赖 a（它们只是上一行两个字节之差），
-        // 却在依赖链上排在 a 之后。把它们提到上一轮末尾预计算，与「a → o → pb/pc → 选择 → 加」
-        // 这条真正的串行链重叠；链本身不变，但乱序窗口里不再被无关工作占位。
-        if (i + 12 <= length)
-        {
-            var b = Widen8(previous, i);
-            var c = Widen8(previous, i - 4);
-            var f = Widen8(current, i);
-            var p = V128.Subtract(b, c);
-            var pa = V128.Abs(p);
-
-            for (; i + 12 <= length; i += 4)
-            {
-                a = PaethCore(a, b, c, f, p, pa, lowByte);
-                System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(output.Slice(i, 4), V128.Narrow(a, a).AsUInt32().GetElement(0));
-
-                b = Widen8(previous, i + 4);
-                c = Widen8(previous, i);
-                f = Widen8(current, i + 4);
-                p = V128.Subtract(b, c);
-                pa = V128.Abs(p);
-            }
-        }
-
-        for (; i + 8 <= length; i += 4)
-        {
-            a = PaethStep(a, Widen8(previous, i), Widen8(previous, i - 4), Widen8(current, i), lowByte);
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(output.Slice(i, 4), V128.Narrow(a, a).AsUInt32().GetElement(0));
-        }
-
-        for (; i + 4 <= length; i += 4)
-        {
-            a = PaethStep(a, Load4(previous, i), Load4(previous, i - 4), Load4(current, i), lowByte);
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(output.Slice(i, 4), V128.Narrow(a, a).AsUInt32().GetElement(0));
-        }
-
-        for (; i < length; i++)
-        {
-            output[i] = (byte)(current[i] + SelectTable(output[i - 4], previous[i], previous[i - 4]));
-        }
-    }
-
-    /// <summary>
-    /// PaethStep 的依赖链部分：<paramref name="p"/> = b - c 与 <paramref name="pa"/> = |p| 由调用方
-    /// 提前算好（它们不依赖 a）。链为 a → o=a-c → pb/pc → condA → condB → condC → sel → 加 → 低字节。
-    /// </summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    private static V128s PaethCore(V128s a, V128s b, V128s c, V128s f, V128s p, V128s pa, V128s lowByte)
-    {
-        var o = V128.Subtract(a, c);
-        var pb = V128.Abs(o);
-        var w = V128.Add(o, p);
-        var pc = V128.Abs(w);
-
-        var condA = V128.BitwiseAnd(V128.LessThanOrEqual(pa, pb), V128.LessThanOrEqual(pa, pc));
-        var condB = V128.BitwiseAnd(~condA, V128.LessThanOrEqual(pb, pc));
-        var condC = ~(condA | condB);
-
-        var sel = V128.BitwiseOr(
-            V128.BitwiseOr(V128.BitwiseAnd(a, condA), V128.BitwiseAnd(b, condB)),
-            V128.BitwiseAnd(c, condC));
-
-        // PNG 语义是 mod 256（取低字节），不是饱和
-        return V128.BitwiseAnd(V128.Add(f, sel), lowByte);
-    }
-
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    private static V128s PaethStep(V128s a, V128s b, V128s c, V128s f, V128s lowByte)
-    {
-        var o = V128.Subtract(a, c);
-        var p = V128.Subtract(b, c);
-        var pa = V128.Abs(p);
-        var pb = V128.Abs(o);
-        var w = V128.Add(o, p);
-        var pc = V128.Abs(w);
-
-        var condA = V128.BitwiseAnd(V128.LessThanOrEqual(pa, pb), V128.LessThanOrEqual(pa, pc));
-        var condB = V128.BitwiseAnd(~condA, V128.LessThanOrEqual(pb, pc));
-        var condC = ~(condA | condB);
-
-        var sel = V128.BitwiseOr(
-            V128.BitwiseOr(V128.BitwiseAnd(a, condA), V128.BitwiseAnd(b, condB)),
-            V128.BitwiseAnd(c, condC));
-
-        // PNG 语义是 mod 256（取低字节），不是饱和
-        return V128.BitwiseAnd(V128.Add(f, sel), lowByte);
-    }
-
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static V128s Load4(ReadOnlySpan<byte> source, int offset)
     {
@@ -595,21 +316,4 @@ internal static class Unfilter
         var maskA = ~(maskB | maskC);
         return (a & maskA) | (b & maskB) | (c & maskC);
     }
-
-    private static int PaethMasked(int a, int b, int c)
-    {
-        var u = a - c;
-        var v = b - c;
-        var pa = v < 0 ? -v : v;
-        var pb = u < 0 ? -u : u;
-        var w = u + v;
-        var pc = w < 0 ? -w : w;
-        var maskA = Le(pa, pb) & Le(pa, pc);
-        var maskB = ~maskA & Le(pb, pc);
-        var maskC = ~(maskA | maskB);
-        return (a & maskA) | (b & maskB) | (c & maskC);
-    }
-
-    /// <summary>x ≤ y 返回 -1，否则 0。|差值| &lt; 512，移位取符号位无溢出。</summary>
-    private static int Le(int x, int y) => (x - y - 1) >> 31;
 }

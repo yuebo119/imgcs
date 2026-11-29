@@ -1,5 +1,4 @@
 ﻿// TIFF 像素解码：条带/平铺解压、Predictor、位深归一化与 RGBA8 写出。
-using System.IO.Compression;
 using ImgCs.Core.Memory;
 using ImgCs.Core.Pixels;
 
@@ -132,39 +131,7 @@ internal static class TiffDecoder
             case 8:
             case 32946:
             {
-                if (ZeroCopyDeflate) return TryInflateZeroCopy(raw, destination, expected, ref error);
-
-                try
-                {
-                    // BCL 的 ZLibStream 只接受 Stream，而这里拿到的是源缓冲切片；
-                    // 用池化缓冲接一次拷贝（比 raw.ToArray() 每次新分配便宜，且归还后复用）。
-                    var inputBuffer = BufferPool.Rent(byteCount);
-                    try
-                    {
-                        raw.CopyTo(inputBuffer);
-                        using var input = new MemoryStream(inputBuffer, 0, byteCount, writable: false);
-                        using var zlib = new ZLibStream(input, CompressionMode.Decompress);
-                        var total = 0;
-                        while (total < expected)
-                        {
-                            var read = zlib.Read(destination, total, expected - total);
-                            if (read == 0) break;
-                            total += read;
-                        }
-
-                        if (total < expected) { error = DecodeError.Truncated; return false; }
-                        return true;
-                    }
-                    finally
-                    {
-                        BufferPool.Return(inputBuffer);
-                    }
-                }
-                catch (InvalidDataException)
-                {
-                    error = DecodeError.InvalidData;
-                    return false;
-                }
+                return TryInflateZeroCopy(raw, destination, expected, ref error);
             }
 
             case 32773:
@@ -366,12 +333,6 @@ internal static class TiffDecoder
 
     private static byte Unpremultiply(byte color, byte alpha) =>
         (byte)Math.Min(255, color * 255 / alpha);
-
-    /// <summary>
-    /// 诊断开关：生产恒为 true（条带 Deflate 零拷贝）。false 时回到先拷进池缓冲再包 MemoryStream 的原路径，
-    /// 仅供 <c>--kernel tiff-deflate-ab</c> 同进程交替对比。
-    /// </summary>
-    internal static bool ZeroCopyDeflate = true;
 
     /// <summary>
     /// 条带 Deflate 零拷贝：用 <see cref="System.IO.Compression.ZLibDecoder"/> 的跨度入口直接消费源缓冲切片，

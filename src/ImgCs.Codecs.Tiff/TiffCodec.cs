@@ -39,9 +39,6 @@ internal static class TiffCodec
     // w×h×3 × 2：Deflate 档的不可压缩膨胀上界（literal 最深 15 bit ≈ 1.875×；白噪声实测产物 7.78 MB 曾超旧上界 6.22 MB，靠池桶对齐掩盖）。无压缩档原始就是 w×h×3。
     public static int GetMaxEncodedSize(int width, int height) => 8 + 64 * 12 + 4 + width * height * 3 * 2 + 1024;
 
-    /// <summary>诊断开关：false 时无压缩档退回「池租借 raw + 整产物拷贝」，仅供同进程两态对照，生产恒为 true。</summary>
-    internal static bool DirectWriteEnabled = true;
-
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, TiffEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
     {
         bytesWritten = 0;
@@ -59,8 +56,7 @@ internal static class TiffCodec
 
         // 无压缩档的像素数据长度已知（w×h×3），调用方缓冲放得下时直接写目标，
         // 省掉 raw 中转与整产物一次拷贝（1920×1080 为 6.22 MB）。Deflate 档必须先有完整 raw 才能压缩，不适用。
-        // DirectWriteEnabled 是诊断开关（--kernel tiff-enc-ab 用它做同进程两态对照），生产恒为 true。
-        var direct = DirectWriteEnabled && !options.UseDeflate && destination.Length >= pixelOffset + rawBytes;
+        var direct = !options.UseDeflate && destination.Length >= pixelOffset + rawBytes;
 
         byte[]? raw = null;
         byte[]? compressed = null;

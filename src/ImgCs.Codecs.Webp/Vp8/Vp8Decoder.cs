@@ -53,17 +53,10 @@ internal sealed class Vp8BoolDecoder
         return _data[_position++];
     }
 
-    /// <summary>
-    /// 诊断开关：生产恒为 true（无分支形态）。false 时回到带两个数据相关分支的原形态，
-    /// 仅供 <c>--kernel vp8-bool-ab</c> 同进程交替对比。
-    /// </summary>
-    internal static bool BranchlessEnabled = true;
-
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public int ReadBit(int probability)
     {
         if (Vp8Decoder.PhaseTrace) ReadCount++;
-        if (!BranchlessEnabled) return ReadBitBranched(probability);
 
         var split = 1 + (((_range - 1) * (uint)probability) >> 8);
         var bigSplit = split << 8;
@@ -96,39 +89,6 @@ internal sealed class Vp8BoolDecoder
         }
 
         return (int)take;
-    }
-
-    /// <summary>原形态（对照用）：位取值与归一化循环都是数据相关分支，ReadCount 无条件自增，无内联提示。</summary>
-    private int ReadBitBranched(int probability)
-    {
-        ReadCount++;
-        var split = 1 + (((_range - 1) * (uint)probability) >> 8);
-        var bigSplit = split << 8;
-        int bit;
-        if (_value >= bigSplit)
-        {
-            bit = 1;
-            _range -= split;
-            _value -= bigSplit;
-        }
-        else
-        {
-            bit = 0;
-            _range = split;
-        }
-
-        while (_range < 128)
-        {
-            _value <<= 1;
-            _range <<= 1;
-            if (++_bitCount == 8)
-            {
-                _bitCount = 0;
-                _value |= ReadByte();
-            }
-        }
-
-        return bit;
     }
 
     public int ReadLiteral(int bits)
@@ -1073,18 +1033,13 @@ internal sealed partial class Vp8Decoder
     }
 
     /// <summary>
-    /// 诊断开关：生产恒为 true（整块向量化反量化）。false 时回到逐系数标量，仅供 <c>--kernel vp8-dequant-ab</c> 对比。
-    /// </summary>
-    internal static bool VectorDequantEnabled = true;
-
-    /// <summary>
     /// 反量化 16 个系数：第 0 个用 dcFactor，其余 15 个用 acFactor。
     /// 原为 16 次标量乘法；整块 64 字节正好是两个 Vector256，一次载入、一次乘、一次存储。
     /// 第 0 个元素用掩码换成 dcFactor 的结果。
     /// </summary>
     private static void DequantizeBlock(ReadOnlySpan<int> coefficients, int dcFactor, int acFactor, Span<int> destination)
     {
-        if (!VectorDequantEnabled || !Vector256.IsHardwareAccelerated)
+        if (!Vector256.IsHardwareAccelerated)
         {
             destination[0] = coefficients[0] * dcFactor;
             for (var i = 1; i < 16; i++) destination[i] = coefficients[i] * acFactor;

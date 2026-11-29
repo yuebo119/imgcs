@@ -138,7 +138,7 @@ internal static partial class PngCodec
             // 预留 IEND 的 12 字节
             var idatCapacity = destination.Length - idatDataStart - 12;
             int compressedLength;
-            if (ZeroCopyIdat && idatCapacity > 0 &&
+            if (idatCapacity > 0 &&
                 ZlibCompressor.TryCompressTo(raw.AsSpan(0, rawBytes), destination, idatDataStart, idatCapacity, out compressedLength))
             {
                 position = WriteIdatHeaderAndCrc(destination, idatStart, compressedLength);
@@ -346,12 +346,6 @@ internal static partial class PngCodec
     /// IDAT 的「数据已在 <paramref name="position"/>+8 就位」形态：写长度与类型，按就位数据算 CRC。
     /// 供零拷贝路径回填；与 <see cref="WriteChunk"/> 的字节布局完全一致。
     /// </summary>
-    /// <summary>
-    /// 诊断开关：生产恒为 true（IDAT 零拷贝，zlib 直写产物缓冲的数据区）。
-    /// false 时回到「压进池缓冲再整块写」的原路径，仅供 <c>--kernel png-enc-idat-ab</c> 同进程交替对比。
-    /// </summary>
-    internal static bool ZeroCopyIdat = true;
-
     private static int WriteIdatHeaderAndCrc(Span<byte> destination, int position, int dataLength)
     {
         destination[position] = (byte)(dataLength >> 24);

@@ -12,8 +12,6 @@ namespace ImgCs.Core;
 /// </summary>
 internal ref struct EntropyBitReader
 {
-    /// <summary>bulk refill 开关（2026-11-29 A/B 后置 true 为生产形态；false 仅作对照保留）。</summary>
-    public static bool BulkRefillEnabled = true;
     private readonly ReadOnlySpan<byte> _data;
     private int _offset;
     private ulong _buffer;
@@ -132,55 +130,10 @@ internal ref struct EntropyBitReader
         return Position;
     }
 
-    private bool Refill(int need)
-    {
-        if (BulkRefillEnabled)
-        {
-            return RefillBulk(need);
-        }
-
-        while (_bitCount <= 64 - 8 && _bitCount < need)
-        {
-            if (_offset >= _data.Length)
-            {
-                _hitMarker = true;
-                return false;
-            }
-
-            var value = _data[_offset];
-            if (value == 0xFF)
-            {
-                if (_offset + 1 >= _data.Length)
-                {
-                    _hitMarker = true;
-                    return false;
-                }
-
-                var next = _data[_offset + 1];
-                if (next != 0x00)
-                {
-                    // 标记边界：不再提供位，剩余数据由段解析器处理。
-                    _hitMarker = true;
-                    return false;
-                }
-
-                _offset += 2; // 跳过填充字节 0x00
-            }
-            else
-            {
-                _offset++;
-            }
-
-            _dataBytesRead++;
-            _buffer |= (ulong)value << (64 - 8 - _bitCount);
-            _bitCount += 8;
-        }
-
-        return _bitCount >= need;
-    }
+    private bool Refill(int need) => RefillBulk(need);
 
     /// <summary>
-    /// 候选形态：无 0xFF 的 8 字节块一次读入并按缓冲余量整块入缓冲（SWAR 检测 0xFF，
+    /// 生产形态：无 0xFF 的 8 字节块一次读入并按缓冲余量整块入缓冲（SWAR 检测 0xFF，
     /// haszero(~chunk) 命中或段尾不足 8 字节时回退逐字节路径）。与逐字节路径产物逐字节一致：
     /// 同一批字节以同一顺序进入同一缓冲位置，0xFF 处理规则不变。
     /// </summary>

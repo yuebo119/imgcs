@@ -64,9 +64,6 @@ internal static class PngDecoder
     /// <summary>最近一次解码里各 pass 的反滤波耗时（诊断用，下标为 pass 序号）。</summary>
     internal static readonly double[] LastPassUnfilterMs = new double[7];
 
-    /// <summary>RGBA8 交错 pass 的 4 字节散射展开开关（可变，供同进程交替 A/B）。</summary>
-    internal static bool RowCastEnabled = Environment.GetEnvironmentVariable("IMGCS_PNG_ROWCAST") != "0";
-
     private static readonly (int X0, int Y0, int XStep, int YStep)[] Adam7 =
     [
         (0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2),
@@ -101,7 +98,6 @@ internal static class PngDecoder
             return false;
         }
 
-        byte[]? compressed = null;
         byte[]? raw = null;
         try
         {
@@ -109,26 +105,9 @@ internal static class PngDecoder
             var inflateWatch = System.Diagnostics.Stopwatch.StartNew();
 
             int produced;
-            if (ZeroCopyIdat)
-            {
-                // 零拷贝：inflate 直接消费输入里各 IDAT 块的切片，不再先拼接到 contiguous 缓冲
-                // （原路径每个字节多读一次、多写一次；8.3 MB 的白噪流一趟约 16 MB 内存流量）
-                if (!TryInflateMultipart(data, file.IdatSpans, raw, (int)rawSize, out produced, out error)) return false;
-            }
-            else
-            {
-                var compressedSize = 0;
-                foreach (var span in file.IdatSpans) compressedSize += span.Length;
-                compressed = BufferPool.Rent(compressedSize);
-                var writeOffset = 0;
-                foreach (var span in file.IdatSpans)
-                {
-                    data.Slice(span.Offset, span.Length).CopyTo(compressed.AsSpan(writeOffset));
-                    writeOffset += span.Length;
-                }
-
-                if (!TryInflate(compressed, compressedSize, raw, (int)rawSize, out produced, out error)) return false;
-            }
+            // 零拷贝：inflate 直接消费输入里各 IDAT 块的切片，不再先拼接到 contiguous 缓冲
+            // （原路径每个字节多读一次、多写一次；8.3 MB 的白噪流一趟约 16 MB 内存流量）
+            if (!TryInflateMultipart(data, file.IdatSpans, raw, (int)rawSize, out produced, out error)) return false;
 
             inflateWatch.Stop();
             if (produced < rawSize)
@@ -189,16 +168,9 @@ internal static class PngDecoder
                         if (directToDestination)
                         {
                             var target = destination.Slice((pass.Y0 + row * pass.YStep) * stride, passWidth * 4);
-                            if (SkipUnfilterForProbe)
-                            {
-                                current.CopyTo(target);
-                            }
-                            else
-                            {
-                                var previousRow = row == 0 ? zeroRow.AsSpan(0, rowBytes) : previousDirect;
-                                // Vector256 入口对类型 2（Up）走向量化（沙盒 2.31×），其余类型内部退回标量
-                                Unfilter.Vector256(filter, bytesPerPixel, current, previousRow, target);
-                            }
+                            var previousRow = row == 0 ? zeroRow.AsSpan(0, rowBytes) : previousDirect;
+                            // Vector256 入口对类型 2（Up）走向量化（沙盒 2.31×），其余类型内部退回标量
+                            Unfilter.Vector256(filter, bytesPerPixel, current, previousRow, target);
 
                             previousDirect = target;
                         }
@@ -229,45 +201,7 @@ internal static class PngDecoder
         }
         finally
         {
-            if (compressed is not null) BufferPool.Return(compressed);
             if (raw is not null) BufferPool.Return(raw);
-        }
-    }
-
-    /// <summary>诊断：反滤波改为整行拷贝（不还原预测），只用于分解链路边际成本，默认关闭。</summary>
-    /// <summary>
-    /// 诊断开关：生产恒为 true（IDAT 零拷贝，inflate 直接消费各块切片）。false 时回到先拼接再解压的原路径，
-    /// 仅供 <c>--kernel png-idat-ab</c> 同进程交替对比。
-    /// </summary>
-    internal static bool ZeroCopyIdat = true;
-
-    internal static bool SkipUnfilterForProbe;
-
-    private static bool TryInflate(byte[] compressed, int compressedLength, byte[] destination, int destinationLength, out int produced, out DecodeError error)
-    {
-        error = DecodeError.None;
-        produced = 0;
-
-        try
-        {
-            // 直接包住池化数组，避免每次解码复制整段压缩数据
-            using var input = new MemoryStream(compressed, 0, compressedLength, writable: false);
-            using var zlib = new ZLibStream(input, CompressionMode.Decompress);
-            var total = 0;
-            while (total < destinationLength)
-            {
-                var read = zlib.Read(destination.AsSpan(total, destinationLength - total));
-                if (read == 0) break;
-                total += read;
-            }
-
-            produced = total;
-            return true;
-        }
-        catch (InvalidDataException)
-        {
-            error = DecodeError.InvalidData;
-            return false;
         }
     }
 
@@ -395,8 +329,7 @@ internal static class PngDecoder
         }
 
         // RGBA8 的交错 pass：按 4 字节单元散射写，省掉每像素一次类型分派与 4 次字节写。
-        // A/B 开关 IMGCS_PNG_ROWCAST=0 时退回通用逐通道路径。
-        if (file.BitDepth == 8 && file.ColorType == 6 && transparency is null && RowCastEnabled)
+        if (file.BitDepth == 8 && file.ColorType == 6 && transparency is null)
         {
             var source = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(row[..(passWidth * 4)]);
             var target = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(destinationRow[(x0 * 4)..]);

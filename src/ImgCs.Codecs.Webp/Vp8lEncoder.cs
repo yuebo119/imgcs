@@ -62,16 +62,6 @@ internal static class Vp8lEncoder
     /// <summary>诊断：逐块预测模式选择的耗时（ms），占总耗时的大头之一。</summary>
     internal static double LastSelectMs;
 
-    /// <summary>字面量轨迹（诊断用）：每个字面量的 (mainPixels 位置, 残差值)。非 null 时逐条记录。</summary>
-    internal static List<(int Position, uint Value)>? LiteralTrace;
-
-    /// <summary>指令轨迹（诊断用）：每条指令的 (类型, 位置, 长度, 距离)。非 null 时逐条记录；类型 0/1/2/4 同 instructions 首项。</summary>
-    internal static List<(int Type, int Pos, int Len, int Dist)>? InstructionTrace;
-
-    /// <summary>最后一遍编码的匹配域快照（诊断用）：mainPixels 引用与宽度，供重放对拍。</summary>
-    internal static uint[]? LastMainPixels;
-    internal static int LastMainWidth;
-
     /// <summary>逐块预测模式（诊断用）：块行优先的每块模式号。非 null 时记录。</summary>
     internal static int[]? LastPredictorModeGrid;
 
@@ -151,10 +141,7 @@ internal static class Vp8lEncoder
         // 稠密匹配（全采样 + 不可匹配判据，撕裂敏感语料优）。两种形态的最优方向随内容
         // 而变（webp-pmode 四组合实测：UiLow 只认稠密、PhotoLike 只认稀疏），按结果选择
         // 而非按假设选择。palette 路径与判据无关，第一遍命中即短路。
-        // 诊断字段只反映第二遍（稠密）；探针看单形态走 TryEncodeSingle。
-        var trace = LiteralTrace;
         var grid = LastPredictorModeGrid;
-        LiteralTrace = null;
         LastPredictorModeGrid = null;
         var buffer = BufferPool.Rent(checked(width * height * 6) + 1024);
         var allocStart = AllocNow();
@@ -186,7 +173,6 @@ internal static class Vp8lEncoder
                 return true;
             }
 
-            LiteralTrace = trace;
             LastPredictorModeGrid = grid;
             var okDense = EncodeCore(rgba, width, height, stride, prepared, destination, hashChainDepth, useMatch: true, step: 1, out var denseBytes, out error, out _, out _, sparseModes, scratch);
             AllocMark("pass-dense", ref allocStart);
@@ -211,15 +197,10 @@ internal static class Vp8lEncoder
         }
         finally
         {
-            LiteralTrace = trace;
             LastPredictorModeGrid = grid;
             BufferPool.Return(buffer);
         }
     }
-
-    /// <summary>单搜索形态编码（探针用）：判据与抽样步长的实验入口，不参与双跑选择。</summary>
-    internal static bool TryEncodeSingle(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, int hashChainDepth, bool useMatch, int step, out int bytesWritten, out EncodeError error)
-        => EncodeCore(rgba, width, height, stride, destination, hashChainDepth, useMatch, step, out bytesWritten, out error, out _);
 
     /// <summary>像素域公共前置（双形态共用）：RGBA8 → ARGB 数组、alpha 使用位、颜色计数（>256 早停）。
     /// 传 scratch 时数组与容器跨调用复用，尺寸变大按长度检查替换。</summary>
@@ -366,8 +347,6 @@ internal static class Vp8lEncoder
 
         // 距离 1 的行程匹配：先扫一遍产出「字面量/回溯」指令流，再按指令流建频次
         AllocMark("main-pixels", ref allocStart);
-        LastMainPixels = mainPixels;
-        LastMainWidth = mainWidth;
         List<int> instructions;
         if (scratch is null) instructions = new List<int>();
         else instructions = scratch.Instructions ??= new List<int>();
@@ -450,7 +429,6 @@ internal static class Vp8lEncoder
             if (hashMatch >= 3 && hashMatch >= widthMatch + 4)
             {
                 AppendMatchDistance(instructions, hashMatch, hashDistance, specialDistances);
-                InstructionTrace?.Add((4, position, hashMatch, hashDistance));
                 position += hashMatch;
                 continue;
             }
@@ -458,7 +436,6 @@ internal static class Vp8lEncoder
             if (widthMatch >= 3 && widthMatch >= run)
             {
                 AppendMatch(instructions, widthMatch, previousRow: true);
-                InstructionTrace?.Add((2, position, widthMatch, mainWidth));
                 position += widthMatch;
                 continue;
             }
@@ -468,7 +445,6 @@ internal static class Vp8lEncoder
             if (run >= 2 && position > 0 && mainPixels[position - 1] == current)
             {
                 AppendMatch(instructions, run, previousRow: false);
-                InstructionTrace?.Add((1, position, run, 1));
                 position += run;
                 continue;
             }
@@ -477,8 +453,6 @@ internal static class Vp8lEncoder
             instructions.Add((int)current);
             instructions.Add(0);
             instructions.Add(0);
-            LiteralTrace?.Add((position, current));
-            InstructionTrace?.Add((0, position, 1, 0));
             position++;
 
             var remaining = run - 1;
@@ -486,7 +460,6 @@ internal static class Vp8lEncoder
             {
                 var chunk = Math.Min(remaining, 4096);
                 AppendMatch(instructions, chunk, previousRow: false);
-                InstructionTrace?.Add((1, position, chunk, 1));
                 position += chunk;
                 remaining -= chunk;
             }
@@ -497,8 +470,6 @@ internal static class Vp8lEncoder
                 instructions.Add((int)current);
                 instructions.Add(0);
                 instructions.Add(0);
-                LiteralTrace?.Add((position, current));
-                InstructionTrace?.Add((0, position, 1, 0));
                 position++;
             }
         }
