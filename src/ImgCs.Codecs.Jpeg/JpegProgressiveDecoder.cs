@@ -4,6 +4,7 @@
 // 系数缓冲为整图平面（ADR-JPEG-PROG 例外登记），全部扫描完成后逐 MCU 行反量化、IDCT 并写出。
 using System.Buffers;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using ImgCs.Codecs.Jpeg.Kernels;
@@ -437,10 +438,22 @@ internal static class JpegProgressiveDecoder
         return true;
     }
 
+    /// <summary>
+    /// 修正位应用：读 1 位，非零则按当前符号方向加减 delta。
+    /// AggressiveInlining（2026-11-29 汇编级简化）：JitDisasm 显示精修段每次修正一次 call。
+    /// natural ∈ [0,63]（block 每块 64 项），索引走 Unsafe.Add 消 bounds check。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool ApplyCorrection(ref EntropyBitReader reader, Span<int> block, int natural, int delta)
     {
         if (!reader.TryReadBit(out var bit)) return false;
-        if (bit != 0) block[natural] += block[natural] >= 0 ? delta : -delta;
+        if (bit != 0)
+        {
+            ref var blockRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(block);
+            ref var slot = ref System.Runtime.CompilerServices.Unsafe.Add(ref blockRef, natural);
+            slot += slot >= 0 ? delta : -delta;
+        }
+
         return true;
     }
 

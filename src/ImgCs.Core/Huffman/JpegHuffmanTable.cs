@@ -2,6 +2,8 @@
 // 单表 ushort 形态（2026-11-26）：三套容器 _fast / _bounds / _values 一次生成、全链路只读，
 // 慢路径所需的 minCode / maxCode / valuePointer 三段各 17 项压进同一个 ushort[]，
 // 替代旧形态的三个 int[]（_maxCode / _minCode / _valuePointer）。
+using System.Runtime.CompilerServices;
+
 namespace ImgCs.Core.Huffman;
 
 /// <summary>
@@ -42,13 +44,25 @@ internal sealed class JpegHuffmanTable
     }
 
     /// <summary>寄存器驻留解码用：只读快表（高 8 位符号、低 8 位码长）。</summary>
-    internal ReadOnlySpan<ushort> FastTable => _fast;
+    internal ReadOnlySpan<ushort> FastTable
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _fast;
+    }
 
     /// <summary>寄存器驻留解码用：只读慢路径边界（minCode/maxCode/valuePointer 三段）。</summary>
-    internal ReadOnlySpan<ushort> BoundsTable => _bounds;
+    internal ReadOnlySpan<ushort> BoundsTable
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _bounds;
+    }
 
     /// <summary>寄存器驻留解码用：只读符号表。</summary>
-    internal ReadOnlySpan<byte> ValuesTable => _values;
+    internal ReadOnlySpan<byte> ValuesTable
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _values;
+    }
 
     /// <summary>
     /// 由 BITS（16 个长度的码数量）与 HUFFVAL 构造。返回 null 表示表非法：

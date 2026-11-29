@@ -101,12 +101,21 @@ internal ref struct EntropyBitReader
     }
 
     /// <summary>寄存器驻留解码用：导出热状态（缓冲），供调用方在局部变量中驻留。</summary>
-    internal ulong Buffer => _buffer;
+    internal ulong Buffer
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _buffer;
+    }
 
     /// <summary>寄存器驻留解码用：导出位计数。</summary>
-    internal int BitCount => _bitCount;
+    internal int BitCount
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _bitCount;
+    }
 
     /// <summary>寄存器驻留解码用：把局部变量算出的热状态写回（refill 前与块末同步）。</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void Restore(ulong buffer, int bitCount)
     {
         _buffer = buffer;
@@ -114,6 +123,7 @@ internal ref struct EntropyBitReader
     }
 
     /// <summary>寄存器驻留解码用：确保至少 <paramref name="need"/> 位（不足则 refill）；失败=标记/段尾。</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool EnsureBits(int need) => _bitCount >= need || Refill(need);
 
     /// <summary>丢弃当前字节内剩余位（重启标记前与扫描结束前的对齐）。</summary>

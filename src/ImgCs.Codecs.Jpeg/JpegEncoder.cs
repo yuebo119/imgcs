@@ -422,6 +422,14 @@ internal static class JpegEncoder
     /// 收集阶段无函数调用开销；落盘阶段 bits≥32 时一次写 4 字节（SWAR 查 0xFF）。
     /// 沙盒（--kernel jpeg-writebits，200 万符号）：9.8844 → 6.9986 ms（1.41×），产物长度一致。
     /// </summary>
+    /// <summary>
+    /// 编码一个块：先收集本块全部码字（DC + AC + EOB），再交给 WriteBlock 批量落盘。
+    /// 收集阶段无函数调用开销；落盘阶段 bits≥32 时一次写 4 字节（SWAR 查 0xFF）。
+    /// 汇编级简化（2026-11-29，JitDisasm 驱动）：block 与 Huffman 双表索引走 Unsafe.Add
+    /// （ToNatural 值域 [0,63]、block.Length=64、符号 ≤255 表长 256，消每符号 bounds check）。
+    /// 产物与原实现逐字节一致。注：[SkipLocalsInit] 需 /unsafe 编译选项，src 不开
+    /// （src-no-unsafe-blocks 裁决），栈清零保留（每块 320 B，4 条 zmm store）。
+    /// </summary>
     private static void EncodeBlock(ref JpegBitWriter writer, int[] block, HuffmanEncodeTable dcTable, HuffmanEncodeTable acTable, ref int dcPredictor)
     {
         Span<int> codes = stackalloc int[64];
@@ -429,6 +437,8 @@ internal static class JpegEncoder
         var count = 0;
 
         if (ProfileSymbols) _symStart = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        ref var blockRef = ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(block);
 
         var dc = block[0];
         var diff = dc - dcPredictor;
@@ -452,7 +462,7 @@ internal static class JpegEncoder
         var run = 0;
         for (var zigzag = 1; zigzag < 64; zigzag++)
         {
-            var value = block[ZigZag.ToNatural[zigzag]];
+            var value = System.Runtime.CompilerServices.Unsafe.Add(ref blockRef, ZigZag.ToNatural[zigzag]);
             if (value == 0)
             {
                 run++;
@@ -632,42 +642,57 @@ internal ref struct JpegBitWriter
     /// 批量写入一个块的码字：codes[i] 已把码字与振幅拼好，lens[i] 是总位数。
     /// 相比逐符号 WriteBits，省掉每符号的函数调用与重复的 count==0 检查；
     /// 落盘在 bits≥32 时一次写 4 字节（SWAR 查 0xFF），无 0xFF 时命中率约 98.4%。
-    /// 沙盒（--kernel jpeg-writebits，200 万符号）：9.8844 → 6.9986 ms（1.41×），产物长度一致。
+    /// 汇编级简化（2026-11-29，JitDisasm 驱动）：①_accumulator/_bitCount/_position 提为局部
+    /// 驻留寄存器（ref struct 字段原先每符号 3-4 次栈帧往返）；②codes/lens/_buffer 索引走
+    /// Unsafe.Add（调用方保证 i&lt;count≤64 与 pos+4≤_buffer.Length，消每符号与每落盘字节的
+    /// bounds check）；③4 字节整写用 ReverseEndianness + Unsafe.WriteUnaligned（一次 store
+    /// 替代四次字节 store）。语义与产物与原实现逐字节一致。
     /// </summary>
     public void WriteBlock(scoped ReadOnlySpan<int> codes, scoped ReadOnlySpan<byte> lens, int count)
     {
         var wStart = ProfileWrites ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
+        ref var codesRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(codes);
+        ref var lensRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(lens);
+        ref var bufRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(_buffer);
+        var acc = _accumulator;
+        var bits = _bitCount;
+        var pos = _position;
+
         for (var i = 0; i < count; i++)
         {
-            var length = lens[i];
+            var length = System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, i);
             // (uint) 中转是必要的：CS0675 拦截 int→ulong 的符号扩展，先转无符号再转 64 位
-            _accumulator = (_accumulator << length) | (ulong)(uint)(codes[i] & ((1 << length) - 1));
-            _bitCount += length;
-            while (_bitCount >= 32)
+            var code = System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, i);
+            acc = (acc << length) | (ulong)(uint)(code & ((1 << length) - 1));
+            bits += length;
+            while (bits >= 32)
             {
-                _bitCount -= 32;
-                var word = (uint)(_accumulator >> _bitCount);
+                bits -= 32;
+                var word = (uint)(acc >> bits);
                 // 零字节检测：word 的 0xFF 字节取反后为 0x00；假阳性只影响速度不影响正确性
                 var inverted = ~word;
                 if (((inverted - 0x01010101u) & ~inverted & 0x80808080u) == 0)
                 {
-                    _buffer[_position] = (byte)(word >> 24);
-                    _buffer[_position + 1] = (byte)(word >> 16);
-                    _buffer[_position + 2] = (byte)(word >> 8);
-                    _buffer[_position + 3] = (byte)word;
-                    _position += 4;
+                    System.Runtime.CompilerServices.Unsafe.WriteUnaligned(
+                        ref System.Runtime.CompilerServices.Unsafe.Add(ref bufRef, pos),
+                        System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(word));
+                    pos += 4;
                 }
                 else
                 {
                     for (var shift = 24; shift >= 0; shift -= 8)
                     {
                         var b = (byte)(word >> shift);
-                        _buffer[_position++] = b;
-                        if (b == 0xFF) _buffer[_position++] = 0x00;
+                        System.Runtime.CompilerServices.Unsafe.Add(ref bufRef, pos++) = b;
+                        if (b == 0xFF) System.Runtime.CompilerServices.Unsafe.Add(ref bufRef, pos++) = 0x00;
                     }
                 }
             }
         }
+
+        _accumulator = acc;
+        _bitCount = bits;
+        _position = pos;
 
         if (ProfileWrites) WriteTicks += System.Diagnostics.Stopwatch.GetTimestamp() - wStart;
     }

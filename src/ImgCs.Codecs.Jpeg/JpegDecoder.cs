@@ -1,6 +1,7 @@
 ﻿// JPEG 解码入口（T-M1-07 基线，T-M1-08 渐进式）。解析（JpegParser）→ 熵解码 → 反量化与 IDCT → 上采样与色彩。
 using System.Buffers;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using ImgCs.Codecs.Jpeg.Kernels;
 using ImgCs.Core;
 using ImgCs.Core.Huffman;
@@ -58,9 +59,14 @@ internal static class ZigZag
     /// zigzag 序 → natural 序索引。ReadOnlySpan 常量形态（2026-11-29 优化）：
     /// JIT 把属性体内的集合表达式折叠为 RVA 静态数据，索引访问编译期化为立即数，
     /// 消掉 byte[] 的运行时 load（热路径每符号一次）。调用方形态不变（ToNatural[i]）。
+    /// AggressiveInlining（同日，汇编级简化）：JitDisasm 显示 getter 未内联，progressive
+    /// 精修段每符号一次 call。
     /// </summary>
-    public static ReadOnlySpan<byte> ToNatural =>
-    [
+    public static ReadOnlySpan<byte> ToNatural
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get =>
+        [
         0, 1, 8, 16, 9, 2, 3, 10,
         17, 24, 32, 25, 18, 11, 4, 5,
         12, 19, 26, 33, 40, 48, 41, 34,
@@ -70,6 +76,7 @@ internal static class ZigZag
         58, 59, 52, 45, 38, 31, 39, 46,
         53, 60, 61, 54, 47, 55, 62, 63,
     ];
+    }
 }
 
 /// <summary>单个分量的条带缓冲：两个槽位（当前/上一 MCU 行）与上一条带的末行（垂直滤波上光晕）。</summary>
@@ -396,6 +403,16 @@ internal static class JpegBaselineDecoder
         var bitCount = reader.BitCount;
         var k = 1;
 
+        // 汇编级简化（2026-11-29，JitDisasm 驱动）：表与系数索引走 Unsafe.Add——
+        // fast 索引 look ∈ [0,512)、bounds 索引 ≤50、values 已有显式越界检查保留、
+        // natural 值域 [0,63]（quant.Values 与 coefficients 均 64 长），消每符号 bounds check。
+        ref var fastRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(fast);
+        ref var boundsRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(bounds);
+        ref var valuesRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(values);
+        ref var naturalRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(natural);
+        ref var qvalsRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(qvals);
+        ref var coeffRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(coefficients);
+
         while (k < 64)
         {
             // 一次系数最多 16 位码长 + 10 位振幅，确保 26 位覆盖整次系数，避免系数内 refill
@@ -411,7 +428,7 @@ internal static class JpegBaselineDecoder
             }
 
             var look = (int)(buffer >> (64 - JpegHuffmanTable.FastBits));
-            var entry = fast[look];
+            var entry = System.Runtime.CompilerServices.Unsafe.Add(ref fastRef, look);
             int symbol = 0;
             int codeLen = 0;
             if (entry != 0)
@@ -426,18 +443,18 @@ internal static class JpegBaselineDecoder
                 for (var len = JpegHuffmanTable.FastBits + 1; len <= 16; len++)
                 {
                     code = (code << 1) | (int)((buffer >> (64 - len)) & 1UL);
-                    var max = bounds[JpegHuffmanTable.BoundSlots + len];
+                    var max = System.Runtime.CompilerServices.Unsafe.Add(ref boundsRef, JpegHuffmanTable.BoundSlots + len);
                     if (max != JpegHuffmanTable.NoCode && code <= max)
                     {
-                        var min = bounds[len];
-                        var pointer = bounds[JpegHuffmanTable.BoundSlots * 2 + len];
+                        var min = System.Runtime.CompilerServices.Unsafe.Add(ref boundsRef, len);
+                        var pointer = System.Runtime.CompilerServices.Unsafe.Add(ref boundsRef, JpegHuffmanTable.BoundSlots * 2 + len);
                         var index = pointer + (code - min);
                         if ((uint)index >= (uint)values.Length)
                         {
                             reader.Restore(buffer, bitCount);
                             return false;
                         }
-                        symbol = values[index];
+                        symbol = System.Runtime.CompilerServices.Unsafe.Add(ref valuesRef, index);
                         codeLen = len;
                         matched = true;
                         break;
@@ -488,7 +505,10 @@ internal static class JpegBaselineDecoder
             buffer <<= size;
             bitCount -= size;
 
-            coefficients[natural[k]] = Extend(amp, size) * qvals[k];
+            // natural[k] ∈ [0,63]（coefficients 每块 64 项）；qvals 按 zigzag 索引 k（量化表 64 项）
+            var nat = System.Runtime.CompilerServices.Unsafe.Add(ref naturalRef, k);
+            System.Runtime.CompilerServices.Unsafe.Add(ref coeffRef, nat) =
+                Extend(amp, size) * System.Runtime.CompilerServices.Unsafe.Add(ref qvalsRef, k);
             k++;
         }
 
