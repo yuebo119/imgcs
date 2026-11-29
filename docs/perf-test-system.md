@@ -62,7 +62,7 @@ flowchart LR
 | 入口（统一主流程） | 判定批：`dotnet run -c Release --project bench/ImgCs.Benchmarks -- --matrix`（主尺寸三侧加 `MATRIX_IMPLS=3`）；小尺寸监视：`--matrix --quick 256 256` 与 `--matrix --quick 64 64`；外部观察：`--matrix --corpus external`（固定 quick 口径）；日常迭代：判定批命令加 `--quick` 与 `--format <格式>` / 键名过滤。常态一轮 = 三侧判定批 + 两条小尺寸 quick + external quick，约 10 分钟（2026-11-21 前为三判定批 + 判定档 external，约 30 分钟：external 转固定 quick、1920 双侧重复批砍除、256/64 转 quick 监视、大键采样下限分级） |
 | 编排 | 外层按格式常用度推进（`JPEG>PNG>GIF>WebP>BMP>TIFF>TGA>PBM>QOI`，`MatrixRunner.FormatOrder`），每格式 dec+enc 全键跑完输出小结；常用度只定推进与呈现顺序，不影响测量口径 |
 | 两档口径 | 判定档（默认）：自适应预热 ≥50 ms、采样 ≥250 ms（次数上下限 3–60 / 分级下限–200，采样下限按单次耗时分级：≥100 ms→5、≥50 ms→8、否则 11，2026-11-21；大键单次已含大量工作，固定 11 次下限对 ≥100 ms 键造成每段 1.1 s+ 强制成本），数值可进阈值表判定；快速档（`--quick`）：预热 ≥15 ms、采样 ≥80 ms（上下限 3–30 / 7–60），文件名带 `-quick` 后缀、meta 记 `quick: true`，只作迭代方向探测与小尺寸监视，禁止进判定 |
-| 双侧默认 | 常态双侧（ours+ref）；第三侧（`MATRIX_IMPLS=3`）是诊断开关，需要时才开，批时长约增半 |
+| 双侧默认 | 常态双侧（ours+ref）；第三侧（`MATRIX_IMPLS=3`）是诊断开关，需要时才开，批时长约增半。**2026-11-29 口径升级（ADR-004 第 8 条）**：双侧采集改 `CaseRunner.MeasurePaired` 迭代级 ABBA 交替（共享预热与 GC 屏障，4 轮循环 A-B/B-A/B-A/A-B，各自收中位），语义与旧顺序口径一致（产物/语料/预算/屏障/中位数不变，只细化交替粒度）；四批校准（src 零改动，quick 31 键）新口径批间 \|Δratio\| 均值 1.71%（旧 2.98%）、ours>1ms 漂移中位 1.37%（旧 2.73%），1-2% 级改善由不可判变为中位可见；跨口径 \|Δratio\| 中位 1.97%，历史批比值可直接对照；`MATRIX_LEGACY_ORDER=1` 保留旧口径供对照 |
 | 像素一致性 | `MatrixRunner` 内联 `TestCorpus.Build(profile, w, h, 0xBEEF)`，与分发集同参数同像素；解码输入默认自动走流仓库（`bench/corpus/streams` 覆盖本批全部 dec 键即自动启用，manifest 哈希校验；覆盖不全整批现场生成并在 meta 记 `fromStreams: false`，判定批要求 `true`；显式 `--from-streams` 在仓库缺失时报错） |
 | 顺序轮换 | 奇数语料 ref 先测（A/B 交替），消除先后顺序效应；第三侧固定末位 |
 | 批元数据 | JSON 顶层 `meta`：采集时间、quick 标记、CPU 核数、内存负载与可用量、8.29 MB 填充参照带宽（批首 `fillBandwidthGBpsStart` 与批末 `fillBandwidthGBpsEnd` 各一次，量化跨批机器状态） |
@@ -94,6 +94,7 @@ flowchart LR
 3. 无基线数据的键只跟踪本库绝对耗时。
 4. 编码键同时受质量与体积双约束。
 5. 观察口径（外部真实图）不进 stop/structure-limit 判定；与合成语料结论相反的信号登记 state.md 未决并触发复核，切换判定口径需重新对齐基线侧同图数据后另行裁决。
+7. **迭代级 ABBA 交替口径（2026-11-29，ADR-004 第 8 条）**：矩阵双侧默认走 `CaseRunner.MeasurePaired`（共享预热与 GC 屏障，4 轮循环 ABBA 反平衡，各自收中位）；src 零改动下四批 quick 实测批间 |Δratio| 均值 1.71%（旧顺序口径 2.98%）、最大 5.79%（旧 11.15%）、ours>1ms 漂移中位 1.37%（旧 2.73%），2% 以上的真实收益两批同向可判；跨口径 |Δratio| 中位 1.97%，历史判定数据不作废、可与新口径直接对照；`MATRIX_LEGACY_ORDER=1` 环境变量保留旧口径供对照。防回潮线的 |Δratio| ≤0.15 门与两批同向判据不变。
 
 ## 6. 门禁层
 

@@ -135,6 +135,97 @@ public static class CaseRunner
     }
 
     /// <summary>
+    /// 双侧交替测量（2026-11-29 口径升级）：ours/ref 共享一次预热与同一 GC 屏障，
+    /// 采样按迭代级 ABBA 反平衡交替（4 轮循环 A-B/B-A/B-A/A-B），各自收样本取中位。
+    /// 语义与顺序口径一致（同预热与采样预算、同屏障、同中位数、双侧同批同语料），
+    /// 只把交替粒度从「语料级」细到「迭代级」，消掉「一侧整段跑完再跑另一侧」时
+    /// 机器状态漂移（频率 boost 衰减、缓存冷热）对 ratio 的系统性偏置，历史批比值
+    /// 与新口径可直接对照。两侧单次耗时差异大时按各自 perRun 定迭代目标，采满一侧
+    /// 该轮只跑另一侧；产物返回 ours 侧（调用方只需 ours 产物字节）。
+    /// </summary>
+    public static (double OurMedianMs, double RefMedianMs, byte[] Product, byte[] RefProduct) MeasurePaired(IBenchCase ourCase, IBenchCase refCase)
+    {
+        // 预热：两侧各自独立预算（≥50 ms 累计 / quick 15 ms），次数上限同 Measure
+        Warmup(ourCase, QuickMode ? 15.0 : 50.0, QuickMode ? 30 : 60);
+        Warmup(refCase, QuickMode ? 15.0 : 50.0, QuickMode ? 30 : 60);
+
+        var ourTarget = SampleTarget(ourCase);
+        var refTarget = SampleTarget(refCase);
+        var rounds = Math.Max(ourTarget, refTarget);
+
+        var ourSamples = new double[ourTarget];
+        var refSamples = new double[refTarget];
+        byte[] product = [];
+        byte[] refProduct = [];
+        var ourIndex = 0;
+        var refIndex = 0;
+        for (var round = 0; round < rounds; round++)
+        {
+            GcBarrier.Run();
+            // ABBA：round 0 与 3 的倍数 ours 先，round 1、2 ref 先
+            var oursFirst = round % 4 == 0 || round % 4 == 3;
+            for (var side = 0; side < 2; side++)
+            {
+                var runOurs = side == 0 ? oursFirst : !oursFirst;
+                if (runOurs)
+                {
+                    if (ourIndex >= ourTarget) continue;
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    product = ourCase.Run();
+                    watch.Stop();
+                    ourSamples[ourIndex++] = watch.Elapsed.TotalMilliseconds;
+                }
+                else
+                {
+                    if (refIndex >= refTarget) continue;
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    refProduct = refCase.Run();
+                    watch.Stop();
+                    refSamples[refIndex++] = watch.Elapsed.TotalMilliseconds;
+                }
+            }
+        }
+
+        LastIterationCount = ourTarget + refTarget;
+        return (MedianOf(ourSamples), MedianOf(refSamples), product, refProduct);
+    }
+
+    /// <summary>预热到累计预算（次数上限内）；LastWarmupCount 记 ours+ref 合计（诊断用）。</summary>
+    private static void Warmup(IBenchCase benchCase, double budgetMs, int maxCount)
+    {
+        var count = 0;
+        var probe = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < 3; i++)
+        {
+            benchCase.Run();
+            count++;
+        }
+
+        probe.Stop();
+        var perRun = Math.Max(probe.Elapsed.TotalMilliseconds / 3, 0.001);
+        var target = (int)Math.Clamp(Math.Ceiling(budgetMs / perRun), 3, maxCount);
+        for (var i = count; i < target; i++)
+        {
+            benchCase.Run();
+            count++;
+        }
+
+        LastWarmupCount += count;
+    }
+
+    /// <summary>按单次耗时定采样目标（与 Measure 同规则：≥250 ms 累计 / quick 80 ms，分级下限）。</summary>
+    private static int SampleTarget(IBenchCase benchCase)
+    {
+        var probe = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < 3; i++) benchCase.Run();
+        probe.Stop();
+        var perRun = Math.Max(probe.Elapsed.TotalMilliseconds / 3, 0.001);
+        var budget = QuickMode ? 80.0 : 250.0;
+        var minIterations = QuickMode ? 7 : perRun >= 100 ? 5 : perRun >= 50 ? 8 : 11;
+        return (int)Math.Clamp(Math.Ceiling(budget / perRun), minIterations, QuickMode ? 60 : 200);
+    }
+
+    /// <summary>
     /// 中位数：排序后取中间项；偶数个样本取中间两项的平均值。
     /// 抽成独立方法以便用构造数据手算核对（T-M0-06）。
     /// </summary>

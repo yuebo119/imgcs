@@ -370,17 +370,17 @@ internal static class MatrixRunner
             var oursFirst = i % 2 == 0; // 顺序轮换：奇数语料 ref 先测
             // 稳态两遍：首遍让目标缓冲与池完成页映射（gen2 压实会让大数组换页），第二遍取值。
             // 否则同一份流在不同语料上会出现 1.96 与 6.8 ms 的伪影差异（流字节完全相同）。
+            // 稳态：先手侧裸跑一次完成目标缓冲与池的页映射（gen2 压实会让大数组换页，
+            // 否则同一份流在不同语料上会出现 1.96 与 6.8 ms 的伪影差异，流字节完全相同）。
+            // 取值走 MeasurePaired（迭代级 ABBA 交替，2026-11-29 口径升级）；
+            // MATRIX_LEGACY_ORDER=1 回退旧顺序口径（整段跑完再跑另一侧），供口径对照。
             if (oursFirst)
             {
                 ourCase.Run();
-                CaseRunner.Measure(ourCase);
-                CaseRunner.Measure(refCase);
             }
             else
             {
                 refCase.Run();
-                CaseRunner.Measure(refCase);
-                CaseRunner.Measure(ourCase);
             }
 
             double? sdcbMedian = null;
@@ -402,15 +402,22 @@ internal static class MatrixRunner
             }
 
             double ourMedian, refMedian;
-            if (oursFirst)
+            if (Environment.GetEnvironmentVariable("MATRIX_LEGACY_ORDER") == "1")
             {
-                (ourMedian, _) = CaseRunner.Measure(ourCase);
-                (refMedian, _) = CaseRunner.Measure(refCase);
+                if (oursFirst)
+                {
+                    (ourMedian, _) = CaseRunner.Measure(ourCase);
+                    (refMedian, _) = CaseRunner.Measure(refCase);
+                }
+                else
+                {
+                    (refMedian, _) = CaseRunner.Measure(refCase);
+                    (ourMedian, _) = CaseRunner.Measure(ourCase);
+                }
             }
             else
             {
-                (refMedian, _) = CaseRunner.Measure(refCase);
-                (ourMedian, _) = CaseRunner.Measure(ourCase);
+                (ourMedian, refMedian, _, _) = CaseRunner.MeasurePaired(ourCase, refCase);
             }
 
             var ratio = ourMedian / refMedian;
@@ -479,18 +486,25 @@ internal static class MatrixRunner
                 }
             }
 
-            var oursFirst = i % 2 == 0; // 顺序轮换：奇数语料 ref 先测
+            var oursFirst = i % 2 == 0; // 顺序轮换：奇数语料 ref 先测（MeasurePaired 内还有迭代级 ABBA）
             double ourMedian, refMedian;
             byte[] ourProduct, refProduct;
-            if (oursFirst)
+            if (Environment.GetEnvironmentVariable("MATRIX_LEGACY_ORDER") == "1")
             {
-                (ourMedian, ourProduct) = CaseRunner.Measure(ourCase);
-                (refMedian, refProduct) = CaseRunner.Measure(refCase);
+                if (oursFirst)
+                {
+                    (ourMedian, ourProduct) = CaseRunner.Measure(ourCase);
+                    (refMedian, refProduct) = CaseRunner.Measure(refCase);
+                }
+                else
+                {
+                    (refMedian, refProduct) = CaseRunner.Measure(refCase);
+                    (ourMedian, ourProduct) = CaseRunner.Measure(ourCase);
+                }
             }
             else
             {
-                (refMedian, refProduct) = CaseRunner.Measure(refCase);
-                (ourMedian, ourProduct) = CaseRunner.Measure(ourCase);
+                (ourMedian, refMedian, ourProduct, refProduct) = CaseRunner.MeasurePaired(ourCase, refCase);
             }
 
             var ratio = ourMedian / refMedian;
@@ -553,15 +567,22 @@ internal static class MatrixRunner
             var ourCase = new OurDecodeCase($"{key.Name}-{image.File}", encoded.Value.Encoded, image.Width, image.Height);
             var refCase = new ReferenceDecodeCase($"{key.Name}-{image.File}", encoded.Value.Encoded);
             double ourMedian, refMedian;
-            if (oursFirst)
+            if (Environment.GetEnvironmentVariable("MATRIX_LEGACY_ORDER") == "1")
             {
-                (ourMedian, _) = CaseRunner.Measure(ourCase);
-                (refMedian, _) = CaseRunner.Measure(refCase);
+                if (oursFirst)
+                {
+                    (ourMedian, _) = CaseRunner.Measure(ourCase);
+                    (refMedian, _) = CaseRunner.Measure(refCase);
+                }
+                else
+                {
+                    (refMedian, _) = CaseRunner.Measure(refCase);
+                    (ourMedian, _) = CaseRunner.Measure(ourCase);
+                }
             }
             else
             {
-                (refMedian, _) = CaseRunner.Measure(refCase);
-                (ourMedian, _) = CaseRunner.Measure(ourCase);
+                (ourMedian, refMedian, _, _) = CaseRunner.MeasurePaired(ourCase, refCase);
             }
 
             return (ourMedian, refMedian, ourMedian / refMedian);
@@ -587,15 +608,22 @@ internal static class MatrixRunner
             var ourCase = new OurEncodeCase($"{key.Name}-{image.File}", rgba, image.Width, image.Height, key.Format, key.Options);
             var refCase = new ReferenceEncodeCase($"{key.Name}-{image.File}", rgba, image.Width, image.Height, key.Reference());
             double ourMedian, refMedian;
-            if (oursFirst)
+            if (Environment.GetEnvironmentVariable("MATRIX_LEGACY_ORDER") == "1")
             {
-                (ourMedian, _) = CaseRunner.Measure(ourCase);
-                (refMedian, _) = CaseRunner.Measure(refCase);
+                if (oursFirst)
+                {
+                    (ourMedian, _) = CaseRunner.Measure(ourCase);
+                    (refMedian, _) = CaseRunner.Measure(refCase);
+                }
+                else
+                {
+                    (refMedian, _) = CaseRunner.Measure(refCase);
+                    (ourMedian, _) = CaseRunner.Measure(ourCase);
+                }
             }
             else
             {
-                (refMedian, _) = CaseRunner.Measure(refCase);
-                (ourMedian, _) = CaseRunner.Measure(ourCase);
+                (ourMedian, refMedian, _, _) = CaseRunner.MeasurePaired(ourCase, refCase);
             }
 
             return (ourMedian, refMedian, ourMedian / refMedian);
