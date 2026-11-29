@@ -68,6 +68,38 @@ public class WebpEncodeTests
         Assert.Equal(rgba, decoded);
     }
 
+    /// <summary>
+    /// ThreadStatic 编码工作区跨尺寸复用：残差缓冲的长度参与输出语义（mainPixels.Length
+    /// 驱动 LZ77 扫描范围），不是纯容量缓冲。按「≥」复用时，先编码大图会把残差缓冲撑到
+    /// 大尺寸，之后同线程编码小图复用该缓冲，旧图残留被当成当前图数据扫入指令流，
+    /// 小图产物体积暴涨越过 BitWriter 池缓冲（IndexOutOfRangeException）。
+    /// 该测试在修复前红：前置大图 + 同线程小图复现；单独编码小图（干净工作区）不挂。
+    /// </summary>
+    [Fact]
+    public void RoundTrip_SmallAfterLarge_ScratchResidualNotReusedAcrossSizes()
+    {
+        var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, 64, 64, 51);
+        var bound = ImageCodec.GetMaxEncodedSize(64, 64, ImageFormat.Webp, null);
+        var clean = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, 64, 64, 64 * 4, ImageFormat.Webp, null, clean, out var cleanWritten, out var cleanError), cleanError.ToString());
+
+        const int bigWidth = 1920;
+        const int bigHeight = 1080;
+        var big = TestCorpus.Build(TestCorpusProfile.PhotoLike, bigWidth, bigHeight, 0xBEEF);
+        var bigBound = ImageCodec.GetMaxEncodedSize(bigWidth, bigHeight, ImageFormat.Webp, null);
+        var bigEncoded = new byte[bigBound];
+        Assert.True(ImageCodec.TryEncode(big, bigWidth, bigHeight, bigWidth * 4, ImageFormat.Webp, null, bigEncoded, out _, out var bigError), bigError.ToString());
+
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncode(rgba, 64, 64, 64 * 4, ImageFormat.Webp, null, encoded, out var written, out var error), error.ToString());
+        Assert.Equal(cleanWritten, written);
+        Assert.True(clean.AsSpan(0, cleanWritten).SequenceEqual(encoded.AsSpan(0, written)));
+
+        var decoded = new byte[64 * 64 * 4];
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, 64 * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.Equal(rgba, decoded);
+    }
+
     [Fact]
     public void RoundTrip_TwoColors_PerChannelSimpleCodes()
     {

@@ -331,10 +331,15 @@ internal static class Vp8lEncoder
             uint[]? residualBuffer = null;
             if (scratch is not null)
             {
-                // 跨调用复用时尺寸可能变大：容量不足就替换，避免越界写
-                residualBuffer = scratch.Residual is { } cachedResidual && cachedResidual.Length >= pixels.Length
+                // 残差缓冲的长度参与输出语义（mainPixels.Length 驱动 LZ77 扫描范围），
+                // 不是纯容量缓冲：只有长度精确相等才能复用。判定基准是当前图像素数
+                // width*height——scratch.Pixels 本身按「≥」复用（其长度可能是旧图尺寸），
+                // 用 pixels.Length 作基准会把旧图残留当当前图数据扫入指令流，小图产物
+                // 暴涨越过 BitWriter 缓冲（锁定测试 RoundTrip_SmallAfterLarge_ScratchResidualNotReusedAcrossSizes）。
+                var pixelCount = width * height;
+                residualBuffer = scratch.Residual is { } cachedResidual && cachedResidual.Length == pixelCount
                     ? cachedResidual
-                    : scratch.Residual = new uint[pixels.Length];
+                    : scratch.Residual = new uint[pixelCount];
             }
             mainPixels = BuildPredictorResidual(pixels, width, height, predictorBits, useMatch, step, perBlockHint, out predictorModes, residualBuffer, scratch?.PredictorModes);
             if (ProfilePhase) { LastPhaseSplit.SelectMs += PhaseTick(phaseStamp); phaseStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
@@ -736,10 +741,6 @@ internal static class Vp8lEncoder
 
     /// <summary>逐块选预测模式并产出残差图。成本按圆周绝对差（残差模 256），每块抽样 1/4 像素试候选模式。
     /// 模式存绿色通道（解码端取 (mode >> 8) &amp; 0xFF）与规范一致。</summary>
-    /// <summary>供沙盒取证：与生产同参数的预测残差（探针只读，不进位流）。</summary>
-    internal static uint[] BuildPredictorResidualForProbe(uint[] pixels, int width, int height)
-        => BuildPredictorResidual(pixels, width, height, 4, useMatch: true, step: 1, perBlockHint: null, out _);
-
     private static uint[] BuildPredictorResidual(uint[] pixels, int width, int height, int bits, bool useMatch, int step, int[]? perBlockHint, out List<uint> modes, uint[]? residualBuffer = null, List<uint>? modesBuffer = null)
     {
         var blockSize = 1 << bits;
@@ -747,8 +748,9 @@ internal static class Vp8lEncoder
         var blocksHigh = (height + blockSize - 1) >> bits;
         modes = modesBuffer ?? new List<uint>(blocksWide * blocksHigh);
         modes.Clear();
-        // 每个块的 apply 段都逐像素写满，不存在未覆盖槽位，因此复用旧数组不会读到上一遍的残差。
-        var residual = residualBuffer ?? new uint[pixels.Length];
+        // 缓冲长度按当前图像素数定：pixels 可能是跨调用复用的更长数组，其 Length 不是当前图尺寸。
+        // 每个块的 apply 段都逐像素写满，不存在未覆盖槽位，因此复用缓冲不会读到上一遍的残差。
+        var residual = residualBuffer ?? new uint[width * height];
         Span<int> candidates = [1, 2, 7, 11]; // 默认四模式
         Span<uint> previous = stackalloc uint[blockSize]; // 块宽上限 16，循环外分配（CA2014）
         // 残差缓存：只有全像素遍（step=1，稠密遍）能缓存——抽样遍（step=2）只算偶数行，
