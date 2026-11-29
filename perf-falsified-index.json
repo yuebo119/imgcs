@@ -2025,6 +2025,22 @@
    "baselineKey": "JPEG-baseline-444@1920x1080",
    "shareAtRound": "",
    "source": "2026-11-29 第一百一十八轮"
+  },
+  {
+   "id": "BL-129",
+   "class": "falsified",
+   "module": "kernel",
+   "segment": "general.avx512",
+   "technique": "avx512-wide-vector",
+   "variant": "AVX-512 宽向量替代 AVX2：在 8945HX（Zen 4）实测 Vector512 vs Vector256 同规模算术吞吐与 512 位访存吞吐（--kernel avx512-probe，MeasureKernel 24 轮中位）",
+   "verdict": "negative",
+   "reason": "本机 AMD Ryzen 9 8945HX（Zen 4）CPUID 完整支持 AVX-512（F/Vbmi/Vbmi2/DQ/CD，Vector512.IsHardwareAccelerated=true），但双泵架构下实测：算术吞吐 512/256 = 1.892（Vector512 慢 89%——双 256 位执行单元无吞吐优势，512 位指令发射成本更高）；访存吞吐 512/256 = 0.859（带宽瓶颈下批次数减半的循环开销优势，仅 +14%）。结论：AVX-512 对算术密集内核净负、对访存密集仅小正，「换机（AVX-512）」路径的本机变体证否；量级收益需原生 512 位执行单元的硬件（Intel Sapphire Rapids 及以后）。为 ADR-002（AVX-512 未实测收益）补上实测数据",
+   "revival": "原生 512 位执行硬件（非双泵）或纯访存密集内核",
+   "type": "optimization",
+   "proofType": "ab-sandbox",
+   "baselineKey": "",
+   "shareAtRound": "",
+   "source": "2026-11-29 第一百一十八轮"
   }
  ]
 }
