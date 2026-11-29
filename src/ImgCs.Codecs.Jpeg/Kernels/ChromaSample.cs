@@ -1,4 +1,4 @@
-// 色度采样（RGBA → 8×8 的 Cb/Cr 块，2×2 降采样后逐采样转换再取平均）。
+﻿// 色度采样（RGBA → 8×8 的 Cb/Cr 块，2×2 降采样后逐采样转换再取平均）。
 // 与 JpegEncoder.EncodeChromaBlock 的 2×2 路径同构：先对每个采样做整数 BT.601 转换（含舍入），
 // 再累加四个采样、整除 4、减 128。这个顺序是产物逐字节一致的前提，不能改成先平均后转换。
 // kernel: jpeg.sample.chroma
@@ -98,15 +98,62 @@ internal static class ChromaSample
         var bias = Vector128.Create(-128);
         ref var blockRef = ref MemoryMarshal.GetReference(block);
 
+        // 8 像素一批（W-N23，指令数 -42%）：32 B 一次装载，每通道
+        // vpshufb（两 lane 各提取 4 字节）+ vpermq（合并两 lane 的 4 字节到连续 8 字节）
+        // + vpmovzxbd（一次到 8 int32），乘加与舍入全程 256 位。
+        // 块内 8 列正好一批（SampleBlock444 的块宽 8），无尾部残批；
+        // 图边界不完整区域由调用方走标量路径，不触达本内核。
+        var redIndex256 = System.Runtime.Intrinsics.Vector256.Create(redIndex, redIndex);
+        var greenIndex256 = System.Runtime.Intrinsics.Vector256.Create(greenIndex, greenIndex);
+        var blueIndex256 = System.Runtime.Intrinsics.Vector256.Create(blueIndex, blueIndex);
+        var wr256 = System.Runtime.Intrinsics.Vector256.Create(wr, wr);
+        var wg256 = System.Runtime.Intrinsics.Vector256.Create(wg, wg);
+        var wb256 = System.Runtime.Intrinsics.Vector256.Create(wb, wb);
+        var round256 = System.Runtime.Intrinsics.Vector256.Create(round, round);
+        var bias256 = System.Runtime.Intrinsics.Vector256.Create(bias, bias);
+
         for (var y = 0; y < 8; y++)
         {
             ref var row = ref MemoryMarshal.GetReference(rgba.Slice(y * sourceStride));
-            for (var half = 0; half < 2; half++)
-            {
-                var value = Convert4(ref row, half * 16, redIndex, greenIndex, blueIndex, wr, wg, wb, round);
-                Vector128.StoreUnsafe(Vector128.Add(value, bias), ref blockRef, (nuint)((y * 8) + (half * 4)));
-            }
+            var value = Convert8(ref row, redIndex256, greenIndex256, blueIndex256, wr256, wg256, wb256, round256);
+            System.Runtime.Intrinsics.Vector256.StoreUnsafe(
+                System.Runtime.Intrinsics.Vector256.Add(value, bias256), ref blockRef, (nuint)(y * 8));
         }
+    }
+
+    /// <summary>
+    /// 8 像素一批的 RGB 到 YCbCr 转换（W-N23）：每通道 vpshufb + vpermq + vpmovzxbd
+    /// 三级到 8 个 int32（旧 Convert4 两级宽化加 4 像素批，8 像素需两批），
+    /// 乘加与舍入 256 位。与两次 Convert4 逐值一致（零扩展与整数乘加语义相同）。
+    /// </summary>
+    private static System.Runtime.Intrinsics.Vector256<int> Convert8(
+        ref byte row, System.Runtime.Intrinsics.Vector256<byte> redIndex, System.Runtime.Intrinsics.Vector256<byte> greenIndex,
+        System.Runtime.Intrinsics.Vector256<byte> blueIndex, System.Runtime.Intrinsics.Vector256<int> wr,
+        System.Runtime.Intrinsics.Vector256<int> wg, System.Runtime.Intrinsics.Vector256<int> wb,
+        System.Runtime.Intrinsics.Vector256<int> round)
+    {
+        var v = System.Runtime.Intrinsics.Vector256.LoadUnsafe(ref row);
+        var r = Widen8(v, redIndex);
+        var g = Widen8(v, greenIndex);
+        var b = Widen8(v, blueIndex);
+        var sum = System.Runtime.Intrinsics.Vector256.Add(
+            System.Runtime.Intrinsics.Vector256.Add(
+                System.Runtime.Intrinsics.Vector256.Multiply(r, wr),
+                System.Runtime.Intrinsics.Vector256.Multiply(g, wg)),
+            System.Runtime.Intrinsics.Vector256.Multiply(b, wb));
+        return System.Runtime.Intrinsics.Vector256.ShiftRightArithmetic(
+            System.Runtime.Intrinsics.Vector256.Add(sum, round), 16);
+    }
+
+    /// <summary>vpshufb 每 lane 提取 4 字节 → UnpackLow 合并两 lane 低 4 字节为连续 8 字节
+    /// → vpmovzxbd 一次到 8 int32（vpshufb 不跨 lane、vpermq 是整 qword 粒度，
+    /// 都无法把两 lane 的 4 字节拼成连续 8 字节；punpckldq 取两操作各低 dword 正好）。</summary>
+    private static System.Runtime.Intrinsics.Vector256<int> Widen8(
+        System.Runtime.Intrinsics.Vector256<byte> v, System.Runtime.Intrinsics.Vector256<byte> index)
+    {
+        var shuffled = System.Runtime.Intrinsics.X86.Avx2.Shuffle(v, index);
+        var merged = System.Runtime.Intrinsics.X86.Sse2.UnpackLow(shuffled.GetLower().AsInt32(), shuffled.GetUpper().AsInt32());
+        return System.Runtime.Intrinsics.X86.Avx2.ConvertToVector256Int32(merged.AsByte());
     }
 
     /// <summary>
@@ -205,8 +252,13 @@ internal static class ChromaSample
         return Vector128.ShiftRightArithmetic(Vector128.Add(value, Vector128.BitwiseAnd(sign, Vector128.Create(3))), 2);
     }
 
+    /// <summary>字节零扩展为 int32。SSE4.1 用单条 vpmovzxbd（与 Y 采样的
+    /// SampleBlockVector128Narrow 同形态；旧形态两级 WidenLower 多一条指令），
+    /// 否则回退两级宽化。零扩展语义两者一致，产物逐值相同。</summary>
     private static Vector128<int> WidenToInt32(Vector128<byte> bytes) =>
-        Vector128.WidenLower(Vector128.WidenLower(bytes)).AsInt32();
+        Sse41.IsSupported
+            ? Sse41.ConvertToVector128Int32(bytes)
+            : Vector128.WidenLower(Vector128.WidenLower(bytes)).AsInt32();
 
     private static int ConvertOne(byte r, byte g, byte b, bool isCr) =>
         isCr

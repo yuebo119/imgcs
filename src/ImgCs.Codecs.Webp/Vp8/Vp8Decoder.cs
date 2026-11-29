@@ -974,6 +974,10 @@ internal sealed partial class Vp8Decoder
         }
     }
 
+    /// <summary>幅度位读取（Pcat 表逐位）。AggressiveInlining（W-N22，JitDisasm 驱动）：
+    /// 反汇编显示 DecodeBlock 内 6 处 ReadExtra 未内联 call，每大 token 一次；内联后
+    /// 与 ReadBit（K7 已内联）同链，消调用开销。</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static int ReadExtra(Vp8BoolDecoder tokens, ReadOnlySpan<byte> probabilities)
     {
         var value = 0;

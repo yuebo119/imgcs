@@ -326,6 +326,11 @@ public static class Program
             return JpegEntropySplitProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "chroma-convert-ab", StringComparison.Ordinal))
+        {
+            return ChromaConvertAbProbe.Run();
+        }
+
         if (string.Equals(kernel, "fdct-loeffler-sandbox", StringComparison.Ordinal))
         {
             // FDCT 蝶形网络 vs 矩阵法性能沙盒（BL-69/176 重试，用户授权）
