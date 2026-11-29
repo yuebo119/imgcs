@@ -25,6 +25,8 @@ internal ref struct Vp8lBitReader
     }
 
     /// <summary>补足到至少 <paramref name="count"/> 位。bulk 形态一次读入多字节，段尾回退逐字节。</summary>
+    /// AggressiveInlining（2026-11-29 汇编级简化）：JitDisasm 显示 TryReadBits 内每次位不足一次 call。</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private bool Refill(int count)
     {
         while (_bitCount < count)

@@ -39,7 +39,19 @@ internal sealed class Vp8BoolDecoder
     /// `ReadBit` 调用次数：单调递增且无归一化抖动，用于逐块精确对账
     /// （`BitsConsumed` 在读字节时会跳变 ±8）。
     /// </summary>
-    public int ReadCount { get; private set; }
+    /// <summary>
+    /// `ReadBit` 调用次数：单调递增且无归一化抖动，用于逐块精确对账
+    /// （`BitsConsumed` 在读字节时会跳变 ±8）。
+    /// AggressiveInlining get/set（2026-11-29 汇编级简化）：JitDisasm 显示 PhaseTrace
+    /// 检查内的 ReadCount++ 是 get/set 两次 call。
+    /// </summary>
+    public int ReadCount
+    {
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        get;
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private set;
+    }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private uint ReadByte()
@@ -58,35 +70,46 @@ internal sealed class Vp8BoolDecoder
     {
         if (Vp8Decoder.PhaseTrace) ReadCount++;
 
-        var split = 1 + (((_range - 1) * (uint)probability) >> 8);
+        // 汇编级简化（2026-11-29，JitDisasm 驱动）：_range/_value/_bitCount 提为局部。
+        // JitDisasm 显示 ref class 字段原先每 bit 多次堆内存移位（shl dword ptr [rax+0x1C]）；
+        // 局部化后 ReadByte 调用前全部寄存器操作，方法末尾一次写回。
+        var range = _range;
+        var value = _value;
+        var bitCount = _bitCount;
+
+        var split = 1 + (((range - 1) * (uint)probability) >> 8);
         var bigSplit = split << 8;
 
         // 位取值改掩码选择：算术编码的位在设计上约 50/50，这个分支的误预测率接近一半。
         // 三元编译为 setcc，取 0/1 后展开成全 0/全 1 掩码，两条更新路径合成一条。
-        var take = _value >= bigSplit ? 1u : 0u;
+        var take = value >= bigSplit ? 1u : 0u;
         var mask = 0u - take;
-        _range = ((_range - split) & mask) | (split & ~mask);
-        _value -= bigSplit & mask;
+        range = ((range - split) & mask) | (split & ~mask);
+        value -= bigSplit & mask;
 
         // 归一化：range ∈ [1, 255]，左移到 [128, 255] 所需次数 = 8 - 位长 = 前导零数 - 24。
         // 原形态的 while 循环次数由 range 决定、不可预测；这里一次算出，循环消失。
-        var shift = System.Numerics.BitOperations.LeadingZeroCount(_range) - 24;
-        _range <<= shift;
-        var total = _bitCount + shift;
+        var shift = System.Numerics.BitOperations.LeadingZeroCount(range) - 24;
+        range <<= shift;
+        var total = bitCount + shift;
         if (total < 8)
         {
-            _value <<= shift;
-            _bitCount = total;
+            value <<= shift;
+            bitCount = total;
         }
         else
         {
             // 与逐位形态等价：先移到字节边界并装载一字节，再把剩余位移完
             // （shift ≤ 7 且 _bitCount ≤ 7，故 total ≤ 14，至多装载一次）
-            var before = 8 - _bitCount;
-            _value = (_value << before) | ReadByte();
-            _value <<= total - 8;
-            _bitCount = total - 8;
+            var before = 8 - bitCount;
+            value = (value << before) | ReadByte();
+            value <<= total - 8;
+            bitCount = total - 8;
         }
+
+        _range = range;
+        _value = value;
+        _bitCount = bitCount;
 
         return (int)take;
     }
