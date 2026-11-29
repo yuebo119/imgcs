@@ -326,6 +326,12 @@ public static class Program
             return JpegEntropySplitProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "fdct-loeffler-sandbox", StringComparison.Ordinal))
+        {
+            // FDCT 蝶形网络 vs 矩阵法性能沙盒（BL-69/176 重试，用户授权）
+            return FdctLoefflerSandboxProbe.Run();
+        }
+
         if (string.Equals(kernel, "jpeg-prog-split", StringComparison.Ordinal) && streamPath is not null)
         {
             // JPEG progressive 段拆分（首扫 / 精修 / 重建 + 继承 eobRun 尾部统计），生产开关门控

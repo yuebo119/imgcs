@@ -1,4 +1,4 @@
-// WebP 无损解码（VP8L 规范）：LSB 位流、规范前缀码、LZ77 + 颜色缓存、四种逆变换。
+﻿// WebP 无损解码（VP8L 规范）：LSB 位流、规范前缀码、LZ77 + 颜色缓存、四种逆变换。
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
@@ -933,6 +933,7 @@ internal static class Vp8lDecoder
                                         pixels[index],
                                         Vp8lPredict.Predict(12, pixels[index - 1], pixels[topStart + j], 0, pixels[topStart + j - 1]));
                                 }
+
                             }
                         }
 
@@ -1381,10 +1382,38 @@ internal static class Vp8lDecoder
                 if (cache.Length == 0 && distance >= 8)
                 {
                     var remaining = available;
+                    ref var pixBase = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(pixels);
                     while (remaining > 0)
                     {
                         var chunk = Math.Min(distance, remaining);
-                        pixels.Slice(position - distance, chunk).CopyTo(pixels.Slice(position));
+
+                        // 小 chunk（≤32 像素）走 Vector256 直拷，免 Span.CopyTo 的 memmove 调用
+                        // 启动开销（判定流 PhotoLike 平均 chunk 16 像素、约 39 万次调用累计可观测；
+                        // LZ77 拷贝段占该语料熵段 35.2%）。chunk ≤ distance 保证源与目标区间
+                        // 不重叠，复制方向无关。大 chunk 仍走 CopyTo（带宽形态）。
+                        if (chunk <= 32 && System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated)
+                        {
+                            ref var srcRef = ref System.Runtime.CompilerServices.Unsafe.Add(ref pixBase, position - distance);
+                            ref var dstRef = ref System.Runtime.CompilerServices.Unsafe.Add(ref pixBase, position);
+                            var c = 0;
+                            for (; c + 8 <= chunk; c += 8)
+                            {
+                                System.Runtime.Intrinsics.Vector256.StoreUnsafe(
+                                    System.Runtime.Intrinsics.Vector256.LoadUnsafe(ref srcRef, (nuint)c),
+                                    ref dstRef, (nuint)c);
+                            }
+
+                            for (; c < chunk; c++)
+                            {
+                                System.Runtime.CompilerServices.Unsafe.Add(ref dstRef, c) =
+                                    System.Runtime.CompilerServices.Unsafe.Add(ref srcRef, c);
+                            }
+                        }
+                        else
+                        {
+                            pixels.Slice(position - distance, chunk).CopyTo(pixels.Slice(position));
+                        }
+
                         position += chunk;
                         remaining -= chunk;
                     }
