@@ -547,6 +547,28 @@
   "reason": "16 个活动向量 + 13 个常数向量超出 16 个 YMM 寄存器：寄存器溢出 + Butterflies/Transpose 传 Span 的栈往返 + 两次 8×8 转置三重成本；矩阵法流式循环（acc 累加 + 行顺序）寄存器压力极小。与 BL-69 结论一致，本轮补 8 列并行形态实测数据",
   "revival": "出现寄存器压力更低的蝶形分解（如 16 寄存器内的两趟融合）或 32 寄存器形态（ADR-002 已否决 AVX-512，除非换机）"
  },
+ {
+  "id": "BL-131",
+  "date": "2026-11-29",
+  "area": "webp-lossy-dec",
+  "segment": "coefficient-bool",
+  "candidate": "多位范围编码 SIMD 多路径批处理（k 位序列 2^k 候选路径 lane 并行，VPSRLVD 窗口提取 + 浮点指数 shift）",
+  "result": "falsified",
+  "data": "逐位推演：k=2 约 30 条向量指令 ≈ 15 周期 vs 标量 2×6 = 12；k=3 约 45 条 ≈ 22 vs 18，持平或更差",
+  "reason": "单流串行无多上下文可共享；lane 间唯一并行是候选路径投机，每步 range 演化 lane 内仍串行。文献中 SIMD range decoder 收益来自多独立符号流并行，VP8 token 解码是单流",
+  "revival": "出现多分区/多符号流并行的 VP8 变体解码需求时"
+ },
+ {
+  "id": "BL-132",
+  "date": "2026-11-29",
+  "area": "webp-lossy-dec",
+  "segment": "coefficient-bool",
+  "candidate": "概率树查表化（(range, value 高位) → token 一次查表替代 3 级串行 ReadBit）",
+  "result": "falsified",
+  "data": "空间分析：range 128 值 × value 高 8 位 = 32K 项 × 8 B = 256 KB 超 L2；BL-65 的 16 位宽表 256 KB 实测慢 6–32% 同族",
+  "reason": "split 是运行时 range 的函数（非 2 的幂），表空间随位数指数增长；查表化只对固定概率短码有效，VP8 系数概率逐 band/ctx 不同",
+  "revival": "出现按上下文聚类的少概率集合（如全 128 段）时"
+ },
   {
    "id": "BL-32",
    "class": "bound",
