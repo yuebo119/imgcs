@@ -2009,6 +2009,22 @@
    "baselineKey": "JPEG-baseline@1920x1080",
    "shareAtRound": "",
    "source": "2026-11-29 第一百一十八轮"
+  },
+  {
+   "id": "BL-128",
+   "class": "falsified",
+   "module": "jpeg",
+   "segment": "decode.baseline.ac-inline",
+   "technique": "two-symbol-prefetch",
+   "variant": "DecodeAcInline（BL-114 寄存器驻留路径）的双符号预解：快表命中 + size1>0 + 位可见时一次宽窗口同时取幅1 与第二码字 9 位窗口，第二系数幅位由 pending 状态按序读；refill 阈值由 26 位提至 28 位覆盖 len1+size1+9",
+   "verdict": "negative",
+   "reason": "AB 沙盒（--kernel jpeg-ac-two-ab，流仓库 baseline 与 444 流 × UiLow/Gradient/PhotoLike，24 轮交替末 6 轮中位）：产物六项全部逐字节一致，但候选全面退化 1.5-3.5%（baseline UiLow 1.033 / Gradient 1.015 / PhotoLike 1.024；444 UiLow 1.035 / Gradient 1.030 / PhotoLike 1.028）。根因：inline 路径已高度优化（寄存器驻留，每系数查表 + 消费序列成本已很低），双符号的宽窗口构造（移位 + 幅提取 + 第二窗口提取）+ 双重边界检查（size2>0 与 pos2 越界）+ pending 分支 + 28 位 refill 阈值成本超过所省序列。与 J3（progressive 首扫段，路径未优化故有收益）对照：双符号预解的收益取决于基线的每系数成本，inline 驻留后无空间",
+   "revival": "inline 路径的每系数成本重新升高时（如新增检查破坏驻留）",
+   "type": "optimization",
+   "proofType": "ab-sandbox",
+   "baselineKey": "JPEG-baseline-444@1920x1080",
+   "shareAtRound": "",
+   "source": "2026-11-29 第一百一十八轮"
   }
  ]
 }
