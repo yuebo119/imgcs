@@ -151,6 +151,45 @@ internal static class JpegFdctAbProbe
             Console.WriteLine(
                 $"jpeg.fdct.butterfly {blocks} 块 | 矩阵 {matrixMedian:F3} ms | 蝶形 {butterflyMedian:F3} ms | "
                 + $"矩阵/蝶形 {matrixMedian / butterflyMedian:F3}x");
+
+            // 纯变换对照（不量化）：剥离量化段后的形态差
+            try
+            {
+                ForwardDct.SkipQuantize = true;
+                for (var i = 0; i < 3; i++)
+                {
+                    RunAll(matrixOut);
+                    RunButterfly(butterflyOut);
+                }
+
+                var pureMatrix = new double[24];
+                var pureButterfly = new double[24];
+                for (var r = 0; r < 24; r++)
+                {
+                    pureMatrix[r] = Time(() => RunAll(matrixOut));
+                    pureButterfly[r] = Time(() => RunButterfly(butterflyOut));
+                }
+
+                Console.WriteLine(
+                    $"纯变换：矩阵 {Median(pureMatrix, 18):F3} ms | 蝶形 {Median(pureButterfly, 18):F3} ms | "
+                    + $"矩阵/蝶形 {Median(pureMatrix, 18) / Median(pureButterfly, 18):F3}x");
+            }
+            finally
+            {
+                ForwardDct.SkipQuantize = false;
+            }
+
+            // 已知块数值对比（全 128 的 DCT 只有 DC = 8×128 = 1024，其余为 0）
+            var known = new int[64];
+            Array.Fill(known, 128);
+            var matrixBlock = new int[64];
+            known.CopyTo(matrixBlock, 0);
+            ForwardDct.Transform(matrixBlock, scratch, quant);
+            var butterflyBlock = new int[64];
+            known.CopyTo(butterflyBlock, 0);
+            ForwardDct.TransformButterfly(butterflyBlock, scratch, quant);
+            Console.WriteLine("全128块 矩阵: " + string.Join(",", matrixBlock.AsSpan(0, 8).ToArray()));
+            Console.WriteLine("全128块 蝶形: " + string.Join(",", butterflyBlock.AsSpan(0, 8).ToArray()));
         }
         finally
         {

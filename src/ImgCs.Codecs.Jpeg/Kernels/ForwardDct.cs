@@ -292,6 +292,7 @@ internal static class ForwardDct
     private const int BfFix2562915447 = 20995;
     private const int BfFix3072711026 = 25172;
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static System.Runtime.Intrinsics.Vector256<int> Desc(
         System.Runtime.Intrinsics.Vector256<int> value, int shift)
     {
@@ -302,6 +303,7 @@ internal static class ForwardDct
     }
 
     /// <summary>Loeffler 8 点正向 DCT 蝶形（libjpeg islow 形态），8 列各占一个 lane。</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static void Butterfly(
         ref System.Runtime.Intrinsics.Vector256<int> v0, ref System.Runtime.Intrinsics.Vector256<int> v1,
         ref System.Runtime.Intrinsics.Vector256<int> v2, ref System.Runtime.Intrinsics.Vector256<int> v3,
@@ -366,6 +368,7 @@ internal static class ForwardDct
         v7 = Desc(System.Runtime.Intrinsics.Vector256.Add(System.Runtime.Intrinsics.Vector256.Add(t4, zz1b), zz3b), descaleShift);
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static void Transpose8x8(
         ref System.Runtime.Intrinsics.Vector256<int> m0, ref System.Runtime.Intrinsics.Vector256<int> m1,
         ref System.Runtime.Intrinsics.Vector256<int> m2, ref System.Runtime.Intrinsics.Vector256<int> m3,
