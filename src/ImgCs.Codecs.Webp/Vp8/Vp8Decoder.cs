@@ -234,6 +234,12 @@ internal sealed partial class Vp8Decoder
     /// <summary>诊断：系数 token 类别直方图（0..11，11 = EOB）。</summary>
     internal static readonly int[] TokenHistogram = new int[12];
 
+    /// <summary>诊断（PhaseTrace）：每个子块的 token 数直方图。桶 0 = 仅 EOB（全零块），
+    /// 桶 1-3 = 2-4 个 token，桶 4-7 = 5-8，桶 8-15 = 9-16；ContextHistogram 记首 token 时的 context（0/1/2）。</summary>
+    internal static readonly long[] BlockTokenCountHistogram = new long[16];
+    internal static readonly long[] ContextHistogram = new long[3];
+    internal static long BlocksTotal;
+
     /// <summary>诊断：band 0 的 EOB 概率（type0/band0 的三个 context 首项 + type3 同位置）。</summary>
     internal static (int C0, int C1, int C2, int T3C0, int T3C1) EobProbs;
 
@@ -677,6 +683,9 @@ internal sealed partial class Vp8Decoder
             ProbeMbCoeffs.Clear();
             ProbeMbQuantizers.Clear();
             Array.Clear(TokenHistogram);
+            Array.Clear(BlockTokenCountHistogram);
+            Array.Clear(ContextHistogram);
+            BlocksTotal = 0;
             BigTokenLog.Clear();
             MbBitsLog.Clear();
         }
@@ -909,6 +918,13 @@ internal sealed partial class Vp8Decoder
         var previousWasZero = false;
         var dequantBase = _dequantOffsets[plane];
         var baseIndex = dequantBase + context * 11;
+        var traceTokens = PhaseTrace;
+        var traceTokenCount = 0;
+        if (traceTokens)
+        {
+            BlocksTotal++;
+            ContextHistogram[context]++;
+        }
 
         for (var position = firstCoefficient; position < 16; position++)
         {
@@ -922,6 +938,7 @@ internal sealed partial class Vp8Decoder
             if (PhaseTrace)
             {
                 TokenHistogram[token]++;
+                traceTokenCount++;
                 if (token is >= 8 and <= 10 && BigTokenLog.Count < 40) BigTokenLog.Add((_diagMbIndex, token, tokens.BitsConsumed));
             }
 
@@ -971,6 +988,12 @@ internal sealed partial class Vp8Decoder
             baseIndex = dequantBase + context * 11;
             previousWasZero = value == 0;
             if (prof) { LastBoolSplit.RestMs += BoolTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
+        }
+
+        if (traceTokens)
+        {
+            // token 数含 EOB：1 = 全零块（首 token 即 EOB）
+            BlockTokenCountHistogram[Math.Min(traceTokenCount, 15)]++;
         }
 
         bitsUsed = PhaseTrace ? tokens.ReadCount - startBits : 0;
