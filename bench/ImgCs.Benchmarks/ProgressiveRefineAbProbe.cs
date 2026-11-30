@@ -31,8 +31,10 @@ internal static class ProgressiveRefineAbProbe
             var stream = File.ReadAllBytes(path);
 
             JpegProgressiveDecoder.AcRefineInlineEnabled = false;
+            JpegProgressiveDecoder.AcFirstInlineEnabled = false;
             var okA = ImgCs.ImageCodec.TryDecodeInto(stream, outputA, width * 4, out _, out var errA);
             JpegProgressiveDecoder.AcRefineInlineEnabled = true;
+            JpegProgressiveDecoder.AcFirstInlineEnabled = true;
             var okB = ImgCs.ImageCodec.TryDecodeInto(stream, outputB, width * 4, out _, out var errB);
             Console.WriteLine($"{profile,-14} A ok={okA} err={errA} | B ok={okB} err={errB}");
 
@@ -53,9 +55,13 @@ internal static class ProgressiveRefineAbProbe
             const int Rounds = 24;
             var aTimes = new double[Rounds];
             var bTimes = new double[Rounds];
+            var cTimes = new double[Rounds];
             for (var i = 0; i < 3; i++)
             {
                 JpegProgressiveDecoder.AcRefineInlineEnabled = false;
+                JpegProgressiveDecoder.AcFirstInlineEnabled = false;
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                JpegProgressiveDecoder.AcFirstInlineEnabled = true;
                 ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
                 JpegProgressiveDecoder.AcRefineInlineEnabled = true;
                 ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
@@ -63,25 +69,21 @@ internal static class ProgressiveRefineAbProbe
 
             for (var r = 0; r < Rounds; r++)
             {
-                if ((r & 1) == 0)
-                {
-                    JpegProgressiveDecoder.AcRefineInlineEnabled = false;
-                    aTimes[r] = Time(stream, destination);
-                    JpegProgressiveDecoder.AcRefineInlineEnabled = true;
-                    bTimes[r] = Time(stream, destination);
-                }
-                else
-                {
-                    JpegProgressiveDecoder.AcRefineInlineEnabled = true;
-                    bTimes[r] = Time(stream, destination);
-                    JpegProgressiveDecoder.AcRefineInlineEnabled = false;
-                    aTimes[r] = Time(stream, destination);
-                }
+                JpegProgressiveDecoder.AcRefineInlineEnabled = false;
+                JpegProgressiveDecoder.AcFirstInlineEnabled = false;
+                aTimes[r] = Time(stream, destination);
+                JpegProgressiveDecoder.AcRefineInlineEnabled = false;
+                JpegProgressiveDecoder.AcFirstInlineEnabled = true;
+                bTimes[r] = Time(stream, destination);
+                JpegProgressiveDecoder.AcRefineInlineEnabled = true;
+                JpegProgressiveDecoder.AcFirstInlineEnabled = true;
+                cTimes[r] = Time(stream, destination);
             }
 
             var aMed = Median(Tail(aTimes));
             var bMed = Median(Tail(bTimes));
-            Console.WriteLine($"{profile,-14} A（跨调用）{aMed,7:F2} | B（寄存器驻留）{bMed,7:F2} | B/A = {bMed / aMed:F4}");
+            var cMed = Median(Tail(cTimes));
+            Console.WriteLine($"{profile,-14} A（跨调用）{aMed,7:F2} | B（首扫驻留）{bMed,7:F2} B/A={bMed / aMed:F4} | C（双驻留）{cMed,7:F2} C/A={cMed / aMed:F4}");
         }
 
         JpegProgressiveDecoder.AcRefineInlineEnabled = false;
