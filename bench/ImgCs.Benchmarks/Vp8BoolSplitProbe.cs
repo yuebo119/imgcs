@@ -47,8 +47,9 @@ internal static class Vp8BoolSplitProbe
             if (i >= 18 && watch.Elapsed.TotalMilliseconds < best) best = watch.Elapsed.TotalMilliseconds;
         }
 
-        // 归因：开插桩跑一次，读四段累计
+        // 归因：开插桩跑一次，读四段累计（PhaseTrace 同时开：子块 token 数直方图与 context 分布由它门控）
         Vp8Decoder.ProfileBoolSplit = true;
+        Vp8Decoder.PhaseTrace = true;
         Vp8Decoder.LastBoolSplit = default;
         Vp8Decoder.LastPhaseMs = default;
         Array.Clear(Vp8Decoder.ProbHistogram);
@@ -61,6 +62,7 @@ internal static class Vp8BoolSplitProbe
             return 1;
         }
         Vp8Decoder.ProfileBoolSplit = false;
+        Vp8Decoder.PhaseTrace = false;
         var s = Vp8Decoder.LastBoolSplit;
         var sum = s.TokenMs + s.ExtraMs + s.SignMs + s.RestMs;
         var coeff = Vp8Decoder.LastPhaseMs.CoeffMs;
@@ -84,6 +86,21 @@ internal static class Vp8BoolSplitProbe
             $"               ReadBit 共 {probTotal} 次：prob=128 占 {prob128 * 100.0 / Math.Max(1, probTotal):F1}%、"
             + $"<128 占 {probLow * 100.0 / Math.Max(1, probTotal):F1}%、>128 占 {probHigh * 100.0 / Math.Max(1, probTotal):F1}%；"
             + $"连续 prob=128 段（≥2 位）合计 {Vp8Decoder.Prob128RunBits} 位（{Vp8Decoder.Prob128RunBits * 100.0 / Math.Max(1, probTotal):F1}%）");
+
+        // 子块 token 数分布与 context 分布（算法层候选取证：全零块占比 / 块入口固定成本占比）
+        var blocks = Vp8Decoder.BlocksTotal;
+        if (blocks > 0)
+        {
+            var btc = Vp8Decoder.BlockTokenCountHistogram;
+            var eob = btc[0];
+            var small = btc[1] + btc[2] + btc[3];
+            var mid = btc[4] + btc[5] + btc[6] + btc[7];
+            var large = blocks - eob - small - mid;
+            var ctx = Vp8Decoder.ContextHistogram;
+            Console.WriteLine(
+                $"               子块 {blocks}：仅 EOB（全零块）{eob * 100.0 / blocks:F1}% / 2-4 token {small * 100.0 / blocks:F1}% / 5-8 {mid * 100.0 / blocks:F1}% / ≥9 {large * 100.0 / blocks:F1}%；"
+                + $"首 token context 分布 c0 {ctx[0] * 100.0 / blocks:F1}% / c1 {ctx[1] * 100.0 / blocks:F1}% / c2 {ctx[2] * 100.0 / blocks:F1}%");
+        }
 
         return 0;
     }
