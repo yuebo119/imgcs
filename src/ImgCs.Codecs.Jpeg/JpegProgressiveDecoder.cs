@@ -1106,16 +1106,19 @@ internal static class JpegProgressiveDecoder
                 {
                     var blockIndex = (mcuRow * component.VerticalSampling + by) * blocksWide + bx;
                     var block = source.AsSpan(blockIndex * 64, 64);
-                    var dequantized = scratch.AsSpan(64, 64);
-                    Dequantize(block, quantNat, dequantized);
                     var destination = destinationOffset + bx * 8;
-                    // 与基线路径同源：AVX2 下走 8 列并行版（与 FastIdct 逐字节一致），否则回退矩阵法
+                    // 与基线路径同源：AVX2 下走 8 列并行版（与 FastIdct 逐字节一致），否则回退矩阵法。
+                    // JP-N1（2026-11-30）：AVX2 路径把反量化融合进 IDCT 入口，省掉每块 256 B 的
+                    // scratch 中转（Dequantize 8 次 store + Transform 8 次 load）；沙盒
+                    // jpeg-dequant-fuse-ab 16384 块 B/A 0.906-0.911，产物逐字节一致。
                     if (IdctVector.IsSupported)
                     {
-                        IdctVector.Transform(dequantized, strip, destination, plane.StripStride);
+                        IdctVector.TransformDequant(block, quantNat, strip, destination, plane.StripStride);
                     }
                     else
                     {
+                        var dequantized = scratch.AsSpan(64, 64);
+                        Dequantize(block, quantNat, dequantized);
                         Idct.Transform(dequantized, scratch.AsSpan(0, 64), strip, destination, plane.StripStride);
                     }
                 }

@@ -66,6 +66,44 @@ internal static class IdctVector
         StoreRow(destination, destinationOffset, stride, 7, f7, rounding, offset, max, zero);
     }
 
+    /// <summary>
+    /// 反量化融合版（JP-N1，2026-11-30）：入口 8 行装载后各乘一行量化向量（natural 序），
+    /// 省掉 progressive 末遍重建中 Dequantize 的 8 次 32 B store + Transform 的 8 次 32 B load
+    /// （256 B/块 L1 往返）。乘法次数与分步形态相同（8 次 vpmulld），寄存器压力不变
+    /// （f0-f7 本来就驻留）。与 Dequantize + Transform 逐字节一致。
+    /// </summary>
+    public static void TransformDequant(ReadOnlySpan<int> coefficients, ReadOnlySpan<int> quantNatural, Span<byte> destination, int destinationOffset, int stride)
+    {
+        var rows = MemoryMarshal.Cast<int, Vector256<int>>(coefficients[..64]);
+        var qs = MemoryMarshal.Cast<int, Vector256<int>>(quantNatural[..64]);
+        var f0 = rows[0] * qs[0];
+        var f1 = rows[1] * qs[1];
+        var f2 = rows[2] * qs[2];
+        var f3 = rows[3] * qs[3];
+        var f4 = rows[4] * qs[4];
+        var f5 = rows[5] * qs[5];
+        var f6 = rows[6] * qs[6];
+        var f7 = rows[7] * qs[7];
+
+        Butterflies(ref f0, ref f1, ref f2, ref f3, ref f4, ref f5, ref f6, ref f7, ConstBits - Pass1Bits);
+        Transpose(ref f0, ref f1, ref f2, ref f3, ref f4, ref f5, ref f6, ref f7);
+        Butterflies(ref f0, ref f1, ref f2, ref f3, ref f4, ref f5, ref f6, ref f7, descaleShift: 0);
+        Transpose(ref f0, ref f1, ref f2, ref f3, ref f4, ref f5, ref f6, ref f7);
+
+        var rounding = Vector256.Create(1 << (OutputShift - 1));
+        var offset = Vector256.Create(128);
+        var max = Vector256.Create(255);
+        var zero = Vector256<int>.Zero;
+        StoreRow(destination, destinationOffset, stride, 0, f0, rounding, offset, max, zero);
+        StoreRow(destination, destinationOffset, stride, 1, f1, rounding, offset, max, zero);
+        StoreRow(destination, destinationOffset, stride, 2, f2, rounding, offset, max, zero);
+        StoreRow(destination, destinationOffset, stride, 3, f3, rounding, offset, max, zero);
+        StoreRow(destination, destinationOffset, stride, 4, f4, rounding, offset, max, zero);
+        StoreRow(destination, destinationOffset, stride, 5, f5, rounding, offset, max, zero);
+        StoreRow(destination, destinationOffset, stride, 6, f6, rounding, offset, max, zero);
+        StoreRow(destination, destinationOffset, stride, 7, f7, rounding, offset, max, zero);
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void StoreRow(
         Span<byte> destination, int destinationOffset, int stride, int row,

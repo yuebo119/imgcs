@@ -397,6 +397,12 @@ public static class Program
             return Jpeg444TripleAbProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "jpeg-dequant-fuse-ab", StringComparison.Ordinal))
+        {
+            // progressive 重建段反量化融合 A/B（JP-N1）
+            return JpegDequantFuseAbProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "webp-ll-entropy-split", StringComparison.Ordinal) && streamPath is not null)
         {
             // 无损熵段子拆分（符号读取 / LZ77 拷贝 / 其余），生产开关门控
