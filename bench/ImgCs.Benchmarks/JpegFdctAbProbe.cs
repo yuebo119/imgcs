@@ -93,6 +93,64 @@ internal static class JpegFdctAbProbe
             Console.WriteLine(
                 $"jpeg.fdct.ab {blocks} 块 | 变换+量化 {mq:F3} ms | 仅变换 {mn:F3} ms | "
                 + $"量化 {mq - mn:F3} ms（占段 {(mq - mn) * 100 / mq:F1}%）");
+
+            // 蝶形 8 列并行 vs 矩阵法：数值差异 + 同进程交替耗时
+            var matrixOut = new int[blocks * 64];
+            var butterflyOut = new int[blocks * 64];
+            void RunButterfly(int[] dst)
+            {
+                for (var b = 0; b < blocks; b++)
+                {
+                    pixels.AsSpan(b * 64, 64).CopyTo(block);
+                    ForwardDct.TransformButterfly(block, scratch, quant);
+                    block.CopyTo(dst, b * 64);
+                }
+            }
+
+            for (var i = 0; i < 3; i++)
+            {
+                RunButterfly(butterflyOut);
+            }
+
+            RunAll(matrixOut);
+
+            var diffCount = 0;
+            long diffSum = 0;
+            var diffMax = 0;
+            for (var i = 0; i < matrixOut.Length; i++)
+            {
+                var d = Math.Abs(matrixOut[i] - butterflyOut[i]);
+                if (d == 0) continue;
+                diffCount++;
+                diffSum += d;
+                if (d > diffMax) diffMax = d;
+            }
+
+            Console.WriteLine(
+                $"矩阵 vs 蝶形：差异系数 {diffCount}/{matrixOut.Length}（{100.0 * diffCount / matrixOut.Length:F2}%），"
+                + $"平均 |d| {(diffCount > 0 ? (double)diffSum / diffCount : 0):F2}，最大 {diffMax}");
+
+            var matrixMs = new double[24];
+            var butterflyMs = new double[24];
+            for (var r = 0; r < 24; r++)
+            {
+                if ((r & 1) == 0)
+                {
+                    matrixMs[r] = Time(() => RunAll(matrixOut));
+                    butterflyMs[r] = Time(() => RunButterfly(butterflyOut));
+                }
+                else
+                {
+                    butterflyMs[r] = Time(() => RunButterfly(butterflyOut));
+                    matrixMs[r] = Time(() => RunAll(matrixOut));
+                }
+            }
+
+            var matrixMedian = Median(matrixMs, 18);
+            var butterflyMedian = Median(butterflyMs, 18);
+            Console.WriteLine(
+                $"jpeg.fdct.butterfly {blocks} 块 | 矩阵 {matrixMedian:F3} ms | 蝶形 {butterflyMedian:F3} ms | "
+                + $"矩阵/蝶形 {matrixMedian / butterflyMedian:F3}x");
         }
         finally
         {

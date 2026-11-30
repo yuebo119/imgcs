@@ -1,6 +1,8 @@
 ﻿// 8×8 正向 DCT（T.81 A.3 变换式）：与 IDCT 相同的定点矩阵，两级 32/64 位累加，单次舍入后量化。
 // kernel: jpeg.fdct
-// falsified: BL-21 BL-32 BL-37 BL-69 BL-97
+// falsified: BL-21 BL-32 BL-37 BL-69 BL-97 BL-134
+using System.Runtime.Intrinsics;
+
 namespace ImgCs.Codecs.Jpeg.Kernels;
 
 internal static class ForwardDct
@@ -270,5 +272,199 @@ internal static class ForwardDct
         return coefficient >= 0
             ? (coefficient + quant / 2) / quant
             : -((-coefficient + quant / 2) / quant);
+    }
+
+    // ---- 候选：Loeffler 8 点正向蝶形，8 列并行（2026-11-30）----
+    // 矩阵法两趟各 64 次 pmulld；蝶形两趟各约 11 次向量乘法，与 IDCT 的 8 列并行同构。
+    // 数值路径不同（定点常数与两级 descale），量化后系数可能有 ±1 差异，须产物/PSNR/体积实测。
+    private const int BfConstBits = 13;
+    private const int BfPass1Bits = 2;
+    private const int BfFix0298631336 = 2446;
+    private const int BfFix0390180644 = 3196;
+    private const int BfFix0541196100 = 4433;
+    private const int BfFix0765366865 = 6270;
+    private const int BfFix0899976223 = 7373;
+    private const int BfFix1175875602 = 9633;
+    private const int BfFix1501321110 = 12299;
+    private const int BfFix1847759065 = 15137;
+    private const int BfFix1961570560 = 16069;
+    private const int BfFix2053119869 = 16819;
+    private const int BfFix2562915447 = 20995;
+    private const int BfFix3072711026 = 25172;
+
+    private static System.Runtime.Intrinsics.Vector256<int> Desc(
+        System.Runtime.Intrinsics.Vector256<int> value, int shift)
+    {
+        if (shift == 0) return value;
+        return System.Runtime.Intrinsics.Vector256.ShiftRightArithmetic(
+            System.Runtime.Intrinsics.Vector256.Add(value, System.Runtime.Intrinsics.Vector256.Create(1 << (shift - 1))),
+            shift);
+    }
+
+    /// <summary>Loeffler 8 点正向 DCT 蝶形（libjpeg islow 形态），8 列各占一个 lane。</summary>
+    private static void Butterfly(
+        ref System.Runtime.Intrinsics.Vector256<int> v0, ref System.Runtime.Intrinsics.Vector256<int> v1,
+        ref System.Runtime.Intrinsics.Vector256<int> v2, ref System.Runtime.Intrinsics.Vector256<int> v3,
+        ref System.Runtime.Intrinsics.Vector256<int> v4, ref System.Runtime.Intrinsics.Vector256<int> v5,
+        ref System.Runtime.Intrinsics.Vector256<int> v6, ref System.Runtime.Intrinsics.Vector256<int> v7,
+        int descaleShift, bool firstPass)
+    {
+        var tmp0 = System.Runtime.Intrinsics.Vector256.Add(v0, v7);
+        var tmp7 = System.Runtime.Intrinsics.Vector256.Subtract(v0, v7);
+        var tmp1 = System.Runtime.Intrinsics.Vector256.Add(v1, v6);
+        var tmp6 = System.Runtime.Intrinsics.Vector256.Subtract(v1, v6);
+        var tmp2 = System.Runtime.Intrinsics.Vector256.Add(v2, v5);
+        var tmp5 = System.Runtime.Intrinsics.Vector256.Subtract(v2, v5);
+        var tmp3 = System.Runtime.Intrinsics.Vector256.Add(v3, v4);
+        var tmp4 = System.Runtime.Intrinsics.Vector256.Subtract(v3, v4);
+
+        var tmp10 = System.Runtime.Intrinsics.Vector256.Add(tmp0, tmp3);
+        var tmp13 = System.Runtime.Intrinsics.Vector256.Subtract(tmp0, tmp3);
+        var tmp11 = System.Runtime.Intrinsics.Vector256.Add(tmp1, tmp2);
+        var tmp12 = System.Runtime.Intrinsics.Vector256.Subtract(tmp1, tmp2);
+
+        var even0 = firstPass
+            ? System.Runtime.Intrinsics.Vector256.ShiftLeft(System.Runtime.Intrinsics.Vector256.Add(tmp10, tmp11), BfPass1Bits)
+            : System.Runtime.Intrinsics.Vector256.Add(tmp10, tmp11);
+        var even4 = firstPass
+            ? System.Runtime.Intrinsics.Vector256.ShiftLeft(System.Runtime.Intrinsics.Vector256.Subtract(tmp10, tmp11), BfPass1Bits)
+            : System.Runtime.Intrinsics.Vector256.Subtract(tmp10, tmp11);
+        var z1 = System.Runtime.Intrinsics.Vector256.Multiply(
+            System.Runtime.Intrinsics.Vector256.Add(tmp12, tmp13),
+            System.Runtime.Intrinsics.Vector256.Create(BfFix0541196100));
+        var even2 = Desc(System.Runtime.Intrinsics.Vector256.Add(
+            System.Runtime.Intrinsics.Vector256.Multiply(tmp13, System.Runtime.Intrinsics.Vector256.Create(BfFix0765366865)), z1), descaleShift);
+        var even6 = Desc(System.Runtime.Intrinsics.Vector256.Add(
+            System.Runtime.Intrinsics.Vector256.Multiply(tmp12, System.Runtime.Intrinsics.Vector256.Create(-BfFix1847759065)), z1), descaleShift);
+
+        var zz1 = System.Runtime.Intrinsics.Vector256.Add(tmp4, tmp7);
+        var zz2 = System.Runtime.Intrinsics.Vector256.Add(tmp5, tmp6);
+        var zz3 = System.Runtime.Intrinsics.Vector256.Add(tmp4, tmp6);
+        var zz4 = System.Runtime.Intrinsics.Vector256.Add(tmp5, tmp7);
+        var z5 = System.Runtime.Intrinsics.Vector256.Multiply(
+            System.Runtime.Intrinsics.Vector256.Add(zz3, zz4),
+            System.Runtime.Intrinsics.Vector256.Create(BfFix1175875602));
+
+        var t4 = System.Runtime.Intrinsics.Vector256.Multiply(tmp4, System.Runtime.Intrinsics.Vector256.Create(BfFix0298631336));
+        var t5 = System.Runtime.Intrinsics.Vector256.Multiply(tmp5, System.Runtime.Intrinsics.Vector256.Create(BfFix2053119869));
+        var t6 = System.Runtime.Intrinsics.Vector256.Multiply(tmp6, System.Runtime.Intrinsics.Vector256.Create(BfFix3072711026));
+        var t7 = System.Runtime.Intrinsics.Vector256.Multiply(tmp7, System.Runtime.Intrinsics.Vector256.Create(BfFix1501321110));
+        var zz1b = System.Runtime.Intrinsics.Vector256.Multiply(zz1, System.Runtime.Intrinsics.Vector256.Create(-BfFix0899976223));
+        var zz2b = System.Runtime.Intrinsics.Vector256.Multiply(zz2, System.Runtime.Intrinsics.Vector256.Create(-BfFix2562915447));
+        var zz3b = System.Runtime.Intrinsics.Vector256.Add(
+            System.Runtime.Intrinsics.Vector256.Multiply(zz3, System.Runtime.Intrinsics.Vector256.Create(-BfFix1961570560)), z5);
+        var zz4b = System.Runtime.Intrinsics.Vector256.Add(
+            System.Runtime.Intrinsics.Vector256.Multiply(zz4, System.Runtime.Intrinsics.Vector256.Create(-BfFix0390180644)), z5);
+
+        v0 = even0;
+        v1 = Desc(System.Runtime.Intrinsics.Vector256.Add(System.Runtime.Intrinsics.Vector256.Add(t7, zz1b), zz4b), descaleShift);
+        v2 = even2;
+        v3 = Desc(System.Runtime.Intrinsics.Vector256.Add(System.Runtime.Intrinsics.Vector256.Add(t6, zz2b), zz3b), descaleShift);
+        v4 = even4;
+        v5 = Desc(System.Runtime.Intrinsics.Vector256.Add(System.Runtime.Intrinsics.Vector256.Add(t5, zz2b), zz4b), descaleShift);
+        v6 = even6;
+        v7 = Desc(System.Runtime.Intrinsics.Vector256.Add(System.Runtime.Intrinsics.Vector256.Add(t4, zz1b), zz3b), descaleShift);
+    }
+
+    private static void Transpose8x8(
+        ref System.Runtime.Intrinsics.Vector256<int> m0, ref System.Runtime.Intrinsics.Vector256<int> m1,
+        ref System.Runtime.Intrinsics.Vector256<int> m2, ref System.Runtime.Intrinsics.Vector256<int> m3,
+        ref System.Runtime.Intrinsics.Vector256<int> m4, ref System.Runtime.Intrinsics.Vector256<int> m5,
+        ref System.Runtime.Intrinsics.Vector256<int> m6, ref System.Runtime.Intrinsics.Vector256<int> m7)
+    {
+        var t0 = System.Runtime.Intrinsics.X86.Avx2.UnpackLow(m0, m1);
+        var t1 = System.Runtime.Intrinsics.X86.Avx2.UnpackHigh(m0, m1);
+        var t2 = System.Runtime.Intrinsics.X86.Avx2.UnpackLow(m2, m3);
+        var t3 = System.Runtime.Intrinsics.X86.Avx2.UnpackHigh(m2, m3);
+        var t4 = System.Runtime.Intrinsics.X86.Avx2.UnpackLow(m4, m5);
+        var t5 = System.Runtime.Intrinsics.X86.Avx2.UnpackHigh(m4, m5);
+        var t6 = System.Runtime.Intrinsics.X86.Avx2.UnpackLow(m6, m7);
+        var t7 = System.Runtime.Intrinsics.X86.Avx2.UnpackHigh(m6, m7);
+
+        var u0 = System.Runtime.Intrinsics.X86.Avx.UnpackLow(t0.AsDouble(), t2.AsDouble()).AsInt32();
+        var u1 = System.Runtime.Intrinsics.X86.Avx.UnpackHigh(t0.AsDouble(), t2.AsDouble()).AsInt32();
+        var u2 = System.Runtime.Intrinsics.X86.Avx.UnpackLow(t1.AsDouble(), t3.AsDouble()).AsInt32();
+        var u3 = System.Runtime.Intrinsics.X86.Avx.UnpackHigh(t1.AsDouble(), t3.AsDouble()).AsInt32();
+        var u4 = System.Runtime.Intrinsics.X86.Avx.UnpackLow(t4.AsDouble(), t6.AsDouble()).AsInt32();
+        var u5 = System.Runtime.Intrinsics.X86.Avx.UnpackHigh(t4.AsDouble(), t6.AsDouble()).AsInt32();
+        var u6 = System.Runtime.Intrinsics.X86.Avx.UnpackLow(t5.AsDouble(), t7.AsDouble()).AsInt32();
+        var u7 = System.Runtime.Intrinsics.X86.Avx.UnpackHigh(t5.AsDouble(), t7.AsDouble()).AsInt32();
+
+        m0 = System.Runtime.Intrinsics.Vector256.Create(u0.GetLower(), u4.GetLower());
+        m1 = System.Runtime.Intrinsics.Vector256.Create(u1.GetLower(), u5.GetLower());
+        m2 = System.Runtime.Intrinsics.Vector256.Create(u2.GetLower(), u6.GetLower());
+        m3 = System.Runtime.Intrinsics.Vector256.Create(u3.GetLower(), u7.GetLower());
+        m4 = System.Runtime.Intrinsics.Vector256.Create(u0.GetUpper(), u4.GetUpper());
+        m5 = System.Runtime.Intrinsics.Vector256.Create(u1.GetUpper(), u5.GetUpper());
+        m6 = System.Runtime.Intrinsics.Vector256.Create(u2.GetUpper(), u6.GetUpper());
+        m7 = System.Runtime.Intrinsics.Vector256.Create(u3.GetUpper(), u7.GetUpper());
+    }
+
+    /// <summary>整行写出并量化（与矩阵法尾部同口径）。</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static void StoreQuantizedRow(int[] block, int outputRow, System.Runtime.Intrinsics.Vector256<int> rounded)
+    {
+        if (SkipQuantize)
+        {
+            System.Runtime.Intrinsics.Vector256.StoreUnsafe(
+                rounded, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(block.AsSpan(outputRow, 8)));
+            return;
+        }
+
+        var divisor = System.Runtime.Intrinsics.Vector256.Create(_quantDivisor!.AsSpan(outputRow, 8));
+        var half = System.Runtime.Intrinsics.Vector256.Create(_quantHalf!.AsSpan(outputRow, 8));
+        var magnitude = System.Runtime.Intrinsics.Vector256.Abs(rounded);
+        var shifted = System.Runtime.Intrinsics.Vector256.Add(magnitude, half);
+        var quotient = System.Runtime.Intrinsics.Vector256.ConvertToInt32(
+            System.Runtime.Intrinsics.Vector256.Divide(
+                System.Runtime.Intrinsics.Vector256.ConvertToSingle(shifted), divisor));
+        var sign = System.Runtime.Intrinsics.Vector256.ShiftRightArithmetic(rounded, 31);
+        var quantized = System.Runtime.Intrinsics.Vector256.Subtract(
+            System.Runtime.Intrinsics.Vector256.Xor(quotient, sign), sign);
+        System.Runtime.Intrinsics.Vector256.StoreUnsafe(
+            quantized, ref System.Runtime.InteropServices.MemoryMarshal.GetReference(block.AsSpan(outputRow, 8)));
+    }
+
+    /// <summary>
+    /// 候选：Loeffler 蝶形 8 列并行（与 IdctVector 同构，正向版本）。输出与矩阵法可能有 ±1 系数差。
+    /// </summary>
+    public static void TransformButterfly(int[] block, int[] scratch, byte[] quantZigZag)
+    {
+        if (!SkipQuantize) EnsureQuantVectors(quantZigZag);
+
+        var f0 = System.Runtime.Intrinsics.Vector256.Create<int>(block.AsSpan(0, 8));
+        var f1 = System.Runtime.Intrinsics.Vector256.Create<int>(block.AsSpan(8, 8));
+        var f2 = System.Runtime.Intrinsics.Vector256.Create<int>(block.AsSpan(16, 8));
+        var f3 = System.Runtime.Intrinsics.Vector256.Create<int>(block.AsSpan(24, 8));
+        var f4 = System.Runtime.Intrinsics.Vector256.Create<int>(block.AsSpan(32, 8));
+        var f5 = System.Runtime.Intrinsics.Vector256.Create<int>(block.AsSpan(40, 8));
+        var f6 = System.Runtime.Intrinsics.Vector256.Create<int>(block.AsSpan(48, 8));
+        var f7 = System.Runtime.Intrinsics.Vector256.Create<int>(block.AsSpan(56, 8));
+
+        Butterfly(ref f0, ref f1, ref f2, ref f3, ref f4, ref f5, ref f6, ref f7,
+            BfConstBits - BfPass1Bits, firstPass: true);
+        Transpose8x8(ref f0, ref f1, ref f2, ref f3, ref f4, ref f5, ref f6, ref f7);
+        Butterfly(ref f0, ref f1, ref f2, ref f3, ref f4, ref f5, ref f6, ref f7,
+            BfConstBits + BfPass1Bits, firstPass: false);
+        Transpose8x8(ref f0, ref f1, ref f2, ref f3, ref f4, ref f5, ref f6, ref f7);
+
+        var rounding = System.Runtime.Intrinsics.Vector256.Create(1 << (BfPass1Bits + 2));
+        var shift = BfPass1Bits + 3;
+        StoreQuantizedRow(block, 0, System.Runtime.Intrinsics.Vector256.ShiftRightArithmetic(
+            System.Runtime.Intrinsics.Vector256.Add(f0, rounding), shift));
+        StoreQuantizedRow(block, 8, System.Runtime.Intrinsics.Vector256.ShiftRightArithmetic(
+            System.Runtime.Intrinsics.Vector256.Add(f1, rounding), shift));
+        StoreQuantizedRow(block, 16, System.Runtime.Intrinsics.Vector256.ShiftRightArithmetic(
+            System.Runtime.Intrinsics.Vector256.Add(f2, rounding), shift));
+        StoreQuantizedRow(block, 24, System.Runtime.Intrinsics.Vector256.ShiftRightArithmetic(
+            System.Runtime.Intrinsics.Vector256.Add(f3, rounding), shift));
+        StoreQuantizedRow(block, 32, System.Runtime.Intrinsics.Vector256.ShiftRightArithmetic(
+            System.Runtime.Intrinsics.Vector256.Add(f4, rounding), shift));
+        StoreQuantizedRow(block, 40, System.Runtime.Intrinsics.Vector256.ShiftRightArithmetic(
+            System.Runtime.Intrinsics.Vector256.Add(f5, rounding), shift));
+        StoreQuantizedRow(block, 48, System.Runtime.Intrinsics.Vector256.ShiftRightArithmetic(
+            System.Runtime.Intrinsics.Vector256.Add(f6, rounding), shift));
+        StoreQuantizedRow(block, 56, System.Runtime.Intrinsics.Vector256.ShiftRightArithmetic(
+            System.Runtime.Intrinsics.Vector256.Add(f7, rounding), shift));
     }
 }

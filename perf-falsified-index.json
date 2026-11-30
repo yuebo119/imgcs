@@ -2085,6 +2085,22 @@
    "baselineKey": "",
    "shareAtRound": "",
    "source": "2026-11-29 第一百一十八轮"
+  },
+  {
+   "id": "BL-134",
+   "class": "falsified",
+   "module": "kernel",
+   "segment": "encode.fdct",
+   "technique": "loeffler-butterfly-8col",
+   "variant": "FDCT Loeffler 正向蝶形 8 列并行（Vector256 lane = 列，两趟蝶形 + 两次转置，常数与 FastIdct 同组 13 位定点），对比生产矩阵法（TransformInt32Shared，两趟各 64 次 pmulld）",
+   "verdict": "negative",
+   "reason": "段级沙盒（--kernel jpeg-fdct-ab，4096 块，真实 q85 量化表，24 轮交替末 6 轮）：矩阵 0.251 ms 对蝶形 3.652 ms（0.069×，慢 14.5×）；同时数值不一致——量化后系数差异 67.91%、平均 |d| 4.32、最大 71，说明蝶形定标与矩阵法（Round=2^33/Shift=34 对 CONST_BITS+PASS1_BITS+3=18）不在同一尺度。双重失败：性能退化幅度无法用调参解释，与 2026-11-25 的标量蝶形 0.67×、BL-69（AAN 蝶形）同向。慢 14.5× 的语句级原因未定位（候选：vpmulld 串行依赖链与 8 列并行的转置成本）；结论：FDCT 蝶形线在 8 列并行形态下关闭，矩阵法两趟 128 次 pmulld 仍是当前最优",
+   "revival": "出现与矩阵法定标一致的蝶形分解，且 8 列并行下段级快于矩阵法（≥1.3×），或定位并消除慢 14.5× 的语句级根因",
+   "type": "optimization",
+   "proofType": "ab-sandbox",
+   "baselineKey": "",
+   "shareAtRound": "",
+   "source": "2026-11-30 第一百二十四轮"
   }
  ]
 }
