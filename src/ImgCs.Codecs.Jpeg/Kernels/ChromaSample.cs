@@ -136,6 +136,15 @@ internal static class ChromaSample
         var r = Widen8(v, redIndex);
         var g = Widen8(v, greenIndex);
         var b = Widen8(v, blueIndex);
+        return Modulate8(r, g, b, wr, wg, wb, round);
+    }
+
+    /// <summary>乘加与舍入（256 位）：与 Convert8 内联体逐运算一致，dual 版两块共用宽化结果。</summary>
+    private static System.Runtime.Intrinsics.Vector256<int> Modulate8(
+        System.Runtime.Intrinsics.Vector256<int> r, System.Runtime.Intrinsics.Vector256<int> g, System.Runtime.Intrinsics.Vector256<int> b,
+        System.Runtime.Intrinsics.Vector256<int> wr, System.Runtime.Intrinsics.Vector256<int> wg, System.Runtime.Intrinsics.Vector256<int> wb,
+        System.Runtime.Intrinsics.Vector256<int> round)
+    {
         var sum = System.Runtime.Intrinsics.Vector256.Add(
             System.Runtime.Intrinsics.Vector256.Add(
                 System.Runtime.Intrinsics.Vector256.Multiply(r, wr),
@@ -143,6 +152,47 @@ internal static class ChromaSample
             System.Runtime.Intrinsics.Vector256.Multiply(b, wb));
         return System.Runtime.Intrinsics.Vector256.ShiftRightArithmetic(
             System.Runtime.Intrinsics.Vector256.Add(sum, round), 16);
+    }
+
+    /// <summary>
+    /// 4:4:4 的 Cb/Cr 双块一次装配（W-N25，2026-11-30）：同一 8×8 区域原被 Cb、Cr 各读一遍
+    /// 并各做 8 次 32 B 装载、24 次 shuffle 与 24 次宽化；dual 版装载与 R/G/B 宽化两块共用，
+    /// 只把乘加舍入按两套权重各做一次。与两次 <see cref="SampleBlock444Vector128"/> 逐值一致。
+    /// </summary>
+    public static void SampleBlock444DualVector128(ReadOnlySpan<byte> rgba, int sourceStride, Span<int> cbBlock, Span<int> crBlock)
+    {
+        var redIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[0, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
+        var greenIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[1, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
+        var blueIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[2, 6, 10, 14, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
+        var redIndex256 = System.Runtime.Intrinsics.Vector256.Create(redIndex, redIndex);
+        var greenIndex256 = System.Runtime.Intrinsics.Vector256.Create(greenIndex, greenIndex);
+        var blueIndex256 = System.Runtime.Intrinsics.Vector256.Create(blueIndex, blueIndex);
+        var wrCb = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(-11056), Vector128.Create(-11056));
+        var wgCb = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(-21712), Vector128.Create(-21712));
+        var wbCb = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(32768), Vector128.Create(32768));
+        var wrCr = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(32768), Vector128.Create(32768));
+        var wgCr = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(-27440), Vector128.Create(-27440));
+        var wbCr = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(-5328), Vector128.Create(-5328));
+        var round256 = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(Round), Vector128.Create(Round));
+        var bias256 = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(-128), Vector128.Create(-128));
+        ref var cbRef = ref MemoryMarshal.GetReference(cbBlock);
+        ref var crRef = ref MemoryMarshal.GetReference(crBlock);
+
+        for (var y = 0; y < 8; y++)
+        {
+            ref var row = ref MemoryMarshal.GetReference(rgba.Slice(y * sourceStride));
+            // 装载与三通道宽化两块共用（W-N25 核心）：每行省 1 次 32 B 装载、3 次 shuffle、3 次宽化
+            var v = System.Runtime.Intrinsics.Vector256.LoadUnsafe(ref row);
+            var r = Widen8(v, redIndex256);
+            var g = Widen8(v, greenIndex256);
+            var b = Widen8(v, blueIndex256);
+            var cb = Modulate8(r, g, b, wrCb, wgCb, wbCb, round256);
+            var cr = Modulate8(r, g, b, wrCr, wgCr, wbCr, round256);
+            System.Runtime.Intrinsics.Vector256.StoreUnsafe(
+                System.Runtime.Intrinsics.Vector256.Add(cb, bias256), ref cbRef, (nuint)(y * 8));
+            System.Runtime.Intrinsics.Vector256.StoreUnsafe(
+                System.Runtime.Intrinsics.Vector256.Add(cr, bias256), ref crRef, (nuint)(y * 8));
+        }
     }
 
     /// <summary>vpshufb 每 lane 提取 4 字节 → UnpackLow 合并两 lane 低 4 字节为连续 8 字节
