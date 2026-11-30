@@ -293,6 +293,12 @@ public static class Program
             return UpsampleWideAbProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "progressive-refine-ab", StringComparison.Ordinal))
+        {
+            // progressive 精修段寄存器驻留 A/B（/goal 2026-11-30 J-N6）
+            return ProgressiveRefineAbProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "png-paeth", StringComparison.Ordinal))
         {
             var branch = CaseRunner.MeasureKernel(new PngPaethBranchKernel(), warmup: 3, iterations: 21);
