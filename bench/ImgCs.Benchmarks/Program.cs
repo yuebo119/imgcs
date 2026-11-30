@@ -68,6 +68,8 @@ public static class Program
 
         if (string.Equals(args[0], "--kernel", StringComparison.Ordinal))
         {
+            // 段归因探针需要计时：统一在入口开启（生产路径默认 false，见 architecture §14 诊断代码规范）。
+            ImgCs.Core.Diagnostics.Timing = true;
             var realIdx = Array.IndexOf(args, "--real");
             var realDir = realIdx >= 0 && realIdx + 1 < args.Length ? args[realIdx + 1] : null;
             var posPath = args.Length > 2 && args[2] != "--real" && (realIdx < 0 || 2 != realIdx + 1) ? args[2] : null;

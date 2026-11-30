@@ -29,27 +29,33 @@ internal static class JpegCodec
     public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
     {
         info = default;
-        var parseWatch = System.Diagnostics.Stopwatch.StartNew();
+        var timing = Diagnostics.Timing;
+        var parseWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
         if (!JpegParser.TryParse(data, out var file, out error)) return false;
-        parseWatch.Stop();
+        parseWatch?.Stop();
 
         var frame = file.Frame;
         info = new ImageInfo(ImageFormat.Jpeg, frame.Width, frame.Height, bitsPerChannel: 8, hasAlpha: false, isInterlaced: frame.Progressive);
 
-        var required = (long)stride * (frame.Height - 1) + frame.Width * 4L;
-        if (stride < frame.Width * 4 || destination.Length < required)
-        {
-            error = DecodeError.DestinationTooSmall;
-            return false;
-        }
+        if (!DestinationGuard.Ensure(destination, stride, frame.Width, frame.Height, out error)) return false;
 
         var decoded = frame.Progressive
             ? JpegProgressiveDecoder.TryDecode(file, data, destination, stride, out error)
             : JpegBaselineDecoder.TryDecode(file, data, destination, stride, out error);
-        var phases = JpegBaselineDecoder.LastPhaseMs;
-        JpegBaselineDecoder.LastPhaseMs = (parseWatch.Elapsed.TotalMilliseconds, phases.EntropyMs, phases.TransformMs, phases.WriteMs);
+        if (timing)
+        {
+            var phases = JpegBaselineDecoder.LastPhaseMs;
+            JpegBaselineDecoder.LastPhaseMs = (parseWatch!.Elapsed.TotalMilliseconds, phases.EntropyMs, phases.TransformMs, phases.WriteMs);
+        }
+
         return decoded;
     }
+
+    // 编码入口转发：与其余 8 格式「XxxCodec 统一入口」形态对齐（编码实现留在 JpegEncoder）。
+    internal static int GetMaxEncodedSize(int width, int height) => JpegEncoder.GetMaxEncodedSize(width, height);
+
+    internal static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, JpegEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error) =>
+        JpegEncoder.TryEncode(rgba, width, height, sourceStride, options, destination, out bytesWritten, out error);
 }
 
 /// <summary>Zigzag 顺序到自然顺序的映射（T.81 Figure A.6）。</summary>
@@ -137,6 +143,7 @@ internal static class JpegBaselineDecoder
     public static bool TryDecode(JpegFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error)
     {
         error = DecodeError.None;
+        var timing = Diagnostics.Timing;
         var frame = file.Frame;
 
         if (file.Scans.Count != 1)
@@ -182,7 +189,7 @@ internal static class JpegBaselineDecoder
             long writeTicks = 0;
             for (var mcuRow = 0; mcuRow < frame.McuRows; mcuRow++)
             {
-                var entropyStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                var entropyStart = timing ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
                 for (var mcuX = 0; mcuX < frame.McuColumns; mcuX++)
                 {
                     if (scan.RestartInterval > 0 && mcuIndex > 0 && mcuIndex % scan.RestartInterval == 0)
@@ -196,35 +203,39 @@ internal static class JpegBaselineDecoder
                     mcuSinceRestart++;
                 }
 
-                var transformStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                entropyTicks += transformStart - entropyStart;
+                var transformStart = timing ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
+                if (timing) entropyTicks += transformStart - entropyStart;
                 _ = mcuSinceRestart;
                 TransformMcuRow(frame, planes, mcuRow, scratch);
 
-                var writeStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                transformTicks += writeStart - transformStart;
+                var writeStart = timing ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
+                if (timing) transformTicks += writeStart - transformStart;
                 if (mcuRow >= 1)
                 {
                     writer.WriteRows(mcuRow - 1, destination, stride);
                     writer.SaveLastRow(mcuRow - 1);
                 }
 
-                writeTicks += System.Diagnostics.Stopwatch.GetTimestamp() - writeStart;
+                if (timing) writeTicks += System.Diagnostics.Stopwatch.GetTimestamp() - writeStart;
             }
 
             if (frame.McuRows >= 1)
             {
-                var tailStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                var tailStart = timing ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
                 writer.WriteRows(frame.McuRows - 1, destination, stride);
-                writeTicks += System.Diagnostics.Stopwatch.GetTimestamp() - tailStart;
+                if (timing) writeTicks += System.Diagnostics.Stopwatch.GetTimestamp() - tailStart;
             }
 
-            var title = System.Diagnostics.Stopwatch.Frequency;
-            LastPhaseMs = (
-                0,
-                entropyTicks * 1000.0 / title,
-                transformTicks * 1000.0 / title,
-                writeTicks * 1000.0 / title);
+            if (timing)
+            {
+                var frequency = System.Diagnostics.Stopwatch.Frequency;
+                LastPhaseMs = (
+                    0,
+                    entropyTicks * 1000.0 / frequency,
+                    transformTicks * 1000.0 / frequency,
+                    writeTicks * 1000.0 / frequency);
+            }
+
             return true;
         }
         finally

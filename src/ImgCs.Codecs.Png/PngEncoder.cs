@@ -43,9 +43,10 @@ internal static partial class PngCodec
             return false;
         }
 
-        var scanWatch = System.Diagnostics.Stopwatch.StartNew();
+        var timing = Diagnostics.Timing;
+        var scanWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
         var format = ChooseColorType(rgba, width, height, sourceStride, options);
-        scanWatch.Stop();
+        scanWatch?.Stop();
         if (format.ColorType < 0)
         {
             error = EncodeError.CannotEncode;
@@ -56,7 +57,7 @@ internal static partial class PngCodec
         var buffer = BufferPool.Rent(bound);
         try
         {
-            var written = Encode(rgba, width, height, sourceStride, format, scanWatch.Elapsed.TotalMilliseconds, buffer);
+            var written = Encode(rgba, width, height, sourceStride, format, timing ? scanWatch!.Elapsed.TotalMilliseconds : 0, buffer);
             bytesWritten = written;
 
             if (destination.Length < written)
@@ -76,6 +77,7 @@ internal static partial class PngCodec
 
     private static int Encode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ChosenFormat format, double scanMs, byte[] destination)
     {
+        var timing = Diagnostics.Timing;
         var colorType = format.ColorType;
         var channels = colorType switch { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4, _ => 4 };
         var rowBytes = (width * channels * format.BitDepth + 7) / 8;
@@ -89,7 +91,7 @@ internal static partial class PngCodec
 
         try
         {
-            var filterWatch = System.Diagnostics.Stopwatch.StartNew();
+            var filterWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
             // 两个候选缓冲轮换：胜出者原地保留，落选者作为下一轮的写入目标，省掉旧实现「重做一遍」
             // 的整行重复滤波（每行原为 6 遍，现为 5 遍）。
             Span<byte> bestRow = new byte[rowBytes];
@@ -122,7 +124,7 @@ internal static partial class PngCodec
                 current.CopyTo(previous); // 下一行的 Up/Paeth 预测要用未滤波的原始行
             }
 
-            filterWatch.Stop();
+            filterWatch?.Stop();
             var position = 0;
             WriteSignature(destination);
             position = 8;
@@ -132,7 +134,7 @@ internal static partial class PngCodec
 
             // IDAT 零拷贝：先把头就位，让 zlib 直接写进数据区，压完再回填长度与 CRC。
             // 原形态是「压进池缓冲 → 拷进这里 → 再被 TryEncode 拷进调用方缓冲」，8.3 MB 走两遍。
-            var compressWatch = System.Diagnostics.Stopwatch.StartNew();
+            var compressWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
             var idatStart = position;
             var idatDataStart = position + 8;
             // 预留 IEND 的 12 字节
@@ -150,8 +152,8 @@ internal static partial class PngCodec
                 position = WriteChunk(destination, position, 0x49444154, compressed.AsSpan(0, compressedLength));
             }
 
-            compressWatch.Stop();
-            LastPhaseMs = (scanMs, filterWatch.Elapsed.TotalMilliseconds, compressWatch.Elapsed.TotalMilliseconds);
+            compressWatch?.Stop();
+            if (timing) LastPhaseMs = (scanMs, filterWatch!.Elapsed.TotalMilliseconds, compressWatch!.Elapsed.TotalMilliseconds);
             position = WriteChunk(destination, position, 0x49454E44, []);
             return position;
         }

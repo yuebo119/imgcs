@@ -1,4 +1,6 @@
 ﻿// QOI 编解码（qoi 规范：14 字节头 + 操作码流 + 8 字节结束标记）。
+using ImgCs.Core;
+
 namespace ImgCs.Codecs.Qoi;
 
 internal static class QoiCodec
@@ -19,12 +21,7 @@ internal static class QoiCodec
 
         info = new ImageInfo(ImageFormat.Qoi, width, height, 8, hasAlpha: channels == 4, isInterlaced: false);
 
-        var required = (long)stride * (height - 1) + width * 4L;
-        if (stride < width * 4 || destination.Length < required)
-        {
-            error = DecodeError.DestinationTooSmall;
-            return false;
-        }
+        if (!DestinationGuard.Ensure(destination, stride, width, height, out error)) return false;
 
         var index = new (byte R, byte G, byte B, byte A)[64];
         byte r = 0, g = 0, b = 0, a = 255;

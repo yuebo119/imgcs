@@ -3,6 +3,7 @@
 using System.Buffers;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
+using ImgCs.Core;
 using ImgCs.Core.Memory;
 
 namespace ImgCs.Codecs.Webp;
@@ -731,7 +732,7 @@ internal static class Vp8lEncoder
         // 且第二遍残差（46.8 / 39.4 ms 插桩态）比模式选择段（22.2 ms）大 1.8-2.1 倍。
         var cacheResidual = CacheResidual && step == 1;
 
-        var selectWatch = System.Diagnostics.Stopwatch.StartNew();
+        var selectWatch = Diagnostics.Timing ? System.Diagnostics.Stopwatch.StartNew() : null;
         for (var by = 0; by < blocksHigh; by++)
         {
             var y0 = by * blockSize;
@@ -876,7 +877,7 @@ internal static class Vp8lEncoder
             }
         }
 
-        LastSelectMs = selectWatch.Elapsed.TotalMilliseconds;
+        if (Diagnostics.Timing) LastSelectMs = selectWatch!.Elapsed.TotalMilliseconds;
 
         return residual;
     }

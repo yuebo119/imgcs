@@ -2,6 +2,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using ImgCs.Core;
 using ImgCs.Core.Memory;
 
 namespace ImgCs.Codecs.Gif;
@@ -53,12 +54,7 @@ internal static class GifCodec
 
         info = new ImageInfo(ImageFormat.Gif, header.Width, header.Height, 8, header.HasTransparency, isInterlaced: false);
 
-        var required = (long)stride * (header.Height - 1) + header.Width * 4L;
-        if (stride < header.Width * 4 || destination.Length < required)
-        {
-            error = DecodeError.DestinationTooSmall;
-            return false;
-        }
+        if (!DestinationGuard.Ensure(destination, stride, header.Width, header.Height, out error)) return false;
 
         return Decode(data, header, destination, stride, out error);
     }

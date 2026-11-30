@@ -1,4 +1,5 @@
 ﻿// BMP 编解码（Microsoft 位图格式）：1/4/8/16/24/32 位，未压缩 / RLE4 / RLE8 / 位域；编码 24/32 位未压缩。
+using ImgCs.Core;
 using ImgCs.Core.Pixels;
 
 namespace ImgCs.Codecs.Bmp;
@@ -21,12 +22,7 @@ internal static class BmpCodec
 
         info = new ImageInfo(ImageFormat.Bmp, header.Width, header.Height, (byte)header.BitsPerPixel, header.HasAlpha, isInterlaced: false);
 
-        var required = (long)stride * (header.Height - 1) + header.Width * 4L;
-        if (stride < header.Width * 4 || destination.Length < required)
-        {
-            error = DecodeError.DestinationTooSmall;
-            return false;
-        }
+        if (!DestinationGuard.Ensure(destination, stride, header.Width, header.Height, out error)) return false;
 
         return header.Compression switch
         {

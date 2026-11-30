@@ -1,6 +1,7 @@
 ﻿// TGA 编解码（Truevision TGA）：类型 1/2/3/9/10/11，灰度/调色板/真彩，RLE；类型 32/33（Huffman/Delta）显式不支持。
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using ImgCs.Core;
 using ImgCs.Core.Pixels;
 
 namespace ImgCs.Codecs.Tga;
@@ -31,12 +32,7 @@ internal static class TgaCodec
 
         info = new ImageInfo(ImageFormat.Tga, header.Width, header.Height, (byte)header.BitsPerPixel, header.HasAlpha, isInterlaced: false);
 
-        var required = (long)stride * (header.Height - 1) + header.Width * 4L;
-        if (stride < header.Width * 4 || destination.Length < required)
-        {
-            error = DecodeError.DestinationTooSmall;
-            return false;
-        }
+        if (!DestinationGuard.Ensure(destination, stride, header.Width, header.Height, out error)) return false;
 
         return Decode(data, header, destination, stride, out error);
     }

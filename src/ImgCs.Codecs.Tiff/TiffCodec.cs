@@ -26,12 +26,7 @@ internal static class TiffCodec
 
         info = new ImageInfo(ImageFormat.Tiff, file.Width, file.Height, (byte)file.BitsPerSample, file.HasAlpha, isInterlaced: false);
 
-        var required = (long)stride * (file.Height - 1) + file.Width * 4L;
-        if (stride < file.Width * 4 || destination.Length < required)
-        {
-            error = DecodeError.DestinationTooSmall;
-            return false;
-        }
+        if (!DestinationGuard.Ensure(destination, stride, file.Width, file.Height, out error)) return false;
 
         return TiffDecoder.TryDecode(file, data, destination, stride, out error);
     }

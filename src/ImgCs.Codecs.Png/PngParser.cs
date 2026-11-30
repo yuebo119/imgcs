@@ -66,11 +66,14 @@ internal static class PngParser
             var type = ChunkId(data.Slice(position + 4, 4));
             var payload = data.Slice(position + 8, length);
             var crc = ReadUInt32(data, position + 8 + length);
-            var crcWatch = System.Diagnostics.Stopwatch.StartNew();
+            var crcWatch = Diagnostics.Timing ? System.Diagnostics.Stopwatch.StartNew() : null;
             var expected = Crc32.Compute(data.Slice(position + 4, 4 + length));
-            crcWatch.Stop();
-            LastCrcMs += crcWatch.Elapsed.TotalMilliseconds;
-            LastCrcBytes += length + 4;
+            crcWatch?.Stop();
+            if (Diagnostics.Timing)
+            {
+                LastCrcMs += crcWatch!.Elapsed.TotalMilliseconds;
+                LastCrcBytes += length + 4;
+            }
             if (crc != expected)
             {
                 error = DecodeError.InvalidData; // CRC 不符

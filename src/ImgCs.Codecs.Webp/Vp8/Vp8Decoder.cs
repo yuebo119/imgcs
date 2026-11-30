@@ -748,7 +748,7 @@ internal sealed partial class Vp8Decoder
         if (EnableLoopFilter) LoopFilterFrame();
 
         var ticksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        LastPhaseMs = (headerTicks * ticksToMs, coeffTicks * ticksToMs, reconstructTicks * ticksToMs, LastPhaseMs.EmitMs);
+        if (trace) LastPhaseMs = (headerTicks * ticksToMs, coeffTicks * ticksToMs, reconstructTicks * ticksToMs, LastPhaseMs.EmitMs);
         if (trace)
         {
             HeaderUsage = (_headerDecoder.BitsConsumed, _firstPartitionLength * 8);

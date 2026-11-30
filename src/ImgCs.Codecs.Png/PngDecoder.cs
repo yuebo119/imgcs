@@ -1,6 +1,7 @@
 ﻿// PNG 解码入口（T-M2-02 至 T-M2-06）：段解析 → inflate → 逆滤波 → 位深展开/调色板 → RGBA8 直写目标缓冲。
 using System.IO.Compression;
 using ImgCs.Codecs.Png.Kernels;
+using ImgCs.Core;
 using ImgCs.Core.Memory;
 
 namespace ImgCs.Codecs.Png;
@@ -25,9 +26,10 @@ internal static partial class PngCodec
     public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
     {
         info = default;
-        var parseWatch = System.Diagnostics.Stopwatch.StartNew();
+        var timing = Diagnostics.Timing;
+        var parseWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
         if (!PngParser.TryParse(data, out var file, out error)) return false;
-        parseWatch.Stop();
+        parseWatch?.Stop();
 
         info = new ImageInfo(
             ImageFormat.Png,
@@ -37,16 +39,14 @@ internal static partial class PngCodec
             hasAlpha: file.ColorType is 4 or 6 || file.Transparency is not null,
             isInterlaced: file.Interlace == 1);
 
-        var required = (long)stride * (file.Height - 1) + file.Width * 4L;
-        if (stride < file.Width * 4 || destination.Length < required)
-        {
-            error = DecodeError.DestinationTooSmall;
-            return false;
-        }
+        if (!DestinationGuard.Ensure(destination, stride, file.Width, file.Height, out error)) return false;
 
         var decoded = PngDecoder.TryDecode(file, data, destination, stride, out error);
-        var phases = PngDecoder.LastPhaseMs;
-        PngDecoder.LastPhaseMs = (parseWatch.Elapsed.TotalMilliseconds, phases.InflateMs, phases.UnfilterMs);
+        if (timing)
+        {
+            var phases = PngDecoder.LastPhaseMs;
+            PngDecoder.LastPhaseMs = (parseWatch!.Elapsed.TotalMilliseconds, phases.InflateMs, phases.UnfilterMs);
+        }
         return decoded;
     }
 }
@@ -72,6 +72,7 @@ internal static class PngDecoder
     public static bool TryDecode(PngFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error)
     {
         error = DecodeError.None;
+        var timing = Diagnostics.Timing;
 
         var bitsPerPixel = BitsPerPixel(file);
         if (bitsPerPixel <= 0)
@@ -102,14 +103,14 @@ internal static class PngDecoder
         try
         {
             raw = BufferPool.Rent((int)rawSize);
-            var inflateWatch = System.Diagnostics.Stopwatch.StartNew();
+            var inflateWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
 
             int produced;
             // 零拷贝：inflate 直接消费输入里各 IDAT 块的切片，不再先拼接到 contiguous 缓冲
             // （原路径每个字节多读一次、多写一次；8.3 MB 的白噪流一趟约 16 MB 内存流量）
             if (!TryInflateMultipart(data, file.IdatSpans, raw, (int)rawSize, out produced, out error)) return false;
 
-            inflateWatch.Stop();
+            inflateWatch?.Stop();
             if (produced < rawSize)
             {
                 error = DecodeError.Truncated;
@@ -126,10 +127,14 @@ internal static class PngDecoder
             }
 
             var zeroRow = BufferPool.Rent(Math.Max(1, maxRowBytes));
-            Array.Clear(FilterHistogram, 0, FilterHistogram.Length);
-            LastExpandMs = 0;
-            Array.Clear(LastPassUnfilterMs, 0, LastPassUnfilterMs.Length);
-            var unfilterWatch = System.Diagnostics.Stopwatch.StartNew();
+            if (timing)
+            {
+                Array.Clear(FilterHistogram, 0, FilterHistogram.Length);
+                LastExpandMs = 0;
+                Array.Clear(LastPassUnfilterMs, 0, LastPassUnfilterMs.Length);
+            }
+
+            var unfilterWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
             try
             {
                 var passIndex = 0;
@@ -138,7 +143,7 @@ internal static class PngDecoder
                     var passWidth = PassSize(file.Width, pass.X0, pass.XStep);
                     var passHeight = PassSize(file.Height, pass.Y0, pass.YStep);
                     if (passWidth == 0 || passHeight == 0) { passIndex++; continue; }
-                    var passWatch = System.Diagnostics.Stopwatch.StartNew();
+                    var passWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
 
                     var rowBytes = (passWidth * bitsPerPixel + 7) / 8;
                     Array.Clear(zeroRow, 0, rowBytes);
@@ -159,7 +164,7 @@ internal static class PngDecoder
                             return false;
                         }
 
-                        FilterHistogram[filter]++;
+                        if (timing) FilterHistogram[filter]++;
 
                         // 就地反滤波：解压后的原始行不再被后续读取，上一行仍在 raw 中可直接作为前一行
                         var current = raw.AsSpan(offset, rowBytes);
@@ -177,26 +182,26 @@ internal static class PngDecoder
                         else
                         {
                             Unfilter.Vector256(filter, bytesPerPixel, current, previous, current);
-                            var expandWatch = System.Diagnostics.Stopwatch.StartNew();
+                            var expandWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
                             ExpandRow(file, current, passWidth, pass.X0, pass.XStep, pass.Y0 + row * pass.YStep, destination, stride, bitsPerPixel);
-                            expandWatch.Stop();
-                            LastExpandMs += expandWatch.Elapsed.TotalMilliseconds;
+                            expandWatch?.Stop();
+                            if (timing) LastExpandMs += expandWatch!.Elapsed.TotalMilliseconds;
                             previous = current;
                         }
                     }
 
-                    passWatch.Stop();
-                    LastPassUnfilterMs[passIndex] = passWatch.Elapsed.TotalMilliseconds;
+                    passWatch?.Stop();
+                    if (timing) LastPassUnfilterMs[passIndex] = passWatch!.Elapsed.TotalMilliseconds;
                     passIndex++;
                 }
             }
             finally
             {
-                unfilterWatch.Stop();
+                unfilterWatch?.Stop();
                 BufferPool.Return(zeroRow);
             }
 
-            LastPhaseMs = (0, inflateWatch.Elapsed.TotalMilliseconds, unfilterWatch.Elapsed.TotalMilliseconds);
+            if (timing) LastPhaseMs = (0, inflateWatch!.Elapsed.TotalMilliseconds, unfilterWatch!.Elapsed.TotalMilliseconds);
             return true;
         }
         finally

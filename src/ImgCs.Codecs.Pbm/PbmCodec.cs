@@ -1,4 +1,5 @@
 ﻿// Netpbm 编解码（P1 至 P6）：位图、灰度、RGB；ASCII 与二进制；16 位按 FR-D-08 归一化。
+using ImgCs.Core;
 using ImgCs.Core.Pixels;
 
 namespace ImgCs.Codecs.Pbm;
@@ -43,12 +44,7 @@ internal static class PbmCodec
             hasAlpha: false,
             isInterlaced: false);
 
-        var required = (long)stride * (height - 1) + width * 4L;
-        if (stride < width * 4 || destination.Length < required)
-        {
-            error = DecodeError.DestinationTooSmall;
-            return false;
-        }
+        if (!DestinationGuard.Ensure(destination, stride, width, height, out error)) return false;
 
         return kind switch
         {
