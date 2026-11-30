@@ -281,6 +281,12 @@ public static class Program
             return IdctSroaAbProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "idct-avx512-ab", StringComparison.Ordinal))
+        {
+            // IDCT 双块 Vector512 对单块 Vector256（/goal 2026-11-30 J-N5）
+            return IdctAvx512AbProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "upsample-wide-ab", StringComparison.Ordinal))
         {
             // 色度上采样 byte/ushort 域往返（/goal 2026-11-30 T-N3a）
