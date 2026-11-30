@@ -308,6 +308,12 @@ internal sealed partial class Vp8Decoder
     /// <summary>段内归因开关：只在诊断入口打开，生产路径保持 false（零计时开销）。</summary>
     internal static bool PhaseTrace;
 
+    /// <summary>skip 宏块快路径开关（默认开；同进程 A/B 诊断用，false 时走原「加零逆变换」路径）。</summary>
+    internal static bool SkipMacroblockFastPath = true;
+
+    /// <summary>B_PRED 的 skip 快路径子开关（诊断定位用）。</summary>
+    internal static bool SkipMacroblockFastPathBPred = true;
+
 
     private long _reconstructPredictTicks;
     private long _reconstructTransformTicks;
@@ -826,10 +832,15 @@ internal sealed partial class Vp8Decoder
 
     private bool DecodeMacroblockCoefficients(Vp8BoolDecoder tokens, int mbIndex)
     {
-        Array.Clear(_blocks);
         if (_mbSkip[mbIndex])
         {
-            // skip 宏块的所有系数为 0，因此它把自己这一列的 above 上下文与 left 上下文置 0。
+            // skip 宏块没有系数；快路径下重建也不再读 _blocks（2026-11-30 skip 快路径），
+            // 可跳过 400 int 清零；原路径要保留清零，因为重建仍会走加零逆变换。
+            if (!SkipMacroblockFastPath)
+            {
+                Array.Clear(_blocks);
+            }
+
             // above 上下文按宏块列索引且跨行保留，必须只清本列；清整张数组会抹掉其他列的上下文，
             // 使后续行的系数解码用错概率上下文（表现为首行正确、第二行某列起整幅错）。
             var skipColumn = mbIndex % _mbColumns;
@@ -855,6 +866,7 @@ internal sealed partial class Vp8Decoder
             return false;
         }
 
+        Array.Clear(_blocks);
         var mbColumn = mbIndex % _mbColumns;
         _diagMbIndex = mbIndex;
         var hasY2 = _mbYMode[mbIndex] != BModePred;
@@ -1055,11 +1067,19 @@ internal sealed partial class Vp8Decoder
         var uvMode = _mbUvMode[mbIndex];
         var x0 = mbColumn * 16;
         var y0 = mbRow * 16;
+        // skip 宏块残差全零（2026-11-30 skip 快路径）：反量化、WHT 与全部 IDCT-Add 都是加零，
+        // 直接跳过，预测缓冲直写平面。真实图形类图 skip 率可达 75.5%（graph.png），
+        // 判定语料 WhiteNoise 的 skip 率为 0，此前从未暴露这条浪费。
+        var skip = SkipMacroblockFastPath && _mbSkip[mbIndex];
 
         if (yMode != BModePred)
         {
-            DequantizeBlock(_blocks.AsSpan(0, 16), _dequant[0], _dequant[1], _dequantized);
-            InverseWht(_dequantized, _wht);
+            if (!skip)
+            {
+                DequantizeBlock(_blocks.AsSpan(0, 16), _dequant[0], _dequant[1], _dequantized);
+                InverseWht(_dequantized, _wht);
+            }
+
             Predict16(yMode, x0, y0);
             if (trace)
             {
@@ -1087,12 +1107,22 @@ internal sealed partial class Vp8Decoder
                 ProbeRecon[mbIndex] = ((byte[])_prediction16.Clone(), plane16, (int[])_wht.Clone(), above, left);
             }
 
-            for (var by = 0; by < 4; by++)
+            if (skip)
             {
-                for (var bx = 0; bx < 4; bx++)
+                for (var row = 0; row < 16; row++)
                 {
-                    DequantIdctAdd(_blocks.AsSpan((1 + by * 4 + bx) * 16, 16), _dequant[2], _dequant[3], _wht[by * 4 + bx],
-                        _prediction16, by * 4 * 16 + bx * 4, 16, _y, _yStride, x0 + bx * 4, y0 + by * 4);
+                    _prediction16.AsSpan(row * 16, 16).CopyTo(_y.AsSpan((y0 + row + 1) * _yStride + x0 + 1, 16));
+                }
+            }
+            else
+            {
+                for (var by = 0; by < 4; by++)
+                {
+                    for (var bx = 0; bx < 4; bx++)
+                    {
+                        DequantIdctAdd(_blocks.AsSpan((1 + by * 4 + bx) * 16, 16), _dequant[2], _dequant[3], _wht[by * 4 + bx],
+                            _prediction16, by * 4 * 16 + bx * 4, 16, _y, _yStride, x0 + bx * 4, y0 + by * 4);
+                    }
                 }
             }
 
@@ -1119,8 +1149,18 @@ internal sealed partial class Vp8Decoder
                     blockStart = afterPredict;
                 }
 
-                DequantIdctAdd(_blocks.AsSpan((1 + i) * 16, 16), _dequant[2], _dequant[3], 0,
-                    _prediction4, 0, 4, _y, _yStride, px, py);
+                if (skip && SkipMacroblockFastPathBPred)
+                {
+                    for (var row = 0; row < 4; row++)
+                    {
+                        _prediction4.AsSpan(row * 4, 4).CopyTo(_y.AsSpan((py + row + 1) * _yStride + px + 1, 4));
+                    }
+                }
+                else
+                {
+                    DequantIdctAdd(_blocks.AsSpan((1 + i) * 16, 16), _dequant[2], _dequant[3], 0,
+                        _prediction4, 0, 4, _y, _yStride, px, py);
+                }
                 if (trace) transformTicks += System.Diagnostics.Stopwatch.GetTimestamp() - blockStart;
             }
 
@@ -1142,12 +1182,22 @@ internal sealed partial class Vp8Decoder
                 predictStart = afterPredict;
             }
 
-            for (var j = 0; j < 4; j++)
+            if (skip)
             {
-                var bx = j & 1;
-                var by = j >> 1;
-                DequantIdctAdd(_blocks.AsSpan((17 + chroma * 4 + j) * 16, 16), _dequant[4], _dequant[5], 0,
-                    _prediction8, by * 4 * 8 + bx * 4, 8, plane, _uvStride, cx + bx * 4, cy + by * 4);
+                for (var row = 0; row < 8; row++)
+                {
+                    _prediction8.AsSpan(row * 8, 8).CopyTo(plane.AsSpan((cy + row + 1) * _uvStride + cx + 1, 8));
+                }
+            }
+            else
+            {
+                for (var j = 0; j < 4; j++)
+                {
+                    var bx = j & 1;
+                    var by = j >> 1;
+                    DequantIdctAdd(_blocks.AsSpan((17 + chroma * 4 + j) * 16, 16), _dequant[4], _dequant[5], 0,
+                        _prediction8, by * 4 * 8 + bx * 4, 8, plane, _uvStride, cx + bx * 4, cy + by * 4);
+                }
             }
 
             if (trace) _reconstructTransformTicks += System.Diagnostics.Stopwatch.GetTimestamp() - predictStart;

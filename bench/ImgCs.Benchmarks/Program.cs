@@ -480,6 +480,158 @@ public static class Program
             return upSpeedup >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "webp-graph", StringComparison.Ordinal))
+        {
+            // graph.png（796×481，gb82-sc）真实流的有损解码段归因：external 批 WebP dec 最差图。
+            var pngPath = Path.Combine("tests", "testdata", "png", "gb82-sc", "graph.png");
+            using var graphImage = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(pngPath);
+            var gw = graphImage.Width;
+            var gh = graphImage.Height;
+            var graphRgba = new byte[gw * gh * 4];
+            graphImage.CopyPixelDataTo(graphRgba);
+            using var graphMs = new MemoryStream();
+            graphImage.Save(graphMs, ReferenceEncoders.Webp(lossless: false));
+            var graphWebp = graphMs.ToArray();
+            var graphDest = new byte[gw * gh * 4];
+
+            var warm = System.Diagnostics.Stopwatch.StartNew();
+            var warmCount = 0;
+            while (warmCount < 60 || warm.ElapsedMilliseconds < 300)
+            {
+                ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _);
+                warmCount++;
+            }
+
+            var graphSamples = new double[21];
+            for (var i = 0; i < graphSamples.Length; i++)
+            {
+                var t = System.Diagnostics.Stopwatch.StartNew();
+                ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _);
+                t.Stop();
+                graphSamples[i] = t.Elapsed.TotalMilliseconds;
+            }
+
+            Array.Sort(graphSamples);
+            Console.WriteLine($"webp-graph {gw}x{gh} bytes={graphWebp.Length} warmup={warmCount} median={graphSamples[10]:F3} ms");
+
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
+            ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _);
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
+            var phase = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.LastPhaseMs;
+            var recon = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ReconstructBreakdown;
+            Console.WriteLine($"阶段 header={phase.HeaderMs:F3} coeff={phase.CoeffMs:F3} reconstruct={phase.ReconstructMs:F3} emit={phase.EmitMs:F3} ms");
+            Console.WriteLine($"重建内 predict={recon.PredictMs:F3} transform={recon.TransformMs:F3} ms");
+            var graphMb = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.MbBitsLog;
+            var graphSkip = graphMb.Count(e => e.Skip);
+            var graphModes = string.Join(",", graphMb.Where(e => !e.Skip).GroupBy(e => e.YMode)
+                .OrderByDescending(g => g.Count()).Take(5).Select(g => $"{g.Key}:{g.Count()}"));
+            Console.WriteLine($"宏块={graphMb.Count} skip={graphSkip}（{100.0 * graphSkip / Math.Max(graphMb.Count, 1):F1}%）平均ReadBit={graphMb.Average(e => e.Bits):F0} YModeTop={graphModes}");
+            Console.WriteLine($"blocks={ImgCs.Codecs.Webp.Vp8.Vp8Decoder.BlocksTotal} " +
+                $"tokenHist=[{string.Join(",", ImgCs.Codecs.Webp.Vp8.Vp8Decoder.BlockTokenCountHistogram)}] ctx=[{string.Join(",", ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ContextHistogram)}]");
+
+            // 同进程 ABBA 交替 A/B：skip 快路径 vs 原「加零逆变换」路径，24 轮取末 6 轮中位
+            var productFast = new byte[graphDest.Length];
+            var productSlow = new byte[graphDest.Length];
+            var productNoBPred = new byte[graphDest.Length];
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPath = true;
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPathBPred = true;
+            ImgCs.ImageCodec.TryDecodeInto(graphWebp, productFast, gw * 4, out _, out _);
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPathBPred = false;
+            ImgCs.ImageCodec.TryDecodeInto(graphWebp, productNoBPred, gw * 4, out _, out _);
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPathBPred = true;
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPath = false;
+            ImgCs.ImageCodec.TryDecodeInto(graphWebp, productSlow, gw * 4, out _, out _);
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPath = true;
+            Console.WriteLine($"产物逐字节一致（快路径 vs 原路径）：{productFast.AsSpan().SequenceEqual(productSlow)}；B_PRED 走慢路径时：{productNoBPred.AsSpan().SequenceEqual(productSlow)}");
+
+            // Y 平面级定位：两路径各 dump 一次，找首个不同像素与其宏块模式
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPath = true;
+            ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _);
+            var dumpFast = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.DumpY;
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPath = false;
+            ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _);
+            var dumpSlow = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.DumpY;
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPath = true;
+            if (dumpFast is not null && dumpSlow is not null)
+            {
+                for (var i = 0; i < dumpFast.Length; i++)
+                {
+                    if (dumpFast[i] == dumpSlow[i]) continue;
+                    var px0 = i % gw;
+                    var py0 = i / gw;
+                    var mb = (py0 / 16) * ((gw + 15) / 16) + px0 / 16;
+                    var mode = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.MbBitsLog.FirstOrDefault(e => e.Mb == mb);
+                    Console.WriteLine($"Y 首个差异 ({px0},{py0}) fast={dumpFast[i]} slow={dumpSlow[i]} mb={mb} skip={mode.Skip} yMode={mode.YMode}");
+                    Console.Write("  row0 fast px44..52:");
+                    for (var xx = 44; xx <= 52 && xx < gw; xx++) Console.Write($" {dumpFast[xx]}");
+                    Console.Write("\n  row0 slow px44..52:");
+                    for (var xx = 44; xx <= 52 && xx < gw; xx++) Console.Write($" {dumpSlow[xx]}");
+                    Console.Write("\n  row1 fast px44..52:");
+                    for (var xx = 44; xx <= 52 && xx < gw; xx++) Console.Write($" {dumpFast[gw + xx]}");
+                    Console.Write("\n  row1 slow px44..52:");
+                    for (var xx = 44; xx <= 52 && xx < gw; xx++) Console.Write($" {dumpSlow[gw + xx]}");
+                    Console.WriteLine();
+                    break;
+                }
+            }
+            for (var i = 0; i < productFast.Length; i++)
+            {
+                if (productFast[i] == productSlow[i]) continue;
+                var pixel = i / 4;
+                Console.WriteLine($"首个差异 @byte{i} px({pixel % gw},{pixel / gw}) 通道{i % 4} fast={productFast[i]} slow={productSlow[i]}");
+                var diffs = 0;
+                for (var j = i; j < productFast.Length; j++) if (productFast[j] != productSlow[j]) diffs++;
+                Console.WriteLine($"差异字节总数 {diffs} / {productFast.Length}");
+                break;
+            }
+            double GraphBatch(bool fast)
+            {
+                ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPath = fast;
+                var batchWatch = System.Diagnostics.Stopwatch.StartNew();
+                for (var i = 0; i < 10; i++) ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _);
+                return batchWatch.Elapsed.TotalMilliseconds / 10;
+            }
+
+            var abOn = new List<double>();
+            var abOff = new List<double>();
+            for (var round = 0; round < 24; round++)
+            {
+                var on = GraphBatch(true);
+                var off = GraphBatch(false);
+                if (round >= 18)
+                {
+                    abOn.Add(on);
+                    abOff.Add(off);
+                }
+            }
+
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPath = true;
+            abOn.Sort();
+            abOff.Sort();
+            var medOn = abOn[abOn.Count / 2];
+            var medOff = abOff[abOff.Count / 2];
+            Console.WriteLine($"A/B 同进程 24 轮末 6：skip快路径 {medOn:F4} ms vs 原加零路径 {medOff:F4} ms，B/A {medOff / medOn:F3}");
+
+            // 隔离对照：跳过系数概率表更新（用默认表，产物会变，只看耗时归属）
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.IgnoreCoeffProbUpdates = true;
+            for (var i = 0; i < 20; i++) ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _);
+            var noUpdateSamples = new double[21];
+            for (var i = 0; i < noUpdateSamples.Length; i++)
+            {
+                var t = System.Diagnostics.Stopwatch.StartNew();
+                ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _);
+                t.Stop();
+                noUpdateSamples[i] = t.Elapsed.TotalMilliseconds;
+            }
+
+            Array.Sort(noUpdateSamples);
+            ImgCs.Codecs.Webp.Vp8.Vp8Decoder.IgnoreCoeffProbUpdates = false;
+            Console.WriteLine($"对照（跳过概率表更新）median={noUpdateSamples[10]:F3} ms（产物不同，仅耗时归属）");
+            return 0;
+        }
+
         if (string.Equals(kernel, "webp-lossy-sameimage", StringComparison.Ordinal))
         {
             // 同一张图的两种编码器流：mb 0–20 的逐块 ReadBit 次数对比（无归一化抖动）。
