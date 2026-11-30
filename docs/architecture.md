@@ -196,5 +196,20 @@ node tools/ab-verify.mjs --kernel jpeg-fdct --baseline HEAD~1
 | ADR-009 | 架构 v2：保留 switch 加枚举契约测试、Core 边界只做文档标注、API 只加 Stream 两入口；新增内核登记（第 10 节）与优化验证一条命令（第 12 节） |
 | ADR-JPEG-PROG | 渐进式 JPEG 整图系数缓冲：上限 256 MB、释放点与超池登记 |
 | ADR-TGA-32-33 | TGA 类型 32/33 首版显式拒绝与复活条件 |
+| ADR-PNG-FILTER | PNG 编码逐行自适应滤波（选滤波类型） |
+| ADR-GIF-QUANT | GIF 编码 256 色调色板量化 |
 
 全量索引与待立项决策见 `docs/decisions/README.md`。
+
+## 14. 诊断代码规范（2026-12-01 建）
+
+诊断（段归因、分布统计、快照导出）只在基准工程探针里消费；生产路径必须零分配、零计时。
+
+| 规则 | 载体 |
+|---|---|
+| 计时器只在开启时创建：`Diagnostics.Timing ? Stopwatch.StartNew() : null`，关闭态不分配对象 | `tools/diagnostic-guard.mjs`（verify.sh 第 9 步，fail-closed） |
+| 诊断字段（`LastPhaseMs`、`FilterHistogram`、`MbBitsLog` 等）只在 `Diagnostics.Timing` 为真时写入 | 同上 |
+| 段归因命令在执行前统一置 `Diagnostics.Timing = true`（bench Program.cs 的 `--kernel` 入口） | bench |
+| 例外：`GifCodec` 的 `phaseWatch` 无条件计时，随 ADR-009 §6 的 GIF 例外在编码进入优化轮时处理 | diagnostic-guard 白名单 |
+
+已知内部命名项（非缺陷，记录以免重复排查）：9 个 Codec 的 `TryDecodeInto` 形参名为 `stride`、门面为 `destinationStride`；`JpegEncoder`/`WebpCodec` 的 `TryEncode` 形参名为 `stride`、其余 7 格式为 `sourceStride`。二者都是 internal 形参名、无命名参数调用者，公开门面已统一；`QoiEncodeOptions` 为空类，其 `TryEncode` 省略 options 形参（唯一例外）。

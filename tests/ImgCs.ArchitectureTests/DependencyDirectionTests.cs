@@ -63,6 +63,39 @@ public class DependencyDirectionTests
         AssertNoForbiddenRefs(refs, ["ImgCs.TestKit", "ImgCs.Tests", "ImgCs.ArchitectureTests"]);
     }
 
+    [Fact]
+    public void Abstractions_HasNoProjectReferences()
+    {
+        var refs = ProjectReferences("src/ImgCs.Abstractions/ImgCs.Abstractions.csproj");
+        Assert.Empty(refs);
+    }
+
+    [Fact]
+    public void Core_IsInternalOnly()
+    {
+        var dir = Path.Combine(RepoRoot, "src", "ImgCs.Core");
+        var offenders = Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
+                        && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
+                        && !f.EndsWith("AssemblyInfo.cs", StringComparison.Ordinal))
+            .Where(f => Regex.IsMatch(
+                File.ReadAllText(f),
+                @"\bpublic\s+(?:(?:static|sealed|abstract|partial|readonly|ref|unsafe)\s+)*(?:class|struct|record|enum|interface|delegate)\b"))
+            .Select(Path.GetFileName)
+            .ToArray();
+        Assert.True(offenders.Length == 0, $"ImgCs.Core 应为 internal-only（对外仅经 InternalsVisibleTo），发现 public 类型：{string.Join(", ", offenders)}");
+    }
+
+    [Fact]
+    public void EachCodec_DoesNotReferenceTestOrBench()
+    {
+        foreach (var codec in CodecAssemblies)
+        {
+            var refs = ProjectReferences($"src/{codec}/{codec}.csproj");
+            AssertNoForbiddenRefs(refs, ["ImgCs.TestKit", "ImgCs.Tests", "ImgCs.ArchitectureTests", "ImgCs.Benchmarks"]);
+        }
+    }
+
     private static string[] ProjectReferences(string projectPath)
     {
         var full = Path.Combine(RepoRoot, projectPath);
