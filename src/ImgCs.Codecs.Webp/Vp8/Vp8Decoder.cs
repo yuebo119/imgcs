@@ -227,6 +227,10 @@ internal sealed partial class Vp8Decoder
     /// <summary>诊断：头分区（帧头 + 全部宏块头）的已消费位数与声明长度（位）。</summary>
     internal static (int ConsumedBits, int LengthBits) HeaderUsage;
 
+    /// <summary>诊断：token 分区的原始字节副本（仅 PhaseTrace 且 <see cref="ProbeCapturePartitions"/> 时填充，供沙盒 A/B 用真实分区做隔离实验）。</summary>
+    internal static bool ProbeCapturePartitions;
+    internal static byte[][] ProbePartitions = [];
+
     /// <summary>诊断：系数 token 类别直方图（0..11，11 = EOB）。</summary>
     internal static readonly int[] TokenHistogram = new int[12];
 
@@ -652,6 +656,15 @@ internal sealed partial class Vp8Decoder
         for (var i = 0; i < _partitionCount; i++)
         {
             tokens[i] = new Vp8BoolDecoder(payload, _partitionOffsets[i], _partitionLengths[i]);
+        }
+
+        if (PhaseTrace && ProbeCapturePartitions)
+        {
+            ProbePartitions = new byte[_partitionCount][];
+            for (var i = 0; i < _partitionCount; i++)
+            {
+                ProbePartitions[i] = payload.AsSpan(_partitionOffsets[i], _partitionLengths[i]).ToArray();
+            }
         }
 
         long headerTicks = 0;

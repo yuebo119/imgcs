@@ -379,6 +379,9 @@ internal static class Vp8lDecoder
     /// </summary>
     internal static bool M12PrefixEnabled = true;
 
+    /// <summary>诊断（PhaseTrace）：m12 前缀和批总数。</summary>
+    internal static long M12Batches;
+
     // m12 前缀和的 pshufb 控制向量（字节索引从 dst 字节 0 起，bit7 = 清零）。
     // shift1/shift2 为「左移 1/2 像素」（dst[j] = src[j-4] / src[j-8]，低位补零），
     // 前缀和与 topShifted（取左上邻）共用；bcast 为 carry 的 4 字节广播；
@@ -396,15 +399,6 @@ internal static class Vp8lDecoder
         (byte)0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     private static readonly Vector128<short> M12Max255 = Vector128.Create((short)255);
     private static readonly Vector128<short> M12Zero = Vector128.Create((short)0);
-
-    /// <summary>byte 向量（模 256 表示的有符号差分）符号扩展到 short 并宽化到 8 lane。</summary>
-    private static Vector128<short> M12SignExtendWiden(Vector128<byte> value, bool lower)
-    {
-        var w = lower ? Vector128.WidenLower(value) : Vector128.WidenUpper(value);
-        var s = System.Runtime.CompilerServices.Unsafe.As<Vector128<ushort>, Vector128<short>>(ref w);
-        // (w << 8) 算术 >> 8 = 符号扩展（byte 模 256 表示还原为 [-255, 255] 真值）
-        return Sse2.ShiftRightArithmetic(Vector128.ShiftLeft(s, 8), 8);
-    }
 
     /// <summary>byte 向量零扩展到 short（重建值域 [0,255]，零扩展即真值）。</summary>
     private static Vector128<short> M12ZeroExtendWiden(Vector128<byte> value, bool lower)
@@ -467,6 +461,11 @@ internal static class Vp8lDecoder
     /// <summary>诊断：copy 路径的 distance 累计与 color cache 大小（仅 PhaseTrace 下写，用于 LZ77 批量候选取证）。</summary>
     internal static long CopyTotalDistance;
     internal static int LastCacheSize;
+
+    /// <summary>诊断：LZ77 拷贝长度直方图（PhaseTrace 门控）：桶 0-7 = 长度 1-8，桶 8-15 = 9-16…桶 24 = ≥64。
+    /// 用于量「Vector256 8 像素批以下」的拷贝占比（小 chunk 走标量尾）。</summary>
+    internal static readonly long[] CopyLengthHistogram = new long[25];
+    internal static int CopyHistogramMaxLength = 1024;
 
     internal static string FailReason = "";
 
@@ -840,6 +839,10 @@ internal static class Vp8lDecoder
                             start = 1;
                         }
 
+                        // m1 前缀和（WL-N2）实测四语料 B/A 0.991-1.008 不可判定（2026-11-30）：
+                        // m1 逐像素是单条 load-add-store 依赖链、只读 1 次邻域，OoO 已把它跑到
+                        // 吞吐上限；4 像素批的两级 shuffle 前缀和不比单链快（m12 的收益来自消
+                        // 4 次邻域读取与 clamp 分支，m1 没有这些开销）。保留逐像素路径。
                         for (var i = start; i < tileEnd; i++)
                         {
                             var index = rowStart + i;
@@ -908,14 +911,18 @@ internal static class Vp8lDecoder
                             var xExt = Sse2.Or(Sse2.AndNot(M12Pixel0Mask, carryVec), Sse2.And(M12Pixel0Mask, xShuffled));
                             var xLo = M12ZeroExtendWiden(xExt, lower: true);
                             var xHi = M12ZeroExtendWiden(xExt, lower: false);
-                            var aLo = M12SignExtendWiden(aVec, lower: true);
-                            var aHi = M12SignExtendWiden(aVec, lower: false);
+                            // a 的真值域是 [-255,255]（top - topLeft 的 byte 域差），原形态对 aVec
+                            // 符号扩展只还原 [-128,127]，|真值|>127 时检测近似（真实语料实测漏判 0 批，
+                            // 但理论上不完备）。改为零扩展 top/topShifted 后 int16 相减，检测域与真值一致。
+                            var aLo = Sse2.Subtract(M12ZeroExtendWiden(topVec, lower: true), M12ZeroExtendWiden(topShifted, lower: true));
+                            var aHi = Sse2.Subtract(M12ZeroExtendWiden(topVec, lower: false), M12ZeroExtendWiden(topShifted, lower: false));
                             var dLo = Sse2.Add(xLo, aLo);
                             var dHi = Sse2.Add(xHi, aHi);
                             var bad = Sse2.Or(
                                 Sse2.Or(Sse2.CompareGreaterThan(dLo, M12Max255), Sse2.CompareGreaterThan(M12Zero, dLo)),
                                 Sse2.Or(Sse2.CompareGreaterThan(dHi, M12Max255), Sse2.CompareGreaterThan(M12Zero, dHi)));
                             var badMask = Sse2.MoveMask(Sse2.PackSignedSaturate(bad, bad));
+                            if (PhaseTrace) M12Batches++;
 
                             if (badMask == 0)
                             {
@@ -1345,6 +1352,12 @@ internal static class Vp8lDecoder
                     CopyTotalDistance += distance;
                     if (distance >= length) CopyShape.NonOverlapPixels += clipped;
                     else CopyShape.OverlapPixels += clipped;
+                    // 长度直方图（只记本流前 CopyHistogramMaxLength 次，控制诊断开销）
+                    if (CopyShape.CopyOps <= CopyHistogramMaxLength)
+                    {
+                        var bucket = length <= 8 ? length - 1 : length <= 64 ? 8 + ((length - 9) >> 3) : 24;
+                        CopyLengthHistogram[bucket]++;
+                    }
                 }
 
                 if (prof) { LastEntropySplit.SymbolMs += EntropyTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
