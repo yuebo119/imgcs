@@ -180,6 +180,20 @@ internal static class JpegEncoder
                     continue;
                 }
 
+                // 4:4:4 完整 MCU：一次装载宽化同时产 Y/Cb/Cr 三块（JE-N1，沙盒 0.645-0.721 于
+                // Y 独立 + 色度 dual；同一 8×8 RGBA 区域原先被装载两次、R/G/B 宽化两遍）。
+                // 三块 FDCT 后仍按 Y→Cb→Cr 顺序写熵码，产物与原路径逐字节一致。
+                // 边界 MCU 与 4:2:0 走下方原路径。
+                if (!gray && hMax == 1 && vMax == 1
+                    && mcuX * 8 + 8 <= width && mcuRow * 8 + 8 <= height
+                    && TryEncodeMcu444Triple(rgba, stride, mcuX * 8, mcuRow * 8, yBlock, cbBlock, crBlock, luminanceQuant, chrominanceQuant, scratch))
+                {
+                    EncodeBlockTimed(ref bitWriter, yBlock, luminanceDc, luminanceAc, ref dcPredictors[0]);
+                    EncodeBlockTimed(ref bitWriter, cbBlock, chrominanceDc, chrominanceAc, ref dcPredictors[1]);
+                    EncodeBlockTimed(ref bitWriter, crBlock, chrominanceDc, chrominanceAc, ref dcPredictors[2]);
+                    continue;
+                }
+
                 // 亮度 4 块（4:2:0）或 1 块（4:4:4）
                 for (var by = 0; by < vMax; by++)
                 {
@@ -299,6 +313,28 @@ internal static class JpegEncoder
         var dctStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         ForwardDct.Transform(cbBlock, scratch, quant);
         ForwardDct.Transform(crBlock, scratch, quant);
+        if (trace)
+        {
+            _sampleTicks += dctStart - sampleStart;
+            _dctTicks += System.Diagnostics.Stopwatch.GetTimestamp() - dctStart;
+        }
+
+        return true;
+    }
+
+    /// <summary>4:4:4 的完整 MCU：一次装载宽化同时产 Y/Cb/Cr 三块（JE-N1），随后各自 FDCT 与量化。
+    /// 与 <see cref="EncodeLuminanceBlock"/> + <see cref="TryEncodeChromaPair444"/> 逐值等价。</summary>
+    private static bool TryEncodeMcu444Triple(
+        ReadOnlySpan<byte> rgba, int stride, int x0, int y0,
+        int[] yBlock, int[] cbBlock, int[] crBlock, byte[] lumaQuant, byte[] chromaQuant, int[] scratch)
+    {
+        var trace = PhaseTrace;
+        var sampleStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        ChromaSample.SampleBlock444TripleVector256(rgba[(y0 * stride + x0 * 4)..], stride, yBlock, cbBlock, crBlock);
+        var dctStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        ForwardDct.Transform(yBlock, scratch, lumaQuant);
+        ForwardDct.Transform(cbBlock, scratch, chromaQuant);
+        ForwardDct.Transform(crBlock, scratch, chromaQuant);
         if (trace)
         {
             _sampleTicks += dctStart - sampleStart;
@@ -502,6 +538,7 @@ internal static class JpegEncoder
         count++;
 
         var run = 0;
+        if (ProfileSymbols) NonZeroScanCount += 63;
         for (var zigzag = 1; zigzag < 64; zigzag++)
         {
             var value = System.Runtime.CompilerServices.Unsafe.Add(ref blockRef, System.Runtime.CompilerServices.Unsafe.Add(ref zzRef, zigzag));
@@ -509,6 +546,13 @@ internal static class JpegEncoder
             {
                 run++;
                 continue;
+            }
+
+            if (ProfileSymbols)
+            {
+                NonZeroCount++;
+                if (run < 16) RunHistogram[run]++;
+                else RunHistogram[16]++;
             }
 
             while (run > 15)
@@ -552,6 +596,13 @@ internal static class JpegEncoder
 
     /// <summary>诊断：符号生成段累计 tick（仅 <see cref="ProfileSymbols"/> 下累加）。</summary>
     internal static long SymbolTicks;
+
+    /// <summary>诊断（ProfileSymbols）：AC 扫描总次数（63/块）与其中非零系数数，量零系数占比。</summary>
+    internal static long NonZeroScanCount;
+    internal static long NonZeroCount;
+
+    /// <summary>诊断（ProfileSymbols）：AC 符号的 run 直方图（桶 0-15 = run 0-15，桶 16 = ≥16 ZRL）。</summary>
+    internal static readonly long[] RunHistogram = new long[17];
 
     /// <summary>诊断：符号生成段计时开关（仅取证时开）。</summary>
     internal static bool ProfileSymbols;

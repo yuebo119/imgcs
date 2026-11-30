@@ -159,6 +159,52 @@ internal static class ChromaSample
     /// 并各做 8 次 32 B 装载、24 次 shuffle 与 24 次宽化；dual 版装载与 R/G/B 宽化两块共用，
     /// 只把乘加舍入按两套权重各做一次。与两次 <see cref="SampleBlock444Vector128"/> 逐值一致。
     /// </summary>
+    /// <summary>
+    /// 4:4:4 三路联合采样（JE-N1 沙盒 B，2026-11-30）：一次 32 B 装载与三通道宽化同时产 Y/Cb/Cr，
+    /// 省掉 <see cref="LumaSample"/> 独立路径的 2 次 16 B 装载 + 3 次 shuffle + 3 次宽化。
+    /// 与 <see cref="SampleBlock444DualVector128"/> + <see cref="LumaSample.SampleBlockAuto"/> 逐值一致。
+    /// </summary>
+    public static void SampleBlock444TripleVector256(ReadOnlySpan<byte> rgba, int sourceStride, Span<int> yBlock, Span<int> cbBlock, Span<int> crBlock)
+    {
+        var redIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[0, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
+        var greenIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[1, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
+        var blueIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[2, 6, 10, 14, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
+        var redIndex256 = System.Runtime.Intrinsics.Vector256.Create(redIndex, redIndex);
+        var greenIndex256 = System.Runtime.Intrinsics.Vector256.Create(greenIndex, greenIndex);
+        var blueIndex256 = System.Runtime.Intrinsics.Vector256.Create(blueIndex, blueIndex);
+        var wrY = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(19595), Vector128.Create(19595));
+        var wgY = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(38470), Vector128.Create(38470));
+        var wbY = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(7471), Vector128.Create(7471));
+        var wrCb = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(-11056), Vector128.Create(-11056));
+        var wgCb = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(-21712), Vector128.Create(-21712));
+        var wbCb = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(32768), Vector128.Create(32768));
+        var wrCr = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(32768), Vector128.Create(32768));
+        var wgCr = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(-27440), Vector128.Create(-27440));
+        var wbCr = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(-5328), Vector128.Create(-5328));
+        var round256 = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(Round), Vector128.Create(Round));
+        var lumaRound256 = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(32768), Vector128.Create(32768));
+        var bias256 = System.Runtime.Intrinsics.Vector256.Create(Vector128.Create(-128), Vector128.Create(-128));
+        ref var yRef = ref MemoryMarshal.GetReference(yBlock);
+        ref var cbRef = ref MemoryMarshal.GetReference(cbBlock);
+        ref var crRef = ref MemoryMarshal.GetReference(crBlock);
+
+        for (var y = 0; y < 8; y++)
+        {
+            ref var row = ref MemoryMarshal.GetReference(rgba.Slice(y * sourceStride));
+            var v = System.Runtime.Intrinsics.Vector256.LoadUnsafe(ref row);
+            var r = Widen8(v, redIndex256);
+            var g = Widen8(v, greenIndex256);
+            var b = Widen8(v, blueIndex256);
+            // 亮度 round=32768 再减 128 偏置（T.81 亮度权重）；色度 round=8421376 已含偏置
+            var luma = Modulate8(r, g, b, wrY, wgY, wbY, lumaRound256);
+            var cb = Modulate8(r, g, b, wrCb, wgCb, wbCb, round256);
+            var cr = Modulate8(r, g, b, wrCr, wgCr, wbCr, round256);
+            System.Runtime.Intrinsics.Vector256.StoreUnsafe(luma + bias256, ref yRef, (nuint)(y * 8));
+            System.Runtime.Intrinsics.Vector256.StoreUnsafe(cb + bias256, ref cbRef, (nuint)(y * 8));
+            System.Runtime.Intrinsics.Vector256.StoreUnsafe(cr + bias256, ref crRef, (nuint)(y * 8));
+        }
+    }
+
     public static void SampleBlock444DualVector128(ReadOnlySpan<byte> rgba, int sourceStride, Span<int> cbBlock, Span<int> crBlock)
     {
         var redIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[0, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
