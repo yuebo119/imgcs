@@ -385,6 +385,18 @@ public static class Program
             return Vp8BoolSplitProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "vp8-readtree-ab", StringComparison.Ordinal))
+        {
+            // 整树寄存器驻留 A/B（JitDisasm 实证每 bit 6 次字段往返的编译期消除）
+            return Vp8ReadTreeAbProbe.Run(streamPath);
+        }
+
+        if (string.Equals(kernel, "jpeg-444-triple-ab", StringComparison.Ordinal))
+        {
+            // 444 采样段三路联合 A/B（JE-N1：一次装载宽化同时产 Y/Cb/Cr）
+            return Jpeg444TripleAbProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "webp-ll-entropy-split", StringComparison.Ordinal) && streamPath is not null)
         {
             // 无损熵段子拆分（符号读取 / LZ77 拷贝 / 其余），生产开关门控
@@ -760,6 +772,17 @@ public static class Program
                 ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Jpeg, options, destination, out _, out _);
                 ImgCs.Codecs.Jpeg.JpegBitWriter.ProfileWrites = false;
                 var writeMs = ImgCs.Codecs.Jpeg.JpegBitWriter.WriteTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                // AC 扫描非零占比（ProfileSymbols 归因跑一次）：量 zigzag 63 次扫描中零系数比例
+                ImgCs.Codecs.Jpeg.JpegEncoder.NonZeroScanCount = 0;
+                ImgCs.Codecs.Jpeg.JpegEncoder.NonZeroCount = 0;
+                Array.Clear(ImgCs.Codecs.Jpeg.JpegEncoder.RunHistogram);
+                ImgCs.Codecs.Jpeg.JpegEncoder.ProfileSymbols = true;
+                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Jpeg, options, destination, out _, out _);
+                ImgCs.Codecs.Jpeg.JpegEncoder.ProfileSymbols = false;
+                var nonZeroPct = ImgCs.Codecs.Jpeg.JpegEncoder.NonZeroCount * 100.0 / Math.Max(1, ImgCs.Codecs.Jpeg.JpegEncoder.NonZeroScanCount);
+                var runHist = ImgCs.Codecs.Jpeg.JpegEncoder.RunHistogram;
+                var runTotal = runHist.Sum();
+                var runZeroPct = runTotal > 0 ? runHist[0] * 100.0 / runTotal : 0;
                 if (use444 && written > 0)
                 {
                     var ff = 0;
@@ -768,7 +791,7 @@ public static class Program
                 }
 
                 Console.WriteLine(
-                    $"{profile,-14} bytes {written,8} | 热态 {hot,7:F2} | 采样 {phases.SampleMs,6:F2} | FDCT {phases.DctMs,7:F2} | 熵编码 {phases.HuffmanMs,6:F2}（其中位写 {writeMs:F2}，占熵段 {writeMs * 100 / Math.Max(0.01, phases.HuffmanMs):F0}%） | 三段和 {sum,7:F2} | 总 {phases.TotalMs,7:F2} ms | err={encodeError}");
+                    $"{profile,-14} bytes {written,8} | 热态 {hot,7:F2} | 采样 {phases.SampleMs,6:F2} | FDCT {phases.DctMs,7:F2} | 熵编码 {phases.HuffmanMs,6:F2}（其中位写 {writeMs:F2}，占熵段 {writeMs * 100 / Math.Max(0.01, phases.HuffmanMs):F0}%） | 三段和 {sum,7:F2} | 总 {phases.TotalMs,7:F2} ms | AC非零 {nonZeroPct:F1}% run0 {runZeroPct:F0}% | err={encodeError}");
             }
 
             return 0;

@@ -101,10 +101,23 @@ internal static class WebpLLMetaSplitProbe
         var m12Total = ImgCs.Codecs.Webp.Vp8lDecoder.M12Total;
         var m12Hits = ImgCs.Codecs.Webp.Vp8lDecoder.M12ClampHits;
         Console.WriteLine(
-            $"  m12 逆预测 {m12Total} 像素，clamp 触发 {m12Hits}（{m12Hits * 100.0 / Math.Max(m12Total, 1):F3}%）");
+            $"  m12 逆预测 {m12Total} 像素，clamp 触发 {m12Hits}（{m12Hits * 100.0 / Math.Max(m12Total, 1):F3}%）| 前缀和批 {ImgCs.Codecs.Webp.Vp8lDecoder.M12Batches}");
         var loopTotal = sc.Green;
         Console.WriteLine(
             $"  主循环 green 符号 {loopTotal}：字面量像素 {literalPixels}（{literalPixels * 100.0 / Math.Max(loopTotal, 1):F1}%）/ 缓存命中 {sc.CacheHits}（{sc.CacheHits * 100.0 / Math.Max(loopTotal, 1):F1}%）/ LZ77 拷贝像素 {sc.CopyPixels}（{sc.CopyPixels * 100.0 / Math.Max(loopTotal, 1):F1}%）");
+
+        // LZ77 拷贝长度直方图（前 CopyHistogramMaxLength 次拷贝）：量 8 像素批以下的占比
+        var hist = ImgCs.Codecs.Webp.Vp8lDecoder.CopyLengthHistogram;
+        var histTotal = hist.Sum();
+        if (histTotal > 0)
+        {
+            var small = hist.Take(8).Sum();
+            var mid = hist.Skip(8).Take(16).Sum();
+            var large = hist[24];
+            Console.WriteLine(
+                $"  LZ77 拷贝长度（前 {histTotal} 次）：1-8 px {small * 100.0 / histTotal:F1}% / 9-64 px {mid * 100.0 / histTotal:F1}% / ≥65 px {large * 100.0 / histTotal:F1}%；桶 1-8：{string.Join(",", hist.Take(8))}，9-16：{string.Join(",", hist.Skip(8).Take(8))}");
+            Array.Clear(hist);
+        }
 
         return 0;
     }
