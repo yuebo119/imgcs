@@ -403,6 +403,12 @@ public static class Program
             return JpegDequantFuseAbProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "jpeg-enc-mask-ab", StringComparison.Ordinal))
+        {
+            // JPEG enc 符号生成 SIMD 掩码 A/B（JE-N2 实测级）
+            return JpegEncMaskAbProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "webp-ll-entropy-split", StringComparison.Ordinal) && streamPath is not null)
         {
             // 无损熵段子拆分（符号读取 / LZ77 拷贝 / 其余），生产开关门控
