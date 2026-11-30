@@ -299,6 +299,18 @@ public static class Program
             return ProgressiveRefineAbProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "mem-compare", StringComparison.Ordinal))
+        {
+            // 内存双侧对比（/goal 2026-11-30：imgcs vs 参照 dec/enc 分配）
+            return MemCompareProbe.Run([]);
+        }
+
+        if (string.Equals(kernel, "lz77-prefetch-ab", StringComparison.Ordinal))
+        {
+            // VP8L LZ77 大距离拷贝 prefetch A/B（/goal 2026-11-30 V-N18）
+            return Lz77PrefetchAbProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "png-paeth", StringComparison.Ordinal))
         {
             var branch = CaseRunner.MeasureKernel(new PngPaethBranchKernel(), warmup: 3, iterations: 21);
