@@ -65,13 +65,25 @@ public static class CaseRunner
         var warmupBudget = QuickMode ? 15.0 : 50.0;
         var sampleBudget = QuickMode ? 80.0 : 250.0;
         var warmupTarget = warmup > 0 ? warmup : (int)Math.Clamp(Math.Ceiling(warmupBudget / perRun), 3, QuickMode ? 30 : 60);
+        // tier0 死锁防护（2026-11-30 第 124 轮实证）：单次 5–20 ms 的用例在 15/50 ms 预热预算内只能跑
+        // 3–10 次，够不到 tier1 晋升阈值（约 30 次调用，见 external 观察批首图 9.8 ms vs tier1 0.96 ms，
+        // 与小尺寸批整批放大 2–46×）；单次越慢预热次数越少，自我锁定。小用例强制预热 ≥35 次；
+        // ≥20 ms 的大用例保持预算制（35 × 471 ms 的 PNG enc 成本不可接受，且其 tier0/tier1 差距小）。
+        // 显式传入 warmup 时尊重调用方。
+        if (warmup == 0 && perRun < 20.0) warmupTarget = Math.Max(warmupTarget, 35);
         // 采样下限按单次耗时分级（2026-11-21）：≥100 ms 的键单次已含大量工作，JIT 预热后迭代方差小，
         // 固定 11 次下限意味着每段 1.1 s+ 强制成本（PNG enc 471 ms × 11 = 5.2 s/段）；分级后经
         // 哨兵 A/B/B/A 自检与判定批对照验证比值漂移方可入判定（perf-thresholds 头部「测量有效性」注记）。
         var minIterations = QuickMode ? 7 : perRun >= 100 ? 5 : perRun >= 50 ? 8 : 11;
         var iterationTarget = iterations > 0 ? iterations : (int)Math.Clamp(Math.Ceiling(sampleBudget / perRun), minIterations, QuickMode ? 60 : 200);
 
-        for (var i = LastWarmupCount; i < warmupTarget; i++)
+        // 墙钟下限（2026-11-30 第二轮）：tier1 由后台编译线程异步替换，冷进程内整个解码调用链的
+        // 方法同时排队编译，50 ms 不够（64×64 PNG 预热 83 次/50 ms 仍 tier0 0.62 ms，
+        // DOTNET_TieredCompilation=0 同批 0.03 ms）；小用例额外要求预热 ≥200 ms，上限 3000 次。
+        var warmupFloorMs = warmup == 0 && perRun < 20.0 ? 200.0 : 0.0;
+        var warmupWatch = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = LastWarmupCount; i < warmupTarget
+            || (warmupFloorMs > 0 && warmupWatch.Elapsed.TotalMilliseconds < warmupFloorMs && i < 3000); i++)
         {
             benchCase.Run();
             LastWarmupCount++;
@@ -204,7 +216,12 @@ public static class CaseRunner
         probe.Stop();
         var perRun = Math.Max(probe.Elapsed.TotalMilliseconds / 3, 0.001);
         var target = (int)Math.Clamp(Math.Ceiling(budgetMs / perRun), 3, maxCount);
-        for (var i = count; i < target; i++)
+        // tier0 死锁防护（与 Measure 同口径，2026-11-30 第 124 轮）：小用例 ≥35 次且墙钟 ≥50 ms。
+        // external 观察批首图曾因此把 tier0 的 9 ms 报成最差项（真实 tier1 0.7–1.0 ms）。
+        if (perRun < 20.0) target = Math.Max(target, 35);
+        var floorMs = perRun < 20.0 ? 200.0 : 0.0;
+        var floorWatch = System.Diagnostics.Stopwatch.StartNew();
+        while (count < target || (floorMs > 0 && floorWatch.Elapsed.TotalMilliseconds < floorMs && count < 3000))
         {
             benchCase.Run();
             count++;
