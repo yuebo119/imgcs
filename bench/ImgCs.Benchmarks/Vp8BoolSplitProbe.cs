@@ -97,9 +97,14 @@ internal static class Vp8BoolSplitProbe
             var mid = btc[4] + btc[5] + btc[6] + btc[7];
             var large = blocks - eob - small - mid;
             var ctx = Vp8Decoder.ContextHistogram;
+            var th = Vp8Decoder.TokenHistogram;
+            long tokenTotal = 0;
+            foreach (var t in th) tokenTotal += t;
             Console.WriteLine(
                 $"               子块 {blocks}：仅 EOB（全零块）{eob * 100.0 / blocks:F1}% / 2-4 token {small * 100.0 / blocks:F1}% / 5-8 {mid * 100.0 / blocks:F1}% / ≥9 {large * 100.0 / blocks:F1}%；"
                 + $"首 token context 分布 c0 {ctx[0] * 100.0 / blocks:F1}% / c1 {ctx[1] * 100.0 / blocks:F1}% / c2 {ctx[2] * 100.0 / blocks:F1}%");
+            Console.WriteLine(
+                $"               token 类别 0..10/EOB（{tokenTotal}）：" + string.Join("/", th.Select(t => (t * 100.0 / tokenTotal).ToString("F1") + "%")));
         }
 
         return 0;
