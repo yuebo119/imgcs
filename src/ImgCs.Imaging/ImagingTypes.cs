@@ -151,6 +151,46 @@ public readonly struct RotateOptions
     }
 }
 
+/// <summary>
+/// 仿射变换选项。前向映射 x' = M11*x + M12*y + OffsetX，y' = M21*x + M22*y + OffsetY；
+/// 输出画布为变换后外接框，框外透明。默认恒等。
+/// </summary>
+public readonly struct AffineOptions
+{
+    private readonly double? _m11;
+    private readonly double? _m22;
+    private readonly ResamplerKind? _resampler;
+
+    public static AffineOptions Default => default;
+
+    public double M11
+    {
+        get => _m11 ?? 1.0;
+        init => _m11 = value;
+    }
+
+    public double M12 { get; init; }
+
+    public double M21 { get; init; }
+
+    public double M22
+    {
+        get => _m22 ?? 1.0;
+        init => _m22 = value;
+    }
+
+    public double OffsetX { get; init; }
+
+    public double OffsetY { get; init; }
+
+    /// <summary>采样器，支持 Nearest 与 Bilinear，默认 Bilinear。</summary>
+    public ResamplerKind Resampler
+    {
+        get => _resampler ?? ResamplerKind.Bilinear;
+        init => _resampler = value;
+    }
+}
+
 /// <summary>Pad 背景色，默认完全透明。</summary>
 public readonly struct PadOptions
 {

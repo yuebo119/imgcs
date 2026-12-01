@@ -556,6 +556,41 @@ public static class ImageOps
             out destinationWidth, out destinationHeight, out error);
     }
 
+    /// <summary>计算仿射变换后的输出尺寸（变换后外接框）。</summary>
+    public static bool GetAffineSize(int sourceWidth, int sourceHeight, in AffineOptions options, out int destinationWidth, out int destinationHeight, out ProcessingError error)
+        => AffineTransform.TryGetSize(
+            sourceWidth, sourceHeight,
+            options.M11, options.M12, options.M21, options.M22, options.OffsetX, options.OffsetY,
+            out destinationWidth, out destinationHeight, out error);
+
+    /// <summary>仿射变换，框外填充透明；采样支持 Nearest 与 Bilinear。</summary>
+    public static bool Affine(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        in AffineOptions options,
+        out int destinationWidth,
+        out int destinationHeight,
+        out ProcessingError error)
+    {
+        if (!Ensure(source, sourceWidth, sourceHeight, sourceStride, out error))
+        {
+            destinationWidth = 0;
+            destinationHeight = 0;
+            return false;
+        }
+
+        return AffineTransform.TryAffine(
+            source, sourceWidth, sourceHeight, sourceStride,
+            destination, destinationStride,
+            options.M11, options.M12, options.M21, options.M22, options.OffsetX, options.OffsetY,
+            options.Resampler,
+            out destinationWidth, out destinationHeight, out error);
+    }
+
     private static bool EnsureFilterBuffers(
         ReadOnlySpan<byte> source,
         int width,

@@ -413,6 +413,20 @@ public static class Program
             return 1;
         }
 
+        var affineOptions = new AffineOptions { M11 = 1.2, M22 = 1.2 };
+        if (!ImageOps.GetAffineSize(size, size, affineOptions, out var affineWidth, out var affineHeight, out error))
+        {
+            Console.Error.WriteLine($"Imaging 仿射尺寸失败：{error}");
+            return 1;
+        }
+
+        var affine = new byte[affineWidth * affineHeight * 4];
+        if (!ImageOps.Affine(rgba, size, size, size * 4, affine, affineWidth * 4, affineOptions, out _, out _, out error))
+        {
+            Console.Error.WriteLine($"Imaging 仿射失败：{error}");
+            return 1;
+        }
+
         return 0;
     }
 

@@ -85,3 +85,22 @@ ImgCs.Imaging.RotateOptions.Resampler.init -> void
 ImgCs.Imaging.RotateOptions.RotateOptions() -> void
 static ImgCs.Imaging.ImageOps.GetRotateSize(int sourceWidth, int sourceHeight, in ImgCs.Imaging.RotateOptions options, out int destinationWidth, out int destinationHeight, out ImgCs.Imaging.ProcessingError error) -> bool
 static ImgCs.Imaging.ImageOps.Rotate(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.RotateOptions options, out int destinationWidth, out int destinationHeight, out ImgCs.Imaging.ProcessingError error) -> bool
+ImgCs.Imaging.AffineOptions
+static ImgCs.Imaging.AffineOptions.Default.get -> ImgCs.Imaging.AffineOptions
+ImgCs.Imaging.AffineOptions.AffineOptions() -> void
+ImgCs.Imaging.AffineOptions.M11.get -> double
+ImgCs.Imaging.AffineOptions.M11.init -> void
+ImgCs.Imaging.AffineOptions.M12.get -> double
+ImgCs.Imaging.AffineOptions.M12.init -> void
+ImgCs.Imaging.AffineOptions.M21.get -> double
+ImgCs.Imaging.AffineOptions.M21.init -> void
+ImgCs.Imaging.AffineOptions.M22.get -> double
+ImgCs.Imaging.AffineOptions.M22.init -> void
+ImgCs.Imaging.AffineOptions.OffsetX.get -> double
+ImgCs.Imaging.AffineOptions.OffsetX.init -> void
+ImgCs.Imaging.AffineOptions.OffsetY.get -> double
+ImgCs.Imaging.AffineOptions.OffsetY.init -> void
+ImgCs.Imaging.AffineOptions.Resampler.get -> ImgCs.Imaging.ResamplerKind
+ImgCs.Imaging.AffineOptions.Resampler.init -> void
+static ImgCs.Imaging.ImageOps.GetAffineSize(int sourceWidth, int sourceHeight, in ImgCs.Imaging.AffineOptions options, out int destinationWidth, out int destinationHeight, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.Affine(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.AffineOptions options, out int destinationWidth, out int destinationHeight, out ImgCs.Imaging.ProcessingError error) -> bool
