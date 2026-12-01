@@ -46,7 +46,7 @@ node tools/ab-verify.mjs --kernel <kernel> --baseline <ref> \
 | ID | 状态 | 依赖 | 规模 | 载体 | 工作与完成定义 | 验收 |
 |---|---|---|---|---|---|---|
 | M-01 | DONE | 无 | M | `tests/ImgCs.Tests/DecodeAllocationTests.cs`、新并行分配测试 | 增加进程总分配测量；覆盖冷启动、池命中、回退；并行测试隔离进程 | 现有分配基线不回退；新测试可被新增分配触发 |
-| M-02 | READY | 无 | S | `tests/ImgCs.Tests/SanityTests.cs`、`DecodeLimitsTests.cs` | 锁定 1 亿像素、65535 边长、零尺寸、int/long 溢出、末行容量规则 | 边界测试通过；删除校验后测试变红 |
+| M-02 | DONE | 无 | S | `tests/ImgCs.Tests/SanityTests.cs`、`DecodeBoundaryTests.cs`、`CorePrimitiveTests.cs` | 锁定 1 亿像素、65535 边长、零尺寸、int/long 溢出、末行容量规则；`DecodeLimits` 专属测试随 A-01 实现 | 边界测试通过；删除校验后测试变红 |
 | M-03 | READY | 无 | M | `src/ImgCs.Core/Memory/BufferPool.cs`、`CorePrimitiveTests.cs` | DEBUG 下重复归还检测；Release 零开销；覆盖异常路径与并发压力 | 重复归还 canary 失败；Release 分配不升 |
 | M-04 | READY | D0-02 | M | `tests/ImgCs.Tests/ApiCompatibilityTests.cs` | 验证旧签名仍可调用；新重载不产生歧义；命名参数兼容 | 兼容测试通过；ApiCompat/PublicAPI 0 警告 |
 | M-05 | READY | M-01、M-02、M-03 | M | 各门禁测试 | 为分配、limits、池、并行路径门禁加入 mutation canary | 每个 no-op/坏实现均能让对应测试失败 |
@@ -68,7 +68,7 @@ node tools/ab-verify.mjs --kernel <kernel> --baseline <ref> \
 
 | ID | 状态 | 依赖 | 规模 | 载体 | 工作与完成定义 | 验收 |
 |---|---|---|---|---|---|---|
-| A-01 | READY | M-02、D0-01 | M | `src/ImgCs.Abstractions/DecodeLimits.cs`、测试 | 新 limits 只能收紧 ImageLimits；校验负数、零、超硬上限 | `DecodeLimitsTests` 全绿；旧 ImageLimits 常量不变 |
+| A-01 | READY | M-02、D0-01 | M | `src/ImgCs.Abstractions/DecodeLimits.cs`、`DecodeLimitsTests.cs` | 新 limits 只能收紧 ImageLimits；校验负数、零、超硬上限 | `DecodeLimitsTests` 全绿；旧 ImageLimits 常量不变 |
 | A-02 | READY | A-01 | S | `src/ImgCs.Abstractions/DecodeOptions.cs`、测试 | 默认单例不可变；入口快照为 DecodeContext | 选项测试通过；默认路径分配不升 |
 | A-03 | READY | A-02 | M | `src/ImgCs/ImageCodec.cs`、9 个 Codec | 新增 TryReadInfo options 重载；旧签名转发 | 9 格式读头测试通过；旧签名兼容 |
 | A-04 | READY | A-02 | M | `src/ImgCs/ImageCodec.cs`、9 个 Codec | 新增 TryDecodeInto options 重载；统一 limits 与容量校验 | 9 格式解码通过；边界错误码正确 |

@@ -342,3 +342,52 @@ public class Crc32Tests
         Assert.Equal(expected, ~accumulator);
     }
 }
+
+[Trait("Category", "Core")]
+public class DestinationGuardTests
+{
+    [Fact]
+    public void Ensure_LastRowDoesNotRequireStridePadding()
+    {
+        const int width = 3;
+        const int height = 2;
+        const int stride = width * 4 + 7;
+        var required = (long)stride * (height - 1) + width * 4;
+        var destination = new byte[required];
+
+        Assert.True(DestinationGuard.Ensure(destination, stride, width, height, out var error));
+        Assert.Equal(DecodeError.None, error);
+    }
+
+    [Fact]
+    public void Ensure_OneByteShort_Fails()
+    {
+        const int width = 3;
+        const int height = 2;
+        const int stride = width * 4 + 7;
+        var required = (long)stride * (height - 1) + width * 4;
+        var destination = new byte[required - 1];
+
+        Assert.False(DestinationGuard.Ensure(destination, stride, width, height, out var error));
+        Assert.Equal(DecodeError.DestinationTooSmall, error);
+    }
+
+    [Fact]
+    public void Ensure_StrideBelowRowWidth_Fails()
+    {
+        var destination = new byte[1024];
+        Assert.False(DestinationGuard.Ensure(destination, 11, 3, 2, out var error));
+        Assert.Equal(DecodeError.DestinationTooSmall, error);
+    }
+
+    [Fact]
+    public void Ensure_RequiredLengthCalculationDoesNotOverflowInt()
+    {
+        const int width = ImageLimits.MaxEdge;
+        const int height = ImageLimits.MaxEdge;
+        var destination = Array.Empty<byte>();
+
+        Assert.False(DestinationGuard.Ensure(destination, width * 4, width, height, out var error));
+        Assert.Equal(DecodeError.DestinationTooSmall, error);
+    }
+}
