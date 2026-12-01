@@ -74,6 +74,127 @@ public static partial class ImageCodec
         return true;
     }
 
+    /// <summary>多尺寸 ICO 编码：每个目标尺寸一帧，全部写成 PNG 条目。</summary>
+    public static bool TryEncodeIco(ReadOnlySpan<IconFrame> frames, Span<byte> destination, out int bytesWritten, out EncodeError error)
+        => TryEncodeIconFrames(frames, isCursor: false, destination, out bytesWritten, out error);
+
+    /// <summary>多尺寸 CUR 编码：每帧带自己的热点。</summary>
+    public static bool TryEncodeCur(ReadOnlySpan<IconFrame> frames, Span<byte> destination, out int bytesWritten, out EncodeError error)
+        => TryEncodeIconFrames(frames, isCursor: true, destination, out bytesWritten, out error);
+
+    /// <summary>多尺寸图标编码的最大字节上界；格式非 ICO/CUR 或帧非法时返回 0。</summary>
+    public static int GetMaxEncodedSize(ReadOnlySpan<IconFrame> frames, ImageFormat format)
+    {
+        if (format is not (ImageFormat.Ico or ImageFormat.Cur) || frames.Length is < 1 or > 256)
+        {
+            return 0;
+        }
+
+        long total = 6 + 16L * frames.Length;
+        foreach (var frame in frames)
+        {
+            if (!IsValidIconFrame(in frame, isCursor: format == ImageFormat.Cur))
+            {
+                return 0;
+            }
+
+            total += PngCodec.GetMaxEncodedSize(frame.Width, frame.Height);
+        }
+
+        return total > int.MaxValue ? 0 : (int)total;
+    }
+
+    private static bool TryEncodeIconFrames(
+        ReadOnlySpan<IconFrame> frames,
+        bool isCursor,
+        Span<byte> destination,
+        out int bytesWritten,
+        out EncodeError error)
+    {
+        bytesWritten = 0;
+        if (frames.Length is < 1 or > 256)
+        {
+            error = EncodeError.InvalidArgument;
+            return false;
+        }
+
+        var encoded = new IconEncodedFrame[frames.Length];
+        var buffers = new byte[frames.Length][];
+        var total = 6L + 16L * frames.Length;
+        try
+        {
+            for (var i = 0; i < frames.Length; i++)
+            {
+                var frame = frames[i];
+                if (!IsValidIconFrame(in frame, isCursor))
+                {
+                    error = EncodeError.InvalidArgument;
+                    return false;
+                }
+
+                var bound = PngCodec.GetMaxEncodedSize(frame.Width, frame.Height);
+                var buffer = BufferPool.Rent(bound, out var view);
+                buffers[i] = buffer;
+                var pngRequest = new EncodeRequest<PngEncodeOptions>(
+                    new PixelSource(frame.Pixels.Span, frame.Width, frame.Height, frame.Stride),
+                    view,
+                    PngEncodeOptions.Default);
+                if (!PngCodec.TryEncode(in pngRequest, out var pngResult))
+                {
+                    error = pngResult.Error;
+                    return false;
+                }
+
+                encoded[i] = new IconEncodedFrame(buffer, pngResult.BytesWrittenOrRequired, frame.Width, frame.Height, frame.HotspotX, frame.HotspotY);
+                total += pngResult.BytesWrittenOrRequired;
+                if (total > int.MaxValue)
+                {
+                    error = EncodeError.DimensionTooLarge;
+                    return false;
+                }
+            }
+
+            return IconEncoder.TryWriteMulti(encoded, isCursor, destination, out bytesWritten, out error);
+        }
+        finally
+        {
+            for (var i = 0; i < buffers.Length; i++)
+            {
+                if (buffers[i] is not null)
+                {
+                    BufferPool.Return(buffers[i]);
+                }
+            }
+        }
+    }
+
+    private static bool IsValidIconFrame(in IconFrame frame, bool isCursor)
+    {
+        if (frame.Width is < 1 or > MaxIconEdge || frame.Height is < 1 or > MaxIconEdge)
+        {
+            return false;
+        }
+
+        if (frame.Stride < frame.Width * 4)
+        {
+            return false;
+        }
+
+        var required = (long)frame.Stride * (frame.Height - 1) + frame.Width * 4L;
+        if (frame.Pixels.Length < required)
+        {
+            return false;
+        }
+
+        if (isCursor && (frame.HotspotX < 0 || frame.HotspotX >= frame.Width ||
+                         frame.HotspotY < 0 || frame.HotspotY >= frame.Height))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
     private static int GetMaxIconEncodedSize(int width, int height)
     {
         if (width is < 1 or > MaxIconEdge || height is < 1 or > MaxIconEdge)

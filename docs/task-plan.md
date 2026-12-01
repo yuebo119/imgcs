@@ -188,11 +188,11 @@ T-M0-13 在轨道 C 里先做，因为 T-M0-05 依赖统一的容差。
 | T-M6-02 | ICO/CUR 容器解析 | T-M0-04 | M | `src/ImgCs.Codecs.Icon/`（ICONDIR/ICONDIRENTRY） | 判据：头部解析、条目数上限、`imageOffset+bytesInRes` 越界、截断返回 false；`TryReadInfo` 报告最大条目尺寸；矩阵外返回 UnsupportedFeature |
 | T-M6-03 | DIB 条目解码（XOR 位图 + AND 掩码转 alpha） | T-M6-02 | L | `Icon/DibEntryDecoder.cs` | 判据：1/4/8/16/24/32 位样例解码 RGBA 正确；真实高度 = 高度/2；AND 掩码 alpha 正确；与 oracle 对拍逐像素一致。**不重构 `BmpCodec`**（保护其 25 GB/s 热路径）。拆分建议：DIB 头解析、XOR 位图各 bpp、AND 掩码合成 |
 | T-M6-04 | PNG 条目复用 + 多尺寸选择 | T-M6-02 | M | 复用 `PngDecoder.TryDecode`；最大条目选择 | 判据：PNG 条目解码与独立 PNG 解码逐字节一致；多尺寸取像素面积最大；CUR hotspot 读取正确 |
-| T-M6-05 | ICO/CUR 编码 | T-M6-04 | M | `Icon/IcoEncoder.cs` | 判据：单尺寸编码产物可被独立解码器读回；CUR hotspot 写出正确；两段式容量不足回填所需大小 |
+| T-M6-05 | ICO/CUR 编码 | T-M6-04 | M | `Icon/IcoEncoder.cs` | 判据：单尺寸与多尺寸编码产物可被独立解码器读回；CUR 每帧热点写出正确；两段式容量不足回填所需大小 |
 | T-M6-06 | ANI（按 ADR-012 §6 范围） | T-M6-04 | M | `Icon/AniReader.cs` | 判据：识别 `RIFF`+`ACON`；解出内嵌 ICO 首帧；越出首帧范围返回 UnsupportedFeature；不实现动画时间轴（requirements §6） |
 | T-M6-07 | 能力/robustness/oracle 测试 + AOT | T-M6-03、04、05、06 | M | `tests/ImgCs.Tests/M6/IcoCapabilityTests.cs` 等 | 判据：`format-scope.md` 矩阵内每格通过、矩阵外显式不支持；截断 ≥3、畸形 ≥2；oracle 对拍；AOT 发布产物全过、0 裁剪警告 |
 | T-M6-08 | 文档计数同步交付 | T-M6-07 | S | README、requirements、format-scope、perf-thresholds、ADR 索引 | 判据：AGENTS.md 文档同步表逐项核对；计数从「9 种」更新到实际值；提交内 `grep` 旧计数零残留 |
-| T-M6-E1 | WebP 有损编码评估（里程碑评估，不实现） | 无 | M | `bench/reports/webp-lossy-encode-eval-<日期>.md` | 判据：给出工作量估算、风险（专利/质量/体积）、对判定体系影响，以及「是否新立实现里程碑」的书面建议；不改 `src/`。本任务只回答「要不要做」，不回答「怎么做」 |
+| T-M6-E1 | WebP 有损编码评估（里程碑评估，不实现） | 无 | M | `bench/reports/webp-lossy-encode-eval-2026-12-01.md` | 已完成：结论为先做 2 至 3 周可行性 spike（I16-only，q85，体积 ≤1.30×、PSNR 差 ≤1.0 dB、耗时 ≤3×），通过后再开 M9；未通过维持 D-07。本任务只回答「要不要做」，不改 `src/` |
 
 ## 11. 裁决记录
 

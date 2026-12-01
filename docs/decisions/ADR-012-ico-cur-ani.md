@@ -41,7 +41,7 @@ C-11 与架构测试禁止 Codecs 互引，ICO 编解码不能直接调用 `PngC
 ### 5. 编码
 
 - ICO 编码：门面用 `PngEncoder` 把源图编成单张 PNG 条目，`IconCodec` 写 `ICONDIR`+`ICONDIRENTRY`；CUR 额外写 hotspot（`CurEncodeOptions`）。
-- 首版只支持单尺寸；多尺寸列表列后续版本。
+- 支持单尺寸与多尺寸编码：多尺寸由调用方提供各尺寸帧（可用 `ImgCs.Imaging.ImageOps.Resize` 生成），容器层不引入缩放依赖；CUR 每帧可带自己的热点。
 
 ### 6. ANI 范围（已裁决）
 

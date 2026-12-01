@@ -76,7 +76,7 @@ if (ImageCodec.TryEncodePng(rgba, width, height, stride, PngEncodeOptions.Defaul
 }
 ```
 
-JPEG、PNG、GIF、BMP、TIFF、TGA、PBM 各自接收对应选项；QOI 与 WebP 无选项。目标不足时返回 `false`、`EncodeError.BufferTooSmall`，并回填所需字节数。核心 API 只接收 `ReadOnlySpan<byte>` 与 `Span<byte>`，不提供 Stream 入口。
+JPEG、PNG、GIF、BMP、TIFF、TGA、PBM 各自接收对应选项；QOI 与 WebP 无选项。目标不足时返回 `false`、`EncodeError.BufferTooSmall`，并回填所需字节数。核心 API 只接收 `ReadOnlySpan<byte>` 与 `Span<byte>`，不提供 Stream 入口。ICO/CUR 支持单尺寸与多尺寸编码，多尺寸时由调用方提供各尺寸帧（可用 `ImageOps.Resize` 生成）。
 
 ## 图像处理
 

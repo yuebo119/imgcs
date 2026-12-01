@@ -46,6 +46,15 @@ static ImgCs.GifEncodeOptions.Default.get -> ImgCs.GifEncodeOptions
 ImgCs.GifEncodeOptions.GifEncodeOptions() -> void
 ImgCs.GifEncodeOptions.Transparency.get -> bool
 ImgCs.GifEncodeOptions.Transparency.init -> void
+ImgCs.IconFrame
+ImgCs.IconFrame.Height.get -> int
+ImgCs.IconFrame.HotspotX.get -> int
+ImgCs.IconFrame.HotspotY.get -> int
+ImgCs.IconFrame.IconFrame() -> void
+ImgCs.IconFrame.IconFrame(System.ReadOnlyMemory<byte> pixels, int width, int height, int stride, int hotspotX = 0, int hotspotY = 0) -> void
+ImgCs.IconFrame.Pixels.get -> System.ReadOnlyMemory<byte>
+ImgCs.IconFrame.Stride.get -> int
+ImgCs.IconFrame.Width.get -> int
 ImgCs.ImageFormat
 ImgCs.ImageFormat.Ani = 12 -> ImgCs.ImageFormat
 ImgCs.ImageFormat.Bmp = 4 -> ImgCs.ImageFormat

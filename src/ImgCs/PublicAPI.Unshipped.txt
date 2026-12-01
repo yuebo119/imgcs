@@ -2,12 +2,15 @@
 ImgCs.ImageCodec
 static ImgCs.ImageCodec.DetectFormat(System.ReadOnlySpan<byte> data) -> ImgCs.ImageFormat
 static ImgCs.ImageCodec.GetMaxEncodedSize(int width, int height, ImgCs.ImageFormat format) -> int
+static ImgCs.ImageCodec.GetMaxEncodedSize(System.ReadOnlySpan<ImgCs.IconFrame> frames, ImgCs.ImageFormat format) -> int
 static ImgCs.ImageCodec.TryDecode(System.ReadOnlySpan<byte> data, out byte[]! rgba, out ImgCs.ImageInfo info, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool
 static ImgCs.ImageCodec.TryDecodeInto(System.ReadOnlySpan<byte> data, System.Span<byte> destination, int destinationStride, out ImgCs.ImageInfo info, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool
 static ImgCs.ImageCodec.TryEncodeBmp(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in ImgCs.BmpEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
 static ImgCs.ImageCodec.TryEncodeCur(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in ImgCs.CurEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
+static ImgCs.ImageCodec.TryEncodeCur(System.ReadOnlySpan<ImgCs.IconFrame> frames, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
 static ImgCs.ImageCodec.TryEncodeGif(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in ImgCs.GifEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
 static ImgCs.ImageCodec.TryEncodeIco(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
+static ImgCs.ImageCodec.TryEncodeIco(System.ReadOnlySpan<ImgCs.IconFrame> frames, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
 static ImgCs.ImageCodec.TryEncodeJpeg(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in ImgCs.JpegEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
 static ImgCs.ImageCodec.TryEncodePbm(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in ImgCs.PbmEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
 static ImgCs.ImageCodec.TryEncodePng(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in ImgCs.PngEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool

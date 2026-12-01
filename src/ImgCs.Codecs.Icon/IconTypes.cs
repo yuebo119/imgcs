@@ -37,3 +37,24 @@ internal readonly struct IconContainer
         EntryCount = entryCount;
     }
 }
+
+/// <summary>已编码的单帧 PNG 载荷，供多尺寸容器写出。</summary>
+internal readonly struct IconEncodedFrame
+{
+    public readonly byte[] Png;
+    public readonly int PngLength;
+    public readonly int Width;
+    public readonly int Height;
+    public readonly int HotspotX;
+    public readonly int HotspotY;
+
+    public IconEncodedFrame(byte[] png, int pngLength, int width, int height, int hotspotX, int hotspotY)
+    {
+        Png = png;
+        PngLength = pngLength;
+        Width = width;
+        Height = height;
+        HotspotX = hotspotX;
+        HotspotY = hotspotY;
+    }
+}
