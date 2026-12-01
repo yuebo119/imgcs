@@ -1,0 +1,31 @@
+{
+  "probe": "simd-width",
+  "cpu": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+  "build": "Release",
+  "skipped": false,
+  "vector512HardwareAccelerated": true,
+  "avx512FSupported": true,
+  "rounds": 24,
+  "tailRounds": 6,
+  "vectorCount": 65536,
+  "correctness": {
+    "mulAddEqual": true,
+    "mixedEqual": true
+  },
+  "mulAdd": {
+    "Name": "muladd",
+    "Vector256MedianMs": 0.21405,
+    "Vector512MedianMs": 0.1977,
+    "Vector512OverVector256": 0.9236159775753329,
+    "Vector256OverVector512": 1.082701062215478,
+    "NoiseBand": 0.10217501264542234
+  },
+  "mixed": {
+    "Name": "mixed",
+    "Vector256MedianMs": 0.32525000000000004,
+    "Vector512MedianMs": 0.29569999999999996,
+    "Vector512OverVector256": 0.9091468101460413,
+    "Vector256OverVector512": 1.0999323638823135,
+    "NoiseBand": 0.17478862413528057
+  }
+}
