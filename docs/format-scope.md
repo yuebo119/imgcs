@@ -12,6 +12,7 @@
 | P2 | GIF、TIFF | GIF 需要调色板与 LZW；TIFF 是容器嵌套结构，压缩组合多 |
 | P3 | WebP 无损 | VP8L 比特流与回溯匹配，工作量接近 JPEG |
 | P4 | ICO、CUR、ANI（首帧） | 图标容器，依赖 PNG 与 DIB 解码；首版末追加 |
+| P5 | EXR（浮点 HDR） | scanline RGBA half/float；压缩子集 NONE/RLE/ZIPS/ZIP |
 
 实施顺序按批推进，每批完成后跑该批的性能验收线，不积累到项目末。
 
@@ -35,6 +36,7 @@
 | ICO | 内嵌 PNG 或 DIB（1/4/8/16/24/32 位） | 8 | 多尺寸取像素面积最大；AND 掩码转 alpha | 全支持（单条目输出） |
 | CUR | 同 ICO，条目含热点 | 8 | 多尺寸取最大 | 全支持（热点不解码为像素语义） |
 | ANI | RIFF/ACON，内嵌 ICO 首帧 | 8 | 只解首帧 | 支持首帧；动画时间轴不做 |
+| EXR | 浮点 RGBA（HALF/FLOAT/UINT） | 16/32 | scanline、单部件；NONE/RLE/ZIPS/ZIP | 全支持（tiled/deep/multipart/PIZ/B44/DWA 显式拒绝） |
 
 位深列标注「归一化到 8 位输出」表示内部按原位深解码、输出按 `docs/requirements.md` FR-D-08 降到 RGBA8，不保留原始位深。有损格式的重建精度判据见 `docs/requirements.md` 2.4。
 
@@ -55,6 +57,7 @@
 | PBM | P5 / P6 | 无损 | 二进制 | 全支持 |
 | ICO | RGBA8 | 无损 | 单尺寸/多尺寸，PNG 条目（多尺寸由调用方提供各尺寸帧） | 全支持 |
 | CUR | RGBA8 | 无损 | 单尺寸/多尺寸，PNG 条目 + 热点 | 全支持 |
+| EXR | RGBA float | 无损（四种压缩均无损） | scanline、单部件；HALF/FLOAT；NONE/RLE/ZIPS/ZIP | 全支持（专用 float 入口；默认 HALF + ZIPS） |
 
 ## 3. 排除项与理由
 
@@ -67,7 +70,6 @@
 | APNG | 动画需要时间轴与帧合成模型，与 GIF/WebP 动画同类 | 范围 |
 | BigTIFF | 64 位偏移是独立容器形态，首版只做经典 TIFF | 范围 |
 | TIFF 多页与 Orientation 2-8 | 多页需页面模型；旋转属显示语义，非解码语义 | 范围 |
-| EXR | 浮点 HDR 是另一条数据通路，另立需求 | 范围 |
 | ANI 编码 | 动画时间轴与帧合成属 `requirements.md` §6 明确不做 | 范围 |
 | JPEG XS / JPEG XL / JPEG 2000 Part 2+ / JPEG AI | 专利风险 | 法律（见 compliance.md） |
 | 内容自适应量化表 | 特定专利在有效期内 | 法律（见 compliance.md） |
@@ -106,3 +108,4 @@
 | TIFF | Deflate 级别固定；无压缩档另设基准键。编码端不可压缩内容同 PNG 规则（ADR-006 追加决策）。LZW 档为 opt-in 能力项，不进基准键 |
 | WebP 无损 | effort 档位固定为与对照默认等价的档位 |
 | GIF | 量化算法按 ADR-GIF-QUANT，固定 256 色 |
+| EXR | 编码默认 HALF + ZIPS；NONE/RLE/ZIPS/ZIP 可选；不进基准键 |

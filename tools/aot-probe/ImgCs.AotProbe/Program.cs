@@ -246,7 +246,41 @@ public static class Program
         }
 
         failures += ImagingCase();
+        failures += ExrCase();
         return failures;
+    }
+
+    private static int ExrCase()
+    {
+        const int width = 8;
+        const int height = 4;
+        var source = new float[width * height * 4];
+        for (var i = 0; i < source.Length; i++)
+        {
+            source[i] = (i % 16) * 0.25f;
+        }
+
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Exr);
+        var product = new byte[bound];
+        if (!ImageCodec.TryEncodeExr(source, width, height, width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zips }, product, out var written, out var encodeError))
+        {
+            Console.Error.WriteLine($"EXR 编码失败：{encodeError}");
+            return 1;
+        }
+
+        if (!ImageCodec.TryDecodeExr(product.AsSpan(0, written), out var decoded, out var info, out var decodeError))
+        {
+            Console.Error.WriteLine($"EXR 解码失败：{decodeError}");
+            return 1;
+        }
+
+        if (info.Width != width || info.Height != height || !decoded.AsSpan().SequenceEqual(source))
+        {
+            Console.Error.WriteLine("EXR 往返不一致");
+            return 1;
+        }
+
+        return 0;
     }
 
     private static int ImagingCase()

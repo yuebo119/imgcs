@@ -10,6 +10,7 @@ internal static class FormatDetector
     public static ImageFormat Detect(ReadOnlySpan<byte> data)
     {
         if (data.Length >= 8 && data[..8].SequenceEqual(PngSignature)) return ImageFormat.Png;
+        if (data.Length >= 4 && data[..4].SequenceEqual(ExrMagic)) return ImageFormat.Exr;
         if (data.Length >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF) return ImageFormat.Jpeg;
         if (data.Length >= 6 && (data[..6].SequenceEqual(Gif87a) || data[..6].SequenceEqual(Gif89a))) return ImageFormat.Gif;
         if (data.Length >= 12 && data[..4].SequenceEqual(RiffMagic) && data.Slice(8, 4).SequenceEqual(WebpMagic)) return ImageFormat.Webp;
@@ -25,6 +26,7 @@ internal static class FormatDetector
     }
 
     private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    private static readonly byte[] ExrMagic = [0x76, 0x2F, 0x31, 0x01];
     private static readonly byte[] Gif87a = "GIF87a"u8.ToArray();
     private static readonly byte[] Gif89a = "GIF89a"u8.ToArray();
     private static readonly byte[] RiffMagic = "RIFF"u8.ToArray();

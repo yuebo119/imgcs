@@ -15,4 +15,5 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("ImgCs.Codecs.Tga")]
 [assembly: InternalsVisibleTo("ImgCs.Codecs.Pbm")]
 [assembly: InternalsVisibleTo("ImgCs.Codecs.Icon")]
+[assembly: InternalsVisibleTo("ImgCs.Codecs.Exr")]
 [assembly: InternalsVisibleTo("ImgCs.Imaging")]

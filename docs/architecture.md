@@ -30,6 +30,7 @@ src/
 ├── ImgCs.Codecs.Tga/       TGA 编解码
 ├── ImgCs.Codecs.Pbm/       PBM/PGM/PPM 编解码
 ├── ImgCs.Codecs.Icon/      ICO/CUR/ANI 图标容器（内嵌 PNG 与 DIB）
+├── ImgCs.Codecs.Exr/       OpenEXR scanline 浮点 HDR 编解码
 ├── ImgCs.Imaging/          图像处理层：缩放/裁剪/Pad/旋转翻转/缩略图（上层可选模块）
 └── ImgCs/                  门面：格式识别、分发、统一 API
 ```
@@ -217,6 +218,7 @@ node tools/ab-verify.mjs --kernel jpeg-fdct --baseline HEAD~1
 | ADR-011 | 统一标准 API：移除兼容层、强类型编码入口、内部请求/结果收敛 |
 | ADR-012 | ICO/CUR/ANI 图标容器：PNG 条目复用、DIB 独立解码、ANI 首帧 |
 | ADR-013 | 图像处理层 ImgCs.Imaging：Q16 定点两趟重采样、alpha 独立通道 |
+| ADR-014 | EXR 编解码：scanline RGBA half/float、NONE/RLE/ZIPS/ZIP、专用浮点 API |
 | ADR-JPEG-PROG | 渐进式 JPEG 整图系数缓冲：上限 256 MB、释放点与超池登记 |
 | ADR-TGA-32-33 | TGA 类型 32/33 首版显式拒绝与复活条件 |
 | ADR-PNG-FILTER | PNG 编码逐行自适应滤波（选滤波类型） |

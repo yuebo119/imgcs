@@ -13,6 +13,7 @@
     <Project Path="src/ImgCs.Codecs.Tga/ImgCs.Codecs.Tga.csproj" />
     <Project Path="src/ImgCs.Codecs.Pbm/ImgCs.Codecs.Pbm.csproj" />
     <Project Path="src/ImgCs.Codecs.Icon/ImgCs.Codecs.Icon.csproj" />
+    <Project Path="src/ImgCs.Codecs.Exr/ImgCs.Codecs.Exr.csproj" />
     <Project Path="src/ImgCs.Imaging/ImgCs.Imaging.csproj" />
   </Folder>
   <Folder Name="/tests/">

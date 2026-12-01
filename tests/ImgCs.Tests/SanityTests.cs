@@ -54,6 +54,8 @@ public class SanityTests
         Assert.Equal(85, JpegEncodeOptions.Default.Quality);
         Assert.Equal(JpegSampling.Ycbcr420, JpegEncodeOptions.Default.Sampling);
         Assert.Equal(PngColorType.Auto, PngEncodeOptions.Default.ColorType);
+        Assert.Equal(ExrPixelType.Half, ExrEncodeOptions.Default.PixelType);
+        Assert.Equal(ExrCompression.Zips, ExrEncodeOptions.Default.Compression);
         Assert.True(GifEncodeOptions.Default.Transparency);
         Assert.True(TgaEncodeOptions.Default.UseRle);
         Assert.Equal(TiffCompression.None, TiffEncodeOptions.Default.Compression);

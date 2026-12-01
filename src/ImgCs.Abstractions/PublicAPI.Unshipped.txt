@@ -41,6 +41,21 @@ ImgCs.EncodeError.DimensionTooLarge = 4 -> ImgCs.EncodeError
 ImgCs.EncodeError.InvalidArgument = 3 -> ImgCs.EncodeError
 ImgCs.EncodeError.None = 0 -> ImgCs.EncodeError
 ImgCs.EncodeError.UnsupportedFeature = 2 -> ImgCs.EncodeError
+ImgCs.ExrCompression
+ImgCs.ExrCompression.None = 0 -> ImgCs.ExrCompression
+ImgCs.ExrCompression.Rle = 1 -> ImgCs.ExrCompression
+ImgCs.ExrCompression.Zip = 3 -> ImgCs.ExrCompression
+ImgCs.ExrCompression.Zips = 2 -> ImgCs.ExrCompression
+ImgCs.ExrEncodeOptions
+ImgCs.ExrEncodeOptions.Compression.get -> ImgCs.ExrCompression
+ImgCs.ExrEncodeOptions.Compression.init -> void
+static ImgCs.ExrEncodeOptions.Default.get -> ImgCs.ExrEncodeOptions
+ImgCs.ExrEncodeOptions.ExrEncodeOptions() -> void
+ImgCs.ExrEncodeOptions.PixelType.get -> ImgCs.ExrPixelType
+ImgCs.ExrEncodeOptions.PixelType.init -> void
+ImgCs.ExrPixelType
+ImgCs.ExrPixelType.Float = 1 -> ImgCs.ExrPixelType
+ImgCs.ExrPixelType.Half = 0 -> ImgCs.ExrPixelType
 ImgCs.GifEncodeOptions
 static ImgCs.GifEncodeOptions.Default.get -> ImgCs.GifEncodeOptions
 ImgCs.GifEncodeOptions.GifEncodeOptions() -> void
@@ -59,6 +74,7 @@ ImgCs.ImageFormat
 ImgCs.ImageFormat.Ani = 12 -> ImgCs.ImageFormat
 ImgCs.ImageFormat.Bmp = 4 -> ImgCs.ImageFormat
 ImgCs.ImageFormat.Cur = 11 -> ImgCs.ImageFormat
+ImgCs.ImageFormat.Exr = 13 -> ImgCs.ImageFormat
 ImgCs.ImageFormat.Gif = 3 -> ImgCs.ImageFormat
 ImgCs.ImageFormat.Ico = 10 -> ImgCs.ImageFormat
 ImgCs.ImageFormat.Jpeg = 1 -> ImgCs.ImageFormat

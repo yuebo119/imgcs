@@ -18,6 +18,7 @@
     <ProjectReference Include="..\ImgCs.Codecs.Tga\ImgCs.Codecs.Tga.csproj" />
     <ProjectReference Include="..\ImgCs.Codecs.Pbm\ImgCs.Codecs.Pbm.csproj" />
     <ProjectReference Include="..\ImgCs.Codecs.Icon\ImgCs.Codecs.Icon.csproj" />
+    <ProjectReference Include="..\ImgCs.Codecs.Exr\ImgCs.Codecs.Exr.csproj" />
   </ItemGroup>
 
 </Project>

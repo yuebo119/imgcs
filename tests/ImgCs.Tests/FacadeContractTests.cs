@@ -53,13 +53,20 @@ public class FacadeContractTests
     public void EnumeratedFormats_RoundTripThroughFacade()
     {
         var formats = Enum.GetValues<ImageFormat>().Where(format => format != ImageFormat.Unknown).ToArray();
-        Assert.Equal(12, formats.Length);
+        Assert.Equal(13, formats.Length);
 
         foreach (var format in formats)
         {
             // ANI 只解首帧、不提供编码入口（ADR-012 第 6 节），编码往返矩阵把它排除。
             if (format == ImageFormat.Ani)
             {
+                continue;
+            }
+
+            // EXR 是浮点 HDR 通路，走专用 float API，不走通用 RGBA8 往返。
+            if (format == ImageFormat.Exr)
+            {
+                AssertExrRoundTrip();
                 continue;
             }
             // JPEG 是有损格式，硬边界与噪声在 4:2:0 下会放大误差；它改用纯色源，只验证链路通畅
@@ -95,6 +102,33 @@ public class FacadeContractTests
                 Assert.Equal(source, decoded);
             }
         }
+    }
+
+    private static void AssertExrRoundTrip()
+    {
+        var bytes = ColorSource();
+        var source = new float[bytes.Length];
+        for (var i = 0; i < source.Length; i++)
+        {
+            source[i] = bytes[i] / 255f;
+        }
+
+        var bound = ImageCodec.GetMaxEncodedSize(Width, Height, ImageFormat.Exr);
+        Assert.True(bound > 0);
+        var product = new byte[bound];
+        Assert.True(
+            ImageCodec.TryEncodeExr(source, Width, Height, Width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zips }, product, out var written, out var encodeError),
+            $"{ImageFormat.Exr} 编码失败：{encodeError}");
+        var encoded = product.AsSpan(0, written).ToArray();
+
+        Assert.Equal(ImageFormat.Exr, ImageCodec.DetectFormat(encoded));
+        Assert.True(ImageCodec.TryReadInfo(encoded, out var info, out var readError, DecodeOptions.Default), $"{ImageFormat.Exr} 读头失败：{readError}");
+        Assert.Equal(ImageFormat.Exr, info.Format);
+        Assert.Equal(Width, info.Width);
+        Assert.Equal(Height, info.Height);
+
+        Assert.True(ImageCodec.TryDecodeExr(encoded, out var decoded, out _, out var decodeError, DecodeOptions.Default), $"{ImageFormat.Exr} 解码失败：{decodeError}");
+        Assert.Equal(source, decoded);
     }
 
     private static bool TryEncode(byte[] source, ImageFormat format, byte[] destination, out int written, out EncodeError error)

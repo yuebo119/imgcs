@@ -1,13 +1,13 @@
 ﻿# imgcs
 
-一个从零实现的 C# 图像编解码与基础图像处理库，首版支持 12 种格式，目标是在同机同语料下不慢于公开的最快托管实现。
+一个从零实现的 C# 图像编解码与基础图像处理库，首版支持 13 种格式，目标是在同机同语料下不慢于公开的最快托管实现。
 
 ## 项目定位
 
 | 项 | 内容 |
 |---|---|
 | 语言与运行时 | C# / .NET 11（`net11.0`） |
-| 首版格式 | JPEG、PNG、GIF、BMP、TIFF、WebP、QOI、TGA、PBM、ICO、CUR、ANI |
+| 首版格式 | JPEG、PNG、GIF、BMP、TIFF、WebP、QOI、TGA、PBM、ICO、CUR、ANI、EXR |
 | 性能目标 | 每个格式每个操作都有明确的对照实现与验收线 |
 | 实现方式 | 净室：只读公开规范，不打开任何参考实现源码 |
 | 许可 | MIT（见 [LICENSE](LICENSE)；开发侧对照实现的许可声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)） |
@@ -19,7 +19,7 @@
 | # | 文档 | 回答什么 |
 |---|---|---|
 | 1 | [docs/requirements.md](docs/requirements.md) | 要做什么、做到什么程度算完成 |
-| 2 | [docs/format-scope.md](docs/format-scope.md) | 12 个格式各自支持到什么能力边界 |
+| 2 | [docs/format-scope.md](docs/format-scope.md) | 13 个格式各自支持到什么能力边界 |
 | 3 | [docs/architecture.md](docs/architecture.md) | 代码怎么分层、数据怎么流、内存怎么管 |
 | 4 | [docs/performance-plan.md](docs/performance-plan.md) | 性能怎么测、怎么比、什么时候停 |
 | 5 | [docs/compliance.md](docs/compliance.md) | 哪些不能看、哪些不能实现、语料怎么来的 |
@@ -77,6 +77,25 @@ if (ImageCodec.TryEncodePng(rgba, width, height, stride, PngEncodeOptions.Defaul
 ```
 
 JPEG、PNG、GIF、BMP、TIFF、TGA、PBM 各自接收对应选项；QOI 与 WebP 无选项。目标不足时返回 `false`、`EncodeError.BufferTooSmall`，并回填所需字节数。核心 API 只接收 `ReadOnlySpan<byte>` 与 `Span<byte>`，不提供 Stream 入口。ICO/CUR 支持单尺寸与多尺寸编码，多尺寸时由调用方提供各尺寸帧（可用 `ImageOps.Resize` 生成）。
+
+## EXR 浮点入口
+
+EXR 是浮点 HDR 格式，使用专用 float API（stride 以 float 计）：
+
+```csharp
+var product = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Exr)];
+if (ImageCodec.TryEncodeExr(pixels, width, height, width * 4, ExrEncodeOptions.Default, product, out var written, out var error))
+{
+    // product[..written] 是 EXR 产物。
+}
+
+if (ImageCodec.TryDecodeExr(product.AsSpan(0, written), out float[] rgba, out var info, out error))
+{
+    // rgba 为 RGBA float。
+}
+```
+
+通用 `TryDecode` / `TryDecodeInto` 对 EXR 返回 `UnsupportedFeature`，不做 tone mapping。
 
 ## 图像处理
 

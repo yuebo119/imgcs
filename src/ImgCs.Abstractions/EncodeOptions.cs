@@ -128,6 +128,49 @@ public enum TiffCompression : byte
     Lzw = 2,
 }
 
+/// <summary>EXR 编码选项。</summary>
+public readonly struct ExrEncodeOptions
+{
+    private readonly ExrPixelType? _pixelType;
+    private readonly ExrCompression? _compression;
+
+    public static ExrEncodeOptions Default => default;
+
+    /// <summary>通道像素类型，默认 HALF。</summary>
+    public ExrPixelType PixelType
+    {
+        get => _pixelType ?? ExrPixelType.Half;
+        init => _pixelType = value;
+    }
+
+    /// <summary>扫描线块压缩方式，默认 ZIPS。</summary>
+    public ExrCompression Compression
+    {
+        get => _compression ?? ExrCompression.Zips;
+        init => _compression = value;
+    }
+}
+
+/// <summary>EXR 通道像素类型。</summary>
+public enum ExrPixelType : byte
+{
+    Half = 0,
+
+    Float = 1,
+}
+
+/// <summary>EXR 扫描线块压缩方式。</summary>
+public enum ExrCompression : byte
+{
+    None = 0,
+
+    Rle = 1,
+
+    Zips = 2,
+
+    Zip = 3,
+}
+
 /// <summary>TGA 编码选项。</summary>
 public readonly struct TgaEncodeOptions
 {

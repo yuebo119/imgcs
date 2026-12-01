@@ -35,4 +35,7 @@ public enum ImageFormat : byte
 
     /// <summary>Windows 动画图标容器（RIFF/ACON，首版只解首帧）。</summary>
     Ani = 12,
+
+    /// <summary>OpenEXR 浮点 HDR 格式（scanline、RGBA half/float）。</summary>
+    Exr = 13,
 }

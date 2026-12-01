@@ -1,3 +1,4 @@
+using ImgCs.Codecs.Exr;
 using ImgCs.Codecs.Jpeg;
 using ImgCs.Codecs.Png;
 using ImgCs.Core;
@@ -83,6 +84,21 @@ public static partial class ImageCodec
             case ImageFormat.Cur:
             case ImageFormat.Ani:
                 return TryDecodeIcon(in request, format, out result);
+            case ImageFormat.Exr:
+                if (request.Mode == DecodeMode.InfoOnly)
+                {
+                    if (ExrCodec.TryReadInfo(request.Input, request.Options, out var exrInfo, out var exrError))
+                    {
+                        result = new DecodeResult(exrInfo, DecodeError.None, null);
+                        return true;
+                    }
+
+                    result = DecodeResult.Failure(exrError);
+                    return false;
+                }
+
+                result = DecodeResult.Failure(DecodeError.UnsupportedFeature);
+                return false;
             default:
                 result = DecodeResult.Failure(format == ImageFormat.Unknown ? DecodeError.InvalidSignature : DecodeError.UnsupportedFeature);
                 return false;
@@ -107,6 +123,7 @@ public static partial class ImageCodec
             ImageFormat.Webp => WebpCodec.GetMaxEncodedSize(width, height),
             ImageFormat.Ico or ImageFormat.Cur => GetMaxIconEncodedSize(width, height),
             ImageFormat.Ani => 0,
+            ImageFormat.Exr => ExrCodec.GetMaxEncodedSize(width, height),
             _ => 0,
         };
     }

@@ -11,6 +11,7 @@
     <!-- 对照实现只作黑盒：测试侧生成与解码同源 JPEG，验证正确性（compliance CR-05） -->
     <PackageReference Include="SixLabors.ImageSharp" />
     <PackageReference Include="Sdcb.SimdCodecs" />
+    <PackageReference Include="TinyEXR.NET" />
   </ItemGroup>
 
   <ItemGroup>

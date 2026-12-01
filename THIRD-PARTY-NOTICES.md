@@ -9,6 +9,7 @@
 |---|---|---|---|
 | SixLabors.ImageSharp 3.1.12 | 基准对照与测试对拍（bench 树工程与 `tests/ImgCs.Tests` 引用） | Six Labors Split License 1.0（2022-06）：满足任一条件（开源/Source Available 项目使用；年收入 <100 万美元实体；非营利组织）时按 Apache 2.0 授予，本仓库当前满足；随包 `LICENSE` 原文 | 已核对：包内 LICENSE 文件；仅黑盒调用公开 API，不随库分发；商业化收入过阈值前需复核授予分支 |
 | Sdcb.SimdCodecs 2.0.0 | 基准对照与测试对拍（bench 树工程与 `tests/ImgCs.Tests` 引用） | MIT；其 README 声明源自 SharpAstro/Codecs（Unlicense） | 已核对：`sdcb.simdcodecs.nuspec` 的 `license type="expression"` 与 README |
+| TinyEXR.NET 1.3.0 | 测试侧 EXR 黑盒对拍（`tests/ImgCs.Tests` 引用；产/解 EXR 流作互操作 oracle） | MIT（原始托管代码）；随包 `THIRD-PARTY-NOTICES` 含 V3 codec 移植的 BSD-3-Clause/BSD-2-Clause | 已核对：包内 `LICENSE` 与 README「License」节；仅测试引用，不随库分发 |
 | libjpeg-turbo | 首版未使用（对照统一走托管实现） | — | 不适用；若后续接入需重新核对 |
 | Pillow 13.0.0（内置 libwebp 1.6.0） | **开发期真值工具，非构建或运行时依赖**：把同一份源 RGBA 编码成 WebP 有损流、把 WebP 流解码成原始像素作为 PSNR 真值，供 `bench/ImgCs.Benchmarks` 的取证内核读取 | Pillow：MIT-CMU；libwebp：BSD-3-Clause | 已核对：wheel 内 `dist-info/METADATA` 的 `License-Expression: MIT-CMU`、`dist-info/licenses/LICENSE`，以及 `dist-info/sboms/pillow-13.0.0.cdx.json` 列出 `PIL._webp` 13.0.0（MIT-CMU）与 `libwebp` 1.6.0（BSD-3-Clause）；版本由 `PIL.__version__` 与 `PIL.features.version('webp')` 实测 |
 

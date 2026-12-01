@@ -81,6 +81,12 @@ public class FormatDetectionTests
     }
 
     [Fact]
+    public void ExrMagic_IsDetected()
+    {
+        Assert.Equal(ImageFormat.Exr, ImageCodec.DetectFormat([0x76, 0x2F, 0x31, 0x01, 0x02, 0x00, 0x00, 0x00]));
+    }
+
+    [Fact]
     public void TgaHeuristic_DoesNotClaimBmpData()
     {
         // BMP 头部第二个字节是 'M'（77），颜色表类型越界，TGA 启发式必须拒绝。

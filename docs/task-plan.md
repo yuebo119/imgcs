@@ -26,6 +26,7 @@
 | M4 | P2 批（GIF、TIFF） | 两格式阈值 stop；ADR-GIF-QUANT 已立项 | `docs/format-scope.md` 第 1 节 |
 | M5 | WebP 与收尾 | 除 WebP 有损编码（D-07 不做）外全部阈值 stop；需求文档第 5 节五条；发布前检查六项 | `docs/performance-plan.md` 第 8 节、`docs/requirements.md` 第 5 节 |
 | M6 | 范围扩展：ICO/CUR/ANI 接入 + WebP 有损评估 | ICO/CUR 编解码 DoD 全过且 ADR-012 已接受；ANI 按 ADR-012 第 6 节范围；WebP 有损编码评估报告已出（不实现）；README/requirements/format-scope 计数同步 | `docs/decisions/ADR-012-ico-cur-ani.md`、`docs/format-scope.md` §3 |
+| M9 | EXR 浮点 HDR 编解码 | scanline RGBA half/float、NONE/RLE/ZIPS/ZIP 双向互操作；oracle 对拍；AOT 全过 | `docs/decisions/ADR-014-exr.md`、`docs/format-scope.md` §2.1/§2.2 |
 
 M1 出口是 M2 的前置（用 JPEG 验证数据流与内核形态）；M3 与 M4 的编码开发可并行，但基准测量必须同机同批串行，不得跨批比较。
 
@@ -193,6 +194,21 @@ T-M0-13 在轨道 C 里先做，因为 T-M0-05 依赖统一的容差。
 | T-M6-07 | 能力/robustness/oracle 测试 + AOT | T-M6-03、04、05、06 | M | `tests/ImgCs.Tests/M6/IcoCapabilityTests.cs` 等 | 判据：`format-scope.md` 矩阵内每格通过、矩阵外显式不支持；截断 ≥3、畸形 ≥2；oracle 对拍；AOT 发布产物全过、0 裁剪警告 |
 | T-M6-08 | 文档计数同步交付 | T-M6-07 | S | README、requirements、format-scope、perf-thresholds、ADR 索引 | 判据：AGENTS.md 文档同步表逐项核对；计数从「9 种」更新到实际值；提交内 `grep` 旧计数零残留 |
 | T-M6-E1 | WebP 有损编码评估（里程碑评估，不实现） | 无 | M | `bench/reports/webp-lossy-encode-eval-2026-12-01.md` | 已完成：结论为先做 2 至 3 周可行性 spike（I16-only，q85，体积 ≤1.30×、PSNR 差 ≤1.0 dB、耗时 ≤3×），通过后再开 M9；未通过维持 D-07。本任务只回答「要不要做」，不改 `src/` |
+
+## 10.1 M9 任务（EXR 编解码）
+
+> 设计与范围见 `docs/decisions/ADR-014-exr.md`。EXR 只做 scanline、单部件、RGBA half/float 与 NONE/RLE/ZIPS/ZIP；拒绝 tiled/deep/multipart/PIZ/B44/DWA。通用 RGBA8 解码返回 `UnsupportedFeature`，专用 float API 在门面。
+
+| 编号 | 任务 | 依赖 | 规模 | 交付物 | 完成判据 |
+|---|---|---|---|---|---|
+| T-M9-01 | ADR-014 与范围裁决 | 无 | S | `docs/decisions/ADR-014-exr.md` | 范围、浮点 API、压缩子集、oracle 与拒绝项已记录 |
+| T-M9-02 | EXR 头部解析 | T-M0-04 | M | `ExrParser.cs`、`ExrTypes.cs` | 魔数/版本/属性/chlist/offset table；越界与截断返回 false；拒绝 tiled/deep/multipart |
+| T-M9-03 | 块压缩 | T-M9-02 | M | `ExrCompression.cs` | NONE/RLE/ZIPS/ZIP 编解码；ZIP even/odd + 差分；RLE signed count |
+| T-M9-04 | 解码器 | T-M9-02、T-M9-03 | M | `ExrDecoder.cs` | 扫描线优先布局；HALF/FLOAT/UINT→float；alpha 缺省 1.0；拒绝 PIZ/B44/DWA |
+| T-M9-05 | 编码器 | T-M9-02、T-M9-03 | M | `ExrEncoder.cs` | RGBA half/float；四种压缩；offset table；两段式容量 |
+| T-M9-06 | 门面与浮点 API | T-M9-04、T-M9-05 | M | `ImageCodec.Exr.cs`、PublicAPI | `TryDecodeExr`/`TryDecodeExrInto`/`TryEncodeExr`；通用 RGBA8 返回 UnsupportedFeature |
+| T-M9-07 | 测试与 oracle | T-M9-06 | M | `tests/ImgCs.Tests/M9/ExrTests.cs` | 四种压缩 × HALF/FLOAT 往返；测试侧 EXR oracle 双向对拍；截断/畸形；确定性 |
+| T-M9-08 | AOT 与文档同步 | T-M9-07 | S | AOT 探针、README、format-scope、requirements、architecture | AOT 0 警告；文档计数与矩阵同步；verify.sh 全绿 |
 
 ## 11. 裁决记录
 

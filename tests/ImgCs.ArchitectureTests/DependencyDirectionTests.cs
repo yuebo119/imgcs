@@ -22,6 +22,7 @@ public class DependencyDirectionTests
         "ImgCs.Codecs.Tga",
         "ImgCs.Codecs.Pbm",
         "ImgCs.Codecs.Icon",
+        "ImgCs.Codecs.Exr",
     ];
 
     [Fact]
