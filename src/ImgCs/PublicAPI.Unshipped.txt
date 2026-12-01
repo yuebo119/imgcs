@@ -12,3 +12,4 @@ static ImgCs.ImageCodec.TryDecodeInto(System.ReadOnlySpan<byte> data, System.Spa
 static ImgCs.ImageCodec.TryEncode(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ImgCs.ImageFormat format, ImgCs.EncodeOptions? options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
 static ImgCs.ImageCodec.TryEncode(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ImgCs.ImageFormat format, ImgCs.EncodeOptions? options, System.IO.Stream! destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
 static ImgCs.ImageCodec.TryReadInfo(System.ReadOnlySpan<byte> data, out ImgCs.ImageInfo info, out ImgCs.DecodeError error) -> bool
+static ImgCs.ImageCodec.TryReadInfo(System.ReadOnlySpan<byte> data, out ImgCs.ImageInfo info, out ImgCs.DecodeError error, ImgCs.DecodeOptions! options) -> bool
