@@ -22,6 +22,11 @@ ImgCs.DecodeLimits.MaxInputBytes.get -> long
 ImgCs.DecodeLimits.MaxInputBytes.init -> void
 ImgCs.DecodeLimits.MaxPixels.get -> long
 ImgCs.DecodeLimits.MaxPixels.init -> void
+ImgCs.DecodeOptions
+static ImgCs.DecodeOptions.Default.get -> ImgCs.DecodeOptions!
+ImgCs.DecodeOptions.DecodeOptions() -> void
+ImgCs.DecodeOptions.Limits.get -> ImgCs.DecodeLimits!
+ImgCs.DecodeOptions.Limits.init -> void
 ImgCs.EncodeError
 ImgCs.EncodeError.BufferTooSmall = 5 -> ImgCs.EncodeError
 ImgCs.EncodeError.CannotEncode = 6 -> ImgCs.EncodeError
