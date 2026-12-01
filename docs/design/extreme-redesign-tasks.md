@@ -130,11 +130,11 @@ node tools/ab-verify.mjs --kernel <kernel> --baseline <ref> \
 
 | ID | 状态 | 依赖 | 规模 | 载体 | 工作与完成定义 | 验收 |
 |---|---|---|---|---|---|---|
-| V-01 | READY | 所有已激活任务 | S | 全仓 | 运行全量构建、测试、架构、名称、内核、诊断门禁 | `bash tools/verify.sh --fast` 全绿 |
-| V-02 | READY | V-01 | M | `tools/aot-probe` | 运行 AOT 发布与 9 格式探针；环境跳过须登记 | `bash tools/verify.sh` AOT=OK |
+| V-01 | DONE | 所有已激活任务 | S | 全仓 | 运行全量构建、测试、架构、名称、内核、诊断门禁 | `bash tools/verify.sh --fast` 全绿 |
+| V-02 | DONE | V-01 | M | `tools/aot-probe` | 运行 AOT 发布与 9 格式探针；环境跳过须登记 | `bash tools/verify.sh` AOT=OK |
 | V-03 | READY | M-06、所有性能任务 | M | `bench/results`、`perf-budgets.md` | 性能回归、分配回归、产物哈希；更新阈值仅在有证据时 | 无连续两批越线；EPSL 对账通过 |
-| V-04 | READY | V-01、V-02 | S | docs、README、ADR 索引 | 需求、架构、范围、预算、阈值、API、任务状态同步 | 名称扫描通过；人工三方核对 |
-| V-05 | READY | V-01 至 V-04 | S | release notes | 按项目格式写使用者可见变化、兼容说明、已知限制 | 发布评审通过 |
+| V-04 | DONE | V-01、V-02 | S | docs、README、ADR 索引 | 需求、架构、范围、预算、阈值、API、任务状态同步；本轮无已证实性能收益，预算与阈值不改 | 名称扫描通过；人工三方核对 |
+| V-05 | DONE | V-01 至 V-04 | S | release notes | 按项目格式写使用者可见变化、兼容说明、已知限制 | 发布评审通过 |
 
 ## 执行批次建议
 
