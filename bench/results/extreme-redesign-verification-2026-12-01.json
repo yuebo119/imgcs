@@ -6,7 +6,7 @@
   "verify": {
     "fast": "passed",
     "full": "passed",
-    "testsPassed": 495,
+    "testsPassed": 496,
     "testsFailed": 0,
     "architectureTestsPassed": 7,
     "aot": "OK",
@@ -77,6 +77,7 @@
   "notes": [
     "两批完整矩阵的 31 键产物字节数与基线一致。",
     "BMP、TGA、TIFF 的亚毫秒键跨批比值波动超过 15%，同批 A/B 均未检出实质回退。",
-    "WebP 两批完整矩阵比值分别为 1.032/1.065（无损解码）、1.376/1.377（有损解码）、0.386/0.384（无损编码），键集与基线一致。"
+    "WebP 两批完整矩阵比值分别为 1.032/1.065（无损解码）、1.376/1.377（有损解码）、0.386/0.384（无损编码），键集与基线一致。",
+    "独立审查曾怀疑非零 offset 的 BytesWritten 包含偏移；补充 offset=0/64 对照测试后确认 MemoryStream.Position 为段相对位置，疑点撤回。"
   ]
 }

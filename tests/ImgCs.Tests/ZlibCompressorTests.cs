@@ -1,4 +1,5 @@
 using ImgCs.Core;
+using ImgCs.Core.Compression;
 using ImgCs.Core.Memory;
 using Xunit;
 
@@ -20,6 +21,21 @@ public class ZlibCompressorTests
     {
         var destination = new byte[1024];
         Assert.False(ZlibCompressor.TryCompressTo([1, 2, 3], destination, int.MaxValue, 16, out _));
+    }
+
+    [Fact]
+    public void CompressTo_NonZeroOffset_ReportsOnlyWrittenBytes()
+    {
+        byte[] raw = [1, 2, 3, 4, 5];
+        var atZero = new byte[128];
+        var atOffset = new byte[128];
+        var zeroResult = ZlibCompressor.CompressTo(raw, atZero, 0, atZero.Length);
+        var offsetResult = ZlibCompressor.CompressTo(raw, atOffset, 64, atOffset.Length - 64);
+
+        Assert.Equal(OperationStatus.Done, offsetResult.Status);
+        Assert.Equal(zeroResult.BytesWritten, offsetResult.BytesWritten);
+        Assert.Equal(raw.Length, offsetResult.BytesConsumed);
+        Assert.Equal(atZero.AsSpan(0, zeroResult.BytesWritten).ToArray(), atOffset.AsSpan(64, offsetResult.BytesWritten).ToArray());
     }
 
     [Fact]
