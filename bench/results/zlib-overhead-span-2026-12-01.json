@@ -1,0 +1,87 @@
+{
+  "probe": "zlib-overhead",
+  "framework": ".NET 11.0.0",
+  "processArchitecture": "X64",
+  "processorCount": 32,
+  "rounds": 24,
+  "tailRounds": 6,
+  "deflate": {
+    "compressible": {
+      "Name": "adaptive-vs-bcl-optimal",
+      "AMedianMs": 34.2682,
+      "BMedianMs": 34.3537,
+      "BOverA": 1.0024950245417035,
+      "NoiseBand": 0.02,
+      "AAllocatedBytes": 632,
+      "BAllocatedBytes": 336,
+      "HashA": "DD166BCF26A9F44090E123BC9EB6D68519A92D146300A0AAC92AFE9523090B7C",
+      "HashB": "DD166BCF26A9F44090E123BC9EB6D68519A92D146300A0AAC92AFE9523090B7C",
+      "ProductsEqual": true
+    },
+    "incompressible": {
+      "Name": "adaptive-vs-bcl-optimal",
+      "AMedianMs": 2.57225,
+      "BMedianMs": 171.9966,
+      "BOverA": 66.86620662843814,
+      "NoiseBand": 0.02826319370201194,
+      "AAllocatedBytes": 2960,
+      "BAllocatedBytes": 296,
+      "HashA": "E5397B40F4E0320B7ADA4C7881BF254F9F7007B4326473BB22512207AA14E66B",
+      "HashB": "BD116B0920DECE46A845551F0E5A083D392013984355DA4959DE60305D82711D",
+      "ProductsEqual": false
+    },
+    "spanEncoder": {
+      "Name": "stream-vs-span-encoder",
+      "AMedianMs": 33.803700000000006,
+      "BMedianMs": 217.85469999999998,
+      "BOverA": 6.444699840549998,
+      "NoiseBand": 0.02,
+      "AAllocatedBytes": 296,
+      "BAllocatedBytes": 144,
+      "HashA": "DD166BCF26A9F44090E123BC9EB6D68519A92D146300A0AAC92AFE9523090B7C",
+      "HashB": "54A9844889F966EDC39A99C750B380D12B5E5B8890247AE33FD552C8F54AB083",
+      "ProductsEqual": false
+    }
+  },
+  "inflate": {
+    "compressible": {
+      "Name": "span-decoder-vs-stream-wrapper",
+      "AMedianMs": 1.0174500000000002,
+      "BMedianMs": 1.2477,
+      "BOverA": 1.226301046734483,
+      "NoiseBand": 0.02,
+      "AAllocatedBytes": 144,
+      "BAllocatedBytes": 312,
+      "HashA": "FBED5740919AC2F1D714124DA481AD46982014EAA72BE79BD97CEE2A98B87E8B",
+      "HashB": "FBED5740919AC2F1D714124DA481AD46982014EAA72BE79BD97CEE2A98B87E8B",
+      "ProductsEqual": true
+    },
+    "incompressible": {
+      "Name": "span-decoder-vs-stream-wrapper",
+      "AMedianMs": 0.32765,
+      "BMedianMs": 0.80965,
+      "BOverA": 2.471081947199756,
+      "NoiseBand": 0.08515183885243394,
+      "AAllocatedBytes": 144,
+      "BAllocatedBytes": 312,
+      "HashA": "1617838CFD54E2BC0F14DFBCC587ECF91132D3B6B6F2603217E2C93BDB907CC4",
+      "HashB": "1617838CFD54E2BC0F14DFBCC587ECF91132D3B6B6F2603217E2C93BDB907CC4",
+      "ProductsEqual": true
+    }
+  },
+  "correctness": {
+    "photoAdaptiveLength": 285418,
+    "photoBclLength": 285418,
+    "photoProductsEqual": true,
+    "photoSpanLength": 285410,
+    "photoProductsEqualSpan": false,
+    "noiseAdaptiveLength": 8295676,
+    "noiseBclLength": 8296941,
+    "photoDirectOk": true,
+    "photoStreamOk": true,
+    "noiseDirectOk": true,
+    "noiseStreamOk": true,
+    "photoInflatedEqualsRaw": true,
+    "noiseInflatedEqualsRaw": true
+  }
+}

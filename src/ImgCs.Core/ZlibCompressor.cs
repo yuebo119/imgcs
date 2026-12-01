@@ -57,7 +57,7 @@ internal static class ZlibCompressor
     public static bool TryCompressTo(ReadOnlySpan<byte> raw, byte[] destination, int offset, int count, out int length)
     {
         length = 0;
-        if (destination.Length < count || offset + count > destination.Length) return false;
+        if (offset < 0 || count < 0 || offset > destination.Length || count > destination.Length - offset) return false;
 
         var level = IsIncompressible(raw) ? CompressionLevel.NoCompression : CompressionLevel.Optimal;
         try

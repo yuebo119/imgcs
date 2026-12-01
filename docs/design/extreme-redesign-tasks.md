@@ -57,7 +57,7 @@ node tools/ab-verify.mjs --kernel <kernel> --baseline <ref> \
 | ID | 状态 | 依赖 | 规模 | 载体 | 工作与完成定义 | 验收 |
 |---|---|---|---|---|---|---|
 | I-01 | DONE | M-06 | M | `src/ImgCs.Core/Crc32.cs`、`tests/ImgCs.Tests/CorePrimitiveTests.cs` | 现有 PCLMULQDQ 硬件折叠路径已满足；CRC32 内置指令为 CRC32C，多项式不匹配，未引入 | 四档/两路径输出一致；`crc-fold` 实测折叠 0.683 ms、表法 3.026 ms（4.43×），失配 0 |
-| I-02 | READY | D0-05 | M | `src/ImgCs.Core/ZlibCompressor.cs`、Png/Tiff 调用点 | 优化 BCL 封装与缓冲边界，保留不可压缩快路径 | PNG/TIFF 对拍通过；分配不升；端到端 A/B |
+| I-02 | DONE | D0-05 | M | `src/ImgCs.Core/ZlibCompressor.cs`、Png/Tiff 调用点 | 优化 BCL 封装与缓冲边界，保留不可压缩快路径；.NET 11 跨度编码实测慢 6.44× 且产物不同，未接入 | PNG/TIFF 对拍通过；分配不升；端到端 A/B |
 | I-03 | READY | 无 | S | `src/ImgCs.Core/Simd/SimdCaps.cs`、Kernels | 直接读取硬件支持；移除热循环中的可变静态分派；不增加 512 档 | 现有内核测试通过；AOT 0 警告 |
 | I-04 | READY | M-03 | S | `src/ImgCs.Core/Memory/BufferPool.cs` | 增加内部“请求长度/实际容量”辅助契约，审计所有调用方 | `grep` 调用点全核对；长度陷阱测试通过 |
 | I-05 | READY | 无 | S | `src/`、`tools/diagnostic-guard.mjs` | 审计新增代码无无条件 Stopwatch、无热路径字符串/闭包/装箱 | `node tools/diagnostic-guard.mjs` 通过 |

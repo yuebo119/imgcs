@@ -37,6 +37,9 @@ internal static class ZlibOverheadProbe
         var photoBclBuffer = new byte[photo.Length + photo.Length / 100 + 1024];
         CompressBclInto(photo, photoBclBuffer, CompressionLevel.Optimal, out var photoBclLength);
         var photoBcl = photoBclBuffer.AsSpan(0, photoBclLength).ToArray();
+        var photoSpanBuffer = new byte[photo.Length + photo.Length / 100 + 1024];
+        CompressBclSpanInto(photo, photoSpanBuffer, out var photoSpanLength);
+        var photoSpan = photoSpanBuffer.AsSpan(0, photoSpanLength).ToArray();
         var noiseAdaptive = CompressAdaptive(noise, out var noiseAdaptiveLength);
         var noiseBclBuffer = new byte[noise.Length + noise.Length / 100 + 1024];
         CompressBclInto(noise, noiseBclBuffer, CompressionLevel.Optimal, out var noiseBclLength);
@@ -69,6 +72,12 @@ internal static class ZlibOverheadProbe
                     () => CompressBclInto(noise, noiseBclBuffer, CompressionLevel.Optimal, out _),
                     Hash(noiseAdaptive, noiseAdaptiveLength),
                     Hash(noiseBcl, noiseBclLength)),
+                spanEncoder = MeasurePair(
+                    "stream-vs-span-encoder",
+                    () => CompressBclInto(photo, photoBclBuffer, CompressionLevel.Optimal, out _),
+                    () => CompressBclSpanInto(photo, photoSpanBuffer, out _),
+                    Hash(photoBcl, photoBclLength),
+                    Hash(photoSpan, photoSpanLength)),
             },
             inflate = new
             {
@@ -90,6 +99,8 @@ internal static class ZlibOverheadProbe
                 photoAdaptiveLength,
                 photoBclLength,
                 photoProductsEqual = Hash(photoAdaptive, photoAdaptiveLength) == Hash(photoBcl, photoBclLength),
+                photoSpanLength,
+                photoProductsEqualSpan = Hash(photoBcl, photoBclLength) == Hash(photoSpan, photoSpanLength),
                 noiseAdaptiveLength,
                 noiseBclLength,
                 photoDirectOk,
@@ -189,6 +200,14 @@ internal static class ZlibOverheadProbe
         }
 
         length = (int)output.Position;
+    }
+
+    private static void CompressBclSpanInto(ReadOnlySpan<byte> raw, byte[] buffer, out int length)
+    {
+        if (!ZLibEncoder.TryCompress(raw, buffer, out length, quality: 9))
+        {
+            throw new InvalidOperationException("跨度压缩目标容量不足。");
+        }
     }
 
     private static bool InflateDirect(ReadOnlySpan<byte> compressed, Span<byte> destination)
