@@ -23,7 +23,7 @@ public class RobustnessTests
         var destination = new byte[width * height * 4];
         foreach (var cut in new[] { 18, written / 2, written - 1 })
         {
-            var ok = ImageCodec.TryDecodeInto(encoded.AsSpan(0, cut), destination, width * 4, out _, out var decodeError);
+            var ok = ImageCodec.TryDecodeInto(encoded.AsSpan(0, cut), destination, width * 4, out _, out var decodeError, DecodeOptions.Default);
             Assert.False(ok, $"{format} 截断到 {cut} 字节仍解码成功");
             Assert.NotEqual(DecodeError.None, decodeError);
         }
@@ -43,7 +43,7 @@ public class RobustnessTests
             0x00, 0x00, 0x00, 0x00,
         };
 
-        Assert.False(ImageCodec.TryDecodeInto(tiff, new byte[4 * 4], 16, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(tiff, new byte[4 * 4], 16, out _, out var error, DecodeOptions.Default));
         Assert.NotEqual(DecodeError.None, error);
     }
 
@@ -61,7 +61,7 @@ public class RobustnessTests
         BitConverter.TryWriteBytes(bmp.AsSpan(26), (short)1);
         BitConverter.TryWriteBytes(bmp.AsSpan(28), (short)24);
 
-        Assert.False(ImageCodec.TryDecodeInto(bmp, new byte[64], 16, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(bmp, new byte[64], 16, out _, out var error, DecodeOptions.Default));
         Assert.NotEqual(DecodeError.None, error);
     }
 }

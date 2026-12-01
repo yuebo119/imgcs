@@ -37,7 +37,7 @@ public class TiffTests
 
         var expected = DecodeWithImageSharp(tiff);
         var destination = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(tiff, destination, width * 4, out var info, out var error), $"{compression}: {error}");
+        Assert.True(ImageCodec.TryDecodeInto(tiff, destination, width * 4, out var info, out var error, DecodeOptions.Default), $"{compression}: {error}");
         Assert.Equal(ImageFormat.Tiff, info.Format);
         Assert.Equal(expected, destination);
     }
@@ -69,7 +69,7 @@ public class TiffTests
 
         var expected = DecodeWithImageSharp(tiff);
         var destination = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(tiff, destination, width * 4, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(tiff, destination, width * 4, out _, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(expected, destination);
     }
 
@@ -87,7 +87,7 @@ public class TiffTests
         Assert.Equal(rgba, reference);
 
         var decoded = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
         Assert.Equal(rgba, decoded);
     }
 
@@ -100,7 +100,7 @@ public class TiffTests
         var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tiff, null);
         var encoded = new byte[bound];
         Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Tiff, new TiffEncodeOptions { UseDeflate = true }, encoded, out var written, out var error), error.ToString());
-        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), new byte[width * height * 4], width * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), new byte[width * height * 4], width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public class TiffTests
     public void BigTiffMagic_IsRejected()
     {
         var header = new byte[] { 0x49, 0x49, 0x2B, 0x00, 0x08, 0x00, 0x00, 0x00 };
-        Assert.False(ImageCodec.TryDecodeInto(header, new byte[16], 16, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(header, new byte[16], 16, out _, out var error, DecodeOptions.Default));
         Assert.Equal(DecodeError.UnsupportedFeature, error);
     }
 
@@ -129,7 +129,7 @@ public class TiffTests
     {
         // 手工构造双页 TIFF：第一个 IFD 的 next 指向第二个 IFD。
         var tiff = BuildMinimalTiff(nextIfdOffset: 200);
-        Assert.False(ImageCodec.TryDecodeInto(tiff, new byte[4 * 4], 16, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(tiff, new byte[4 * 4], 16, out _, out var error, DecodeOptions.Default));
         Assert.Equal(DecodeError.UnsupportedFeature, error);
     }
 
@@ -137,7 +137,7 @@ public class TiffTests
     public void OrientationOtherThanOne_IsRejected()
     {
         var tiff = BuildMinimalTiff(orientation: 2);
-        Assert.False(ImageCodec.TryDecodeInto(tiff, new byte[4 * 4], 16, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(tiff, new byte[4 * 4], 16, out _, out var error, DecodeOptions.Default));
         Assert.Equal(DecodeError.UnsupportedFeature, error);
     }
 
@@ -152,7 +152,7 @@ public class TiffTests
         var tiff = TiledTiffWriter.Write(rgba, width, height);
 
         var destination = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(tiff, destination, width * 4, out var info, out var error), $"{width}x{height}: {error}");
+        Assert.True(ImageCodec.TryDecodeInto(tiff, destination, width * 4, out var info, out var error, DecodeOptions.Default), $"{width}x{height}: {error}");
         Assert.Equal(ImageFormat.Tiff, info.Format);
         Assert.Equal(width, info.Width);
         Assert.Equal(height, info.Height);

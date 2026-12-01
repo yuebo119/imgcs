@@ -39,7 +39,7 @@ internal static class PngPaethHistProbe
         {
             var stream = File.ReadAllBytes(file);
             var info = default(ImgCs.ImageInfo);
-            if (!ImgCs.ImageCodec.TryReadInfo(stream, out info, out var infoError))
+            if (!ImgCs.ImageCodec.TryReadInfo(stream, out info, out var infoError, DecodeOptions.Default))
             {
                 Console.WriteLine($"{Path.GetFileName(file)} 读取信息失败：{infoError}");
                 continue;
@@ -53,14 +53,14 @@ internal static class PngPaethHistProbe
             for (var i = 0; i < 6; i++)
             {
                 var watch = Stopwatch.StartNew();
-                ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out _, DecodeOptions.Default);
                 watch.Stop();
                 if (watch.Elapsed.TotalMilliseconds < best) best = watch.Elapsed.TotalMilliseconds;
             }
 
             Array.Clear(ImgCs.Codecs.Png.Kernels.Unfilter.PaethSelectorHist);
             ImgCs.Codecs.Png.Kernels.Unfilter.PaethHistEnabled = true;
-            ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out _);
+            ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out _, DecodeOptions.Default);
             ImgCs.Codecs.Png.Kernels.Unfilter.PaethHistEnabled = false;
 
             var h = ImgCs.Codecs.Png.Kernels.Unfilter.PaethSelectorHist;

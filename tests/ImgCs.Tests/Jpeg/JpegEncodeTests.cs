@@ -37,7 +37,7 @@ public class JpegEncodeTests
         Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Jpeg, new JpegEncodeOptions { Quality = quality, Sampling = sampling }, encoded, out var written, out var error), error.ToString());
 
         var ourDecoded = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), ourDecoded, width * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), ourDecoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
         var ourSummary = Oracle.Compare(rgba, ourDecoded);
 
         // 口径是「我方不得比对照低 0.5 dB 以上」；高于对照由降采样滤波器差异解释，不算违约

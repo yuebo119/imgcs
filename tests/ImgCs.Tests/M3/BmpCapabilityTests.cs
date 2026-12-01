@@ -160,7 +160,7 @@ public class BmpCapabilityTests
         var width = BitConverter.ToInt32(bmp, 18);
         var height = BitConverter.ToInt32(bmp, 22);
         var rgba = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(bmp, rgba, width * 4, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(bmp, rgba, width * 4, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(width, info.Width);
         Assert.Equal(height, info.Height);
         return rgba;

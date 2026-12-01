@@ -63,13 +63,13 @@ public class DecodeAllocationTests
         const int iterations = 50;
         for (var i = 0; i < warmup; i++)
         {
-            Assert.True(ImgCs.ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var error), error.ToString());
+            Assert.True(ImgCs.ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var error, DecodeOptions.Default), error.ToString());
         }
 
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < iterations; i++)
         {
-            ImgCs.ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var error);
+            ImgCs.ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var error, DecodeOptions.Default);
             Assert.Equal(ImgCs.DecodeError.None, error);
         }
 
@@ -147,14 +147,14 @@ public class DecodeAllocationTests
         const int iterations = 20;
         for (var i = 0; i < warmup; i++)
         {
-            Assert.True(ImgCs.ImageCodec.TryDecodeInto(encoded, destination, width * 4, out var info, out var warmupError), warmupError.ToString());
+            Assert.True(ImgCs.ImageCodec.TryDecodeInto(encoded, destination, width * 4, out var info, out var warmupError, DecodeOptions.Default), warmupError.ToString());
             Assert.True(info.HasAlpha, "参照编码器产出的流应带 ALPH 块");
         }
 
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < iterations; i++)
         {
-            ImgCs.ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var error);
+            ImgCs.ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var error, DecodeOptions.Default);
             Assert.Equal(ImgCs.DecodeError.None, error);
         }
 

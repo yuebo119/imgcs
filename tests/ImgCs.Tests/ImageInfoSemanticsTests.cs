@@ -12,7 +12,7 @@ public class ImageInfoSemanticsTests
         for (var i = 3; i < source.Length; i += 4) source[i] = 255;
         var encoded = Encode(ImageFormat.Bmp, source, new BmpEncodeOptions { Force32Bit = true });
 
-        Assert.True(ImageCodec.TryReadInfo(encoded, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryReadInfo(encoded, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(8, info.BitsPerChannel);
         Assert.True(info.HasAlpha);
     }
@@ -24,7 +24,7 @@ public class ImageInfoSemanticsTests
         for (var i = 3; i < source.Length; i += 4) source[i] = 255;
         var encoded = Encode(ImageFormat.Tga, source, new TgaEncodeOptions { UseRle = false });
 
-        Assert.True(ImageCodec.TryReadInfo(encoded, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryReadInfo(encoded, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(8, info.BitsPerChannel);
     }
 
@@ -39,7 +39,7 @@ public class ImageInfoSemanticsTests
         Assert.Equal(0x2C, encoded[position]);
         encoded[position + 9] |= 0x40;
 
-        Assert.True(ImageCodec.TryReadInfo(encoded, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryReadInfo(encoded, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.True(info.IsInterlaced);
     }
 
@@ -50,7 +50,7 @@ public class ImageInfoSemanticsTests
         for (var i = 3; i < source.Length; i += 4) source[i] = 255;
         var encoded = Encode(ImageFormat.Webp, source, null);
 
-        Assert.True(ImageCodec.TryReadInfo(encoded, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryReadInfo(encoded, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.False(info.HasAlpha);
     }
 

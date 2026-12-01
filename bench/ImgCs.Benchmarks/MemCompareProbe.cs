@@ -41,7 +41,7 @@ internal static class MemCompareProbe
             // dec：imgcs
             var ourDec = Measure(() =>
             {
-                ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out _, DecodeOptions.Default);
             });
 
             // dec：参照（Image.Load + CopyPixelDataTo，与 MatrixRunner 的 ReferenceDecodeCase 同形态；

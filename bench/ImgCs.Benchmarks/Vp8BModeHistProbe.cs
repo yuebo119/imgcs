@@ -29,7 +29,7 @@ internal static class Vp8BModeHistProbe
             var destination = new byte[width * height * 4];
             Array.Clear(Vp8Decoder.BModeHistogram);
             Vp8Decoder.PhaseTrace = true;
-            if (!ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var decodeError))
+            if (!ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var decodeError, DecodeOptions.Default))
             {
                 Console.WriteLine($"{profile}: 解码失败 {decodeError}");
                 Vp8Decoder.PhaseTrace = false;

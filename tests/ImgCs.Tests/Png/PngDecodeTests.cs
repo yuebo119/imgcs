@@ -25,7 +25,7 @@ public class PngDecodeTests
         var expected = PngFixtures.DecodeWithImageSharp(png);
 
         var destination = new byte[32 * 24 * 4];
-        Assert.True(ImageCodec.TryDecodeInto(png, destination, 32 * 4, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(png, destination, 32 * 4, out var info, out var error, DecodeOptions.Default), error.ToString());
 
         Assert.Equal(ImageFormat.Png, info.Format);
         Assert.Equal(32, info.Width);
@@ -43,7 +43,7 @@ public class PngDecodeTests
         var expected = PngFixtures.DecodeWithImageSharp(png);
 
         var destination = new byte[16 * 16 * 4];
-        Assert.True(ImageCodec.TryDecodeInto(png, destination, 16 * 4, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(png, destination, 16 * 4, out _, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(expected, destination);
     }
 
@@ -54,7 +54,7 @@ public class PngDecodeTests
         var png = PngFixtures.Encode(8, 8, IpColorType.Grayscale, PngBitDepth.Bit16);
         var expected = PngFixtures.DecodeWithImageSharp(png);
         var destination = new byte[8 * 8 * 4];
-        Assert.True(ImageCodec.TryDecodeInto(png, destination, 8 * 4, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(png, destination, 8 * 4, out _, out var error, DecodeOptions.Default), error.ToString());
 
         for (var i = 0; i < 8 * 8; i++)
         {
@@ -71,7 +71,7 @@ public class PngDecodeTests
         {
             var cut = (int)(png.Length * fraction);
             var destination = new byte[32 * 24 * 4];
-            Assert.False(ImageCodec.TryDecodeInto(png.AsSpan(0, cut), destination, 32 * 4, out _, out var error));
+            Assert.False(ImageCodec.TryDecodeInto(png.AsSpan(0, cut), destination, 32 * 4, out _, out var error, DecodeOptions.Default));
             Assert.NotEqual(DecodeError.None, error);
         }
     }
@@ -83,7 +83,7 @@ public class PngDecodeTests
         // 翻转 IHDR 数据中的一个字节，使 CRC 不符。
         png[20] ^= 0xFF;
         var destination = new byte[32 * 24 * 4];
-        Assert.False(ImageCodec.TryDecodeInto(png, destination, 32 * 4, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(png, destination, 32 * 4, out _, out var error, DecodeOptions.Default));
         Assert.NotEqual(DecodeError.None, error);
     }
 
@@ -91,7 +91,7 @@ public class PngDecodeTests
     public void BadSignature_Fails()
     {
         var destination = new byte[64];
-        Assert.False(ImageCodec.TryDecodeInto([1, 2, 3, 4, 5, 6, 7, 8, 9], destination, 8, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto([1, 2, 3, 4, 5, 6, 7, 8, 9], destination, 8, out _, out var error, DecodeOptions.Default));
         Assert.Equal(DecodeError.InvalidSignature, error);
     }
 
@@ -124,7 +124,7 @@ public class PngDecodeTests
     public void ReadInfo_WorksWithoutFullDecode()
     {
         var png = PngFixtures.Encode(48, 20, IpColorType.RgbWithAlpha);
-        Assert.True(ImageCodec.TryReadInfo(png, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryReadInfo(png, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(48, info.Width);
         Assert.Equal(20, info.Height);
         Assert.Equal(ImageFormat.Png, info.Format);

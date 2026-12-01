@@ -25,7 +25,7 @@ public class GifTests
 
         var expected = DecodeWithImageSharp(gif);
         var destination = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(gif, destination, width * 4, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(gif, destination, width * 4, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(ImageFormat.Gif, info.Format);
         Assert.Equal(expected, destination);
     }
@@ -44,7 +44,7 @@ public class GifTests
         var gif = stream.ToArray();
 
         var destination = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(gif, destination, width * 4, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(gif, destination, width * 4, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(width, info.Width);
     }
 
@@ -75,7 +75,7 @@ public class GifTests
         Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Gif, null, encoded, out var written, out var error), error.ToString());
 
         var decoded = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
         Assert.Equal(rgba, decoded);
     }
 
@@ -93,11 +93,11 @@ public class GifTests
         var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Gif, null);
         var encoded = new byte[bound];
         Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Gif, null, encoded, out var written, out var error), error.ToString());
-        Assert.True(ImageCodec.TryReadInfo(encoded.AsSpan(0, written).ToArray(), out var info, out _));
+        Assert.True(ImageCodec.TryReadInfo(encoded.AsSpan(0, written).ToArray(), out var info, out _, DecodeOptions.Default));
         Assert.True(info.HasAlpha);
 
         var decoded = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written).ToArray(), decoded, width * 4, out _, out _));
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written).ToArray(), decoded, width * 4, out _, out _, DecodeOptions.Default));
         for (var i = 0; i < width * height; i++)
         {
             if (i % 5 == 0)
@@ -156,7 +156,7 @@ public class GifTests
         gif.Add(0x3B);
 
         var destination = new byte[4 * 4 * 4];
-        Assert.True(ImageCodec.TryDecodeInto(gif.ToArray(), destination, 16, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(gif.ToArray(), destination, 16, out _, out var error, DecodeOptions.Default), error.ToString());
         for (var x = 0; x < 4; x++)
         {
             Assert.Equal(255, destination[x * 4]);       // 第 0 行红
@@ -194,7 +194,7 @@ public class GifTests
         ImageCodec.TryEncode(rgba, 16, 16, 64, ImageFormat.Gif, null, encoded, out var written, out _);
 
         var destination = new byte[16 * 16 * 4];
-        Assert.False(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written / 2), destination, 64, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written / 2), destination, 64, out _, out var error, DecodeOptions.Default));
         Assert.NotEqual(DecodeError.None, error);
     }
 

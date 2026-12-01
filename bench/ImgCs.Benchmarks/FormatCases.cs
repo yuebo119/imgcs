@@ -25,7 +25,7 @@ internal sealed class OurDecodeCase : IBenchCase
 
     public byte[] Run()
     {
-        if (!ImageCodec.TryDecodeInto(_encoded, _destination, _stride, out _, out var error))
+        if (!ImageCodec.TryDecodeInto(_encoded, _destination, _stride, out _, out var error, DecodeOptions.Default))
         {
             throw new InvalidOperationException($"decode failed: {error}");
         }

@@ -23,7 +23,7 @@ public class WebpEncodeTests
         Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Webp, null, encoded, out var written, out var error), error.ToString());
 
         var decoded = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
         Assert.Equal(rgba, decoded);
     }
 
@@ -43,7 +43,7 @@ public class WebpEncodeTests
         Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Webp, null, encoded, out var written, out var error), error.ToString());
 
         var decoded = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
         Assert.Equal(rgba, decoded);
     }
 
@@ -64,7 +64,7 @@ public class WebpEncodeTests
         Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Webp, null, encoded, out var written, out var error), error.ToString());
 
         var decoded = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
         Assert.Equal(rgba, decoded);
     }
 
@@ -96,7 +96,7 @@ public class WebpEncodeTests
         Assert.True(clean.AsSpan(0, cleanWritten).SequenceEqual(encoded.AsSpan(0, written)));
 
         var decoded = new byte[64 * 64 * 4];
-        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, 64 * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, 64 * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
         Assert.Equal(rgba, decoded);
     }
 
@@ -125,7 +125,7 @@ public class WebpEncodeTests
         var decoded = new byte[width * height * 4];
         ImgCs.Codecs.Webp.Vp8lDecoder.Trace = true;
         ImgCs.Codecs.Webp.Vp8lDecoder.Log.Clear();
-        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
         ImgCs.Codecs.Webp.Vp8lDecoder.Trace = false;
         var firstDiff = -1;
         for (var i = 0; i < rgba.Length; i++) if (rgba[i] != decoded[i]) { firstDiff = i; break; }

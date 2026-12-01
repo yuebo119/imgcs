@@ -24,7 +24,7 @@ public class QoiTests
         var qoi = stream.ToArray();
 
         var destination = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(qoi, destination, width * 4, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(qoi, destination, width * 4, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(width, info.Width);
         Assert.Equal(height, info.Height);
         Assert.Equal(rgba, destination);
@@ -40,7 +40,7 @@ public class QoiTests
         Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Qoi, null, encoded, out var written, out var error), error.ToString());
 
         var decoded = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
         Assert.Equal(rgba, decoded);
     }
 
@@ -67,7 +67,7 @@ public class QoiTests
         ImageCodec.TryEncode(rgba, 32, 32, 32 * 4, ImageFormat.Qoi, null, encoded, out var written, out _);
 
         var destination = new byte[32 * 32 * 4];
-        Assert.False(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written / 2), destination, 32 * 4, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written / 2), destination, 32 * 4, out _, out var error, DecodeOptions.Default));
         Assert.NotEqual(DecodeError.None, error);
     }
 }
@@ -88,7 +88,7 @@ public class PbmTests
         var pbm = BuildSample(magic, 5, 4);
         Assert.Equal(ascii, magic is "P1" or "P2" or "P3");
         var destination = new byte[5 * 4 * 4];
-        Assert.True(ImageCodec.TryDecodeInto(pbm, destination, 5 * 4, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(pbm, destination, 5 * 4, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(5, info.Width);
         Assert.Equal(4, info.Height);
         Assert.Equal(ImageFormat.Pbm, info.Format);
@@ -102,7 +102,7 @@ public class PbmTests
             var pbm = BuildSample(magic, 9, 7);
             var expected = DecodeWithImageSharp(pbm);
             var destination = new byte[9 * 7 * 4];
-            Assert.True(ImageCodec.TryDecodeInto(pbm, destination, 9 * 4, out _, out var error), $"{magic}: {error}");
+            Assert.True(ImageCodec.TryDecodeInto(pbm, destination, 9 * 4, out _, out var error, DecodeOptions.Default), $"{magic}: {error}");
             Assert.Equal(expected, destination);
         }
     }
@@ -117,7 +117,7 @@ public class PbmTests
             Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Pbm, null, encoded, out var written, out var error), error.ToString());
 
             var decoded = new byte[width * height * 4];
-            Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError), decodeError.ToString());
+            Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
             Assert.Equal(rgba, decoded);
         }
     }
@@ -137,16 +137,16 @@ public class PbmTests
         }
 
         var destination = new byte[5 * 4];
-        Assert.True(ImageCodec.TryDecodeInto(data, destination, 20, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(data, destination, 20, out _, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(new byte[] { 0, 0, 0, 127, 255 }, new[] { destination[0], destination[4], destination[8], destination[12], destination[16] });
     }
 
     [Fact]
     public void InvalidMagicOrEmpty_Fails()
     {
-        Assert.False(ImageCodec.TryDecodeInto("P9 1 1\n"u8, new byte[4], 4, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto("P9 1 1\n"u8, new byte[4], 4, out _, out var error, DecodeOptions.Default));
         Assert.NotEqual(DecodeError.None, error);
-        Assert.False(ImageCodec.TryDecodeInto([], new byte[4], 4, out _, out _));
+        Assert.False(ImageCodec.TryDecodeInto([], new byte[4], 4, out _, out _, DecodeOptions.Default));
     }
 
     private static byte[] BuildSample(string magic, int width, int height)

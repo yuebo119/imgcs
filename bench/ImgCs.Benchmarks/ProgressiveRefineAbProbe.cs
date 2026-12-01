@@ -32,10 +32,10 @@ internal static class ProgressiveRefineAbProbe
 
             JpegProgressiveDecoder.AcRefineInlineEnabled = false;
             JpegProgressiveDecoder.AcFirstInlineEnabled = false;
-            var okA = ImgCs.ImageCodec.TryDecodeInto(stream, outputA, width * 4, out _, out var errA);
+            var okA = ImgCs.ImageCodec.TryDecodeInto(stream, outputA, width * 4, out _, out var errA, DecodeOptions.Default);
             JpegProgressiveDecoder.AcRefineInlineEnabled = true;
             JpegProgressiveDecoder.AcFirstInlineEnabled = true;
-            var okB = ImgCs.ImageCodec.TryDecodeInto(stream, outputB, width * 4, out _, out var errB);
+            var okB = ImgCs.ImageCodec.TryDecodeInto(stream, outputB, width * 4, out _, out var errB, DecodeOptions.Default);
             Console.WriteLine($"{profile,-14} A ok={okA} err={errA} | B ok={okB} err={errB}");
 
             var mismatch = 0;
@@ -60,11 +60,11 @@ internal static class ProgressiveRefineAbProbe
             {
                 JpegProgressiveDecoder.AcRefineInlineEnabled = false;
                 JpegProgressiveDecoder.AcFirstInlineEnabled = false;
-                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _, DecodeOptions.Default);
                 JpegProgressiveDecoder.AcFirstInlineEnabled = true;
-                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _, DecodeOptions.Default);
                 JpegProgressiveDecoder.AcRefineInlineEnabled = true;
-                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _, DecodeOptions.Default);
             }
 
             for (var r = 0; r < Rounds; r++)
@@ -94,7 +94,7 @@ internal static class ProgressiveRefineAbProbe
     private static double Time(byte[] stream, byte[] destination)
     {
         var sw = Stopwatch.StartNew();
-        ImgCs.ImageCodec.TryDecodeInto(stream, destination, 1920 * 4, out _, out _);
+        ImgCs.ImageCodec.TryDecodeInto(stream, destination, 1920 * 4, out _, out _, DecodeOptions.Default);
         sw.Stop();
         return sw.Elapsed.TotalMilliseconds;
     }

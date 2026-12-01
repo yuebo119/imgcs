@@ -338,7 +338,7 @@ public static class Program
                 {
                     if (emptied) ImgCs.Core.Memory.BufferPool.ClearPool();
                     var watch = System.Diagnostics.Stopwatch.StartNew();
-                    ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                    ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _, DecodeOptions.Default);
                     watch.Stop();
                     if (round < 3) continue;
                     (emptied ? samplesClear : samplesReuse).Add(watch.Elapsed.TotalMilliseconds);
@@ -524,7 +524,7 @@ public static class Program
             var warmCount = 0;
             while (warmCount < 60 || warm.ElapsedMilliseconds < 300)
             {
-                ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _, DecodeOptions.Default);
                 warmCount++;
             }
 
@@ -532,7 +532,7 @@ public static class Program
             for (var i = 0; i < graphSamples.Length; i++)
             {
                 var t = System.Diagnostics.Stopwatch.StartNew();
-                ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _, DecodeOptions.Default);
                 t.Stop();
                 graphSamples[i] = t.Elapsed.TotalMilliseconds;
             }
@@ -541,7 +541,7 @@ public static class Program
             Console.WriteLine($"webp-graph {gw}x{gh} bytes={graphWebp.Length} warmup={warmCount} median={graphSamples[10]:F3} ms");
 
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
-            ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _);
+            ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _, DecodeOptions.Default);
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
             var phase = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.LastPhaseMs;
             var recon = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ReconstructBreakdown;
@@ -561,22 +561,22 @@ public static class Program
             var productNoBPred = new byte[graphDest.Length];
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPath = true;
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPathBPred = true;
-            ImgCs.ImageCodec.TryDecodeInto(graphWebp, productFast, gw * 4, out _, out _);
+            ImgCs.ImageCodec.TryDecodeInto(graphWebp, productFast, gw * 4, out _, out _, DecodeOptions.Default);
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPathBPred = false;
-            ImgCs.ImageCodec.TryDecodeInto(graphWebp, productNoBPred, gw * 4, out _, out _);
+            ImgCs.ImageCodec.TryDecodeInto(graphWebp, productNoBPred, gw * 4, out _, out _, DecodeOptions.Default);
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPathBPred = true;
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPath = false;
-            ImgCs.ImageCodec.TryDecodeInto(graphWebp, productSlow, gw * 4, out _, out _);
+            ImgCs.ImageCodec.TryDecodeInto(graphWebp, productSlow, gw * 4, out _, out _, DecodeOptions.Default);
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPath = true;
             Console.WriteLine($"产物逐字节一致（快路径 vs 原路径）：{productFast.AsSpan().SequenceEqual(productSlow)}；B_PRED 走慢路径时：{productNoBPred.AsSpan().SequenceEqual(productSlow)}");
 
             // Y 平面级定位：两路径各 dump 一次，找首个不同像素与其宏块模式
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPath = true;
-            ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _);
+            ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _, DecodeOptions.Default);
             var dumpFast = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.DumpY;
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPath = false;
-            ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _);
+            ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _, DecodeOptions.Default);
             var dumpSlow = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.DumpY;
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPath = true;
@@ -616,7 +616,7 @@ public static class Program
             {
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.SkipMacroblockFastPath = fast;
                 var batchWatch = System.Diagnostics.Stopwatch.StartNew();
-                for (var i = 0; i < 10; i++) ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _);
+                for (var i = 0; i < 10; i++) ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _, DecodeOptions.Default);
                 return batchWatch.Elapsed.TotalMilliseconds / 10;
             }
 
@@ -642,12 +642,12 @@ public static class Program
 
             // 隔离对照：跳过系数概率表更新（用默认表，产物会变，只看耗时归属）
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.IgnoreCoeffProbUpdates = true;
-            for (var i = 0; i < 20; i++) ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _);
+            for (var i = 0; i < 20; i++) ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _, DecodeOptions.Default);
             var noUpdateSamples = new double[21];
             for (var i = 0; i < noUpdateSamples.Length; i++)
             {
                 var t = System.Diagnostics.Stopwatch.StartNew();
-                ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(graphWebp, graphDest, gw * 4, out _, out _, DecodeOptions.Default);
                 t.Stop();
                 noUpdateSamples[i] = t.Elapsed.TotalMilliseconds;
             }
@@ -676,7 +676,7 @@ public static class Program
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.IgnoreCoeffProbUpdates = defProbs;
                 var destination = new byte[width * height * 4];
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
-                var ok = ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var decodeError);
+                var ok = ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var decodeError, DecodeOptions.Default);
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
 
                 var parts = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PartitionUsage;
@@ -725,7 +725,7 @@ public static class Program
             {
                 var destination = new byte[width * height * 4];
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
-                ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out _, DecodeOptions.Default);
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
                 return [.. ImgCs.Codecs.Webp.Vp8.Vp8Decoder.MbBitsLog];
             }
@@ -749,9 +749,9 @@ public static class Program
                 // 该宏块内部逐块对比（Y2=0、Y=1..16、U=17..20、V=21..24）
                 var dstA = new byte[width * height * 4];
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
-                ImgCs.ImageCodec.TryDecodeInto(sharpWebp, dstA, width * 4, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(sharpWebp, dstA, width * 4, out _, out _, DecodeOptions.Default);
                 var blocksA = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.BlockBitLog.Where(e => e.Mb == firstDiv).ToList();
-                ImgCs.ImageCodec.TryDecodeInto(libWebP, dstA, width * 4, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(libWebP, dstA, width * 4, out _, out _, DecodeOptions.Default);
                 var blocksB = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.BlockBitLog.Where(e => e.Mb == firstDiv).ToList();
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
 
@@ -796,7 +796,7 @@ public static class Program
             {
                 var destination = new byte[width * height * 4];
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
-                ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out _, DecodeOptions.Default);
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
                 return [.. ImgCs.Codecs.Webp.Vp8.Vp8Decoder.MbBitsLog];
             }
@@ -850,7 +850,7 @@ public static class Program
                 var webp = File.ReadAllBytes(path);
                 var destination = new byte[w * h * 4];
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
-                var ok = ImgCs.ImageCodec.TryDecodeInto(webp, destination, w * 4, out _, out var decodeError);
+                var ok = ImgCs.ImageCodec.TryDecodeInto(webp, destination, w * 4, out _, out var decodeError, DecodeOptions.Default);
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
 
                 var header = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.HeaderUsage;
@@ -892,7 +892,7 @@ public static class Program
             const int height = 1920;
             var destination = new byte[width * height * 4];
 
-            if (!ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out var info, out var decodeError))
+            if (!ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out var info, out var decodeError, DecodeOptions.Default))
             {
                 Console.WriteLine($"解码失败 {decodeError}");
                 return ExitSelfCheckFailed;
@@ -1011,7 +1011,7 @@ public static class Program
             File.WriteAllBytes("tmp/jpeg256-ours.bin", destination.AsSpan(0, written));
             var decodeSmall = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.dec256", () =>
             {
-                ImgCs.ImageCodec.TryDecodeInto(destination.AsSpan(0, written), decoded, width * 4, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(destination.AsSpan(0, written), decoded, width * 4, out _, out _, DecodeOptions.Default);
             }));
             Console.WriteLine($"jpeg.enc256 {encodeSmall:F4} ms（产物 {written} B，无 GC 屏障）");
             Console.WriteLine($"jpeg.dec256 {decodeSmall:F4} ms（无 GC 屏障）");
@@ -1106,9 +1106,9 @@ public static class Program
                 var destination = new byte[width * height * 4];
                 var hot = CaseRunner.MeasureKernel(new ActionKernelCase($"webp-dec.{profile}", () =>
                 {
-                    ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                    ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _, DecodeOptions.Default);
                 }), warmup: 3, iterations: 11);
-                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out var decodeError);
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out var decodeError, DecodeOptions.Default);
                 ImgCs.Codecs.Webp.Vp8lDecoder.PhaseTrace = true;
                 ImgCs.Codecs.Webp.Vp8lDecoder.HuffmanHitCount = 0;
                 ImgCs.Codecs.Webp.Vp8lDecoder.HuffmanMissCount = 0;
@@ -1121,14 +1121,14 @@ public static class Program
                 // 单次全链路计时与本次分配字节：把「热态 − 两段之和」拆成「段内未覆盖」与「解码器外层开销」。
                 var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
                 var tracedWatch = System.Diagnostics.Stopwatch.StartNew();
-                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _, DecodeOptions.Default);
                 tracedWatch.Stop();
                 var tracedAllocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
                 var tracedTotalMs = tracedWatch.Elapsed.TotalMilliseconds;
                 // 连续再解两次，确认分配是「池预热一次」还是「每轮都有」。
                 var repeatBefore = GC.GetAllocatedBytesForCurrentThread();
-                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
-                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _, DecodeOptions.Default);
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _, DecodeOptions.Default);
                 var repeatAllocated = (GC.GetAllocatedBytesForCurrentThread() - repeatBefore) / 2;
                 var lastPredictorMs = ImgCs.Codecs.Webp.Vp8lDecoder.LastPredictorMs;
                 var lastColorMs = ImgCs.Codecs.Webp.Vp8lDecoder.LastColorTransformMs;
@@ -1205,7 +1205,7 @@ public static class Program
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ForcedYMode = dumpForcedMode;
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.DumpY = null;
-            ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var decodeError);
+            ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var decodeError, DecodeOptions.Default);
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ForcedYModeMb = -1;
             var dump = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.DumpY;
@@ -1231,7 +1231,7 @@ public static class Program
             if (!File.Exists(path)) { Console.Error.WriteLine($"{path} 不存在"); return ExitUsage; }
             var stream = File.ReadAllBytes(path);
             var destination = new byte[1920 * 1080 * 4];
-            for (var i = 0; i < 2; i++) ImgCs.ImageCodec.TryDecodeInto(stream, destination, 1920 * 4, out _, out _);
+            for (var i = 0; i < 2; i++) ImgCs.ImageCodec.TryDecodeInto(stream, destination, 1920 * 4, out _, out _, DecodeOptions.Default);
 
             ImgCs.Codecs.Tiff.TiffDecoder.PhaseTrace = true;
             var times = new List<double>();
@@ -1239,7 +1239,7 @@ public static class Program
             for (var i = 0; i < 5; i++)
             {
                 var start = System.Diagnostics.Stopwatch.GetTimestamp();
-                ImgCs.ImageCodec.TryDecodeInto(stream, destination, 1920 * 4, out info, out _);
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, 1920 * 4, out info, out _, DecodeOptions.Default);
                 times.Add((System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
             }
 
@@ -1272,7 +1272,7 @@ public static class Program
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeSnapshotReady = false;
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeCoeffLimit = coeffLimit;
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
-            ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var decodeError);
+            ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var decodeError, DecodeOptions.Default);
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeCoeffLimit = 0;
             ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ProbeReconMbs = null;
@@ -1369,7 +1369,7 @@ public static class Program
 
                 var destination = new byte[size * size * 4];
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
-                ImgCs.ImageCodec.TryDecodeInto(webp, destination, size * 4, out _, out var decodeError);
+                ImgCs.ImageCodec.TryDecodeInto(webp, destination, size * 4, out _, out var decodeError, DecodeOptions.Default);
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
 
                 // 容器结构：确认 VP8 载荷长度与是否带 ALPH（分区长度虚高的常见来源）
@@ -1418,7 +1418,7 @@ public static class Program
                 var webp = stream.ToArray();
 
                 var ours = new byte[width * height * 4];
-                if (!ImgCs.ImageCodec.TryDecodeInto(webp, ours, width * 4, out _, out var decodeError))
+                if (!ImgCs.ImageCodec.TryDecodeInto(webp, ours, width * 4, out _, out var decodeError, DecodeOptions.Default))
                 {
                     Console.WriteLine($"{profile,-14} 解码失败 {decodeError}");
                     continue;
@@ -1440,7 +1440,7 @@ public static class Program
                     File.WriteAllBytes(Path.Combine("tmp", "grad-ours.raw"), ours);
                     File.WriteAllBytes(Path.Combine("tmp", "grad-source.raw"), rgba.ToArray());
                     ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
-                    ImgCs.ImageCodec.TryDecodeInto(webp, new byte[width * height * 4], width * 4, out _, out _);
+                    ImgCs.ImageCodec.TryDecodeInto(webp, new byte[width * height * 4], width * 4, out _, out _, DecodeOptions.Default);
                     ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
                     if (ImgCs.Codecs.Webp.Vp8.Vp8Decoder.DumpY is { } yPlane)
                     {
@@ -1543,7 +1543,7 @@ public static class Program
                 var destination = new byte[width * height * 4];
                 var hot = CaseRunner.MeasureKernel(new ActionKernelCase("webp-ll-repo", () =>
                 {
-                    ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                    ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _, DecodeOptions.Default);
                 }), warmup: 3, iterations: 11);
 
                 ImgCs.Codecs.Webp.Vp8lDecoder.PhaseTrace = true;
@@ -1556,7 +1556,7 @@ public static class Program
                 ImgCs.Codecs.Webp.Vp8lDecoder.CopyShape = default;
                 var before = GC.GetAllocatedBytesForCurrentThread();
                 var watch = System.Diagnostics.Stopwatch.StartNew();
-                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _, DecodeOptions.Default);
                 watch.Stop();
                 var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
                 var phases = ImgCs.Codecs.Webp.Vp8lDecoder.LastPhaseMs;
@@ -1609,7 +1609,7 @@ public static class Program
             const int height = 1080;
             var stream = File.ReadAllBytes(streamPath);
             var destination = new byte[width * height * 4];
-            for (var i = 0; i < 3; i++) ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+            for (var i = 0; i < 3; i++) ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _, DecodeOptions.Default);
 
             var totals = new List<double>();
             var lzws = new List<double>();
@@ -1618,7 +1618,7 @@ public static class Program
             {
                 ImgCs.Codecs.Gif.LzwDecoder.ProfileLzw = true;
                 var watch = System.Diagnostics.Stopwatch.StartNew();
-                if (!ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out var err)) { Console.WriteLine($"解码失败：{err}"); return 1; }
+                if (!ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out var err, DecodeOptions.Default)) { Console.WriteLine($"解码失败：{err}"); return 1; }
                 watch.Stop();
                 ImgCs.Codecs.Gif.LzwDecoder.ProfileLzw = false;
                 if (round >= 18)
@@ -1655,11 +1655,11 @@ public static class Program
                 var destination = new byte[width * height * 4];
                 var hot = CaseRunner.MeasureKernel(new ActionKernelCase($"webp-lossy-dec.{profile}", () =>
                 {
-                    ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out _);
+                    ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out _, DecodeOptions.Default);
                 }), warmup: 3, iterations: 11);
                 // 段内归因单独跑一次（PhaseTrace 会引入计时开销，不能混进热态测量）。
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = true;
-                ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var decodeError);
+                ImgCs.ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var decodeError, DecodeOptions.Default);
                 ImgCs.Codecs.Webp.Vp8.Vp8Decoder.PhaseTrace = false;
                 var phases = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.LastPhaseMs;
                 var breakdown = ImgCs.Codecs.Webp.Vp8.Vp8Decoder.ReconstructBreakdown;
@@ -1717,9 +1717,9 @@ public static class Program
                 var destination = new byte[width * height * 4];
                 var hot = CaseRunner.MeasureKernel(new ActionKernelCase($"jpeg-dec.{profile}", () =>
                 {
-                    ImgCs.ImageCodec.TryDecodeInto(jpeg, destination, width * 4, out _, out _);
+                    ImgCs.ImageCodec.TryDecodeInto(jpeg, destination, width * 4, out _, out _, DecodeOptions.Default);
                 }), warmup: 3, iterations: 11);
-                ImgCs.ImageCodec.TryDecodeInto(jpeg, destination, width * 4, out var info, out var decodeError);
+                ImgCs.ImageCodec.TryDecodeInto(jpeg, destination, width * 4, out var info, out var decodeError, DecodeOptions.Default);
                 var phases = ImgCs.Codecs.Jpeg.JpegBaselineDecoder.LastPhaseMs;
                 Console.WriteLine(
                     $"{profile,-14} bytes {jpeg.Length,8} | 热态 {hot,7:F2} | 解析 {phases.ParseMs,6:F2} | 熵 {phases.EntropyMs,7:F2} | IDCT {phases.TransformMs,7:F2} | 写出 {phases.WriteMs,6:F2} ms | {info.Width}x{info.Height} err={decodeError}");
@@ -1794,7 +1794,7 @@ public static class Program
                 for (var round = 0; round < rounds; round++)
                 {
                     var watch = System.Diagnostics.Stopwatch.StartNew();
-                    ImgCs.ImageCodec.TryDecodeInto(source.Stream, destination, width * 4, out _, out decodeError);
+                    ImgCs.ImageCodec.TryDecodeInto(source.Stream, destination, width * 4, out _, out decodeError, DecodeOptions.Default);
                     watch.Stop();
                     var phases = ImgCs.Codecs.Png.PngDecoder.LastPhaseMs;
                     histogram = string.Join('/', ImgCs.Codecs.Png.PngDecoder.FilterHistogram);
@@ -2097,7 +2097,7 @@ public static class Program
 
             try
             {
-                var ok = ImgCs.ImageCodec.TryDecodeInto(data, destination, stride, out _, out var error);
+                var ok = ImgCs.ImageCodec.TryDecodeInto(data, destination, stride, out _, out var error, DecodeOptions.Default);
                 var key = ok ? "success" : error.ToString();
                 errors[key] = errors.GetValueOrDefault(key) + 1;
             }

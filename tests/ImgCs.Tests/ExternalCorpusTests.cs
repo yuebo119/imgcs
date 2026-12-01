@@ -30,7 +30,7 @@ public class ExternalCorpusTests
     {
         var png = File.ReadAllBytes(Path.Combine("testdata", "png", relativePath));
 
-        Assert.True(ImageCodec.TryDecode(png, out var ours, out var info, out var error), $"本库解码失败：{error}");
+        Assert.True(ImageCodec.TryDecode(png, out var ours, out var info, out var error, DecodeOptions.Default), $"本库解码失败：{error}");
 
         using var image = Image.Load<Rgba32>(png);
         Assert.Equal(image.Width, info.Width);

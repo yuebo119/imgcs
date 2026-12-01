@@ -119,24 +119,6 @@ public class FormatDetectionTests
         Assert.Equal(ImageFormat.Unknown, ImageCodec.DetectFormat([0xFF, 0xD8]));
     }
 
-    [Fact]
-    public void CapabilityMatrix_CoversAllNineFormatsBothDirections()
-    {
-        var supported = Enum.GetValues<ImageFormat>()
-            .Where(format => format != ImageFormat.Unknown)
-            .ToArray();
-
-        Assert.Equal(ImageCodec.SupportedFormatCount, supported.Length);
-        foreach (var format in supported)
-        {
-            Assert.True(ImageCodec.IsDecodeSupported(format), $"{format} 解码能力缺失");
-            Assert.True(ImageCodec.IsEncodeSupported(format), $"{format} 编码能力缺失");
-        }
-
-        Assert.False(ImageCodec.IsDecodeSupported(ImageFormat.Unknown));
-        Assert.False(ImageCodec.IsEncodeSupported(ImageFormat.Unknown));
-    }
-
     private static byte[] BuildBmpHeader(int width, int height)
     {
         var data = new byte[54];

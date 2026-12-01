@@ -24,7 +24,7 @@ public class WebpLosslessTests
         var webp = EncodeLossless(rgba, width, height);
 
         var destination = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(webp, destination, width * 4, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(webp, destination, width * 4, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(ImageFormat.Webp, info.Format);
         Assert.Equal(width, info.Width);
         Assert.Equal(height, info.Height);
@@ -41,7 +41,7 @@ public class WebpLosslessTests
 
         var webp = EncodeLossless(rgba, width, height);
         var destination = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(webp, destination, width * 4, out _, out var error, DecodeOptions.Default), error.ToString());
 
         // 完全透明像素的 RGB 允许归一化为 0（参考编码链路也会这样做），其余像素必须逐字节一致
         for (var i = 0; i < width * height; i++)
@@ -57,7 +57,7 @@ public class WebpLosslessTests
         var rgba = MakeRgba(16, 16);
         var webp = EncodeLossless(rgba, 16, 16);
         var destination = new byte[16 * 16 * 4];
-        Assert.False(ImageCodec.TryDecodeInto(webp.AsSpan(0, webp.Length / 2), destination, 64, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(webp.AsSpan(0, webp.Length / 2), destination, 64, out _, out var error, DecodeOptions.Default));
         Assert.NotEqual(DecodeError.None, error);
     }
 

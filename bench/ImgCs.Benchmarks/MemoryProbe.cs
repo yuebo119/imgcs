@@ -59,7 +59,7 @@ internal static class MemoryProbe
                 for (var i = 0; i < warmup; i++)
                 {
                     ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, format, null, destination, out _, out _);
-                    ImgCs.ImageCodec.TryDecodeInto(encoded, decoded, width * 4, out _, out _);
+                    ImgCs.ImageCodec.TryDecodeInto(encoded, decoded, width * 4, out _, out _, DecodeOptions.Default);
                 }
 
                 var before = GC.GetAllocatedBytesForCurrentThread();
@@ -73,7 +73,7 @@ internal static class MemoryProbe
                 before = GC.GetAllocatedBytesForCurrentThread();
                 for (var i = 0; i < iterations; i++)
                 {
-                    ImgCs.ImageCodec.TryDecodeInto(encoded, decoded, width * 4, out _, out _);
+                    ImgCs.ImageCodec.TryDecodeInto(encoded, decoded, width * 4, out _, out _, DecodeOptions.Default);
                 }
 
                 var decodeBytes = (GC.GetAllocatedBytesForCurrentThread() - before) / iterations;
@@ -127,7 +127,7 @@ internal static class MemoryProbe
         var destination = new byte[outputBytes];
         for (var i = 0; i < 2; i++)
         {
-            ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _);
+            ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _, DecodeOptions.Default);
         }
 
         GC.Collect(2, GCCollectionMode.Forced, true, true);
@@ -138,7 +138,7 @@ internal static class MemoryProbe
         var heapBefore = GC.GetGCMemoryInfo().HeapSizeBytes;
         var rssBefore = process.WorkingSet64;
 
-        ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out var decodeError);
+        ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out var decodeError, DecodeOptions.Default);
 
         var heapAfter = GC.GetGCMemoryInfo().HeapSizeBytes;
         process.Refresh();

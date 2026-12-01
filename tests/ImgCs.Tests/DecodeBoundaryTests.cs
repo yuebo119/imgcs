@@ -30,7 +30,7 @@ public class DecodeBoundaryTests
         var required = (long)stride * (Height - 1) + Width * 4;
         var destination = new byte[required];
 
-        Assert.True(ImageCodec.TryDecodeInto(encoded, destination, stride, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded, destination, stride, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(format, info.Format);
         Assert.Equal(Width, info.Width);
         Assert.Equal(Height, info.Height);
@@ -45,7 +45,7 @@ public class DecodeBoundaryTests
         var required = (long)stride * (Height - 1) + Width * 4;
         var destination = new byte[required - 1];
 
-        Assert.False(ImageCodec.TryDecodeInto(encoded, destination, stride, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(encoded, destination, stride, out _, out var error, DecodeOptions.Default));
         Assert.Equal(DecodeError.DestinationTooSmall, error);
     }
 
@@ -56,14 +56,14 @@ public class DecodeBoundaryTests
         var encoded = Encode(format);
         var destination = new byte[Width * Height * 4 + 64];
 
-        Assert.False(ImageCodec.TryDecodeInto(encoded, destination, Width * 4 - 1, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(encoded, destination, Width * 4 - 1, out _, out var error, DecodeOptions.Default));
         Assert.Equal(DecodeError.DestinationTooSmall, error);
     }
 
     [Fact]
     public void DecodeInto_EmptyInput_ReturnsInvalidSignature()
     {
-        Assert.False(ImageCodec.TryDecodeInto([], [], 0, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto([], [], 0, out _, out var error, DecodeOptions.Default));
         Assert.Equal(DecodeError.InvalidSignature, error);
     }
 

@@ -127,7 +127,7 @@ public class Vp8DecoderConformanceTests
     private static (byte[] Ours, byte[] Reference) DecodeBoth(byte[] webp)
     {
         var ours = new byte[16 * 16 * 4];
-        Assert.True(ImageCodec.TryDecodeInto(webp, ours, 16 * 4, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(webp, ours, 16 * 4, out _, out var error, DecodeOptions.Default), error.ToString());
 
         using var image = Image.Load<Rgba32>(new MemoryStream(webp));
         var reference = new byte[16 * 16 * 4];

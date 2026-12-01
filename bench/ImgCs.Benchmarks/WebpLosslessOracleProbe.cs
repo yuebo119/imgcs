@@ -31,7 +31,7 @@ internal static class WebpLosslessOracleProbe
             var ours = new byte[stride * height];
             var theirs = new byte[stride * height];
 
-            if (!ImgCs.ImageCodec.TryDecodeInto(stream, ours, stride, out _, out var ourErr))
+            if (!ImgCs.ImageCodec.TryDecodeInto(stream, ours, stride, out _, out var ourErr, DecodeOptions.Default))
             {
                 Console.Error.WriteLine($"本库解码失败：{ourErr}");
                 return 1;
@@ -65,7 +65,7 @@ internal static class WebpLosslessOracleProbe
             // 本库计时
             var oursMs = CaseRunner.MeasureKernel(new ActionKernelCase($"ours.{profile}", () =>
             {
-                ImgCs.ImageCodec.TryDecodeInto(stream, ours, stride, out _, out _);
+                ImgCs.ImageCodec.TryDecodeInto(stream, ours, stride, out _, out _, DecodeOptions.Default);
             }), warmup: 3, iterations: 11);
 
             string verdict;

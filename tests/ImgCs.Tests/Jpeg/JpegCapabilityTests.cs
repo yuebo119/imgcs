@@ -85,7 +85,7 @@ public class JpegCapabilityTests
     {
         var jpeg = JpegFixtures.Encode(16, 16);
         Assert.Equal(ImageFormat.Jpeg, ImageCodec.DetectFormat(jpeg));
-        Assert.True(ImageCodec.TryReadInfo(jpeg, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryReadInfo(jpeg, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(16, info.Width);
     }
 
@@ -93,7 +93,7 @@ public class JpegCapabilityTests
     public void FacadeDecode_ProducesRgbaBuffer()
     {
         var jpeg = JpegFixtures.Encode(16, 16);
-        Assert.True(ImageCodec.TryDecode(jpeg, out var rgba, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecode(jpeg, out var rgba, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(16 * 16 * 4, rgba.Length);
         Assert.Equal(16, info.Width);
     }
@@ -102,7 +102,7 @@ public class JpegCapabilityTests
     public void FacadeDecode_DestinationTooSmall()
     {
         var jpeg = JpegFixtures.Encode(16, 16);
-        Assert.False(ImageCodec.TryDecodeInto(jpeg, new byte[8 * 16 * 4], 16 * 4, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(jpeg, new byte[8 * 16 * 4], 16 * 4, out _, out var error, DecodeOptions.Default));
         Assert.Equal(DecodeError.DestinationTooSmall, error);
     }
 }

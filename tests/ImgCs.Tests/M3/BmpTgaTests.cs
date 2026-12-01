@@ -28,7 +28,7 @@ public class BmpTests
 
         var expected = DecodeWithImageSharp(bmp);
         var destination = new byte[24 * 18 * 4];
-        Assert.True(ImageCodec.TryDecodeInto(bmp, destination, 24 * 4, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(bmp, destination, 24 * 4, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(ImageFormat.Bmp, info.Format);
         Assert.Equal(expected, destination);
     }
@@ -62,7 +62,7 @@ public class BmpTests
         bytes.AddRange(pixelData);
 
         var destination = new byte[4 * 4 * 4];
-        Assert.True(ImageCodec.TryDecodeInto(bytes.ToArray(), destination, 16, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(bytes.ToArray(), destination, 16, out _, out var error, DecodeOptions.Default), error.ToString());
         for (var i = 0; i < 16; i++)
         {
             Assert.Equal(0, destination[i * 4]);
@@ -134,7 +134,7 @@ public class TgaTests
 
         var expected = DecodeWithImageSharp(tga);
         var destination = new byte[19 * 13 * 4];
-        Assert.True(ImageCodec.TryDecodeInto(tga, destination, 19 * 4, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(tga, destination, 19 * 4, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(ImageFormat.Tga, info.Format);
 
         if (bits == ItgaBits.Pixel8)
@@ -170,7 +170,7 @@ public class TgaTests
         header[12] = 1;
         header[14] = 1;
         header[16] = 24;
-        Assert.False(ImageCodec.TryDecodeInto(header, new byte[4], 4, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(header, new byte[4], 4, out _, out var error, DecodeOptions.Default));
         Assert.Equal(DecodeError.UnsupportedFeature, error);
     }
 
@@ -183,7 +183,7 @@ public class TgaTests
         ImageCodec.TryEncode(rgba, 16, 16, 64, ImageFormat.Tga, null, encoded, out var written, out _);
 
         var destination = new byte[16 * 16 * 4];
-        Assert.False(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written / 3), destination, 64, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written / 3), destination, 64, out _, out var error, DecodeOptions.Default));
         Assert.NotEqual(DecodeError.None, error);
     }
 
@@ -196,7 +196,7 @@ public class TgaTests
         // 4×3、24 位、类型 10：每行一个长度为 4 的重复段，颜色按段序递增
         var tga = BuildThreeRunTga(descriptor);
         var destination = new byte[4 * 3 * 4];
-        Assert.True(ImageCodec.TryDecodeInto(tga, destination, 16, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(tga, destination, 16, out _, out var error, DecodeOptions.Default), error.ToString());
 
         for (var row = 0; row < 3; row++)
         {
@@ -255,7 +255,7 @@ public class TgaTests
         tga[25] = 40;          // R
 
         var destination = new byte[4 * 2 * 4];
-        Assert.True(ImageCodec.TryDecodeInto(tga, destination, 16, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(tga, destination, 16, out _, out var error, DecodeOptions.Default), error.ToString());
 
         // 第一行：前 4 个像素为第一段
         for (var col = 0; col < 4; col++)

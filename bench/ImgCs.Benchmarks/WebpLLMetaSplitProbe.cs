@@ -23,7 +23,7 @@ internal static class WebpLLMetaSplitProbe
 
         var bytes = File.ReadAllBytes(streamPath);
         var info = default(ImgCs.ImageInfo);
-        if (!ImgCs.ImageCodec.TryReadInfo(bytes, out info, out var infoError))
+        if (!ImgCs.ImageCodec.TryReadInfo(bytes, out info, out var infoError, DecodeOptions.Default))
         {
             Console.WriteLine($"读取信息失败：{infoError}");
             return 1;
@@ -37,7 +37,7 @@ internal static class WebpLLMetaSplitProbe
         for (var i = 0; i < 24; i++)
         {
             var watch = Stopwatch.StartNew();
-            if (!ImgCs.ImageCodec.TryDecodeInto(bytes, destination, stride, out _, out var decodeError))
+            if (!ImgCs.ImageCodec.TryDecodeInto(bytes, destination, stride, out _, out var decodeError, DecodeOptions.Default))
             {
                 Console.WriteLine($"解码失败：{decodeError}");
                 return 1;
@@ -50,7 +50,7 @@ internal static class WebpLLMetaSplitProbe
         ImgCs.Codecs.Webp.Vp8lDecoder.ResetMetaProfile();
         ImgCs.Codecs.Webp.Vp8lDecoder.ProfileMetaSplit = true;
         ImgCs.Codecs.Webp.Vp8lDecoder.LastPhaseMs = default;
-        if (!ImgCs.ImageCodec.TryDecodeInto(bytes, destination, stride, out _, out _))
+        if (!ImgCs.ImageCodec.TryDecodeInto(bytes, destination, stride, out _, out _, DecodeOptions.Default))
         {
             Console.WriteLine("插桩解码失败");
             return 1;
@@ -76,7 +76,7 @@ internal static class WebpLLMetaSplitProbe
         ImgCs.Codecs.Webp.Vp8lDecoder.M12Total = 0;
         ImgCs.Codecs.Webp.Vp8lDecoder.M12ClampHits = 0;
         ImgCs.Codecs.Webp.Vp8lDecoder.PhaseTrace = true;
-        if (!ImgCs.ImageCodec.TryDecodeInto(bytes, destination, stride, out _, out _))
+        if (!ImgCs.ImageCodec.TryDecodeInto(bytes, destination, stride, out _, out _, DecodeOptions.Default))
         {
             Console.WriteLine("逆变换插桩解码失败");
             return 1;

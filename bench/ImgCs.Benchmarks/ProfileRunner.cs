@@ -75,7 +75,7 @@ internal static class ProfileRunner
                     return 1;
                 }
             }
-            else if (!ImgCs.ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var error))
+            else if (!ImgCs.ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var error, DecodeOptions.Default))
             {
                 Console.Error.WriteLine($"decode failed: {error}");
                 return 1;

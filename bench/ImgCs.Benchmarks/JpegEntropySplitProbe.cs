@@ -38,7 +38,7 @@ internal static class JpegEntropySplitProbe
         for (var i = 0; i < 24; i++)
         {
             var watch = Stopwatch.StartNew();
-            if (!ImgCs.ImageCodec.TryDecodeInto(bytes, destination, stride, out _, out var decodeError))
+            if (!ImgCs.ImageCodec.TryDecodeInto(bytes, destination, stride, out _, out var decodeError, DecodeOptions.Default))
             {
                 Console.WriteLine($"解码失败：{decodeError}");
                 return 1;
@@ -50,7 +50,7 @@ internal static class JpegEntropySplitProbe
         // 归因：开插桩跑一次，读五段累计
         JpegBaselineDecoder.ProfileEntropy = true;
         JpegBaselineDecoder.LastEntropySplit = default;
-        if (!ImgCs.ImageCodec.TryDecodeInto(bytes, destination, stride, out _, out _))
+        if (!ImgCs.ImageCodec.TryDecodeInto(bytes, destination, stride, out _, out _, DecodeOptions.Default))
         {
             Console.WriteLine("插桩解码失败");
             return 1;

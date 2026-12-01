@@ -20,7 +20,7 @@ public class PngEncodeTests
         Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, null, encoded, out var written, out var error), error.ToString());
 
         var decoded = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out var info, out var decodeError), decodeError.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out var info, out var decodeError, DecodeOptions.Default), decodeError.ToString());
         Assert.Equal(width, info.Width);
         Assert.Equal(rgba, decoded);
     }
@@ -164,7 +164,7 @@ public class PngEncodeTests
 
         // 产物可解码且逐像素一致（1 位索引行滤波往返）
         var decoded = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError), decodeError.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
         Assert.Equal(twoColor, decoded);
 
         // 3 色覆盖 2 位打包档（17-256 色的 4/8 位档由显式 Palette 用例与 Auto 彩色断言覆盖）
@@ -183,7 +183,7 @@ public class PngEncodeTests
         Assert.Equal(3, encoded3[25]);
         Assert.Equal(2, encoded3[24]); // IHDR 位深 2
         var decoded3 = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(encoded3.AsSpan(0, written3), decoded3, width * 4, out _, out var decodeError3), decodeError3.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded3.AsSpan(0, written3), decoded3, width * 4, out _, out var decodeError3, DecodeOptions.Default), decodeError3.ToString());
         Assert.Equal(threeColor, decoded3);
     }
 

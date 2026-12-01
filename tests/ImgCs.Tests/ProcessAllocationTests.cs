@@ -80,13 +80,13 @@ public class ProcessAllocationTests
         var destination = new byte[width * height * 4];
 
         var coldBefore = GC.GetTotalAllocatedBytes(precise: true);
-        var coldOk = ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var coldError);
+        var coldOk = ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var coldError, DecodeOptions.Default);
         var cold = GC.GetTotalAllocatedBytes(precise: true) - coldBefore;
         Assert.True(coldOk, coldError.ToString());
 
         for (var i = 0; i < 10; i++)
         {
-            Assert.True(ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var warmupError), warmupError.ToString());
+            Assert.True(ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var warmupError, DecodeOptions.Default), warmupError.ToString());
         }
 
         var totalBefore = GC.GetTotalAllocatedBytes(precise: true);
@@ -94,7 +94,7 @@ public class ProcessAllocationTests
         DecodeError totalError = DecodeError.None;
         for (var i = 0; i < iterations; i++)
         {
-            if (!ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out totalError)) totalFailures++;
+            if (!ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out totalError, DecodeOptions.Default)) totalFailures++;
         }
 
         var total = (GC.GetTotalAllocatedBytes(precise: true) - totalBefore) / iterations;
@@ -105,7 +105,7 @@ public class ProcessAllocationTests
         DecodeError threadError = DecodeError.None;
         for (var i = 0; i < iterations; i++)
         {
-            if (!ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out threadError)) threadFailures++;
+            if (!ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out threadError, DecodeOptions.Default)) threadFailures++;
         }
 
         var thread = (GC.GetAllocatedBytesForCurrentThread() - threadBefore) / iterations;
@@ -117,7 +117,7 @@ public class ProcessAllocationTests
         DecodeError fallbackError = DecodeError.None;
         for (var i = 0; i < iterations; i++)
         {
-            var decoded = ImageCodec.TryDecodeInto(encoded, tooSmall, width * 4, out _, out fallbackError);
+            var decoded = ImageCodec.TryDecodeInto(encoded, tooSmall, width * 4, out _, out fallbackError, DecodeOptions.Default);
             if (decoded || fallbackError != DecodeError.DestinationTooSmall) fallbackFailures++;
         }
 

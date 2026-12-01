@@ -98,7 +98,7 @@ public static class Program
                     return 1;
                 }
 
-                if (!ImageCodec.TryDecode(destination.AsSpan(0, written), out var decoded, out var info, out var decodeError) ||
+                if (!ImageCodec.TryDecode(destination.AsSpan(0, written), out var decoded, out var info, out var decodeError, DecodeOptions.Default) ||
                     info.Width != width || info.Height != height ||
                     !decoded.AsSpan().SequenceEqual(pixels))
                 {

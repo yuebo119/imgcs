@@ -42,7 +42,7 @@ public class ParallelDeterminismTests
         var encoded = product.AsSpan(0, written).ToArray();
         var decoded = new byte[Width * Height * 4];
         Assert.True(
-            ImageCodec.TryDecodeInto(encoded, decoded, Width * 4, out _, out var decodeError),
+            ImageCodec.TryDecodeInto(encoded, decoded, Width * 4, out _, out var decodeError, DecodeOptions.Default),
             $"{format} 解码失败：{decodeError}");
         return (encoded, decoded);
     }
@@ -101,39 +101,6 @@ public class ParallelDeterminismTests
                     {
                         mismatches.Add($"{format} 解码像素在 worker {worker} 第 {iteration} 轮与串行不一致（{DescribeDifference(expected[format].Decoded, actual.Decoded)}）");
                     }
-                }
-            }
-        });
-
-        Assert.Empty(mismatches);
-    }
-
-    [Fact]
-    public void ConcurrentStreamEntries_AreDeterministic()
-    {
-        var source = TestCorpus.Build(TestCorpusProfile.UiLowEntropy, Width, Height, 0xBEEF);
-
-        using var serialOutput = new MemoryStream();
-        Assert.True(ImageCodec.TryEncode(source, Width, Height, Width * 4, ImageFormat.Png, null, serialOutput, out _, out var encodeError), encodeError.ToString());
-        var expected = serialOutput.ToArray();
-
-        var mismatches = new ConcurrentBag<string>();
-        Parallel.For(0, Threads, new ParallelOptions { MaxDegreeOfParallelism = Threads }, worker =>
-        {
-            for (var iteration = 0; iteration < IterationsPerThread; iteration++)
-            {
-                using var output = new MemoryStream();
-                if (!ImageCodec.TryEncode(source, Width, Height, Width * 4, ImageFormat.Png, null, output, out _, out _) ||
-                    !output.ToArray().AsSpan().SequenceEqual(expected))
-                {
-                    mismatches.Add($"PNG 流编码在 worker {worker} 第 {iteration} 轮与串行不一致");
-                    continue;
-                }
-
-                using var input = new MemoryStream(expected);
-                if (!ImageCodec.TryDecode(input, out var decoded, out _, out _) || !decoded.AsSpan().SequenceEqual(source))
-                {
-                    mismatches.Add($"PNG 流解码在 worker {worker} 第 {iteration} 轮与串行不一致");
                 }
             }
         });

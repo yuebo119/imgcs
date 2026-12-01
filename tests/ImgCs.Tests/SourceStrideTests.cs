@@ -16,7 +16,7 @@ public class SourceStrideTests
         var encoded = Encode(ImageFormat.Qoi, source, 12);
         var decoded = new byte[16];
 
-        Assert.True(ImageCodec.TryDecodeInto(encoded, decoded, 8, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded, decoded, 8, out _, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(new byte[] { 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255 }, decoded);
     }
 

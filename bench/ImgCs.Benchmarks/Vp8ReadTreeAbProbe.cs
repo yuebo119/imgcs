@@ -32,7 +32,7 @@ internal static class Vp8ReadTreeAbProbe
         Vp8Decoder.ProbeCapturePartitions = true;
         {
             var buf = new byte[1920 * 1080 * 4];
-            if (!ImgCs.ImageCodec.TryDecodeInto(fileBytes, buf, 1920 * 4, out _, out var err))
+            if (!ImgCs.ImageCodec.TryDecodeInto(fileBytes, buf, 1920 * 4, out _, out var err, DecodeOptions.Default))
             {
                 Console.WriteLine($"全帧解码失败：{err}");
                 return 1;

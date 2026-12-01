@@ -85,7 +85,7 @@ public class TgaCapabilityTests
     private static byte[] Decode(byte[] tga, int width, int height)
     {
         var rgba = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(tga, rgba, width * 4, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(tga, rgba, width * 4, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(width, info.Width);
         Assert.Equal(height, info.Height);
         return rgba;

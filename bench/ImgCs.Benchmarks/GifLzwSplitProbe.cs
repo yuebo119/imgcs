@@ -30,7 +30,7 @@ internal static class GifLzwSplitProbe
         for (var round = 0; round < 24; round++)
         {
             var watch = Stopwatch.StartNew();
-            if (!ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out var err))
+            if (!ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out var err, DecodeOptions.Default))
             {
                 Console.WriteLine($"解码失败：{err}");
                 return 1;
@@ -42,7 +42,7 @@ internal static class GifLzwSplitProbe
         // 归因：开插桩跑一次
         LzwDecoder.ProfileSplit = true;
         LzwDecoder.LastLzwSplit = default;
-        if (!ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _))
+        if (!ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _, DecodeOptions.Default))
         {
             Console.WriteLine("插桩解码失败");
             return 1;

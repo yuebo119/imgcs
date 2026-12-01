@@ -52,7 +52,7 @@ public class WebpLossyTests
 
         var webp = EncodeLossy(rgba, width, height, 80);
         var destination = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(webp, destination, width * 4, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(webp, destination, width * 4, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.True(info.HasAlpha);
 
         var maxAlphaError = 0;
@@ -70,7 +70,7 @@ public class WebpLossyTests
     {
         var webp = EncodeLossy(BuildGradient(32, 32), 32, 32, 75);
         var destination = new byte[32 * 32 * 4];
-        Assert.False(ImageCodec.TryDecodeInto(webp.AsSpan(0, webp.Length / 2), destination, 128, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(webp.AsSpan(0, webp.Length / 2), destination, 128, out _, out var error, DecodeOptions.Default));
         Assert.NotEqual(DecodeError.None, error);
     }
 
@@ -98,14 +98,14 @@ public class WebpLossyTests
 
     private static ImageInfo ReadInfo(byte[] webp)
     {
-        Assert.True(ImageCodec.TryReadInfo(webp, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryReadInfo(webp, out var info, out var error, DecodeOptions.Default), error.ToString());
         return info;
     }
 
     private static (byte[] Ours, byte[] Reference) DecodeBoth(byte[] webp, int width, int height)
     {
         var ours = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeInto(webp, ours, width * 4, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(webp, ours, width * 4, out _, out var error, DecodeOptions.Default), error.ToString());
 
         using var image = Image.Load<Rgba32>(new MemoryStream(webp));
         var reference = new byte[width * height * 4];

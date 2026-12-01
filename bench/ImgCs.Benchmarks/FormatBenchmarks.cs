@@ -43,7 +43,7 @@ public abstract class FormatBenchBase
     /// <summary>解码主循环；返回写入像素数，避免被基准工具链整体消除。</summary>
     protected int DecodeCore()
     {
-        if (!ImgCs.ImageCodec.TryDecodeInto(_encoded.AsSpan(0, _encodedLength), _destination, _stride, out var info, out var error))
+        if (!ImgCs.ImageCodec.TryDecodeInto(_encoded.AsSpan(0, _encodedLength), _destination, _stride, out var info, out var error, DecodeOptions.Default))
         {
             throw new InvalidOperationException($"基准负载解码失败：{_format} {error}");
         }

@@ -23,16 +23,6 @@ public class DecodeOptionsFacadeTests
 
     [Theory]
     [MemberData(nameof(Formats))]
-    public void TryReadInfo_DefaultOptions_MatchesLegacy(ImageFormat format)
-    {
-        var encoded = Encode(format);
-        Assert.True(ImageCodec.TryReadInfo(encoded, out var legacyInfo, out var legacyError), legacyError.ToString());
-        Assert.True(ImageCodec.TryReadInfo(encoded, out var optionInfo, out var optionError, DecodeOptions.Default), optionError.ToString());
-        Assert.Equal(legacyInfo, optionInfo);
-    }
-
-    [Theory]
-    [MemberData(nameof(Formats))]
     public void TryReadInfo_StrictDimensionLimit_RejectsAfterHeaderParse(ImageFormat format)
     {
         var encoded = Encode(format);
@@ -52,19 +42,6 @@ public class DecodeOptionsFacadeTests
         Assert.False(ImageCodec.TryReadInfo(encoded, out var info, out var error, options));
         Assert.Equal(DecodeError.DimensionTooLarge, error);
         Assert.Equal(default, info);
-    }
-
-    [Theory]
-    [MemberData(nameof(Formats))]
-    public void TryDecodeInto_DefaultOptions_MatchesLegacy(ImageFormat format)
-    {
-        var encoded = Encode(format);
-        var legacy = new byte[Width * Height * 4];
-        var withOptions = new byte[legacy.Length];
-        Assert.True(ImageCodec.TryDecodeInto(encoded, legacy, Width * 4, out var legacyInfo, out var legacyError), legacyError.ToString());
-        Assert.True(ImageCodec.TryDecodeInto(encoded, withOptions, Width * 4, out var optionInfo, out var optionError, DecodeOptions.Default), optionError.ToString());
-        Assert.Equal(legacyInfo, optionInfo);
-        Assert.Equal(legacy, withOptions);
     }
 
     [Theory]

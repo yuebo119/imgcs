@@ -99,12 +99,12 @@ public static class Program
                 }
 
                 var decoded = new byte[width * height * 4];
-                ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out _);
+                ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out _, DecodeOptions.Default);
                 var decSamples = new double[3];
                 for (var i = 0; i < 3; i++)
                 {
                     var watch = Stopwatch.StartNew();
-                    ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out _);
+                    ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out _, DecodeOptions.Default);
                     watch.Stop();
                     decSamples[i] = watch.Elapsed.TotalMilliseconds;
                 }
@@ -202,13 +202,13 @@ public static class Program
             }
 
             var decoded = new byte[width * height * 4];
-            for (var i = 0; i < 2; i++) ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out _);
+            for (var i = 0; i < 2; i++) ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out _, DecodeOptions.Default);
 
             var decSamples = new double[5];
             for (var i = 0; i < 5; i++)
             {
                 var watch = Stopwatch.StartNew();
-                ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out _);
+                ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out _, DecodeOptions.Default);
                 watch.Stop();
                 decSamples[i] = watch.Elapsed.TotalMilliseconds;
             }
@@ -267,7 +267,7 @@ public static class Program
         }
 
         var decoded = new byte[size * size * 4];
-        if (!ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, size * 4, out var info, out var decodeError))
+        if (!ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, size * 4, out var info, out var decodeError, DecodeOptions.Default))
         {
             Console.Error.WriteLine($"{format} 解码失败：{decodeError}");
             return 1;

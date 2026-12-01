@@ -39,7 +39,7 @@ internal static class JpegTableAbProbe
 
                 // 前置条件：inline 关（现实现）留底，inline 开逐字节一致
                 JpegHuffmanTable.AcInlineEnabled = false;
-                if (!ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out var errA))
+                if (!ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out var errA, DecodeOptions.Default))
                 {
                     Console.WriteLine($"{key}-{profile}: 基线解码失败 {errA}");
                     return 1;
@@ -47,7 +47,7 @@ internal static class JpegTableAbProbe
                 destination.AsSpan().CopyTo(reference);
 
                 JpegHuffmanTable.AcInlineEnabled = true;
-                if (!ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out _))
+                if (!ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out _, DecodeOptions.Default))
                 {
                     Console.WriteLine($"{key}-{profile}: inline 解码失败");
                     return 1;
@@ -63,13 +63,13 @@ internal static class JpegTableAbProbe
                     {
                         JpegHuffmanTable.AcInlineEnabled = false;
                         var watch = Stopwatch.StartNew();
-                        ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out _);
+                        ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out _, DecodeOptions.Default);
                         watch.Stop();
                         if (i >= rounds - tail) baseSamples.Add(watch.Elapsed.TotalMilliseconds);
 
                         JpegHuffmanTable.AcInlineEnabled = true;
                         watch.Restart();
-                        ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out _);
+                        ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out _, DecodeOptions.Default);
                         watch.Stop();
                         if (i >= rounds - tail) inlineSamples.Add(watch.Elapsed.TotalMilliseconds);
                     }
@@ -77,13 +77,13 @@ internal static class JpegTableAbProbe
                     {
                         JpegHuffmanTable.AcInlineEnabled = true;
                         var watch = Stopwatch.StartNew();
-                        ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out _);
+                        ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out _, DecodeOptions.Default);
                         watch.Stop();
                         if (i >= rounds - tail) inlineSamples.Add(watch.Elapsed.TotalMilliseconds);
 
                         JpegHuffmanTable.AcInlineEnabled = false;
                         watch.Restart();
-                        ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out _);
+                        ImgCs.ImageCodec.TryDecodeInto(stream, destination, stride, out _, out _, DecodeOptions.Default);
                         watch.Stop();
                         if (i >= rounds - tail) baseSamples.Add(watch.Elapsed.TotalMilliseconds);
                     }
