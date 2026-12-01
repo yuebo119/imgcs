@@ -204,4 +204,45 @@ public class DecodeAllocationTests
             measured <= limit,
             $"有损 WebP 带 alpha 解码单次分配 {measured} 字节，超实测基线 {baseline} 的 10%（上限 {limit}）：ALPH 缓冲未走池");
     }
+
+    /// <summary>
+    /// 非 Rgba32 布局的解码分配上界（ADR-016 §2）：按现有路径解到 RGBA8 后转换，
+    /// 因此单次分配约为 width*height*4 的中间缓冲加常数；超出 1.15 倍视为新增未池化分配的回归。
+    /// </summary>
+    [Theory]
+    [InlineData(ImgCs.PixelFormat.Gray8, 1)]
+    [InlineData(ImgCs.PixelFormat.Rgb24, 3)]
+    public void DecodeInto_NonRgba32_AllocationBoundedByIntermediateRgba(ImgCs.PixelFormat format, int bytesPerPixel)
+    {
+        const int width = 320;
+        const int height = 240;
+        var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 0xBEEF);
+        var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Png);
+        var buffer = new byte[Math.Max(bound, 4096)];
+        Assert.True(ImgCs.ImageCodec.TryEncodePng(rgba, width, height, width * 4, ImgCs.PngEncodeOptions.Default, buffer, out var written, out var encodeError), encodeError.ToString());
+        var encoded = buffer.AsSpan(0, written).ToArray();
+
+        var destination = new byte[width * height * bytesPerPixel];
+        var options = new ImgCs.DecodeOptions { PixelFormat = format };
+        const int warmup = 5;
+        const int iterations = 50;
+        for (var i = 0; i < warmup; i++)
+        {
+            Assert.True(ImgCs.ImageCodec.TryDecodeInto(encoded, destination, width * bytesPerPixel, out _, out var warmupError, options), warmupError.ToString());
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < iterations; i++)
+        {
+            ImgCs.ImageCodec.TryDecodeInto(encoded, destination, width * bytesPerPixel, out _, out var error, options);
+            Assert.Equal(ImgCs.DecodeError.None, error);
+        }
+
+        var measured = (GC.GetAllocatedBytesForCurrentThread() - before) / iterations;
+        var intermediate = (long)width * height * 4;
+        var limit = intermediate * 115 / 100 + 4096;
+        Assert.True(
+            measured <= limit,
+            $"{format} 解码单次分配 {measured} 字节，超中间 RGBA {intermediate} 的 1.15 倍加上限（{limit}）：转换路径出现额外未池化分配");
+    }
 }
