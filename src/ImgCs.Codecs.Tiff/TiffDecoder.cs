@@ -18,25 +18,39 @@ internal static class TiffDecoder
     {
         error = DecodeError.None;
         var bytesPerSample = file.BitsPerSample / 8;
-        var rowBytesPerTile = 0;
 
         if (file.TileOffsets.Length > 0)
         {
-            var tileColumns = (file.Width + file.TileWidth - 1) / file.TileWidth;
-            var tileRows = (file.Height + file.TileLength - 1) / file.TileLength;
-            if (file.TileOffsets.Length < tileColumns * tileRows) { error = DecodeError.InvalidData; return false; }
-            rowBytesPerTile = file.TileWidth * file.SamplesPerPixel * bytesPerSample;
+            var tileColumns = ((long)file.Width + file.TileWidth - 1) / file.TileWidth;
+            var tileRows = ((long)file.Height + file.TileLength - 1) / file.TileLength;
+            if (tileColumns > int.MaxValue || tileRows > int.MaxValue || tileColumns * tileRows > file.TileOffsets.Length)
+            {
+                error = DecodeError.InvalidData;
+                return false;
+            }
+
+            var rowBytesPerTileLong = (long)file.TileWidth * file.SamplesPerPixel * bytesPerSample;
+            var tileBufferLength = rowBytesPerTileLong * file.TileLength;
+            if (rowBytesPerTileLong > int.MaxValue || tileBufferLength > int.MaxValue)
+            {
+                error = DecodeError.DimensionTooLarge;
+                return false;
+            }
+
+            var rowBytesPerTile = (int)rowBytesPerTileLong;
+            var tileColumnsInt = (int)tileColumns;
+            var tileRowsInt = (int)tileRows;
 
             // 平铺缓冲在循环外租一次、循环内复用：旧实现在每个 tile 里 new，tile 越多分配越多
             // （ADR-003 检查方式第 1 条要求单次解码分配 < 1 KB）。
-            var tileBuffer = BufferPool.Rent(rowBytesPerTile * file.TileLength);
+            var tileBuffer = BufferPool.Rent((int)tileBufferLength);
             try
             {
                 for (var index = 0; index < file.TileOffsets.Length; index++)
                 {
-                    var tileX = index % tileColumns;
-                    var tileY = index / tileColumns;
-                    if (tileY >= tileRows) break;
+                    var tileX = index % tileColumnsInt;
+                    var tileY = index / tileColumnsInt;
+                    if (tileY >= tileRowsInt) break;
 
                     var buffer = tileBuffer;
                     if (!Decompress(file, data, file.TileOffsets[index], file.TileByteCounts[index], buffer, rowBytesPerTile, file.TileLength, out error)) return false;
@@ -60,24 +74,52 @@ internal static class TiffDecoder
         var predictorMs = 0.0;
         var writeMs = 0.0;
         var strips = file.StripOffsets.Length;
+        if (strips == 0)
+        {
+            error = DecodeError.InvalidData;
+            return false;
+        }
+
         var rowsPerStrip = file.RowsPerStrip;
-        var stripRowBytes = file.Width * file.SamplesPerPixel * bytesPerSample;
+        if (rowsPerStrip <= 0)
+        {
+            error = DecodeError.InvalidData;
+            return false;
+        }
+
+        var stripRowBytesLong = (long)file.Width * file.SamplesPerPixel * bytesPerSample;
+        var stripBufferLength = stripRowBytesLong * Math.Min(rowsPerStrip, file.Height);
+        if (stripRowBytesLong > int.MaxValue || stripBufferLength > int.MaxValue)
+        {
+            error = DecodeError.DimensionTooLarge;
+            return false;
+        }
+
+        var stripRowBytes = (int)stripRowBytesLong;
         // 条带缓冲池化：一次解码租一次、整条带循环复用（ADR-003 检查方式第 1 条 < 1 KB/次）。
-        var stripBuffer = BufferPool.Rent(stripRowBytes * Math.Min(rowsPerStrip, file.Height));
+        var stripBuffer = BufferPool.Rent((int)stripBufferLength);
         try
         {
             for (var strip = 0; strip < strips; strip++)
             {
-                var startRow = strip * rowsPerStrip;
-                if (startRow >= file.Height) break;
+                var startRowLong = (long)strip * rowsPerStrip;
+                if (startRowLong >= file.Height) break;
+                var startRow = (int)startRowLong;
                 var rows = Math.Min(rowsPerStrip, file.Height - startRow);
-                var expected = stripRowBytes * rows;
+                var expectedLong = stripRowBytesLong * rows;
+                if (expectedLong > int.MaxValue)
+                {
+                    error = DecodeError.DimensionTooLarge;
+                    return false;
+                }
+
+                var expected = (int)expectedLong;
 
                 // 无压缩且无 Predictor：源数据可直接写出，省一次整条带拷贝
                 if (file.Compression == 1 && file.Predictor != 2)
                 {
                     var offset = file.StripOffsets[strip];
-                    if (offset + expected > data.Length) { error = DecodeError.Truncated; return false; }
+                    if (offset < 0 || (long)offset + expected > data.Length) { error = DecodeError.Truncated; return false; }
                     WriteBlock(file, data.Slice(offset, expected), file.Width, rows, 0, startRow, destination, stride);
                     continue;
                 }
@@ -110,34 +152,36 @@ internal static class TiffDecoder
     private static bool Decompress(TiffFile file, ReadOnlySpan<byte> data, int offset, int byteCount, byte[] destination, int rowBytes, int rows, out DecodeError error)
     {
         error = DecodeError.None;
-        var expected = rowBytes * rows;
-        if (offset + byteCount > data.Length) { error = DecodeError.Truncated; return false; }
+        var expected = (long)rowBytes * rows;
+        if (offset < 0 || byteCount < 0 || (long)offset + byteCount > data.Length) { error = DecodeError.Truncated; return false; }
+        if (expected > destination.Length) { error = DecodeError.DestinationTooSmall; return false; }
+        var expectedInt = (int)expected;
         var raw = data.Slice(offset, byteCount);
 
         switch (file.Compression)
         {
             case 1:
-                if (byteCount < expected) { error = DecodeError.Truncated; return false; }
-                raw[..expected].CopyTo(destination);
+                if (byteCount < expectedInt) { error = DecodeError.Truncated; return false; }
+                raw[..expectedInt].CopyTo(destination);
                 return true;
 
             case 5:
             {
                 var produced = LzwDecoder.Decode(raw, destination);
-                if (produced < expected) { error = DecodeError.Truncated; return false; }
+                if (produced < expectedInt) { error = DecodeError.Truncated; return false; }
                 return true;
             }
 
             case 8:
             case 32946:
             {
-                return TryInflateZeroCopy(raw, destination, expected, ref error);
+                return TryInflateZeroCopy(raw, destination, expectedInt, ref error);
             }
 
             case 32773:
             {
                 var produced = PackBitsDecoder.Decode(raw, destination);
-                if (produced < expected) { error = DecodeError.Truncated; return false; }
+                if (produced < expectedInt) { error = DecodeError.Truncated; return false; }
                 return true;
             }
 

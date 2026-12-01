@@ -47,10 +47,10 @@ internal static class TiffParser
         if (magic != 42) { error = DecodeError.InvalidData; return false; }
 
         var ifdOffset = ReadInt32(data, 4, little);
-        if (ifdOffset <= 0 || ifdOffset + 2 > data.Length) { error = DecodeError.Truncated; return false; }
+        if (ifdOffset <= 0 || (long)ifdOffset + 2 > data.Length) { error = DecodeError.Truncated; return false; }
 
         var entryCount = ReadUInt16(data, ifdOffset, little);
-        if (entryCount == 0 || ifdOffset + 2 + entryCount * 12 + 4 > data.Length) { error = DecodeError.Truncated; return false; }
+        if (entryCount == 0 || (long)ifdOffset + 2 + entryCount * 12L + 4 > data.Length) { error = DecodeError.Truncated; return false; }
 
         var tags = new Dictionary<ushort, (int Offset, int Count, int Type)>();
         for (var i = 0; i < entryCount; i++)
