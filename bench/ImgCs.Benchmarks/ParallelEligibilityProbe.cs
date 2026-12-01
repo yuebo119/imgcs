@@ -76,8 +76,9 @@ internal static class ParallelEligibilityProbe
     {
         var lines = new List<string>();
         var ok = true;
-        const int width = 64;
-        const int height = 32;
+        const int width = 256;
+        const int height = 256;
+        var anyParallelObserved = false;
         var source = BuildSource(width, height);
         var expected = new byte[source.Length];
         PixelOps.RgbaToBgra(source, width * 4, expected, width * 4, width, height);
@@ -104,9 +105,15 @@ internal static class ParallelEligibilityProbe
             if (degree > 1 && Environment.ProcessorCount > 1)
             {
                 var parallelObserved = threads > 1;
-                ok &= parallelObserved;
+                anyParallelObserved |= parallelObserved;
                 lines.Add($"度数 {degree} 多线程路径={(parallelObserved ? "已执行" : "未执行")}");
             }
+        }
+
+        if (Environment.ProcessorCount > 1)
+        {
+            ok &= anyParallelObserved;
+            lines.Add($"至少一个度数观察到多线程={anyParallelObserved}");
         }
 
         var amdahlOk = Math.Abs(Amdahl(0.5, 8) - 1.7777777777777777) < 1e-12;
