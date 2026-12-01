@@ -45,7 +45,7 @@ node tools/ab-verify.mjs --kernel <kernel> --baseline <ref> \
 
 | ID | 状态 | 依赖 | 规模 | 载体 | 工作与完成定义 | 验收 |
 |---|---|---|---|---|---|---|
-| M-01 | READY | 无 | M | `tests/ImgCs.Tests/DecodeAllocationTests.cs`、新并行分配测试 | 增加进程总分配测量；覆盖冷启动、池命中、回退；并行测试隔离进程 | 现有分配基线不回退；新测试可被新增分配触发 |
+| M-01 | DONE | 无 | M | `tests/ImgCs.Tests/DecodeAllocationTests.cs`、新并行分配测试 | 增加进程总分配测量；覆盖冷启动、池命中、回退；并行测试隔离进程 | 现有分配基线不回退；新测试可被新增分配触发 |
 | M-02 | READY | 无 | S | `tests/ImgCs.Tests/SanityTests.cs`、`DecodeLimitsTests.cs` | 锁定 1 亿像素、65535 边长、零尺寸、int/long 溢出、末行容量规则 | 边界测试通过；删除校验后测试变红 |
 | M-03 | READY | 无 | M | `src/ImgCs.Core/Memory/BufferPool.cs`、`CorePrimitiveTests.cs` | DEBUG 下重复归还检测；Release 零开销；覆盖异常路径与并发压力 | 重复归还 canary 失败；Release 分配不升 |
 | M-04 | READY | D0-02 | M | `tests/ImgCs.Tests/ApiCompatibilityTests.cs` | 验证旧签名仍可调用；新重载不产生歧义；命名参数兼容 | 兼容测试通过；ApiCompat/PublicAPI 0 警告 |
