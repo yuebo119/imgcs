@@ -1,0 +1,24 @@
+{
+  "schema": "imgcs.unified-api-baseline.v1",
+  "recordedAt": "2026-12-01",
+  "sourceCommit": "3d407a3",
+  "sdk": "11.0.100",
+  "targetFramework": "net11.0",
+  "productHash": {
+    "file": "bench/results/extreme-redesign-product-hash-baseline-2026-12-01.json",
+    "sha256": "45ef071103bc4092aeab58ae99d7c314a6aedf995ecd1f1eb03928878ffda27c",
+    "formatCount": 9
+  },
+  "allocation": {
+    "file": "bench/results/extreme-redesign-allocation-baseline-2026-12-01.txt",
+    "sha256": "5d4dc046d3f61f2f2ca55acc758bde1046b304dde90ce4bf761f3435061734c1",
+    "width": 320,
+    "height": 240
+  },
+  "performance": [
+    "bench/results/matrix-1920x1080-20261201-145902.json",
+    "bench/results/matrix-1920x1080-20261201-150400.json"
+  ],
+  "verification": "bench/results/extreme-redesign-verification-2026-12-01.json",
+  "rule": "统一 API 重构不得覆盖本文件；产物哈希、分配与性能回归均以本文件为冻结基线。"
+}
