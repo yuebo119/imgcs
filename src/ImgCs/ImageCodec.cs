@@ -118,7 +118,19 @@ public static class ImageCodec
     }
 
     /// <summary>解码到调用方缓冲（RGBA8，行步长为字节）。目标不足返回 DestinationTooSmall（FR-D-02）。</summary>
-    public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error)
+    public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error) =>
+        TryDecodeIntoCore(data, destination, destinationStride, out info, out error);
+
+    /// <summary>按解码安全上限解码到调用方缓冲；默认选项与旧签名行为一致。</summary>
+    public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, DecodeOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (!TryReadInfo(data, out info, out error, options)) return false;
+        if (!DestinationGuard.Ensure(destination, destinationStride, info.Width, info.Height, out error)) return false;
+        return TryDecodeIntoCore(data, destination, destinationStride, out info, out error);
+    }
+
+    private static bool TryDecodeIntoCore(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error)
     {
         var format = FormatDetector.Detect(data);
         switch (format)

@@ -71,7 +71,7 @@ node tools/ab-verify.mjs --kernel <kernel> --baseline <ref> \
 | A-01 | DONE | M-02、D0-01 | M | `src/ImgCs.Abstractions/DecodeLimits.cs`、`DecodeLimitsTests.cs` | 新 limits 只能收紧 ImageLimits；校验负数、零、超硬上限 | `DecodeLimitsTests` 全绿；旧 ImageLimits 常量不变 |
 | A-02 | DONE | A-01 | S | `src/ImgCs.Abstractions/DecodeOptions.cs`、测试 | 默认单例不可变；入口快照为 DecodeContext | 选项测试通过；默认路径分配不升 |
 | A-03 | DONE | A-02 | M | `src/ImgCs/ImageCodec.cs`、9 个 Codec | 新增 TryReadInfo options 重载；旧签名转发；限界在门面统一校验，Codec 旧入口不变 | 9 格式读头测试通过；旧签名兼容 |
-| A-04 | READY | A-02 | M | `src/ImgCs/ImageCodec.cs`、9 个 Codec | 新增 TryDecodeInto options 重载；统一 limits 与容量校验 | 9 格式解码通过；边界错误码正确 |
+| A-04 | DONE | A-02 | M | `src/ImgCs/ImageCodec.cs`、9 个 Codec | 新增 TryDecodeInto options 重载；统一 limits 与容量校验；Codec 旧入口不变 | 9 格式解码通过；边界错误码正确 |
 | A-05 | READY | A-03、A-04 | S | `ImageCodec.cs`、`ApiCompatibilityTests.cs` | 旧方法转发到 Default；禁止改旧签名 | 旧二进制调用测试通过 |
 | A-06 | READY | A-01 至 A-05 | S | `PublicAPI.Unshipped.txt`、README、architecture | 登记新公开类型/重载；文档说明旧签名保留 | PublicAPI 0 警告；名称扫描通过 |
 | A-07 | READY | A-03、A-04 | M | `FacadeContractTests.cs` | 覆盖默认/严格 limits、输入超限、目标不足、旧新重载一致 | 契约测试通过；坏 limits 能被拒绝 |

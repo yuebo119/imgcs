@@ -54,6 +54,55 @@ public class DecodeOptionsFacadeTests
         Assert.Equal(default, info);
     }
 
+    [Theory]
+    [MemberData(nameof(Formats))]
+    public void TryDecodeInto_DefaultOptions_MatchesLegacy(ImageFormat format)
+    {
+        var encoded = Encode(format);
+        var legacy = new byte[Width * Height * 4];
+        var withOptions = new byte[legacy.Length];
+        Assert.True(ImageCodec.TryDecodeInto(encoded, legacy, Width * 4, out var legacyInfo, out var legacyError), legacyError.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(encoded, withOptions, Width * 4, out var optionInfo, out var optionError, DecodeOptions.Default), optionError.ToString());
+        Assert.Equal(legacyInfo, optionInfo);
+        Assert.Equal(legacy, withOptions);
+    }
+
+    [Theory]
+    [MemberData(nameof(Formats))]
+    public void TryDecodeInto_StrictDimensionLimit_RejectsBeforeDecode(ImageFormat format)
+    {
+        var encoded = Encode(format);
+        var options = new DecodeOptions { Limits = new DecodeLimits { MaxEdge = Width - 1 } };
+        var destination = new byte[Width * Height * 4];
+
+        Assert.False(ImageCodec.TryDecodeInto(encoded, destination, Width * 4, out _, out var error, options));
+        Assert.Equal(DecodeError.DimensionTooLarge, error);
+    }
+
+    [Fact]
+    public void TryDecodeInto_InputLimit_RejectsBeforeDecode()
+    {
+        var encoded = Encode(ImageFormat.Png);
+        var options = new DecodeOptions { Limits = new DecodeLimits { MaxInputBytes = encoded.Length - 1 } };
+
+        Assert.False(ImageCodec.TryDecodeInto(encoded, new byte[Width * Height * 4], Width * 4, out _, out var error, options));
+        Assert.Equal(DecodeError.DimensionTooLarge, error);
+    }
+
+    [Fact]
+    public void TryDecodeInto_TargetTooSmall_UsesSharedCapacityRule()
+    {
+        var encoded = Encode(ImageFormat.Png);
+        Assert.False(ImageCodec.TryDecodeInto(encoded, new byte[16], Width * 4, out _, out var error, DecodeOptions.Default));
+        Assert.Equal(DecodeError.DestinationTooSmall, error);
+    }
+
+    [Fact]
+    public void TryDecodeInto_NullOptions_Throws()
+    {
+        Assert.Throws<ArgumentNullException>(() => ImageCodec.TryDecodeInto([], [], 0, out _, out _, null!));
+    }
+
     [Fact]
     public void TryReadInfo_NullOptions_Throws()
     {
