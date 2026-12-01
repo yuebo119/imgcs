@@ -31,7 +31,7 @@ internal static class JpegFixtures
         var rgba = Rgba(width, height);
         var png = EncodePng(rgba, width, height);
 
-        using var decoded = ImageCodecs.Decode(png, PixelFormat.Rgba32);
+        using var decoded = ImageCodecs.Decode(png, Sdcb.SimdCodecs.Abstractions.PixelFormat.Rgba32);
         using var output = new MemoryStream();
         var options = new SdcbJpegOptions
         {
@@ -48,7 +48,7 @@ internal static class JpegFixtures
     /// <summary>用对照实现解码任意 JPEG（测试侧公用）。</summary>
     public static byte[] DecodeWithSdcbPublic(byte[] jpeg)
     {
-        using var decoded = ImageCodecs.Decode(jpeg, PixelFormat.Rgba32);
+        using var decoded = ImageCodecs.Decode(jpeg, Sdcb.SimdCodecs.Abstractions.PixelFormat.Rgba32);
         return decoded.Pixels.ToArray();
     }
 

@@ -10,8 +10,16 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
     private readonly int _maxEdge;
     private readonly long _maxPixels;
     private readonly long _maxInputBytes;
+    private readonly PixelFormat _pixelFormat;
 
     public static DecodeOptions Default => default;
+
+    /// <summary>输出像素布局，默认 <see cref="ImgCs.PixelFormat.Rgba32"/>（零拷贝直写）。</summary>
+    public PixelFormat PixelFormat
+    {
+        get => _pixelFormat;
+        init => _pixelFormat = value;
+    }
 
     /// <summary>单边最大像素数，范围 1 至 <see cref="HardMaxEdge"/>。</summary>
     public int MaxEdge
@@ -56,9 +64,10 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
     public bool IsInputLengthValid(int length) => length >= 0 && length <= MaxInputBytes;
 
     public bool Equals(DecodeOptions other) =>
-        _maxEdge == other._maxEdge && _maxPixels == other._maxPixels && _maxInputBytes == other._maxInputBytes;
+        _maxEdge == other._maxEdge && _maxPixels == other._maxPixels && _maxInputBytes == other._maxInputBytes &&
+        _pixelFormat == other._pixelFormat;
 
     public override bool Equals(object? obj) => obj is DecodeOptions other && Equals(other);
 
-    public override int GetHashCode() => HashCode.Combine(_maxEdge, _maxPixels, _maxInputBytes);
+    public override int GetHashCode() => HashCode.Combine(_maxEdge, _maxPixels, _maxInputBytes, (byte)_pixelFormat);
 }

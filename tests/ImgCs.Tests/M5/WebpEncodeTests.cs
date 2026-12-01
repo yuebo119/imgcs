@@ -143,7 +143,7 @@ public class WebpEncodeTests
         var encoded = new byte[bound];
         Assert.True(ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, encoded, out var written, out var error), error.ToString());
 
-        using var sdcb = ImageCodecs.Decode(encoded.AsSpan(0, written).ToArray(), PixelFormat.Rgba32);
+        using var sdcb = ImageCodecs.Decode(encoded.AsSpan(0, written).ToArray(), Sdcb.SimdCodecs.Abstractions.PixelFormat.Rgba32);
         var pixels = sdcb.Pixels.ToArray();
         Assert.Equal(rgba, pixels);
     }

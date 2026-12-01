@@ -18,7 +18,7 @@ internal static class FuzzSeedJpeg
         using var pngStream = new MemoryStream();
         image.Save(pngStream, new PngEncoder());
 
-        using var decoded = ImageCodecs.Decode(pngStream.ToArray(), PixelFormat.Rgba32);
+        using var decoded = ImageCodecs.Decode(pngStream.ToArray(), Sdcb.SimdCodecs.Abstractions.PixelFormat.Rgba32);
         using var output = new MemoryStream();
         ImageCodecs.Encode(decoded.Pixels, decoded.Width, decoded.Height, decoded.Format, SdcbImageFormat.Jpeg, output, decoded.Stride, new Sdcb.SimdCodecs.Jpeg.JpegEncodeOptions { Quality = 85 }, metadata: null);
         return output.ToArray();

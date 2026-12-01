@@ -246,8 +246,40 @@ public static class Program
         }
 
         failures += ImagingCase();
+        failures += DecodeLayoutCase();
         failures += ExrCase();
         return failures;
+    }
+
+    private static int DecodeLayoutCase()
+    {
+        const int size = 16;
+        var rgba = BuildCorpus(size, size);
+        var bound = ImageCodec.GetMaxEncodedSize(size, size, ImageFormat.Png);
+        var encoded = new byte[bound];
+        if (!ImageCodec.TryEncodePng(rgba, size, size, size * 4, PngEncodeOptions.Default, encoded, out var written, out var encodeError))
+        {
+            Console.Error.WriteLine($"解码布局 PNG 编码失败：{encodeError}");
+            return 1;
+        }
+
+        var rgb24 = new byte[size * size * 3];
+        if (!ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), rgb24, size * 3, out var info, out var error, new DecodeOptions { PixelFormat = PixelFormat.Rgb24 }) ||
+            info.Width != size || info.Height != size)
+        {
+            Console.Error.WriteLine($"RGB24 解码失败：{error}");
+            return 1;
+        }
+
+        var gray8 = new byte[size * size];
+        if (!ImageCodec.TryDecode(encoded.AsSpan(0, written), out var allocated, out _, out error, new DecodeOptions { PixelFormat = PixelFormat.Gray8 }) ||
+            allocated.Length != size * size)
+        {
+            Console.Error.WriteLine($"Gray8 解码失败：{error}");
+            return 1;
+        }
+
+        return 0;
     }
 
     private static int ExrCase()

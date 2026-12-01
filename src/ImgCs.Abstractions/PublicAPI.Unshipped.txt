@@ -154,3 +154,11 @@ override ImgCs.ImageInfo.GetHashCode() -> int
 override ImgCs.ImageInfo.ToString() -> string!
 static ImgCs.ImageInfo.operator !=(ImgCs.ImageInfo left, ImgCs.ImageInfo right) -> bool
 static ImgCs.ImageInfo.operator ==(ImgCs.ImageInfo left, ImgCs.ImageInfo right) -> bool
+ImgCs.PixelFormat
+ImgCs.PixelFormat.Bgr24 = 3 -> ImgCs.PixelFormat
+ImgCs.PixelFormat.Bgra32 = 1 -> ImgCs.PixelFormat
+ImgCs.PixelFormat.Gray8 = 4 -> ImgCs.PixelFormat
+ImgCs.PixelFormat.Rgb24 = 2 -> ImgCs.PixelFormat
+ImgCs.PixelFormat.Rgba32 = 0 -> ImgCs.PixelFormat
+ImgCs.DecodeOptions.PixelFormat.get -> ImgCs.PixelFormat
+ImgCs.DecodeOptions.PixelFormat.init -> void

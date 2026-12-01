@@ -2,6 +2,7 @@ using ImgCs.Codecs.Exr;
 using ImgCs.Codecs.Jpeg;
 using ImgCs.Codecs.Png;
 using ImgCs.Core;
+using ImgCs.Core.Pixels;
 using ImgCs.Codecs.Qoi;
 using ImgCs.Codecs.Pbm;
 using ImgCs.Codecs.Bmp;
@@ -23,7 +24,7 @@ public static partial class ImageCodec
     /// <summary>按解码安全上限读取图像头信息而不完整解码（FR-D-03）。</summary>
     public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error, in DecodeOptions options = default)
     {
-        if (!TryDecode(data, default, 0, DecodeMode.InfoOnly, options, out var result)) return Fail(result, out info, out error);
+        if (!TryDecodeCore(data, default, 0, DecodeMode.InfoOnly, options, out var result)) return Fail(result, out info, out error);
         info = result.Info;
         error = result.Error;
         return true;
@@ -32,20 +33,35 @@ public static partial class ImageCodec
     /// <summary>按解码安全上限解码到调用方缓冲；目标不足返回 DestinationTooSmall（FR-D-02）。</summary>
     public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, in DecodeOptions options = default)
     {
-        if (!TryDecode(data, destination, destinationStride, DecodeMode.DecodeInto, options, out var result)) return Fail(result, out info, out error);
-        info = result.Info;
-        error = result.Error;
-        return true;
+        if (options.PixelFormat == PixelFormat.Rgba32)
+        {
+            if (!TryDecodeCore(data, destination, destinationStride, DecodeMode.DecodeInto, options, out var result)) return Fail(result, out info, out error);
+            info = result.Info;
+            error = result.Error;
+            return true;
+        }
+
+        // 非 Rgba32 布局：先解到 RGBA8，再转换到目标布局（多一次中转，见 ADR-016）。
+        if (!TryDecodeCore(data, default, 0, DecodeMode.DecodeAllocate, options, out var allocResult)) return Fail(allocResult, out info, out error);
+        info = allocResult.Info;
+        return TryConvertInto(allocResult.AllocatedRgba!, info, destination, destinationStride, options.PixelFormat, out error);
     }
 
-    /// <summary>解码为新建的 RGBA8 缓冲。</summary>
+    /// <summary>解码为新建缓冲；默认 RGBA8，<see cref="DecodeOptions.PixelFormat"/> 指定其它布局时按该布局分配。</summary>
     public static bool TryDecode(ReadOnlySpan<byte> data, out byte[] rgba, out ImageInfo info, out DecodeError error, in DecodeOptions options = default)
     {
         rgba = [];
-        if (!TryDecode(data, default, 0, DecodeMode.DecodeAllocate, options, out var result)) return Fail(result, out info, out error);
-        rgba = result.AllocatedRgba!;
+        if (!TryDecodeCore(data, default, 0, DecodeMode.DecodeAllocate, options, out var result)) return Fail(result, out info, out error);
         info = result.Info;
         error = result.Error;
+        var source = result.AllocatedRgba!;
+        if (options.PixelFormat == PixelFormat.Rgba32)
+        {
+            rgba = source;
+            return true;
+        }
+
+        rgba = ConvertAllocate(source, info, options.PixelFormat);
         return true;
     }
 
@@ -56,7 +72,7 @@ public static partial class ImageCodec
         return false;
     }
 
-    private static bool TryDecode(ReadOnlySpan<byte> data, Span<byte> destination, int stride, DecodeMode mode, in DecodeOptions options, out DecodeResult result)
+    private static bool TryDecodeCore(ReadOnlySpan<byte> data, Span<byte> destination, int stride, DecodeMode mode, in DecodeOptions options, out DecodeResult result)
     {
         var format = FormatDetector.Detect(data);
         var request = new DecodeRequest(data, new PixelDestination(destination, stride), options, mode);
@@ -103,6 +119,61 @@ public static partial class ImageCodec
                 result = DecodeResult.Failure(format == ImageFormat.Unknown ? DecodeError.InvalidSignature : DecodeError.UnsupportedFeature);
                 return false;
         }
+    }
+
+    private static int BytesPerPixel(PixelFormat format) => format switch
+    {
+        PixelFormat.Rgba32 or PixelFormat.Bgra32 => 4,
+        PixelFormat.Rgb24 or PixelFormat.Bgr24 => 3,
+        PixelFormat.Gray8 => 1,
+        _ => 0,
+    };
+
+    /// <summary>把 RGBA8 源转换到目标布局；容量按目标 bpp 校验（ADR-016）。</summary>
+    private static bool TryConvertInto(byte[] rgba, ImageInfo info, Span<byte> destination, int destinationStride, PixelFormat format, out DecodeError error)
+    {
+        var bpp = BytesPerPixel(format);
+        if (bpp == 0)
+        {
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
+        var required = (long)destinationStride * (info.Height - 1) + (long)info.Width * bpp;
+        if (destinationStride < info.Width * bpp || destination.Length < required)
+        {
+            error = DecodeError.DestinationTooSmall;
+            return false;
+        }
+
+        var source = rgba.AsSpan();
+        var sourceStride = info.Width * 4;
+        switch (format)
+        {
+            case PixelFormat.Bgra32:
+                PixelOps.RgbaToBgra(source, sourceStride, destination, destinationStride, info.Width, info.Height);
+                break;
+            case PixelFormat.Rgb24:
+                PixelOps.RgbaToRgb(source, sourceStride, destination, destinationStride, info.Width, info.Height);
+                break;
+            case PixelFormat.Bgr24:
+                PixelOps.RgbaToBgr(source, sourceStride, destination, destinationStride, info.Width, info.Height);
+                break;
+            case PixelFormat.Gray8:
+                PixelOps.RgbaToGray(source, sourceStride, destination, destinationStride, info.Width, info.Height);
+                break;
+        }
+
+        error = DecodeError.None;
+        return true;
+    }
+
+    private static byte[] ConvertAllocate(byte[] rgba, ImageInfo info, PixelFormat format)
+    {
+        var bpp = BytesPerPixel(format);
+        var target = new byte[(long)info.Width * info.Height * bpp];
+        TryConvertInto(rgba, info, target, info.Width * bpp, format, out _);
+        return target;
     }
 
     /// <summary>编码所需的最大字节上界；格式未实现编码方向时返回 0。</summary>

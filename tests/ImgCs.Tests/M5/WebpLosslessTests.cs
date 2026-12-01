@@ -74,7 +74,7 @@ public class WebpLosslessTests
         using var image = Image.LoadPixelData<Rgba32>(rgba, width, height);
         using var pngStream = new MemoryStream();
         image.Save(pngStream, new PngEncoder());
-        using var decoded = ImageCodecs.Decode(pngStream.ToArray(), PixelFormat.Rgba32);
+        using var decoded = ImageCodecs.Decode(pngStream.ToArray(), Sdcb.SimdCodecs.Abstractions.PixelFormat.Rgba32);
         using var output = new MemoryStream();
         ImageCodecs.Encode(decoded.Pixels, decoded.Width, decoded.Height, decoded.Format, Sdcb.SimdCodecs.Abstractions.ImageFormat.Webp, output, decoded.Stride, new Sw.WebpLosslessEncodeOptions(), metadata: null);
         return output.ToArray();

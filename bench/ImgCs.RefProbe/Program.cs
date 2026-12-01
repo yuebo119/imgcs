@@ -24,7 +24,7 @@ public static class Program
             using var image = Image.Load<Rgba32>(png);
             Console.WriteLine($"imagesharp: {image.Width}x{image.Height}");
 
-            using var buffer = ImageCodecs.Decode(png, PixelFormat.Rgba32);
+            using var buffer = ImageCodecs.Decode(png, Sdcb.SimdCodecs.Abstractions.PixelFormat.Rgba32);
             Console.WriteLine($"sdcb: {buffer.Width}x{buffer.Height}");
 
             return 0;
