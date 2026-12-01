@@ -123,6 +123,8 @@ node tools/ab-verify.mjs --kernel jpeg-fdct --baseline HEAD~1
 | 验证 | V1 至 V3、V5 | 新增 |
 | 优化验证 | `tools/ab-verify.mjs` 一条命令加固定口径 | 新增 |
 
+> 本表「契约」与「门面」行已由 ADR-011 取代：选项改为独立 `readonly struct`，`ImageLimits` 已内联，Stream 与默认选项工厂已删除。其余架构决策继续有效。
+
 ## 9. 验证体系
 
 | 编号 | 载体 | 拦什么 |

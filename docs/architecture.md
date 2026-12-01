@@ -129,7 +129,7 @@ src/
 
 | 项 | 规则 |
 |---|---|
-| 入口 | 每个格式对外只暴露 `XxxCodec` 静态类（`TryDecode` / `TryEncode` / `GetMaxEncodedSize`）；分支逻辑由同项目的内部文件承载 |
+| 入口 | 每个格式只暴露 `XxxCodec` 的 `TryDecode(in DecodeRequest, out DecodeResult)` / `TryEncode(in EncodeRequest<TConfig>, out EncodeResult)` / `GetMaxEncodedSize`；不保留标量参数旧入口 |
 | 拆分阈值 | 单文件超过 150 行且承担两类以上职责时才拆；拆出的文件按职责命名，不按层建空壳 |
 | 双流形态 | 有损与无损走不同子流的格式（WebP 的 VP8/VP8L）按子流开子目录 |
 | 内核 | `Kernels/` 一算法一文件，文件头登记 `kernel:` 与 `falsified:`（见第 11 节） |

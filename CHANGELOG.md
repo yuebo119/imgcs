@@ -2,7 +2,7 @@
 
 ## 未发布
 
-> 破坏性变更：解码旧重载、Stream 入口、能力查询与默认选项工厂已移除；编码改为格式专用入口，选项由类改为 `readonly struct`。
+> 破坏性变更：解码旧重载、Stream 入口、能力查询与默认选项工厂已移除；编码改为格式专用入口，选项由类改为 `readonly struct`，未使用的 `EncodeError.UnsupportedFormat` 已移除。
 
 ### 新功能
 

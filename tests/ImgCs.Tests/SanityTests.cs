@@ -6,7 +6,7 @@ namespace ImgCs.Tests;
 public class SanityTests
 {
     [Fact]
-    public void ImageLimits_RejectsOversizeDimensions()
+    public void DecodeOptions_RejectsOversizeDimensions()
     {
         Assert.True(DecodeOptions.Default.IsValid(1920, 1080));
         Assert.False(DecodeOptions.Default.IsValid(0, 1080));
@@ -23,7 +23,7 @@ public class SanityTests
     }
 
     [Fact]
-    public void ImageLimits_AcceptsExactHardBoundaries()
+    public void DecodeOptions_AcceptsExactHardBoundaries()
     {
         Assert.True(DecodeOptions.Default.IsValid(DecodeOptions.Default.MaxEdge, 1));
         Assert.True(DecodeOptions.Default.IsValid(10_000, 10_000));
@@ -31,7 +31,7 @@ public class SanityTests
     }
 
     [Fact]
-    public void ImageLimits_RejectsNegativeAndOverflowingDimensions()
+    public void DecodeOptions_RejectsNegativeAndOverflowingDimensions()
     {
         Assert.False(DecodeOptions.Default.IsValid(-1, 1));
         Assert.False(DecodeOptions.Default.IsValid(1, -1));

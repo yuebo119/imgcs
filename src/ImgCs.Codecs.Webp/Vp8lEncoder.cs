@@ -75,7 +75,6 @@ internal static class Vp8lEncoder
     internal sealed class EncodeScratch
     {
         public int[]? HashHead;
-        public int[]? HashPrev;
         public uint[]? Residual;
 
         /// <summary>ARGB 像素工作数组（RGBA→ARGB 转换结果，PreparePixels 产出）。</summary>
@@ -133,10 +132,6 @@ internal static class Vp8lEncoder
     }
 
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, out int bytesWritten, out EncodeError error)
-        => TryEncode(rgba, width, height, stride, destination, hashChainDepth: 1, out bytesWritten, out error);
-
-    /// <summary>哈希链深度可配的编码入口：深度 1 等价单槽（历史行为）；沙盒用它扫描深度对体积的影响。</summary>
-    internal static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, int hashChainDepth, out int bytesWritten, out EncodeError error)
     {
         bytesWritten = 0;
         // 双搜索形态取体积小：稀疏幅度（步长 2 抽样 + 圆周绝对差，行结构语料优）与
@@ -157,7 +152,7 @@ internal static class Vp8lEncoder
         {
             var prepared = PreparePixels(rgba, width, height, stride, scratch);
             AllocMark("prepare", ref allocStart);
-            var okSparse = EncodeCore(rgba, width, height, stride, prepared, buffer, hashChainDepth, useMatch: false, step: 2, out var sparseBytes, out error, out var usedPredictor, out var sparseModes, null, scratch);
+            var okSparse = EncodeCore(rgba, width, height, stride, prepared, buffer, useMatch: false, step: 2, out var sparseBytes, out error, out var usedPredictor, out var sparseModes, null, scratch);
             AllocMark("pass-sparse", ref allocStart);
             if (!okSparse) return false; // 尺寸/缓冲类失败与形态无关，临时缓冲按上界租用不会触发 BufferTooSmall
 
@@ -176,7 +171,7 @@ internal static class Vp8lEncoder
             }
 
             LastPredictorModeGrid = grid;
-            var okDense = EncodeCore(rgba, width, height, stride, prepared, destination, hashChainDepth, useMatch: true, step: 1, out var denseBytes, out error, out _, out _, sparseModes, scratch);
+            var okDense = EncodeCore(rgba, width, height, stride, prepared, destination, useMatch: true, step: 1, out var denseBytes, out error, out _, out _, sparseModes, scratch);
             AllocMark("pass-dense", ref allocStart);
             if (okDense && denseBytes <= sparseBytes)
             {
@@ -250,10 +245,7 @@ internal static class Vp8lEncoder
         return (pixels, alphaUsed, colorToIndex, palette);
     }
 
-    private static bool EncodeCore(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, int hashChainDepth, bool useMatch, int step, out int bytesWritten, out EncodeError error, out bool usedPredictor)
-        => EncodeCore(rgba, width, height, stride, null, destination, hashChainDepth, useMatch, step, out bytesWritten, out error, out usedPredictor, out _, null);
-
-    private static bool EncodeCore(ReadOnlySpan<byte> rgba, int width, int height, int stride, (uint[] Pixels, bool AlphaUsed, Dictionary<uint, int> ColorToIndex, List<uint> Palette)? prepared, Span<byte> destination, int hashChainDepth, bool useMatch, int step, out int bytesWritten, out EncodeError error, out bool usedPredictor, out int[]? selectedModes, int[]? perBlockHint, EncodeScratch? scratch = null)
+    private static bool EncodeCore(ReadOnlySpan<byte> rgba, int width, int height, int stride, (uint[] Pixels, bool AlphaUsed, Dictionary<uint, int> ColorToIndex, List<uint> Palette)? prepared, Span<byte> destination, bool useMatch, int step, out int bytesWritten, out EncodeError error, out bool usedPredictor, out int[]? selectedModes, int[]? perBlockHint, EncodeScratch? scratch = null)
     {
         bytesWritten = 0;
         error = EncodeError.None;
@@ -355,25 +347,9 @@ internal static class Vp8lEncoder
         instructions.Clear(); // 每条 4 项（类型 4 占 8 项）：0=字面量、1=回溯距离 1、2=回溯距离 width、4=回溯任意距离
         var position = 0;
         int[] hashHead = scratch is null
-            ? new int[1 << 18] // 4 像素前缀 → 链头（LZ4 风格），深度由 hashChainDepth 控制
+            ? new int[1 << 18] // 4 像素前缀 → 最近位置
             : scratch.HashHead ??= new int[1 << 18];
-        int[] hashPrev;
-        if (scratch is null)
-        {
-            hashPrev = new int[mainPixels.Length];
-        }
-        else if (scratch.HashPrev is { } cachedPrev && cachedPrev.Length >= mainPixels.Length)
-        {
-            hashPrev = cachedPrev;
-        }
-        else
-        {
-            // 尺寸变大：替换并回写缓存（旧实现只 new 不回写，尺寸一变就反复分配）
-            hashPrev = new int[mainPixels.Length];
-            scratch.HashPrev = hashPrev;
-        }
         Array.Fill(hashHead, -1);
-        Array.Fill(hashPrev, -1);
         var specialDistances = Vp8lDistance.BuildLookup(mainWidth); // 坐标码倒排表（解码端按同一宽度映射）
         AllocMark("hash-init", ref allocStart);
         while (position < mainPixels.Length)
@@ -396,7 +372,7 @@ internal static class Vp8lEncoder
                 }
             }
 
-            // 哈希链近距匹配：同前缀位置串成链，沿链最多比较 hashChainDepth 个候选取最长，距离走线性码（d+120）
+            // 哈希近距匹配：每个前缀只保留最近位置，直接比较一次。
             var hashMatch = 0;
             var hashDistance = 0;
             if (position + 3 < mainPixels.Length)
@@ -404,26 +380,14 @@ internal static class Vp8lEncoder
                 var hash = Hash4(mainPixels[position], mainPixels[position + 1], mainPixels[position + 2], mainPixels[position + 3]);
                 var candidate = hashHead[hash];
                 hashHead[hash] = position;
-                hashPrev[position] = candidate;
-                var chain = 0;
                 var limit = Math.Min(4096, mainPixels.Length - position);
-                while (candidate >= 0 && candidate < position && chain < hashChainDepth)
+                // 线性距离码最多表示 1,048,456；超远候选无法安全编码。
+                if (candidate >= 0 && candidate < position && position - candidate <= 1_048_456)
                 {
-                    // VP8L 距离码值域上限 1,048,576（码 39 顶格 + 18 位额外位），线性码可表示距离 ≤ 1,048,456；
-                    // 超远候选的额外位会被截断（解码端读出错误距离 → 拷贝源错位），跳过并沿链找更近的
-                    if (position - candidate <= 1_048_456)
-                    {
-                        var length = 0;
-                        while (length < limit && mainPixels[candidate + length] == mainPixels[position + length]) length++;
-                        if (length > hashMatch)
-                        {
-                            hashMatch = length;
-                            hashDistance = position - candidate;
-                        }
-                    }
-
-                    candidate = hashPrev[candidate];
-                    chain++;
+                    var length = 0;
+                    while (length < limit && mainPixels[candidate + length] == mainPixels[position + length]) length++;
+                    hashMatch = length;
+                    hashDistance = position - candidate;
                 }
             }
 

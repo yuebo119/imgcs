@@ -58,7 +58,7 @@ public static partial class ImageCodec
     private static bool TryDecode(ReadOnlySpan<byte> data, Span<byte> destination, int stride, DecodeMode mode, in DecodeOptions options, out DecodeResult result)
     {
         var format = FormatDetector.Detect(data);
-        var request = new DecodeRequest(format, data, new PixelDestination(destination, stride), options, mode);
+        var request = new DecodeRequest(data, new PixelDestination(destination, stride), options, mode);
         switch (format)
         {
             case ImageFormat.Jpeg:

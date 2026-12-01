@@ -70,6 +70,8 @@ bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride,
 
 `EncodeError`：`None`、`UnsupportedFormat`、`UnsupportedFeature`、`InvalidArgument`、`DimensionTooLarge`、`BufferTooSmall`、`CannotEncode`。
 
+> 错误码集合已由 ADR-011 更新：`UnsupportedFormat` 因通用编码入口删除而移除；其余成员继续有效。本节保留历史列表。
+
 语义分工：可恢复失败（输入不合法、缓冲不足、能力外）返回 `false` 加错误码；编程错误（空 span 尺寸非法组合、负步长）抛 `ArgumentOutOfRangeException`；内部不变量破坏抛 `InvalidOperationException`（`docs/architecture.md` 第 8 节）。基线错误码集合自本条起冻结，新增只能追加，不复用旧值。
 
 ## 能力声明表（T-M0-04 核对记录）
@@ -89,6 +91,8 @@ bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride,
 | PBM | 支持（P1 至 P6，ASCII 与二进制） | 支持（P5/P6 二进制） | 同上 |
 
 矩阵外的组合（JPEG 算术编码、CMYK、12 位；TIFF 多页/BigTIFF/Orientation 2 至 8；动画 GIF/WebP；WebP 有损编码）由对应实现返回 `UnsupportedFeature` / `UnsupportedFormat`，不静默产出像素。
+
+> 能力声明表已由 ADR-011 删除；矩阵外组合现行统一返回 `UnsupportedFeature`。本节保留为历史能力核对记录。
 
 ## TGA 识别启发式
 

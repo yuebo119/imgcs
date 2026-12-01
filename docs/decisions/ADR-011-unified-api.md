@@ -36,6 +36,7 @@
 - 新增栈上 `PixelSource`、`PixelDestination`、`DecodeRequest`、`DecodeResult`、`EncodeRequest<TConfig>`、`EncodeResult`。
 - 九格式解码入口统一为 `TryDecode(in DecodeRequest, out DecodeResult)`。
 - 九格式编码入口统一为 `TryEncode(in EncodeRequest<TConfig>, out EncodeResult)`。
+- 不保留标量参数旧入口；编码实现私有 `EncodeCore` 只接收同一请求类型。
 - 不引入接口、注册表、DI、函数指针或反射。
 - 不建立九格式大 union 解析计划，各格式保留专属 Header/Plan。
 

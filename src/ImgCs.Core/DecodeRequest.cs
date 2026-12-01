@@ -37,15 +37,13 @@ internal enum DecodeMode
 
 internal readonly ref struct DecodeRequest
 {
-    public readonly ImageFormat Format;
     public readonly ReadOnlySpan<byte> Input;
     public readonly PixelDestination Destination;
     public readonly DecodeOptions Options;
     public readonly DecodeMode Mode;
 
-    public DecodeRequest(ImageFormat format, ReadOnlySpan<byte> input, PixelDestination destination, DecodeOptions options, DecodeMode mode)
+    public DecodeRequest(ReadOnlySpan<byte> input, PixelDestination destination, DecodeOptions options, DecodeMode mode)
     {
-        Format = format;
         Input = input;
         Destination = destination;
         Options = options;

@@ -5,30 +5,32 @@ namespace ImgCs;
 /// </summary>
 public readonly struct DecodeOptions : IEquatable<DecodeOptions>
 {
+    private const int HardMaxEdge = 65535;
+    private const long HardMaxPixels = 100_000_000;
     private readonly int _maxEdge;
     private readonly long _maxPixels;
     private readonly long _maxInputBytes;
 
     public static DecodeOptions Default => default;
 
-    /// <summary>单边最大像素数，范围 1 至 <see cref="ImageLimits.MaxEdge"/>。</summary>
+    /// <summary>单边最大像素数，范围 1 至 <see cref="HardMaxEdge"/>。</summary>
     public int MaxEdge
     {
-        get => _maxEdge == 0 ? ImageLimits.MaxEdge : _maxEdge;
+        get => _maxEdge == 0 ? HardMaxEdge : _maxEdge;
         init
         {
-            if (value <= 0 || value > ImageLimits.MaxEdge) throw new ArgumentOutOfRangeException(nameof(value));
+            if (value <= 0 || value > HardMaxEdge) throw new ArgumentOutOfRangeException(nameof(value));
             _maxEdge = value;
         }
     }
 
-    /// <summary>单图最大像素总数，范围 1 至 <see cref="ImageLimits.MaxPixels"/>。</summary>
+    /// <summary>单图最大像素总数，范围 1 至 <see cref="HardMaxPixels"/>。</summary>
     public long MaxPixels
     {
-        get => _maxPixels == 0 ? ImageLimits.MaxPixels : _maxPixels;
+        get => _maxPixels == 0 ? HardMaxPixels : _maxPixels;
         init
         {
-            if (value <= 0 || value > ImageLimits.MaxPixels) throw new ArgumentOutOfRangeException(nameof(value));
+            if (value <= 0 || value > HardMaxPixels) throw new ArgumentOutOfRangeException(nameof(value));
             _maxPixels = value;
         }
     }

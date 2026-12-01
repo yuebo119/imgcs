@@ -15,10 +15,8 @@ internal readonly struct WebpFile
     public readonly int LossyLength;
     public readonly int AlphaOffset;
     public readonly int AlphaLength;
-    public readonly int Width;
-    public readonly int Height;
 
-    public WebpFile(bool hasLossless, int losslessOffset, int losslessLength, int lossyOffset, int lossyLength, int alphaOffset, int alphaLength, int width, int height)
+    public WebpFile(bool hasLossless, int losslessOffset, int losslessLength, int lossyOffset, int lossyLength, int alphaOffset, int alphaLength)
     {
         HasLossless = hasLossless;
         LosslessOffset = losslessOffset;
@@ -27,8 +25,6 @@ internal readonly struct WebpFile
         LossyLength = lossyLength;
         AlphaOffset = alphaOffset;
         AlphaLength = alphaLength;
-        Width = width;
-        Height = height;
     }
 }
 
@@ -44,8 +40,6 @@ internal static class WebpContainer
         var lossyLength = 0;
         var alphaOffset = 0;
         var alphaLength = 0;
-        var width = 0;
-        var height = 0;
         error = DecodeError.None;
 
         if (data.Length < 12 || !data[..4].SequenceEqual("RIFF"u8) || !data.Slice(8, 4).SequenceEqual("WEBP"u8))
@@ -86,9 +80,6 @@ internal static class WebpContainer
             else if (fourCc.SequenceEqual("VP8X"u8))
             {
                 if (chunkSize < 10) { error = DecodeError.InvalidData; return false; }
-                var payload = data.Slice(payloadOffset, chunkSize);
-                width = 1 + (payload[4] | payload[5] << 8 | payload[6] << 16);
-                height = 1 + (payload[7] | payload[8] << 8 | payload[9] << 16);
             }
 
             position = (int)(position + 8L + size + (size & 1));
@@ -100,7 +91,7 @@ internal static class WebpContainer
             return false;
         }
 
-        file = new WebpFile(hasLossless, losslessOffset, losslessLength, lossyOffset, lossyLength, alphaOffset, alphaLength, width, height);
+        file = new WebpFile(hasLossless, losslessOffset, losslessLength, lossyOffset, lossyLength, alphaOffset, alphaLength);
         return true;
     }
 }

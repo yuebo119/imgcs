@@ -69,15 +69,21 @@ internal static class PbmCodec
             return false;
         }
 
-        var encoded = TryEncode(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Options, request.Destination, out var bytesWritten, out error);
+        var encoded = EncodeCore(in request, out var bytesWritten, out error);
         result = new EncodeResult(bytesWritten, error);
         return encoded;
     }
 
-    public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, PbmEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    private static bool EncodeCore(in EncodeRequest<PbmEncodeOptions> request, out int bytesWritten, out EncodeError error)
     {
         bytesWritten = 0;
         error = EncodeError.None;
+        var rgba = request.Source.Pixels;
+        var width = request.Source.Width;
+        var height = request.Source.Height;
+        var sourceStride = request.Source.Stride;
+        var options = request.Options;
+        var destination = request.Destination;
 
         // ASCII 路径需要先知道灰度标志才能选 P2/P3，必须先扫描。
         // 二进制路径先探测首行：首行有彩色即可确定整图非灰（灰度检测第一个像素不一致就定论），

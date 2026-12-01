@@ -1,5 +1,6 @@
 ﻿// JPEG 编码（基线、标准 Huffman 表、4:2:0/4:4:4/灰度）：T.81 Annex K 表 + 整数 FDCT + 两段式输出。
 using ImgCs.Codecs.Jpeg.Kernels;
+using ImgCs.Core;
 using ImgCs.Core.Memory;
 
 namespace ImgCs.Codecs.Jpeg;
@@ -42,10 +43,16 @@ internal static class JpegEncoder
 
     public static int GetMaxEncodedSize(int width, int height) => 1024 + (width * height * 6) + height * 8;
 
-    public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, JpegEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    internal static bool EncodeCore(in EncodeRequest<JpegEncodeOptions> request, out int bytesWritten, out EncodeError error)
     {
         bytesWritten = 0;
         error = EncodeError.None;
+        var rgba = request.Source.Pixels;
+        var width = request.Source.Width;
+        var height = request.Source.Height;
+        var stride = request.Source.Stride;
+        var options = request.Options;
+        var destination = request.Destination;
 
         if (options.Quality is < 1 or > 100)
         {

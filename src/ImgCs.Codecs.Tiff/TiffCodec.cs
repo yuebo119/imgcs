@@ -47,15 +47,21 @@ internal static class TiffCodec
             return false;
         }
 
-        var encoded = TryEncode(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Options, request.Destination, out var bytesWritten, out error);
+        var encoded = EncodeCore(in request, out var bytesWritten, out error);
         result = new EncodeResult(bytesWritten, error);
         return encoded;
     }
 
-    public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, TiffEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    private static bool EncodeCore(in EncodeRequest<TiffEncodeOptions> request, out int bytesWritten, out EncodeError error)
     {
         bytesWritten = 0;
         error = EncodeError.None;
+        var rgba = request.Source.Pixels;
+        var width = request.Source.Width;
+        var height = request.Source.Height;
+        var sourceStride = request.Source.Stride;
+        var options = request.Options;
+        var destination = request.Destination;
 
         var rowBytes = width * 3;
         var rawBytes = rowBytes * height;

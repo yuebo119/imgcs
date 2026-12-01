@@ -28,27 +28,21 @@ internal static partial class PngCodec
             return false;
         }
 
-        var encoded = TryEncode(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Options, request.Destination, out var bytesWritten, out error);
+        var encoded = EncodeCore(in request, out var bytesWritten, out error);
         result = new EncodeResult(bytesWritten, error);
         return encoded;
     }
 
-    public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, PngEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    private static bool EncodeCore(in EncodeRequest<PngEncodeOptions> request, out int bytesWritten, out EncodeError error)
     {
         bytesWritten = 0;
         error = EncodeError.None;
-
-        if (width <= 0 || height <= 0 || sourceStride < width * 4)
-        {
-            error = EncodeError.InvalidArgument;
-            return false;
-        }
-
-        if (!DecodeOptions.Default.IsValid(width, height))
-        {
-            error = EncodeError.DimensionTooLarge;
-            return false;
-        }
+        var rgba = request.Source.Pixels;
+        var width = request.Source.Width;
+        var height = request.Source.Height;
+        var sourceStride = request.Source.Stride;
+        var options = request.Options;
+        var destination = request.Destination;
 
         var timing = Diagnostics.Timing;
         var scanWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;

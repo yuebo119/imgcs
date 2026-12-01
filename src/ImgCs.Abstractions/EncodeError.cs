@@ -7,9 +7,6 @@ public enum EncodeError : byte
 {
     None = 0,
 
-    /// <summary>该格式首版不提供编码方向（如 WebP 有损，见 D-07）。</summary>
-    UnsupportedFormat = 1,
-
     /// <summary>输入参数组合不在该格式支持的能力内。</summary>
     UnsupportedFeature = 2,
 

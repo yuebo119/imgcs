@@ -34,6 +34,19 @@ const forbidden = [
   'static ImgCs.ImageCodec.TryEncode(',
 ];
 
+const codecEntryFiles = new Set([
+  'src/ImgCs.Codecs.Bmp/BmpCodec.cs',
+  'src/ImgCs.Codecs.Gif/GifCodec.cs',
+  'src/ImgCs.Codecs.Jpeg/JpegDecoder.cs',
+  'src/ImgCs.Codecs.Jpeg/JpegEncoder.cs',
+  'src/ImgCs.Codecs.Pbm/PbmCodec.cs',
+  'src/ImgCs.Codecs.Png/PngEncoder.cs',
+  'src/ImgCs.Codecs.Qoi/QoiCodec.cs',
+  'src/ImgCs.Codecs.Tga/TgaCodec.cs',
+  'src/ImgCs.Codecs.Tiff/TiffCodec.cs',
+  'src/ImgCs.Codecs.Webp/WebpCodec.cs',
+]);
+
 function* walk(dir) {
   for (const name of readdirSync(dir)) {
     if (name === 'bin' || name === 'obj') continue;
@@ -54,14 +67,23 @@ for (const symbol of forbidden) {
   if (facadeApi.includes(symbol) || abstractionsApi.includes(symbol)) violations.push(`PublicAPI 含已删除符号：${symbol}`);
 }
 for (const file of walk('src')) {
-  const lines = readFileSync(file, 'utf8').split(/\r?\n/);
+  const source = readFileSync(file, 'utf8');
+  const displayPath = relative(process.cwd(), file).split(/[\\/]/).join('/');
+  const lines = source.split(/\r?\n/);
   lines.forEach((line, index) => {
-    if (/\[Obsolete(?:\s|\()/.test(line)) violations.push(`${relative(process.cwd(), file)}:${index + 1}: 公开 API 不得标记 Obsolete`);
+    if (/\[Obsolete(?:\s|\()/.test(line)) violations.push(`${displayPath}:${index + 1}: 公开 API 不得标记 Obsolete`);
     if (/\bpublic\s+[^;=]*\b(?:Legacy|Compatibility)[A-Za-z0-9_]*\b/.test(line)) {
-      violations.push(`${relative(process.cwd(), file)}:${index + 1}: 公开 API 不得使用兼容命名`);
+      violations.push(`${displayPath}:${index + 1}: 公开 API 不得使用兼容命名`);
     }
-    if (/\bpublic\s+static\s+class\s+ImageLimits\b/.test(line)) violations.push(`${relative(process.cwd(), file)}:${index + 1}: ImageLimits 不得公开`);
+    if (/\b(?:class|struct)\s+ImageLimits\b/.test(line)) violations.push(`${displayPath}:${index + 1}: ImageLimits 类型已内联，不得恢复`);
   });
+  if (codecEntryFiles.has(displayPath)) {
+    const oldEntry = /\bstatic\s+bool\s+TryEncode\s*\(\s*ReadOnlySpan\s*<\s*byte\s*>/.exec(source);
+    if (oldEntry) {
+      const line = source.slice(0, oldEntry.index).split(/\r?\n/).length;
+      violations.push(`${displayPath}:${line}: Codec 不得保留标量参数编码入口`);
+    }
+  }
 }
 
 if (violations.length > 0) {

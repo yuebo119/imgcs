@@ -15,9 +15,8 @@ internal readonly ref struct PngPlan
     public readonly bool HasTransparency;
     public readonly int IdatStart;
     public readonly int IdatEnd;
-    public readonly int IendOffset;
 
-    public PngPlan(int width, int height, int bitDepth, int colorType, int interlace, ReadOnlySpan<byte> palette, ReadOnlySpan<byte> transparency, bool hasTransparency, int idatStart, int idatEnd, int iendOffset)
+    public PngPlan(int width, int height, int bitDepth, int colorType, int interlace, ReadOnlySpan<byte> palette, ReadOnlySpan<byte> transparency, bool hasTransparency, int idatStart, int idatEnd)
     {
         Width = width;
         Height = height;
@@ -29,7 +28,6 @@ internal readonly ref struct PngPlan
         HasTransparency = hasTransparency;
         IdatStart = idatStart;
         IdatEnd = idatEnd;
-        IendOffset = iendOffset;
     }
 }
 
@@ -57,7 +55,6 @@ internal static class PngParser
         var idatStart = 0;
         var idatEnd = 0;
         var idatCount = 0;
-        var iendOffset = 0;
 
         var signature = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
         if (data.Length < 8 || !data.Slice(0, 8).SequenceEqual(signature))
@@ -141,7 +138,6 @@ internal static class PngParser
 
                 case Iend:
                     if (length != 0) { error = DecodeError.InvalidData; return false; }
-                    iendOffset = position;
                     position += 12;
                     goto done;
 
@@ -172,7 +168,7 @@ internal static class PngParser
             return false;
         }
 
-        plan = new PngPlan(width, height, bitDepth, colorType, interlace, palette, transparency, hasTransparency, idatStart, idatEnd, iendOffset);
+        plan = new PngPlan(width, height, bitDepth, colorType, interlace, palette, transparency, hasTransparency, idatStart, idatEnd);
         return true;
     }
 

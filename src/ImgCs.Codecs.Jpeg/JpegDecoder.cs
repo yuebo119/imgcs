@@ -60,13 +60,10 @@ internal static class JpegCodec
             return false;
         }
 
-        var encoded = TryEncode(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Options, request.Destination, out var bytesWritten, out error);
+        var encoded = JpegEncoder.EncodeCore(in request, out var bytesWritten, out error);
         result = new EncodeResult(bytesWritten, error);
         return encoded;
     }
-
-    internal static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, JpegEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error) =>
-        JpegEncoder.TryEncode(rgba, width, height, sourceStride, options, destination, out bytesWritten, out error);
 }
 
 /// <summary>Zigzag 顺序到自然顺序的映射（T.81 Figure A.6）。</summary>

@@ -205,15 +205,20 @@ internal static class WebpCodec
             return false;
         }
 
-        var encoded = TryEncode(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Destination, out var bytesWritten, out error);
+        var encoded = EncodeCore(in request, out var bytesWritten, out error);
         result = new EncodeResult(bytesWritten, error);
         return encoded;
     }
 
-    public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    private static bool EncodeCore(in EncodeRequest<EmptyEncodeConfig> request, out int bytesWritten, out EncodeError error)
     {
         bytesWritten = 0;
         error = EncodeError.None;
+        var rgba = request.Source.Pixels;
+        var width = request.Source.Width;
+        var height = request.Source.Height;
+        var stride = request.Source.Stride;
+        var destination = request.Destination;
 
         var bound = GetMaxEncodedSize(width, height);
         var rented = ImgCs.Core.Memory.BufferPool.Rent(bound);

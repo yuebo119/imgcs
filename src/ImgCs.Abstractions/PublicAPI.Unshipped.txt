@@ -34,7 +34,6 @@ ImgCs.EncodeError.DimensionTooLarge = 4 -> ImgCs.EncodeError
 ImgCs.EncodeError.InvalidArgument = 3 -> ImgCs.EncodeError
 ImgCs.EncodeError.None = 0 -> ImgCs.EncodeError
 ImgCs.EncodeError.UnsupportedFeature = 2 -> ImgCs.EncodeError
-ImgCs.EncodeError.UnsupportedFormat = 1 -> ImgCs.EncodeError
 ImgCs.GifEncodeOptions
 static ImgCs.GifEncodeOptions.Default.get -> ImgCs.GifEncodeOptions
 ImgCs.GifEncodeOptions.GifEncodeOptions() -> void
