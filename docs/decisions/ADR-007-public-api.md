@@ -36,6 +36,8 @@ bool TryDecode(ReadOnlySpan<byte> data, out byte[] rgba, out ImageInfo info, out
 - 2026-12-01 按 ADR-010 增加 `DecodeLimits`、`DecodeOptions` 与两个 options 重载。旧签名原样保留并转发到 `DecodeOptions.Default`；默认单例走快速路径，不增加头部解析或分配。严格限界只在门面校验，输入字节或尺寸超限返回 `DimensionTooLarge`。
 - 新增重载可能使 `var read = ImageCodec.TryReadInfo;` 这类无目标类型方法组无法推断；需要方法组时显式声明委托类型。这是增量重载的已知源码兼容边界，二进制旧签名不受影响。
 
+> 上述兼容条款与签名列表已由 ADR-011（2026-12-01）取代。现行 API 只保留带 `in DecodeOptions options = default` 的标准解码签名，旧重载与 Stream 入口已删除；历史依据保留，不再作为实施要求。
+
 放弃的选项：返回新分配的 `byte[]` 作为唯一入口（无法满足零分配）、`Stream` 入口（首版以内存中的 span 为准，流适配可后加）、目标按行 `Span<byte>` 回调（调用方需闭包，热路径分配不可控）。
 
 ## 决策三：编码两段式签名

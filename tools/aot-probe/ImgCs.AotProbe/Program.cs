@@ -241,13 +241,6 @@ public static class Program
 
         foreach (var format in Formats)
         {
-            if (!ImageCodec.IsDecodeSupported(format) || !ImageCodec.IsEncodeSupported(format))
-            {
-                Console.Error.WriteLine($"能力表失败：{format} 未声明支持");
-                failures++;
-                continue;
-            }
-
             failures += RoundTrip(format);
         }
 

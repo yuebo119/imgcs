@@ -1,0 +1,32 @@
+内存采集 320x240，3 次预热 + 10 次计数；单位为编解码器自身分配字节/次
+
+格式     语料             编码字节         编码         解码字节         解码
+Jpeg   UiLow          6056       0.08         9160       0.12
+Jpeg   Photo          6056       0.08         9160       0.12
+Jpeg   Noise          6056       0.08         9160       0.12
+Png    UiLow         21872       0.28          288       0.00
+Png    Photo         20592       0.27          288       0.00
+Png    Noise         24240       0.32          288       0.00
+Gif    UiLow         51872       0.68         1048       0.01
+Gif    Photo         52048       0.68         1048       0.01
+Gif    Noise         45960       0.60         1048       0.01
+Bmp    UiLow             0       0.00            0       0.00
+Bmp    Photo             0       0.00            0       0.00
+Bmp    Noise             0       0.00            0       0.00
+Tiff   UiLow             0       0.00         1208       0.02
+Tiff   Photo             0       0.00         1208       0.02
+Tiff   Noise             0       0.00         1208       0.02
+Webp   UiLow         45152       0.59        30936       0.40
+Webp   Photo         44432       0.58        26952       0.35
+Webp   Noise         47072       0.61        30880       0.40
+Qoi    UiLow             0       0.00          280       0.00
+Qoi    Photo             0       0.00          280       0.00
+Qoi    Noise             0       0.00          280       0.00
+Tga    UiLow             0       0.00            0       0.00
+Tga    Photo             0       0.00            0       0.00
+Tga    Noise             0       0.00            0       0.00
+Pbm    UiLow  编码失败 UnsupportedFeature
+Pbm    Photo            48       0.00            0       0.00
+Pbm    Noise  编码失败 UnsupportedFeature
+
+右侧两列为每像素字节；4.00 = 一整帧 RGBA。值 > 4 表示除输出缓冲外还分配了整帧级工作区。

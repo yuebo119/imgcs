@@ -3,14 +3,14 @@ namespace ImgCs;
 /// <summary>JPEG 编码选项（基线、标准 Huffman 表）。</summary>
 public readonly struct JpegEncodeOptions
 {
-    private readonly int _quality;
+    private readonly int? _quality;
 
     public static JpegEncodeOptions Default => default;
 
     /// <summary>有损格式的质量，1 至 100，默认 85。</summary>
     public int Quality
     {
-        get => _quality == 0 ? 85 : _quality;
+        get => _quality ?? 85;
         init => _quality = value;
     }
 

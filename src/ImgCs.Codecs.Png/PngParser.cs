@@ -3,24 +3,34 @@ using ImgCs.Core;
 
 namespace ImgCs.Codecs.Png;
 
-internal sealed class PngFile
+internal readonly ref struct PngPlan
 {
-    public int Width;
-    public int Height;
-    public int BitDepth;
-    public int ColorType;
-    public int Interlace;
-    public byte[]? Palette;     // 调色板，长度 3 至 768
-    public byte[]? Transparency;
+    public readonly int Width;
+    public readonly int Height;
+    public readonly int BitDepth;
+    public readonly int ColorType;
+    public readonly int Interlace;
+    public readonly ReadOnlySpan<byte> Palette;
+    public readonly ReadOnlySpan<byte> Transparency;
+    public readonly bool HasTransparency;
+    public readonly int IdatStart;
+    public readonly int IdatEnd;
+    public readonly int IendOffset;
 
-    /// <summary>
-    /// IDAT 段表。容量 8 预分配（覆盖实际文件的段数；超出时 List 自行扩容），
-    /// 相比默认空 List 少两次数组增长（ADR-003 检查方式第 1 条 &lt; 1 KB/次）。
-    /// </summary>
-    public List<(int Offset, int Length)> IdatSpans = new(8);
-    public int IdatStart;
-    public int IdatEnd;
-    public int IendOffset;
+    public PngPlan(int width, int height, int bitDepth, int colorType, int interlace, ReadOnlySpan<byte> palette, ReadOnlySpan<byte> transparency, bool hasTransparency, int idatStart, int idatEnd, int iendOffset)
+    {
+        Width = width;
+        Height = height;
+        BitDepth = bitDepth;
+        ColorType = colorType;
+        Interlace = interlace;
+        Palette = palette;
+        Transparency = transparency;
+        HasTransparency = hasTransparency;
+        IdatStart = idatStart;
+        IdatEnd = idatEnd;
+        IendOffset = iendOffset;
+    }
 }
 
 internal static class PngParser
@@ -30,12 +40,24 @@ internal static class PngParser
 
     internal static long LastCrcBytes;
 
-    public static bool TryParse(ReadOnlySpan<byte> data, out PngFile file, out DecodeError error)
+    public static bool TryParse(ReadOnlySpan<byte> data, out PngPlan plan, out DecodeError error)
     {
         LastCrcMs = 0;
         LastCrcBytes = 0;
-        file = new PngFile();
+        plan = default;
         error = DecodeError.None;
+        var width = 0;
+        var height = 0;
+        var bitDepth = 0;
+        var colorType = 0;
+        var interlace = 0;
+        var palette = ReadOnlySpan<byte>.Empty;
+        var transparency = ReadOnlySpan<byte>.Empty;
+        var hasTransparency = false;
+        var idatStart = 0;
+        var idatEnd = 0;
+        var idatCount = 0;
+        var iendOffset = 0;
 
         var signature = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
         if (data.Length < 8 || !data.Slice(0, 8).SequenceEqual(signature))
@@ -85,38 +107,41 @@ internal static class PngParser
                 case Ihdr when length == 13:
                     if (sawHeader) { error = DecodeError.InvalidData; return false; }
                     sawHeader = true;
-                    file.Width = (int)ReadUInt32(data, position + 8);
-                    file.Height = (int)ReadUInt32(data, position + 12);
-                    file.BitDepth = data[position + 16];
-                    file.ColorType = data[position + 17];
+                    width = (int)ReadUInt32(data, position + 8);
+                    height = (int)ReadUInt32(data, position + 12);
+                    bitDepth = data[position + 16];
+                    colorType = data[position + 17];
                     var compression = data[position + 18];
                     var filterMethod = data[position + 19];
-                    file.Interlace = data[position + 20];
+                    interlace = data[position + 20];
 
-                    if (file.Width <= 0 || file.Height <= 0) { error = DecodeError.InvalidData; return false; }
-                    if (!DecodeOptions.Default.IsValid(file.Width, file.Height)) { error = DecodeError.DimensionTooLarge; return false; }
+                    if (width <= 0 || height <= 0) { error = DecodeError.InvalidData; return false; }
+                    if (!DecodeOptions.Default.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
                     if (compression != 0 || filterMethod != 0) { error = DecodeError.UnsupportedFeature; return false; }
-                    if (file.Interlace is not (0 or 1)) { error = DecodeError.InvalidData; return false; }
-                    if (!IsValidColorType(file.ColorType, file.BitDepth)) { error = DecodeError.UnsupportedFeature; return false; }
+                    if (interlace is not (0 or 1)) { error = DecodeError.InvalidData; return false; }
+                    if (!IsValidColorType(colorType, bitDepth)) { error = DecodeError.UnsupportedFeature; return false; }
                     break;
 
                 case Plte:
                     if (length < 3 || length > 768 || length % 3 != 0) { error = DecodeError.InvalidData; return false; }
-                    file.Palette = payload.ToArray();
+                    palette = payload;
                     break;
 
                 case Trns:
-                    file.Transparency = payload.ToArray();
+                    transparency = payload;
+                    hasTransparency = true;
                     break;
 
                 case Idat:
                     if (length == 0) { error = DecodeError.InvalidData; return false; }
-                    file.IdatSpans.Add((position + 8, length));
+                    if (idatCount == 0) idatStart = position + 8;
+                    idatEnd = position + 8 + length;
+                    idatCount++;
                     break;
 
                 case Iend:
                     if (length != 0) { error = DecodeError.InvalidData; return false; }
-                    file.IendOffset = position;
+                    iendOffset = position;
                     position += 12;
                     goto done;
 
@@ -135,20 +160,19 @@ internal static class PngParser
             return false;
         }
 
-        if (file.IdatSpans.Count == 0)
+        if (idatCount == 0)
         {
             error = DecodeError.InvalidData;
             return false;
         }
 
-        if (file.ColorType == 3 && file.Palette is null)
+        if (colorType == 3 && palette.IsEmpty)
         {
             error = DecodeError.InvalidData;
             return false;
         }
 
-        file.IdatStart = file.IdatSpans[0].Offset;
-        file.IdatEnd = file.IdatSpans[^1].Offset + file.IdatSpans[^1].Length;
+        plan = new PngPlan(width, height, bitDepth, colorType, interlace, palette, transparency, hasTransparency, idatStart, idatEnd, iendOffset);
         return true;
     }
 

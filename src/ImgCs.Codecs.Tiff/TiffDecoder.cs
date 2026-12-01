@@ -14,7 +14,7 @@ internal static class TiffDecoder
 
     private static readonly double _msPerTick = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
-    public static bool TryDecode(TiffFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error)
+    public static bool TryDecode(TiffPlan file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error)
     {
         error = DecodeError.None;
         var bytesPerSample = file.BitsPerSample / 8;
@@ -149,7 +149,7 @@ internal static class TiffDecoder
         return true;
     }
 
-    private static bool Decompress(TiffFile file, ReadOnlySpan<byte> data, int offset, int byteCount, byte[] destination, int rowBytes, int rows, out DecodeError error)
+    private static bool Decompress(TiffPlan file, ReadOnlySpan<byte> data, int offset, int byteCount, byte[] destination, int rowBytes, int rows, out DecodeError error)
     {
         error = DecodeError.None;
         var expected = (long)rowBytes * rows;
@@ -191,7 +191,7 @@ internal static class TiffDecoder
         }
     }
 
-    private static void ApplyPredictor(TiffFile file, byte[] buffer, int width, int rows, out DecodeError error)
+    private static void ApplyPredictor(TiffPlan file, byte[] buffer, int width, int rows, out DecodeError error)
     {
         error = DecodeError.None;
         if (file.Predictor != 2) return;
@@ -228,7 +228,7 @@ internal static class TiffDecoder
         }
     }
 
-    private static void WriteBlock(TiffFile file, ReadOnlySpan<byte> buffer, int blockWidth, int blockHeight, int blockX, int blockY, Span<byte> destination, int stride)
+    private static void WriteBlock(TiffPlan file, ReadOnlySpan<byte> buffer, int blockWidth, int blockHeight, int blockX, int blockY, Span<byte> destination, int stride)
     {
         var samples = file.SamplesPerPixel;
         var bytesPerSample = file.BitsPerSample / 8;
@@ -344,7 +344,7 @@ internal static class TiffDecoder
                     case 3:
                     {
                         var index = ReadSample(file, buffer, sampleOffset);
-                        var colorMap = file.ColorMap!;
+                        var colorMap = file.ColorMap;
                         var entries = colorMap.Length / 3;
                         if (index >= entries)
                         {
@@ -355,9 +355,9 @@ internal static class TiffDecoder
                             break;
                         }
 
-                        destinationRow[offset] = (byte)(colorMap[index] / 257);
-                        destinationRow[offset + 1] = (byte)(colorMap[entries + index] / 257);
-                        destinationRow[offset + 2] = (byte)(colorMap[2 * entries + index] / 257);
+                        destinationRow[offset] = (byte)((ushort)colorMap[index] / 257);
+                        destinationRow[offset + 1] = (byte)((ushort)colorMap[entries + index] / 257);
+                        destinationRow[offset + 2] = (byte)((ushort)colorMap[2 * entries + index] / 257);
                         destinationRow[offset + 3] = 255;
                         break;
                     }
@@ -366,7 +366,7 @@ internal static class TiffDecoder
         }
     }
 
-    private static byte ReadSample(TiffFile file, ReadOnlySpan<byte> buffer, int offset)
+    private static byte ReadSample(TiffPlan file, ReadOnlySpan<byte> buffer, int offset)
     {
         if (file.BitsPerSample == 8) return buffer[offset];
         var value = file.LittleEndian

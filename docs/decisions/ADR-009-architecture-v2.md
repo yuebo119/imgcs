@@ -80,6 +80,8 @@
 
 裁决：不改签名。保留本轮已获准的两项：`TryDecode(Stream, ...)` 与 `TryEncode(..., Stream)` 薄适配（内部经 `BufferPool` 租借缓冲整体读写，注释必须写明非零拷贝），以及 `GetDefaultOptions(ImageFormat)`。
 
+> 本节公共 API 裁决已由 ADR-011（2026-12-01）取代：Stream 两入口与默认选项工厂已删除，编码改为格式专用强类型入口。switch 分派与契约测试决策继续有效。
+
 ## 6. 决策 4：骨架只改文档（按负责人 2026-11-26 裁决）
 
 `GifCodec.cs` 1210 行含四个类（`GifCodec`、`LzwDecoder`、`LzwEncoder`、`Quantizer`）与多组诊断静态字段，是真职责混合。负责人裁决只改文档，本 ADR 记录该裁决。

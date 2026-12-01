@@ -27,7 +27,7 @@ public class TiffRobustnessTests
     [Fact]
     public void TryDecode_OverflowingStripRange_ReturnsTruncated()
     {
-        var file = new TiffFile
+        var file = new TiffPlan
         {
             Width = 1,
             Height = 1,
@@ -35,8 +35,8 @@ public class TiffRobustnessTests
             SamplesPerPixel = 3,
             Compression = 1,
             RowsPerStrip = 1,
-            StripOffsets = [int.MaxValue],
-            StripByteCounts = [16],
+            StripOffsets = new TiffValues([0xFF, 0xFF, 0xFF, 0x7F], 4, true),
+            StripByteCounts = new TiffValues([16, 0, 0, 0], 4, true),
         };
 
         var ok = TiffDecoder.TryDecode(file, new byte[16], new byte[4], 4, out var error);
@@ -48,7 +48,7 @@ public class TiffRobustnessTests
     [Fact]
     public void TryDecode_NoStripsOrTiles_ReturnsInvalidData()
     {
-        var file = new TiffFile
+        var file = new TiffPlan
         {
             Width = 1,
             Height = 1,

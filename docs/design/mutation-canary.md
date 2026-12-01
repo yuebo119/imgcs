@@ -15,6 +15,8 @@
 | 并行路径 | `Parallel.For` 退化为普通 `for` | `dotnet run --project bench/ImgCs.Benchmarks/ImgCs.Benchmarks.csproj -c Release -- --selfcheck parallel` | 自检失败：2/4/8 度数均只观察到 1 个线程 | 并行自检通过，2/4/8 度数均观察到多线程 |
 | 严格 limits | `DecodeContext.IsValid` 改为恒返 `true` | `dotnet test --project tests/ImgCs.Tests/ImgCs.Tests.csproj -c Release --filter-class "*DecodeOptionsFacadeTests*"` | 18 项失败：9 格式读头与解码均未拒绝严格尺寸上限 | 恢复后契约测试 42 项通过 |
 
+> ADR-011 后 `DecodeContext` 已并入 `DecodeOptions`，严格限界由 `DecodeRequest.TryPrepare` 统一执行；本表保留注入当时的实体名称与观测计数。
+
 ## 结论
 
 上述门禁都能检测对应的坏实现，不存在“测试永远通过”的空门禁。所有注入均已恢复，恢复后的 Release 全量测试、DEBUG 池测试、并行自检与严格 limits 契约测试均通过。

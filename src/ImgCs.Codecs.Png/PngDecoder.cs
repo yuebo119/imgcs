@@ -24,7 +24,7 @@ internal static partial class PngCodec
             file.Width,
             file.Height,
             (byte)file.BitDepth,
-            hasAlpha: file.ColorType is 4 or 6 || file.Transparency is not null,
+            hasAlpha: file.ColorType is 4 or 6 || file.HasTransparency,
             isInterlaced: file.Interlace == 1);
         if (!request.TryPrepare(info, out var destination, out var allocatedRgba, out error))
         {
@@ -67,7 +67,7 @@ internal static class PngDecoder
         (0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2),
     ];
 
-    public static bool TryDecode(PngFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error)
+    public static bool TryDecode(PngPlan file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error)
     {
         error = DecodeError.None;
         var timing = Diagnostics.Timing;
@@ -106,7 +106,7 @@ internal static class PngDecoder
             int produced;
             // 零拷贝：inflate 直接消费输入里各 IDAT 块的切片，不再先拼接到 contiguous 缓冲
             // （原路径每个字节多读一次、多写一次；8.3 MB 的白噪流一趟约 16 MB 内存流量）
-            if (!TryInflateMultipart(data, file.IdatSpans, raw, (int)rawSize, out produced, out error)) return false;
+            if (!TryInflateMultipart(data, file.IdatStart, file.IdatEnd, raw, (int)rawSize, out produced, out error)) return false;
 
             inflateWatch?.Stop();
             if (produced < rawSize)
@@ -213,7 +213,8 @@ internal static class PngDecoder
     /// </summary>
     private static bool TryInflateMultipart(
         ReadOnlySpan<byte> data,
-        List<(int Offset, int Length)> parts,
+        int idatStart,
+        int idatEnd,
         byte[] destination,
         int destinationLength,
         out int produced,
@@ -227,26 +228,47 @@ internal static class PngDecoder
             using var decoder = new System.IO.Compression.ZLibDecoder();
             var output = destination.AsSpan(0, destinationLength);
             var total = 0;
-            foreach (var (offset, length) in parts)
+            var cursor = idatStart - 8;
+            while (cursor < idatEnd)
             {
-                var input = data.Slice(offset, length);
-                while (!input.IsEmpty)
+                if (cursor < 0 || cursor + 12 > data.Length)
                 {
-                    var status = decoder.Decompress(input, output, out var consumed, out var written);
-                    input = input[consumed..];
-                    output = output[written..];
-                    total += written;
-
-                    if (status == System.Buffers.OperationStatus.Done) goto finished;
-                    if (status == System.Buffers.OperationStatus.InvalidData)
-                    {
-                        error = DecodeError.InvalidData;
-                        return false;
-                    }
-
-                    // 输出已满：与流式路径一致，多余输出丢弃，由调用方按 rawSize 判定
-                    if (status == System.Buffers.OperationStatus.DestinationTooSmall) goto finished;
+                    error = DecodeError.InvalidData;
+                    return false;
                 }
+
+                var length = (data[cursor] << 24) | (data[cursor + 1] << 16) | (data[cursor + 2] << 8) | data[cursor + 3];
+                var payloadStart = cursor + 8;
+                if (length < 0 || payloadStart + length > data.Length)
+                {
+                    error = DecodeError.InvalidData;
+                    return false;
+                }
+
+                if (data[cursor + 4] == (byte)'I' && data[cursor + 5] == (byte)'D' &&
+                    data[cursor + 6] == (byte)'A' && data[cursor + 7] == (byte)'T')
+                {
+                    var input = data.Slice(payloadStart, length);
+                    while (!input.IsEmpty)
+                    {
+                        var status = decoder.Decompress(input, output, out var consumed, out var written);
+                        input = input[consumed..];
+                        output = output[written..];
+                        total += written;
+
+                        if (status == System.Buffers.OperationStatus.Done) goto finished;
+                        if (status == System.Buffers.OperationStatus.InvalidData)
+                        {
+                            error = DecodeError.InvalidData;
+                            return false;
+                        }
+
+                        // 输出已满：与流式路径一致，多余输出丢弃，由调用方按 rawSize 判定
+                        if (status == System.Buffers.OperationStatus.DestinationTooSmall) goto finished;
+                    }
+                }
+
+                cursor += 12 + length;
             }
 
         finished:
@@ -260,7 +282,7 @@ internal static class PngDecoder
         }
     }
 
-    private static void ExpandRow(PngFile file, ReadOnlySpan<byte> row, int passWidth, int x0, int xStep, int y, Span<byte> destination, int stride, int bitsPerPixel)
+    private static void ExpandRow(PngPlan file, ReadOnlySpan<byte> row, int passWidth, int x0, int xStep, int y, Span<byte> destination, int stride, int bitsPerPixel)
     {
         var destinationRow = destination.Slice(y * stride, file.Width * 4);
         var transparency = file.Transparency;
@@ -274,7 +296,7 @@ internal static class PngDecoder
                 return;
             }
 
-            if (file.ColorType == 2 && transparency is null)
+            if (file.ColorType == 2 && !file.HasTransparency)
             {
                 var target = destinationRow.Slice(x0 * 4, passWidth * 4);
                 var sourceOffset = 0;
@@ -292,7 +314,7 @@ internal static class PngDecoder
                 return;
             }
 
-            if (file.ColorType == 0 && transparency is null)
+            if (file.ColorType == 0 && !file.HasTransparency)
             {
                 var target = destinationRow.Slice(x0 * 4, passWidth * 4);
                 var targetOffset = 0;
@@ -330,7 +352,7 @@ internal static class PngDecoder
         }
 
         // RGBA8 的交错 pass：按 4 字节单元散射写，省掉每像素一次类型分派与 4 次字节写。
-        if (file.BitDepth == 8 && file.ColorType == 6 && transparency is null)
+        if (file.BitDepth == 8 && file.ColorType == 6 && !file.HasTransparency)
         {
             var source = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(row[..(passWidth * 4)]);
             var target = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(destinationRow[(x0 * 4)..]);
@@ -349,7 +371,7 @@ internal static class PngDecoder
                 {
                     var value = ReadSample(row, i, file.BitDepth);
                     var gray = NormalizeGray(file.BitDepth, value);
-                    var alpha = transparency is not null && transparency.Length >= 2 &&
+                    var alpha = file.HasTransparency && transparency.Length >= 2 &&
                                 ((transparency[0] << 8) | transparency[1]) == value ? (byte)0 : (byte)255;
                     destinationRow[offset] = gray;
                     destinationRow[offset + 1] = gray;
@@ -363,7 +385,7 @@ internal static class PngDecoder
                     var r = ReadSample(row, i * 3, file.BitDepth);
                     var g = ReadSample(row, i * 3 + 1, file.BitDepth);
                     var b = ReadSample(row, i * 3 + 2, file.BitDepth);
-                    if (transparency is not null && transparency.Length >= 6 &&
+                    if (file.HasTransparency && transparency.Length >= 6 &&
                         ((transparency[0] << 8) | transparency[1]) == r &&
                         ((transparency[2] << 8) | transparency[3]) == g &&
                         ((transparency[4] << 8) | transparency[5]) == b)
@@ -389,7 +411,7 @@ internal static class PngDecoder
                     destinationRow[offset] = palette[paletteIndex];
                     destinationRow[offset + 1] = palette[paletteIndex + 1];
                     destinationRow[offset + 2] = palette[paletteIndex + 2];
-                    destinationRow[offset + 3] = transparency is not null && index < transparency.Length ? transparency[index] : (byte)255;
+                    destinationRow[offset + 3] = file.HasTransparency && index < transparency.Length ? transparency[index] : (byte)255;
                     break;
                 }
 
@@ -446,7 +468,7 @@ internal static class PngDecoder
         _ => 0,
     };
 
-    private static int BitsPerPixel(PngFile file) => file.ColorType switch
+    private static int BitsPerPixel(PngPlan file) => file.ColorType switch
     {
         0 => file.BitDepth,
         2 => file.BitDepth * 3,

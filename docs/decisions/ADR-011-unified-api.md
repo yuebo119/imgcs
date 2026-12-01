@@ -64,7 +64,7 @@
 ## 验证
 
 1. PublicAPI 精确匹配唯一标准 API，无 Obsolete、无 Legacy/Compatibility 命名。
-2. 反向编译测试证明旧签名调用失败。
+2. 反向编译测试证明旧 Stream 与通用编码签名失败；省略 options 是标准签名的合法调用，不代表旧重载存在。
 3. 九格式产物哈希与冻结基线一致。
 4. 31 键两批判定批、64/256 小尺寸、分配与 AOT 门禁不回退。
 5. `bash tools/verify.sh` 全绿。

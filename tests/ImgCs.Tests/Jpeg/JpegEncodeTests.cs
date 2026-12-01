@@ -88,6 +88,17 @@ public class JpegEncodeTests
         Assert.True(sizes[0] < sizes[1] && sizes[1] < sizes[2], $"体积未随质量单调：{string.Join(",", sizes)}");
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(101)]
+    public void InvalidQuality_IsRejected(int quality)
+    {
+        var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, 8, 8, 66);
+        var buffer = new byte[ImageCodec.GetMaxEncodedSize(8, 8, ImageFormat.Jpeg)];
+        Assert.False(ImageCodec.TryEncodeJpeg(rgba, 8, 8, 32, new JpegEncodeOptions { Quality = quality }, buffer, out _, out var error));
+        Assert.Equal(EncodeError.InvalidArgument, error);
+    }
+
     [Fact]
     public void BufferTooSmall_ReportsRequiredSize()
     {

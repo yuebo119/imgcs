@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using ImgCs.Codecs.Png.Kernels;
+using ImgCs.Core;
 using SixLabors.ImageSharp.Formats.Png;
 using IpColorType = SixLabors.ImageSharp.Formats.Png.PngColorType;
 using Xunit;
@@ -74,6 +76,52 @@ public class PngDecodeTests
             Assert.False(ImageCodec.TryDecodeInto(png.AsSpan(0, cut), destination, 32 * 4, out _, out var error, DecodeOptions.Default));
             Assert.NotEqual(DecodeError.None, error);
         }
+    }
+
+    [Fact]
+    public void SplitIdatChunks_DecodeLikeSingleChunk()
+    {
+        var png = PngFixtures.Encode(32, 24, IpColorType.RgbWithAlpha);
+        var expected = new byte[32 * 24 * 4];
+        Assert.True(ImageCodec.TryDecodeInto(png, expected, 32 * 4, out _, out var originalError, DecodeOptions.Default), originalError.ToString());
+
+        using var output = new MemoryStream();
+        output.Write(png.AsSpan(0, 8));
+        var position = 8;
+        while (position < png.Length)
+        {
+            var length = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(position, 4));
+            var type = png.AsSpan(position + 4, 4);
+            var payload = png.AsSpan(position + 8, length);
+            if (type.SequenceEqual("IDAT"u8))
+            {
+                var split = length / 2;
+                WriteChunk(output, type, payload[..split]);
+                WriteChunk(output, type, payload[split..]);
+            }
+            else
+            {
+                WriteChunk(output, type, payload);
+            }
+
+            position += length + 12;
+        }
+
+        var actual = new byte[expected.Length];
+        Assert.True(ImageCodec.TryDecodeInto(output.ToArray(), actual, 32 * 4, out _, out var error, DecodeOptions.Default), error.ToString());
+        Assert.Equal(expected, actual);
+    }
+
+    private static void WriteChunk(Stream output, ReadOnlySpan<byte> type, ReadOnlySpan<byte> payload)
+    {
+        Span<byte> length = stackalloc byte[4];
+        Span<byte> crc = stackalloc byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(length, payload.Length);
+        BinaryPrimitives.WriteUInt32BigEndian(crc, Crc32.Compute(type, payload));
+        output.Write(length);
+        output.Write(type);
+        output.Write(payload);
+        output.Write(crc);
     }
 
     [Fact]
