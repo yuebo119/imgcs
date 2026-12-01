@@ -17,6 +17,8 @@
 | ADR-009 | 架构 v2：保留 switch 加枚举契约测试、Core 边界只做文档标注、API 只加 Stream 入口；新增内核登记与 `ab-verify` 一条命令 | `ADR-009-architecture-v2.md` |
 | ADR-010 | 约束内的极致化目标：增量公开 API、先证据后改造、条件能力默认关闭 | `ADR-010-extreme-target.md` |
 | ADR-011 | 统一标准 API：移除兼容层、强类型编码入口、内部请求/结果收敛 | `ADR-011-unified-api.md` |
+| ADR-012 | ICO/CUR/ANI 图标容器接入：PNG 条目复用、DIB 条目独立轻量解码、多尺寸取最大、ANI 仅首帧 | `ADR-012-ico-cur-ani.md` |
+| ADR-013 | 图像处理层 ImgCs.Imaging：独立上层程序集、Q16 定点两趟重采样、alpha 独立通道 | `ADR-013-imaging-layer.md` |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限（架构第 3 节例外登记） | `ADR-JPEG-PROG.md` |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略（逐行绝对值和最小，单遍） | `ADR-PNG-FILTER.md` |
 | ADR-GIF-QUANT | GIF 编码的 256 色中位切分量化（5-5-5 缓存映射） | `ADR-GIF-QUANT.md` |

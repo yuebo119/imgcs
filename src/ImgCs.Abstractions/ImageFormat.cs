@@ -26,4 +26,13 @@ public enum ImageFormat : byte
 
     /// <summary>Netpbm 家族：P1 至 P6（位图、灰度、RGB）。</summary>
     Pbm = 9,
+
+    /// <summary>Windows 图标容器（内嵌 PNG 或 DIB 条目）。</summary>
+    Ico = 10,
+
+    /// <summary>Windows 光标容器（与 ICO 同构，条目含热点）。</summary>
+    Cur = 11,
+
+    /// <summary>Windows 动画图标容器（RIFF/ACON，首版只解首帧）。</summary>
+    Ani = 12,
 }

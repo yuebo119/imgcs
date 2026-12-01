@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ImgCs\ImgCs.csproj" />
+    <ProjectReference Include="..\..\src\ImgCs.Imaging\ImgCs.Imaging.csproj" />
     <!-- 语料与对拍实现的单一事实源在 TestKit：bench 与 tools/corpus-gen 都复用它，不复制逻辑 -->
     <ProjectReference Include="..\..\tests\ImgCs.TestKit\ImgCs.TestKit.csproj" />
   </ItemGroup>

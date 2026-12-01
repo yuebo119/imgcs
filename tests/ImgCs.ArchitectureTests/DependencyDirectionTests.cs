@@ -21,6 +21,7 @@ public class DependencyDirectionTests
         "ImgCs.Codecs.Qoi",
         "ImgCs.Codecs.Tga",
         "ImgCs.Codecs.Pbm",
+        "ImgCs.Codecs.Icon",
     ];
 
     [Fact]
@@ -84,6 +85,26 @@ public class DependencyDirectionTests
             .Select(Path.GetFileName)
             .ToArray();
         Assert.True(offenders.Length == 0, $"ImgCs.Core 应为 internal-only（对外仅经 InternalsVisibleTo），发现 public 类型：{string.Join(", ", offenders)}");
+    }
+
+    [Fact]
+    public void Imaging_ReferencesCoreAndAbstractionsOnly()
+    {
+        var refs = ProjectReferences("src/ImgCs.Imaging/ImgCs.Imaging.csproj");
+        Assert.Contains("ImgCs.Core", refs);
+        Assert.Contains("ImgCs.Abstractions", refs);
+        AssertNoForbiddenRefs(refs, CodecAssemblies);
+        Assert.Equal(2, refs.Length);
+    }
+
+    [Fact]
+    public void CoreAndCodecs_DoNotReferenceImaging()
+    {
+        Assert.DoesNotContain("ImgCs.Imaging", ProjectReferences("src/ImgCs.Core/ImgCs.Core.csproj"));
+        foreach (var codec in CodecAssemblies)
+        {
+            Assert.DoesNotContain("ImgCs.Imaging", ProjectReferences($"src/{codec}/{codec}.csproj"));
+        }
     }
 
     [Fact]

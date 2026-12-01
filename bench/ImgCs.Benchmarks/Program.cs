@@ -323,6 +323,19 @@ public static class Program
             return ratio >= 1.3 ? 0 : 1;
         }
 
+        if (string.Equals(kernel, "imaging-resize", StringComparison.Ordinal))
+        {
+            // 处理层缩放观察：1920×1080 → 960×540，默认 Lanczos3；不进判定。
+            var kind = string.Equals(extraPath, "bilinear", StringComparison.OrdinalIgnoreCase)
+                ? ImgCs.Imaging.ResamplerKind.Bilinear
+                : ImgCs.Imaging.ResamplerKind.Lanczos3;
+            var probe = new ImagingResizeKernel(1920, 1080, 960, 540, kind);
+            var milliseconds = CaseRunner.MeasureKernel(probe, warmup: 3, iterations: 11);
+            var megapixels = 960.0 * 540.0 / 1_000_000.0;
+            Console.WriteLine($"imaging.resize {kind} 1920x1080->960x540 {milliseconds:F3} ms {megapixels / (milliseconds / 1000.0):F2} MP/s");
+            return 0;
+        }
+
         if (string.Equals(kernel, "mem-ab", StringComparison.Ordinal) && streamPath is not null)
         {
             // 同进程交替 A/B：A 复用池（修复后行为）、B 每轮清空池（模拟旧的「每轮新分配」）。
@@ -1511,7 +1524,7 @@ public static class Program
                 var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
                 var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Tiff);
                 var buffer = new byte[bound];
-                var options = new ImgCs.TiffEncodeOptions { UseDeflate = true };
+                var options = new ImgCs.TiffEncodeOptions { Compression = ImgCs.TiffCompression.Deflate };
                 ImgCs.ImageCodec.TryEncodeTiff(rgba, width, height, width * 4, options, buffer, out var written, out var error);
 
                 // 直接压同一份 RGB 原始流，对比压缩产物长度

@@ -11,6 +11,7 @@
 | P1 | BMP、TGA、PBM、QOI | 结构简单，用于验证分层与内核复用 |
 | P2 | GIF、TIFF | GIF 需要调色板与 LZW；TIFF 是容器嵌套结构，压缩组合多 |
 | P3 | WebP 无损 | VP8L 比特流与回溯匹配，工作量接近 JPEG |
+| P4 | ICO、CUR、ANI（首帧） | 图标容器，依赖 PNG 与 DIB 解码；首版末追加 |
 
 实施顺序按批推进，每批完成后跑该批的性能验收线，不积累到项目末。
 
@@ -31,6 +32,9 @@
 | QOI | RGBA / RGB | 8 | 全部操作码 | 全支持 |
 | TGA | 灰度、调色板、真彩 | 8/16/24/32 | 类型 1/2/3/9/10/11；RLE；类型 32/33 显式拒绝（ADR-TGA-32-33） | 全支持（类型 32/33 除外） |
 | PBM | 位图、灰度、RGB（P1~P6） | 1/8/16（归一化到 8 位输出） | ASCII 与二进制 | 全支持 |
+| ICO | 内嵌 PNG 或 DIB（1/4/8/16/24/32 位） | 8 | 多尺寸取像素面积最大；AND 掩码转 alpha | 全支持（单条目输出） |
+| CUR | 同 ICO，条目含热点 | 8 | 多尺寸取最大 | 全支持（热点不解码为像素语义） |
+| ANI | RIFF/ACON，内嵌 ICO 首帧 | 8 | 只解首帧 | 支持首帧；动画时间轴不做 |
 
 位深列标注「归一化到 8 位输出」表示内部按原位深解码、输出按 `docs/requirements.md` FR-D-08 降到 RGBA8，不保留原始位深。有损格式的重建精度判据见 `docs/requirements.md` 2.4。
 
@@ -43,12 +47,14 @@
 | PNG | 灰度、RGB、RGBA、调色板 | 无损 | 滤波自适应；压缩档按第 6 节钉死 | 全支持 |
 | GIF | 调色板 256 色 | 无损 | 单帧；量化算法见 ADR-GIF-QUANT（`docs/decisions/README.md` 待立项，M4 前） | 全支持（单帧） |
 | BMP | 24 / 32 位 | 无损 | 未压缩 | 全支持 |
-| TIFF | RGB 8 位 | 无损 | 无压缩、Deflate；只写条带 | 全支持 |
+| TIFF | RGB 8 位 | 无损 | 无压缩、Deflate、LZW；只写条带 | 全支持 |
 | WebP | 无损 RGBA | 无损 | VP8L | 全支持（P3） |
 | WebP | 有损 | 0~100 | VP8 | 不做（首版，D-07） |
 | QOI | RGBA / RGB | 无损 | — | 全支持 |
 | TGA | 24 / 32 位 | 无损 | 类型 2、类型 10（RLE） | 全支持 |
 | PBM | P5 / P6 | 无损 | 二进制 | 全支持 |
+| ICO | RGBA8 | 无损 | 单尺寸，PNG 条目 | 全支持 |
+| CUR | RGBA8 | 无损 | 单尺寸，PNG 条目 + 热点 | 全支持 |
 
 ## 3. 排除项与理由
 
@@ -62,7 +68,7 @@
 | BigTIFF | 64 位偏移是独立容器形态，首版只做经典 TIFF | 范围 |
 | TIFF 多页与 Orientation 2-8 | 多页需页面模型；旋转属显示语义，非解码语义 | 范围 |
 | EXR | 浮点 HDR 是另一条数据通路，另立需求 | 范围 |
-| ICO / CUR / ANI | 图标容器，依赖 BMP 与 PNG 解码，后续可低成本追加 | 范围 |
+| ANI 编码 | 动画时间轴与帧合成属 `requirements.md` §6 明确不做 | 范围 |
 | JPEG XS / JPEG XL / JPEG 2000 Part 2+ / JPEG AI | 专利风险 | 法律（见 compliance.md） |
 | 内容自适应量化表 | 特定专利在有效期内 | 法律（见 compliance.md） |
 | 并行 Huffman 解码与并行 IDCT 组合 | 特定司法辖区有在用专利；「并行」指多线程，见 C-08 | 法律（见 compliance.md） |
@@ -96,7 +102,7 @@
 | 格式 | 配置 |
 |---|---|
 | JPEG | 质量 1~100，默认 85；标准 Huffman 表；采样率按用例；重启间隔关闭（专项用例除外） |
-| PNG | zlib 级别固定为与对照默认等价的档位；滤波自适应。不可压缩内容（判据见 ADR-006 追加决策）改输出 stored block，产物体积不变 |
-| TIFF | Deflate 级别固定；无压缩档另设基准键。编码端不可压缩内容同 PNG 规则（ADR-006 追加决策） |
+| PNG | zlib 级别固定为与对照默认等价的档位；滤波自适应。不可压缩内容（判据见 ADR-006 追加决策）改输出 stored block，产物体积不变。`PngCompression.Best` 为 opt-in 能力项，不进基准键 |
+| TIFF | Deflate 级别固定；无压缩档另设基准键。编码端不可压缩内容同 PNG 规则（ADR-006 追加决策）。LZW 档为 opt-in 能力项，不进基准键 |
 | WebP 无损 | effort 档位固定为与对照默认等价的档位 |
 | GIF | 量化算法按 ADR-GIF-QUANT，固定 256 色 |

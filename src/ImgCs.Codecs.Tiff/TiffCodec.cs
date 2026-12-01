@@ -74,8 +74,15 @@ internal static class TiffCodec
         const int pixelOffset = bitsOffset + 6;
 
         // 无压缩档的像素数据长度已知（w×h×3），调用方缓冲放得下时直接写目标，
-        // 省掉 raw 中转与整产物一次拷贝（1920×1080 为 6.22 MB）。Deflate 档必须先有完整 raw 才能压缩，不适用。
-        var direct = !options.UseDeflate && destination.Length >= pixelOffset + rawBytes;
+        // 省掉 raw 中转与整产物一次拷贝（1920×1080 为 6.22 MB）。Deflate/LZW 档必须先有完整 raw 才能压缩，不适用。
+        if (options.Compression is not (TiffCompression.None or TiffCompression.Deflate or TiffCompression.Lzw))
+        {
+            bytesWritten = 0;
+            error = EncodeError.UnsupportedFeature;
+            return false;
+        }
+
+        var direct = options.Compression == TiffCompression.None && destination.Length >= pixelOffset + rawBytes;
 
         byte[]? raw = null;
         byte[]? compressed = null;
@@ -89,10 +96,16 @@ internal static class TiffCodec
             ReadOnlySpan<byte> pixelData = rawSpan;
             var compression = 1;
             var compressedLength = 0;
-            if (options.UseDeflate)
+            if (options.Compression == TiffCompression.Deflate)
             {
                 compression = 8;
                 compressed = Deflate(rawSpan, out compressedLength);
+                pixelData = compressed.AsSpan(0, compressedLength);
+            }
+            else if (options.Compression == TiffCompression.Lzw)
+            {
+                compression = 5;
+                compressed = TiffLzwEncoder.Encode(rawSpan, out compressedLength);
                 pixelData = compressed.AsSpan(0, compressedLength);
             }
 

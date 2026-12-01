@@ -13,6 +13,8 @@ internal static class FormatDetector
         if (data.Length >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF) return ImageFormat.Jpeg;
         if (data.Length >= 6 && (data[..6].SequenceEqual(Gif87a) || data[..6].SequenceEqual(Gif89a))) return ImageFormat.Gif;
         if (data.Length >= 12 && data[..4].SequenceEqual(RiffMagic) && data.Slice(8, 4).SequenceEqual(WebpMagic)) return ImageFormat.Webp;
+        if (data.Length >= 12 && data[..4].SequenceEqual(RiffMagic) && data.Slice(8, 4).SequenceEqual(AniMagic)) return ImageFormat.Ani;
+        if (LooksLikeIcon(data, out var iconFormat)) return iconFormat;
         if (data.Length >= 4 && data[..4].SequenceEqual(QoiMagic)) return ImageFormat.Qoi;
         if (data.Length >= 4 && (data[..4].SequenceEqual(TiffLittleEndian) || data[..4].SequenceEqual(TiffBigEndian) ||
             data[..4].SequenceEqual(BigTiffLittleEndian) || data[..4].SequenceEqual(BigTiffBigEndian))) return ImageFormat.Tiff;
@@ -27,11 +29,40 @@ internal static class FormatDetector
     private static readonly byte[] Gif89a = "GIF89a"u8.ToArray();
     private static readonly byte[] RiffMagic = "RIFF"u8.ToArray();
     private static readonly byte[] WebpMagic = "WEBP"u8.ToArray();
+    private static readonly byte[] AniMagic = "ACON"u8.ToArray();
     private static readonly byte[] QoiMagic = "qoif"u8.ToArray();
     private static readonly byte[] TiffLittleEndian = [0x49, 0x49, 0x2A, 0x00];
     private static readonly byte[] TiffBigEndian = [0x4D, 0x4D, 0x00, 0x2A];
     private static readonly byte[] BigTiffLittleEndian = [0x49, 0x49, 0x2B, 0x00];
     private static readonly byte[] BigTiffBigEndian = [0x4D, 0x4D, 0x00, 0x2B];
+
+    /// <summary>
+    /// ICO/CUR：保留字 0 + 类型 1/2 + 条目数非零。必须早于 TGA 启发式判定，
+    /// 否则 00 00 01 00 前缀可能被 TGA 同形规则误判（ADR-007 已登记误判用例）。
+    /// </summary>
+    private static bool LooksLikeIcon(ReadOnlySpan<byte> data, out ImageFormat format)
+    {
+        format = ImageFormat.Unknown;
+        if (data.Length < 6 || data[0] != 0 || data[1] != 0 || data[3] != 0)
+        {
+            return false;
+        }
+
+        var type = data[2];
+        if (type is not (1 or 2))
+        {
+            return false;
+        }
+
+        var count = data[4] | data[5] << 8;
+        if (count == 0)
+        {
+            return false;
+        }
+
+        format = type == 1 ? ImageFormat.Ico : ImageFormat.Cur;
+        return true;
+    }
 
     /// <summary>
     /// Netpbm：'P' + 1..6，随后必须是空白或注释符。只认头两字节会与文本文件冲突。

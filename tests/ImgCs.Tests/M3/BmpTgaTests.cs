@@ -85,10 +85,10 @@ public class BmpTests
     }
 
     [Fact]
-    public void IcoHeader_IsNotDecoded()
+    public void IcoHeader_IsDetectedAsIco()
     {
-        // ICO：00 00 01 00，首版不做解码，识别为 Unknown。
-        Assert.Equal(ImageFormat.Unknown, ImageCodec.DetectFormat([0, 0, 1, 0, 1, 0]));
+        // ICO：00 00 01 00。BMP/TGA 路径不得抢占；由 ICO 容器解码（ADR-012）。
+        Assert.Equal(ImageFormat.Ico, ImageCodec.DetectFormat([0, 0, 1, 0, 1, 0]));
     }
 
     private static byte[] DecodeWithImageSharp(byte[] data)

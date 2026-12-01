@@ -79,6 +79,10 @@ public static partial class ImageCodec
                 return TiffCodec.TryDecode(in request, out result);
             case ImageFormat.Webp:
                 return WebpCodec.TryDecode(in request, out result);
+            case ImageFormat.Ico:
+            case ImageFormat.Cur:
+            case ImageFormat.Ani:
+                return TryDecodeIcon(in request, format, out result);
             default:
                 result = DecodeResult.Failure(format == ImageFormat.Unknown ? DecodeError.InvalidSignature : DecodeError.UnsupportedFeature);
                 return false;
@@ -101,6 +105,8 @@ public static partial class ImageCodec
             ImageFormat.Gif => GifCodec.GetMaxEncodedSize(width, height),
             ImageFormat.Tiff => TiffCodec.GetMaxEncodedSize(width, height),
             ImageFormat.Webp => WebpCodec.GetMaxEncodedSize(width, height),
+            ImageFormat.Ico or ImageFormat.Cur => GetMaxIconEncodedSize(width, height),
+            ImageFormat.Ani => 0,
             _ => 0,
         };
     }

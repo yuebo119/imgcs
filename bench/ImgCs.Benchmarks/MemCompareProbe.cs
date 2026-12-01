@@ -125,7 +125,7 @@ internal static class MemCompareProbe
             case ImgCs.ImageFormat.Bmp:
                 return new SixLabors.ImageSharp.Formats.Bmp.BmpEncoder();
             case ImgCs.ImageFormat.Tiff:
-                var useDeflate = tiffOptions.UseDeflate;
+                var useDeflate = tiffOptions.Compression == ImgCs.TiffCompression.Deflate;
                 return new SixLabors.ImageSharp.Formats.Tiff.TiffEncoder
                 {
                     Compression = useDeflate
@@ -168,8 +168,8 @@ internal static class MemCompareProbe
             ("PNG", ImgCs.ImageFormat.Png, default, default),
             ("GIF", ImgCs.ImageFormat.Gif, default, default),
             ("BMP", ImgCs.ImageFormat.Bmp, default, default),
-            ("TIFF-none", ImgCs.ImageFormat.Tiff, default, new ImgCs.TiffEncodeOptions { UseDeflate = false }),
-            ("TIFF-deflate", ImgCs.ImageFormat.Tiff, default, new ImgCs.TiffEncodeOptions { UseDeflate = true }),
+            ("TIFF-none", ImgCs.ImageFormat.Tiff, default, new ImgCs.TiffEncodeOptions { Compression = ImgCs.TiffCompression.None }),
+            ("TIFF-deflate", ImgCs.ImageFormat.Tiff, default, new ImgCs.TiffEncodeOptions { Compression = ImgCs.TiffCompression.Deflate }),
             ("WebP", ImgCs.ImageFormat.Webp, default, default),
             ("QOI", ImgCs.ImageFormat.Qoi, default, default),
             ("TGA", ImgCs.ImageFormat.Tga, default, default),

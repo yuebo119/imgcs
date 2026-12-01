@@ -4,6 +4,13 @@ ImgCs.BmpEncodeOptions.BmpEncodeOptions() -> void
 static ImgCs.BmpEncodeOptions.Default.get -> ImgCs.BmpEncodeOptions
 ImgCs.BmpEncodeOptions.Force32Bit.get -> bool
 ImgCs.BmpEncodeOptions.Force32Bit.init -> void
+ImgCs.CurEncodeOptions
+static ImgCs.CurEncodeOptions.Default.get -> ImgCs.CurEncodeOptions
+ImgCs.CurEncodeOptions.CurEncodeOptions() -> void
+ImgCs.CurEncodeOptions.HotspotX.get -> int
+ImgCs.CurEncodeOptions.HotspotX.init -> void
+ImgCs.CurEncodeOptions.HotspotY.get -> int
+ImgCs.CurEncodeOptions.HotspotY.init -> void
 ImgCs.DecodeError
 ImgCs.DecodeError.DestinationTooSmall = 6 -> ImgCs.DecodeError
 ImgCs.DecodeError.DimensionTooLarge = 5 -> ImgCs.DecodeError
@@ -40,8 +47,11 @@ ImgCs.GifEncodeOptions.GifEncodeOptions() -> void
 ImgCs.GifEncodeOptions.Transparency.get -> bool
 ImgCs.GifEncodeOptions.Transparency.init -> void
 ImgCs.ImageFormat
+ImgCs.ImageFormat.Ani = 12 -> ImgCs.ImageFormat
 ImgCs.ImageFormat.Bmp = 4 -> ImgCs.ImageFormat
+ImgCs.ImageFormat.Cur = 11 -> ImgCs.ImageFormat
 ImgCs.ImageFormat.Gif = 3 -> ImgCs.ImageFormat
+ImgCs.ImageFormat.Ico = 10 -> ImgCs.ImageFormat
 ImgCs.ImageFormat.Jpeg = 1 -> ImgCs.ImageFormat
 ImgCs.ImageFormat.Pbm = 9 -> ImgCs.ImageFormat
 ImgCs.ImageFormat.Png = 2 -> ImgCs.ImageFormat
@@ -85,9 +95,14 @@ ImgCs.PngColorType.Grayscale = 1 -> ImgCs.PngColorType
 ImgCs.PngColorType.Palette = 3 -> ImgCs.PngColorType
 ImgCs.PngColorType.Rgb = 2 -> ImgCs.PngColorType
 ImgCs.PngColorType.Rgba = 5 -> ImgCs.PngColorType
+ImgCs.PngCompression
+ImgCs.PngCompression.Best = 1 -> ImgCs.PngCompression
+ImgCs.PngCompression.Default = 0 -> ImgCs.PngCompression
 ImgCs.PngEncodeOptions
 ImgCs.PngEncodeOptions.ColorType.get -> ImgCs.PngColorType
 ImgCs.PngEncodeOptions.ColorType.init -> void
+ImgCs.PngEncodeOptions.Compression.get -> ImgCs.PngCompression
+ImgCs.PngEncodeOptions.Compression.init -> void
 static ImgCs.PngEncodeOptions.Default.get -> ImgCs.PngEncodeOptions
 ImgCs.PngEncodeOptions.PngEncodeOptions() -> void
 ImgCs.TgaEncodeOptions
@@ -95,11 +110,15 @@ static ImgCs.TgaEncodeOptions.Default.get -> ImgCs.TgaEncodeOptions
 ImgCs.TgaEncodeOptions.TgaEncodeOptions() -> void
 ImgCs.TgaEncodeOptions.UseRle.get -> bool
 ImgCs.TgaEncodeOptions.UseRle.init -> void
+ImgCs.TiffCompression
+ImgCs.TiffCompression.Deflate = 1 -> ImgCs.TiffCompression
+ImgCs.TiffCompression.Lzw = 2 -> ImgCs.TiffCompression
+ImgCs.TiffCompression.None = 0 -> ImgCs.TiffCompression
 ImgCs.TiffEncodeOptions
 static ImgCs.TiffEncodeOptions.Default.get -> ImgCs.TiffEncodeOptions
+ImgCs.TiffEncodeOptions.Compression.get -> ImgCs.TiffCompression
+ImgCs.TiffEncodeOptions.Compression.init -> void
 ImgCs.TiffEncodeOptions.TiffEncodeOptions() -> void
-ImgCs.TiffEncodeOptions.UseDeflate.get -> bool
-ImgCs.TiffEncodeOptions.UseDeflate.init -> void
 override ImgCs.ImageInfo.Equals(object? obj) -> bool
 override ImgCs.ImageInfo.GetHashCode() -> int
 override ImgCs.ImageInfo.ToString() -> string!

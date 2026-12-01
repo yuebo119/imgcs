@@ -282,7 +282,7 @@ internal static class MatrixRunner
                 () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Tiff, null)),
             new("TIFF-deflate", ImgCs.ImageFormat.Tiff,
                 () => ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.Deflate),
-                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Tiff, null), Tiff: new ImgCs.TiffEncodeOptions { UseDeflate = true }),
+                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Tiff, null), Tiff: new ImgCs.TiffEncodeOptions { Compression = ImgCs.TiffCompression.Deflate }),
             new("WebP-lossless", ImgCs.ImageFormat.Webp, () => ReferenceEncoders.Webp(lossless: true),
                 () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Webp, new Sdcb.SimdCodecs.Webp.WebpLosslessEncodeOptions())),
             new("QOI", ImgCs.ImageFormat.Qoi, ReferenceEncoders.Qoi,

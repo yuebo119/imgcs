@@ -34,13 +34,13 @@ internal static class ZlibCompressor
     /// 压缩并返回池租借的缓冲与有效长度（调用方负责 <see cref="BufferPool.Return"/>）。
     /// 不可压缩内容走 NoCompression，产物仍是合法 zlib 流（stored blocks）。
     /// </summary>
-    public static byte[] Compress(ReadOnlySpan<byte> raw, out int length)
+    public static byte[] Compress(ReadOnlySpan<byte> raw, out int length, CompressionLevel preferredLevel = CompressionLevel.Optimal)
     {
         // stored block 每 65535 字节最多 5 字节块头，另加 2 字节 zlib 头与 4 字节 adler32。
         var headroom = 1024 + raw.Length / 8192;
         var buffer = BufferPool.Rent(raw.Length + headroom);
         using var output = new MemoryStream(buffer, writable: true);
-        var level = IsIncompressible(raw) ? CompressionLevel.NoCompression : CompressionLevel.Optimal;
+        var level = IsIncompressible(raw) ? CompressionLevel.NoCompression : preferredLevel;
         using (var zlib = new ZLibStream(output, level, leaveOpen: true))
         {
             zlib.Write(raw);
@@ -55,9 +55,9 @@ internal static class ZlibCompressor
     /// 省掉「压进池缓冲再拷进目标」的一次整产物往返（8.3 MB 级）。
     /// 与 <see cref="Compress"/> 同一实现、同一级别，产物逐字节一致；失败时返回 false 由调用方回退。
     /// </summary>
-    public static bool TryCompressTo(ReadOnlySpan<byte> raw, byte[] destination, int offset, int count, out int length)
+    public static bool TryCompressTo(ReadOnlySpan<byte> raw, byte[] destination, int offset, int count, out int length, CompressionLevel preferredLevel = CompressionLevel.Optimal)
     {
-        var result = CompressTo(raw, destination, offset, count);
+        var result = CompressTo(raw, destination, offset, count, preferredLevel);
         length = result.BytesWritten;
         return result.Status == OperationStatus.Done;
     }
@@ -66,14 +66,14 @@ internal static class ZlibCompressor
     /// 直写目标的压缩，返回消费量、写出量与结构化状态。旧 <see cref="TryCompressTo"/>
     /// 保留为布尔包装，供现有调用方使用。
     /// </summary>
-    public static CompressionOperation CompressTo(ReadOnlySpan<byte> raw, byte[] destination, int offset, int count)
+    public static CompressionOperation CompressTo(ReadOnlySpan<byte> raw, byte[] destination, int offset, int count, CompressionLevel preferredLevel = CompressionLevel.Optimal)
     {
         if (offset < 0 || count < 0 || offset > destination.Length || count > destination.Length - offset)
         {
             return new CompressionOperation(0, 0, OperationStatus.DestinationTooSmall);
         }
 
-        var level = IsIncompressible(raw) ? CompressionLevel.NoCompression : CompressionLevel.Optimal;
+        var level = IsIncompressible(raw) ? CompressionLevel.NoCompression : preferredLevel;
         try
         {
             using var output = new MemoryStream(destination, offset, count, writable: true);

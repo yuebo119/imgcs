@@ -56,7 +56,7 @@ public class SanityTests
         Assert.Equal(PngColorType.Auto, PngEncodeOptions.Default.ColorType);
         Assert.True(GifEncodeOptions.Default.Transparency);
         Assert.True(TgaEncodeOptions.Default.UseRle);
-        Assert.False(TiffEncodeOptions.Default.UseDeflate);
+        Assert.Equal(TiffCompression.None, TiffEncodeOptions.Default.Compression);
         Assert.False(PbmEncodeOptions.Default.Ascii);
     }
 }

@@ -1,13 +1,13 @@
 ﻿# imgcs
 
-一个从零实现的 C# 图像编解码库，首版支持 9 种格式，目标是在同机同语料下不慢于公开的最快托管实现。
+一个从零实现的 C# 图像编解码与基础图像处理库，首版支持 12 种格式，目标是在同机同语料下不慢于公开的最快托管实现。
 
 ## 项目定位
 
 | 项 | 内容 |
 |---|---|
 | 语言与运行时 | C# / .NET 11（`net11.0`） |
-| 首版格式 | JPEG、PNG、GIF、BMP、TIFF、WebP、QOI、TGA、PBM |
+| 首版格式 | JPEG、PNG、GIF、BMP、TIFF、WebP、QOI、TGA、PBM、ICO、CUR、ANI |
 | 性能目标 | 每个格式每个操作都有明确的对照实现与验收线 |
 | 实现方式 | 净室：只读公开规范，不打开任何参考实现源码 |
 | 许可 | MIT（见 [LICENSE](LICENSE)；开发侧对照实现的许可声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)） |
@@ -19,7 +19,7 @@
 | # | 文档 | 回答什么 |
 |---|---|---|
 | 1 | [docs/requirements.md](docs/requirements.md) | 要做什么、做到什么程度算完成 |
-| 2 | [docs/format-scope.md](docs/format-scope.md) | 9 个格式各自支持到什么能力边界 |
+| 2 | [docs/format-scope.md](docs/format-scope.md) | 12 个格式各自支持到什么能力边界 |
 | 3 | [docs/architecture.md](docs/architecture.md) | 代码怎么分层、数据怎么流、内存怎么管 |
 | 4 | [docs/performance-plan.md](docs/performance-plan.md) | 性能怎么测、怎么比、什么时候停 |
 | 5 | [docs/compliance.md](docs/compliance.md) | 哪些不能看、哪些不能实现、语料怎么来的 |
@@ -77,6 +77,22 @@ if (ImageCodec.TryEncodePng(rgba, width, height, stride, PngEncodeOptions.Defaul
 ```
 
 JPEG、PNG、GIF、BMP、TIFF、TGA、PBM 各自接收对应选项；QOI 与 WebP 无选项。目标不足时返回 `false`、`EncodeError.BufferTooSmall`，并回填所需字节数。核心 API 只接收 `ReadOnlySpan<byte>` 与 `Span<byte>`，不提供 Stream 入口。
+
+## 图像处理
+
+`ImgCs.Imaging` 提供缩放、裁剪、Pad、旋转翻转与缩略图，输入输出都是 RGBA8 加 stride：
+
+```csharp
+using ImgCs.Imaging;
+
+var scaled = new byte[newWidth * newHeight * 4];
+if (ImageOps.Resize(rgba, width, height, width * 4, scaled, newWidth, newHeight, newWidth * 4, ResizeOptions.Default, out var error))
+{
+    // scaled 已写入 RGBA8。
+}
+```
+
+采样器可选 `Nearest`、`Bilinear`、`Lanczos3`（默认）。处理层是独立程序集，不依赖编解码门面；细节见 [ADR-013](docs/decisions/ADR-013-imaging-layer.md)。
 
 ## 当前进展
 

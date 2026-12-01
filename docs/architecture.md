@@ -29,10 +29,12 @@ src/
 ├── ImgCs.Codecs.Qoi/       QOI 编解码
 ├── ImgCs.Codecs.Tga/       TGA 编解码
 ├── ImgCs.Codecs.Pbm/       PBM/PGM/PPM 编解码
+├── ImgCs.Codecs.Icon/      ICO/CUR/ANI 图标容器（内嵌 PNG 与 DIB）
+├── ImgCs.Imaging/          图像处理层：缩放/裁剪/Pad/旋转翻转/缩略图（上层可选模块）
 └── ImgCs/                  门面：格式识别、分发、统一 API
 ```
 
-依赖方向严格单向：`ImgCs` → `Codecs.*` → `Core` → `Abstractions`。同层 Codecs 之间零引用，需要共享时下沉到 Core。
+依赖方向严格单向：`ImgCs` → `Codecs.*` → `Core` → `Abstractions`。同层 Codecs 之间零引用，需要共享时下沉到 Core。`ImgCs.Imaging` 是上层可选模块，只依赖 Core 与 Abstractions；Core 与 Codecs 不得反向引用它（ADR-013）。
 
 ### 2.1 Core 的定位与两处已知妥协
 
@@ -177,7 +179,7 @@ src/
 
 | 编号 | 载体 | 拦什么 |
 |---|---|---|
-| V1 | `tests/ImgCs.Tests/FacadeContractTests.cs`：枚举驱动 9 格式往返（编码 → 检测 → 读头 → 解码） | 门面任一分派漏改、能力表与枚举不一致 |
+| V1 | `tests/ImgCs.Tests/FacadeContractTests.cs`：枚举驱动 12 格式往返（ANI 只解不编；编码 → 检测 → 读头 → 解码） | 门面任一分派漏改、能力表与枚举不一致 |
 | V2 | 同上 `ProductFitsDeclaredBound`：每格式 × 每选项，产物 ≤ `GetMaxEncodedSize`，少一字节必须失败 | 上界公式失效（现状余量 12 倍以上，这条把余量做成断言） |
 | V3 | `tests/ImgCs.Tests/ParallelDeterminismTests.cs`：8 线程并发编解码，产物与像素逐字节等于串行 | 非 `[ThreadStatic]` 的可变静态状态、池的重复归还与别名 |
 | V5 | `tools/kernel-index.mjs --check` | 内核无登记、台账与代码脱钩 |
@@ -213,6 +215,8 @@ node tools/ab-verify.mjs --kernel jpeg-fdct --baseline HEAD~1
 | ADR-009 | 架构 v2：保留 switch 加枚举契约测试、Core 边界只做文档标注、API 只加 Stream 两入口；新增内核登记（第 10 节）与优化验证一条命令（第 12 节） |
 | ADR-010 | 约束内的极致化目标：增量公开 API、先证据后改造、条件能力默认关闭 |
 | ADR-011 | 统一标准 API：移除兼容层、强类型编码入口、内部请求/结果收敛 |
+| ADR-012 | ICO/CUR/ANI 图标容器：PNG 条目复用、DIB 独立解码、ANI 首帧 |
+| ADR-013 | 图像处理层 ImgCs.Imaging：Q16 定点两趟重采样、alpha 独立通道 |
 | ADR-JPEG-PROG | 渐进式 JPEG 整图系数缓冲：上限 256 MB、释放点与超池登记 |
 | ADR-TGA-32-33 | TGA 类型 32/33 首版显式拒绝与复活条件 |
 | ADR-PNG-FILTER | PNG 编码逐行自适应滤波（选滤波类型） |

@@ -1,0 +1,49 @@
+#nullable enable
+ImgCs.Imaging.ImageOps
+static ImgCs.Imaging.ImageOps.Crop(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, int x, int y, int width, int height, System.Span<byte> destination, int destinationStride, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.Pad(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationWidth, int destinationHeight, int destinationStride, in ImgCs.Imaging.PadOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.Resize(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationWidth, int destinationHeight, int destinationStride, in ImgCs.Imaging.ResizeOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.ResizeToMode(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int targetWidth, int targetHeight, int destinationStride, ImgCs.Imaging.ResizeMode mode, in ImgCs.Imaging.ResizeOptions options, out int destinationWidth, out int destinationHeight, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.Thumbnail(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int maxWidth, int maxHeight, int destinationStride, in ImgCs.Imaging.ResizeOptions options, out int destinationWidth, out int destinationHeight, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.Transform(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.TransformOptions options, out int destinationWidth, out int destinationHeight, out ImgCs.Imaging.ProcessingError error) -> bool
+ImgCs.Imaging.PadOptions
+ImgCs.Imaging.PadOptions.Alpha.get -> byte
+ImgCs.Imaging.PadOptions.Alpha.init -> void
+ImgCs.Imaging.PadOptions.Blue.get -> byte
+ImgCs.Imaging.PadOptions.Blue.init -> void
+static ImgCs.Imaging.PadOptions.Default.get -> ImgCs.Imaging.PadOptions
+ImgCs.Imaging.PadOptions.Green.get -> byte
+ImgCs.Imaging.PadOptions.Green.init -> void
+ImgCs.Imaging.PadOptions.PadOptions() -> void
+ImgCs.Imaging.PadOptions.Red.get -> byte
+ImgCs.Imaging.PadOptions.Red.init -> void
+ImgCs.Imaging.ProcessingError
+ImgCs.Imaging.ProcessingError.DestinationTooSmall = 2 -> ImgCs.Imaging.ProcessingError
+ImgCs.Imaging.ProcessingError.DimensionTooLarge = 3 -> ImgCs.Imaging.ProcessingError
+ImgCs.Imaging.ProcessingError.InvalidArgument = 1 -> ImgCs.Imaging.ProcessingError
+ImgCs.Imaging.ProcessingError.None = 0 -> ImgCs.Imaging.ProcessingError
+ImgCs.Imaging.ProcessingError.UnsupportedFeature = 4 -> ImgCs.Imaging.ProcessingError
+ImgCs.Imaging.ResamplerKind
+ImgCs.Imaging.ResamplerKind.Bilinear = 1 -> ImgCs.Imaging.ResamplerKind
+ImgCs.Imaging.ResamplerKind.Lanczos3 = 2 -> ImgCs.Imaging.ResamplerKind
+ImgCs.Imaging.ResamplerKind.Nearest = 0 -> ImgCs.Imaging.ResamplerKind
+ImgCs.Imaging.ResizeMode
+ImgCs.Imaging.ResizeMode.Crop = 2 -> ImgCs.Imaging.ResizeMode
+ImgCs.Imaging.ResizeMode.Fill = 1 -> ImgCs.Imaging.ResizeMode
+ImgCs.Imaging.ResizeMode.Fit = 0 -> ImgCs.Imaging.ResizeMode
+ImgCs.Imaging.ResizeMode.Pad = 3 -> ImgCs.Imaging.ResizeMode
+ImgCs.Imaging.ResizeMode.Stretch = 4 -> ImgCs.Imaging.ResizeMode
+ImgCs.Imaging.ResizeOptions
+static ImgCs.Imaging.ResizeOptions.Default.get -> ImgCs.Imaging.ResizeOptions
+ImgCs.Imaging.ResizeOptions.Resampler.get -> ImgCs.Imaging.ResamplerKind
+ImgCs.Imaging.ResizeOptions.Resampler.init -> void
+ImgCs.Imaging.ResizeOptions.ResizeOptions() -> void
+ImgCs.Imaging.TransformOptions
+static ImgCs.Imaging.TransformOptions.Default.get -> ImgCs.Imaging.TransformOptions
+ImgCs.Imaging.TransformOptions.FlipHorizontal.get -> bool
+ImgCs.Imaging.TransformOptions.FlipHorizontal.init -> void
+ImgCs.Imaging.TransformOptions.FlipVertical.get -> bool
+ImgCs.Imaging.TransformOptions.FlipVertical.init -> void
+ImgCs.Imaging.TransformOptions.RotateDegrees.get -> int
+ImgCs.Imaging.TransformOptions.RotateDegrees.init -> void
+ImgCs.Imaging.TransformOptions.TransformOptions() -> void

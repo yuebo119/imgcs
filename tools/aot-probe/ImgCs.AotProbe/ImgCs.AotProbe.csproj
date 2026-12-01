@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\ImgCs\ImgCs.csproj" />
+    <ProjectReference Include="..\..\..\src\ImgCs.Imaging\ImgCs.Imaging.csproj" />
     <ProjectReference Include="..\..\..\tests\ImgCs.TestKit\ImgCs.TestKit.csproj" />
   </ItemGroup>
 

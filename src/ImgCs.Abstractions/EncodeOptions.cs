@@ -1,5 +1,17 @@
 namespace ImgCs;
 
+/// <summary>CUR 编码选项：热点坐标，默认左上角。</summary>
+public readonly struct CurEncodeOptions
+{
+    public static CurEncodeOptions Default => default;
+
+    /// <summary>热点 X 坐标，必须在 [0, width) 内。</summary>
+    public int HotspotX { get; init; }
+
+    /// <summary>热点 Y 坐标，必须在 [0, height) 内。</summary>
+    public int HotspotY { get; init; }
+}
+
 /// <summary>JPEG 编码选项（基线、标准 Huffman 表）。</summary>
 public readonly struct JpegEncodeOptions
 {
@@ -41,6 +53,19 @@ public readonly struct PngEncodeOptions
 
     /// <summary>输出色彩形态，默认按输入内容自动选择。</summary>
     public PngColorType ColorType { get; init; }
+
+    /// <summary>压缩档位，默认沿用项目标准档；Best 只在显式请求时启用。</summary>
+    public PngCompression Compression { get; init; }
+}
+
+/// <summary>PNG 压缩档位。</summary>
+public enum PngCompression : byte
+{
+    /// <summary>标准档（与现有基准键一致）。</summary>
+    Default = 0,
+
+    /// <summary>最高压缩档，体积优先、耗时更高。</summary>
+    Best = 1,
 }
 
 /// <summary>PNG 输出色彩形态。</summary>
@@ -89,8 +114,18 @@ public readonly struct TiffEncodeOptions
 {
     public static TiffEncodeOptions Default => default;
 
-    /// <summary>是否使用 Deflate 压缩，默认不压缩。</summary>
-    public bool UseDeflate { get; init; }
+    /// <summary>压缩方式，默认不压缩。</summary>
+    public TiffCompression Compression { get; init; }
+}
+
+/// <summary>TIFF 编码压缩方式。</summary>
+public enum TiffCompression : byte
+{
+    None = 0,
+
+    Deflate = 1,
+
+    Lzw = 2,
 }
 
 /// <summary>TGA 编码选项。</summary>

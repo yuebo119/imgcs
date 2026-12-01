@@ -1,5 +1,6 @@
 ﻿// PNG 编码（T-M2-07）：逐行自适应滤波（ADR-PNG-FILTER）+ BCL zlib（ADR-006）+ 两段式输出。
 using System.Buffers;
+using System.IO.Compression;
 using ImgCs.Codecs.Png.Kernels;
 using ImgCs.Core;
 using ImgCs.Core.Memory;
@@ -42,6 +43,9 @@ internal static partial class PngCodec
         var height = request.Source.Height;
         var sourceStride = request.Source.Stride;
         var options = request.Options;
+        var zlibLevel = options.Compression == PngCompression.Best
+            ? CompressionLevel.SmallestSize
+            : CompressionLevel.Optimal;
         var destination = request.Destination;
 
         var timing = Diagnostics.Timing;
@@ -58,7 +62,7 @@ internal static partial class PngCodec
         var buffer = BufferPool.Rent(bound);
         try
         {
-            var written = Encode(rgba, width, height, sourceStride, format, timing ? scanWatch!.Elapsed.TotalMilliseconds : 0, buffer);
+            var written = Encode(rgba, width, height, sourceStride, format, timing ? scanWatch!.Elapsed.TotalMilliseconds : 0, zlibLevel, buffer);
             bytesWritten = written;
 
             if (destination.Length < written)
@@ -76,7 +80,7 @@ internal static partial class PngCodec
         }
     }
 
-    private static int Encode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ChosenFormat format, double scanMs, byte[] destination)
+    private static int Encode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ChosenFormat format, double scanMs, CompressionLevel zlibLevel, byte[] destination)
     {
         var timing = Diagnostics.Timing;
         var colorType = format.ColorType;
@@ -142,14 +146,14 @@ internal static partial class PngCodec
             var idatCapacity = destination.Length - idatDataStart - 12;
             int compressedLength;
             if (idatCapacity > 0 &&
-                ZlibCompressor.TryCompressTo(raw.AsSpan(0, rawBytes), destination, idatDataStart, idatCapacity, out compressedLength))
+                ZlibCompressor.TryCompressTo(raw.AsSpan(0, rawBytes), destination, idatDataStart, idatCapacity, out compressedLength, zlibLevel))
             {
                 position = WriteIdatHeaderAndCrc(destination, idatStart, compressedLength);
             }
             else
             {
                 // 回退：目标容量不足或 zlib 需要更多空间时，压进池缓冲再整块写（覆盖同一起点）
-                compressed = Compress(raw.AsSpan(0, rawBytes), out compressedLength);
+                compressed = Compress(raw.AsSpan(0, rawBytes), out compressedLength, zlibLevel);
                 position = WriteChunk(destination, position, 0x49444154, compressed.AsSpan(0, compressedLength));
             }
 
@@ -312,9 +316,9 @@ internal static partial class PngCodec
         };
     }
 
-    private static byte[] Compress(ReadOnlySpan<byte> raw, out int length)
+    private static byte[] Compress(ReadOnlySpan<byte> raw, out int length, CompressionLevel level)
     {
-        return ZlibCompressor.Compress(raw, out length);
+        return ZlibCompressor.Compress(raw, out length, level);
     }
 
     private static void WriteSignature(Span<byte> destination)

@@ -58,6 +58,8 @@ public class DecodeAllocationTests
             ImgCs.ImageFormat.Qoi => ImgCs.ImageCodec.TryEncodeQoi(rgba, width, height, width * 4, destination, out written, out error),
             ImgCs.ImageFormat.Tga => ImgCs.ImageCodec.TryEncodeTga(rgba, width, height, width * 4, ImgCs.TgaEncodeOptions.Default, destination, out written, out error),
             ImgCs.ImageFormat.Pbm => ImgCs.ImageCodec.TryEncodePbm(rgba, width, height, width * 4, ImgCs.PbmEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Ico => ImgCs.ImageCodec.TryEncodeIco(rgba, width, height, width * 4, destination, out written, out error),
+            ImgCs.ImageFormat.Cur => ImgCs.ImageCodec.TryEncodeCur(rgba, width, height, width * 4, ImgCs.CurEncodeOptions.Default, destination, out written, out error),
             _ => throw new ArgumentOutOfRangeException(nameof(format)),
         };
     }
@@ -127,6 +129,25 @@ public class DecodeAllocationTests
         Assert.True(
             second <= limit,
             $"{format} 同尺寸第二次解码分配 {second} 字节（上限 {limit}），池未命中");
+    }
+
+    [Fact]
+    public void Decode_Ico_Allocation_StaysWithinMeasuredBaseline()
+    {
+        // ICO 上限 256×256；用 128×128 走同一 Measure 口径。
+        var measured = Measure(128, 128, ImgCs.ImageFormat.Ico);
+        const long baseline = 12_000;
+        var limit = (long)(baseline * RegressionTolerance);
+        Assert.True(measured <= limit, $"Ico 解码单次分配 {measured} 字节，超基线 {baseline} 的 10%（上限 {limit}）");
+    }
+
+    [Fact]
+    public void Decode_Cur_Allocation_StaysWithinMeasuredBaseline()
+    {
+        var measured = Measure(128, 128, ImgCs.ImageFormat.Cur);
+        const long baseline = 12_000;
+        var limit = (long)(baseline * RegressionTolerance);
+        Assert.True(measured <= limit, $"Cur 解码单次分配 {measured} 字节，超基线 {baseline} 的 10%（上限 {limit}）");
     }
 
     /// <summary>

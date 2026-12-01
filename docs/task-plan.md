@@ -25,6 +25,7 @@
 | M3 | P1 批（BMP、TGA、PBM、QOI） | 四格式阈值 stop；DoD 全过 | `docs/format-scope.md` 第 1 节 |
 | M4 | P2 批（GIF、TIFF） | 两格式阈值 stop；ADR-GIF-QUANT 已立项 | `docs/format-scope.md` 第 1 节 |
 | M5 | WebP 与收尾 | 除 WebP 有损编码（D-07 不做）外全部阈值 stop；需求文档第 5 节五条；发布前检查六项 | `docs/performance-plan.md` 第 8 节、`docs/requirements.md` 第 5 节 |
+| M6 | 范围扩展：ICO/CUR/ANI 接入 + WebP 有损评估 | ICO/CUR 编解码 DoD 全过且 ADR-012 已接受；ANI 按 ADR-012 第 6 节范围；WebP 有损编码评估报告已出（不实现）；README/requirements/format-scope 计数同步 | `docs/decisions/ADR-012-ico-cur-ani.md`、`docs/format-scope.md` §3 |
 
 M1 出口是 M2 的前置（用 JPEG 验证数据流与内核形态）；M3 与 M4 的编码开发可并行，但基准测量必须同机同批串行，不得跨批比较。
 
@@ -177,7 +178,23 @@ T-M0-13 在轨道 C 里先做，因为 T-M0-05 依赖统一的容差。
 | T-M5-05 | WebP 有损编码 | — | — | 无（不做） | dropped：D-07 裁决首版不做；`perf-thresholds.md` 该行保留 review 并写裁决记录；复活需另立里程碑并重估工作量 |
 | T-M5-06 | 收尾验收 | 全部 | M | `bench/reports/m5-exit-<日期>.md` | requirements 第 5 节五条逐条核对；`docs/compliance.md` 第 7 节六项；阈值 continue 归零或带书面理由与复核时点；AOT 全过；`perf-falsified-index.json` 与 `.ai/perf-ledger.md` 表 1 至表 4 已更新；`THIRD-PARTY-NOTICES.md` 的对照实现与语料条目核对完成；README 格式清单与实现一致。本库许可定案不属本任务（D-10：项目完成后确定，只阻塞发布） |
 
-## 10. 裁决记录
+## 10. M6 任务（范围扩展：ICO/CUR/ANI 与 WebP 有损评估）
+
+> 动机与设计见 `docs/decisions/ADR-012-ico-cur-ani.md`。M6 在性能终态（`.ai/state.md` 记录的 31 键 5 键 >1 已裁决接受）之后启动，属范围扩展阶段，不改动既有性能结论。ICO/CUR 不设紧性能目标，perf 处理为「结构下限/观察」。验收命令统一为 `bash tools/verify.sh --format ico|cur`，非格式级任务用行内判据。
+
+| 编号 | 任务 | 依赖 | 规模 | 交付物 | 完成判据 |
+|---|---|---|---|---|---|
+| T-M6-01 | ADR-012 接受与三项开放问题裁决 | 无 | S | `docs/decisions/ADR-012-ico-cur-ani.md` 状态改「已接受」 | 判据：ANI 范围、多尺寸默认、oracle 来源三项有裁决记录；`format-scope.md` §3 的 ICO/CUR/ANI 行按裁决改写 |
+| T-M6-02 | ICO/CUR 容器解析 | T-M0-04 | M | `src/ImgCs.Codecs.Icon/`（ICONDIR/ICONDIRENTRY） | 判据：头部解析、条目数上限、`imageOffset+bytesInRes` 越界、截断返回 false；`TryReadInfo` 报告最大条目尺寸；矩阵外返回 UnsupportedFeature |
+| T-M6-03 | DIB 条目解码（XOR 位图 + AND 掩码转 alpha） | T-M6-02 | L | `Icon/DibEntryDecoder.cs` | 判据：1/4/8/16/24/32 位样例解码 RGBA 正确；真实高度 = 高度/2；AND 掩码 alpha 正确；与 oracle 对拍逐像素一致。**不重构 `BmpCodec`**（保护其 25 GB/s 热路径）。拆分建议：DIB 头解析、XOR 位图各 bpp、AND 掩码合成 |
+| T-M6-04 | PNG 条目复用 + 多尺寸选择 | T-M6-02 | M | 复用 `PngDecoder.TryDecode`；最大条目选择 | 判据：PNG 条目解码与独立 PNG 解码逐字节一致；多尺寸取像素面积最大；CUR hotspot 读取正确 |
+| T-M6-05 | ICO/CUR 编码 | T-M6-04 | M | `Icon/IcoEncoder.cs` | 判据：单尺寸编码产物可被独立解码器读回；CUR hotspot 写出正确；两段式容量不足回填所需大小 |
+| T-M6-06 | ANI（按 ADR-012 §6 范围） | T-M6-04 | M | `Icon/AniReader.cs` | 判据：识别 `RIFF`+`ACON`；解出内嵌 ICO 首帧；越出首帧范围返回 UnsupportedFeature；不实现动画时间轴（requirements §6） |
+| T-M6-07 | 能力/robustness/oracle 测试 + AOT | T-M6-03、04、05、06 | M | `tests/ImgCs.Tests/M6/IcoCapabilityTests.cs` 等 | 判据：`format-scope.md` 矩阵内每格通过、矩阵外显式不支持；截断 ≥3、畸形 ≥2；oracle 对拍；AOT 发布产物全过、0 裁剪警告 |
+| T-M6-08 | 文档计数同步交付 | T-M6-07 | S | README、requirements、format-scope、perf-thresholds、ADR 索引 | 判据：AGENTS.md 文档同步表逐项核对；计数从「9 种」更新到实际值；提交内 `grep` 旧计数零残留 |
+| T-M6-E1 | WebP 有损编码评估（里程碑评估，不实现） | 无 | M | `bench/reports/webp-lossy-encode-eval-<日期>.md` | 判据：给出工作量估算、风险（专利/质量/体积）、对判定体系影响，以及「是否新立实现里程碑」的书面建议；不改 `src/`。本任务只回答「要不要做」，不回答「怎么做」 |
+
+## 11. 裁决记录
 
 裁决取向：性能路径优先。与性能路径竞争的范围项关闭或延后（D-07），基础设施项只保留能机械验证的最小集（D-02、D-03），测量项取更严格的一侧（D-01）。
 
@@ -194,15 +211,17 @@ T-M0-13 在轨道 C 里先做，因为 T-M0-05 依赖统一的容差。
 | D-09 | 对照实现是否自有项目 | 纳入目标集的条件改为「本机可复现且版本锁定」；自有项目从目标集移除，只作参考 | 目标是「不慢于同批最快对照」，自有项目不能当对手；不可复现的对照会让比值失去意义 | `performance-plan.md` 第 1 节 |
 | D-10 | 本库许可 | 待定，项目完成后由项目负责人确定；不阻塞 M0 至 M5 的实施与验收，只阻塞发布 | 许可选择与性能路径无关，提前决定不改善任何验收判据；未定期间的约束由 `THIRD-PARTY-NOTICES.md` 第三节与 `docs/compliance.md` 第 7 节的发布前检查承载 | `THIRD-PARTY-NOTICES.md` 第三节、`.ai/state.md` 未决、T-M5-06 边界 |
 | D-11 | 追赶预算 | 保持 M1 落后 ≤15%、M2 ≤8%、M3 起 1.00× | 提前加码会推迟试点结论并放大 M1 风险；目标不是首次即达标（`performance-plan.md` 1.1 节） | M1、M2 出口 |
+| D-12 | 下一阶段方向 | 格式扩展·低成本线，ICO/CUR/ANI 优先 | 性能已到接受终态（31 键 5 键 >1 已裁决），剩余深挖多为算法层且已反复证伪、ROI 低；范围扩展进入新阶段，由 ADR-012 承载设计与能力矩阵变更 | ADR-012、M6 |
+| D-13 | WebP 有损编码 | 新立里程碑评估，不直接实现 | 是替代对照图像库的硬缺口，但 VP8 编码器为 XL 规模；先评估工作量、风险与对判定体系的影响再决定是否实现，评估由 T-M6-E1 承载；不推翻 D-07 的「首版不做」 | T-M6-E1 |
 
 裁决后仅剩一项待定：D-10 的许可选择，项目完成后由项目负责人确定（法律决策，不由实施者代定）。其余项已可执行。执行中若出现与裁决冲突的证据，按 `AGENTS.md` 的停止条件显式报告，不静默改判。
 
-## 11. 进度口径
+## 12. 进度口径
 
 | 口径 | 定义 | 数据源 |
 |---|---|---|
 | 实现进度 | 已按任务完成的提交数除以总任务数（dropped 不计入分母）；以 git 提交与 `.ai/state.md` 记录为准 | `.ai/state.md` 的 phase |
-| 验证完成度 | 验收命令或判据可执行且通过的任务数除以同口径分母；M1 至 M5 统一走 `bash tools/verify.sh --format <格式>`，非格式级任务用行内命令 | 阶段出口报告（`bench/reports/`）与 `.ai/state.md` |
-| 里程碑 | M0 至 M5 逐项闭环，不按百分比折算 | `.ai/state.md` 的 phase 与「未决」 |
+| 验证完成度 | 验收命令或判据可执行且通过的任务数除以同口径分母；M1 至 M6 统一走 `bash tools/verify.sh --format <格式>`，非格式级任务用行内命令 | 阶段出口报告（`bench/reports/`）与 `.ai/state.md` |
+| 里程碑 | M0 至 M6 逐项闭环，不按百分比折算 | `.ai/state.md` 的 phase 与「未决」 |
 
 两栏分开陈述，不合并。时点数值不写死在本文件，以数据源列所指为准。

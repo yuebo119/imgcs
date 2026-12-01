@@ -53,10 +53,15 @@ public class FacadeContractTests
     public void EnumeratedFormats_RoundTripThroughFacade()
     {
         var formats = Enum.GetValues<ImageFormat>().Where(format => format != ImageFormat.Unknown).ToArray();
-        Assert.Equal(9, formats.Length);
+        Assert.Equal(12, formats.Length);
 
         foreach (var format in formats)
         {
+            // ANI 只解首帧、不提供编码入口（ADR-012 第 6 节），编码往返矩阵把它排除。
+            if (format == ImageFormat.Ani)
+            {
+                continue;
+            }
             // JPEG 是有损格式，硬边界与噪声在 4:2:0 下会放大误差；它改用纯色源，只验证链路通畅
             // （纯色块是 DC-only，量化误差可忽略）。严格质量门槛由 JpegEncodeTests 的质量对等用例承担。
             var source = format == ImageFormat.Jpeg ? SolidSource() : ColorSource();
@@ -105,6 +110,8 @@ public class FacadeContractTests
             ImageFormat.Qoi => ImageCodec.TryEncodeQoi(source, Width, Height, Width * 4, destination, out written, out error),
             ImageFormat.Tga => ImageCodec.TryEncodeTga(source, Width, Height, Width * 4, TgaEncodeOptions.Default, destination, out written, out error),
             ImageFormat.Pbm => ImageCodec.TryEncodePbm(source, Width, Height, Width * 4, PbmEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Ico => ImageCodec.TryEncodeIco(source, Width, Height, Width * 4, destination, out written, out error),
+            ImageFormat.Cur => ImageCodec.TryEncodeCur(source, Width, Height, Width * 4, CurEncodeOptions.Default, destination, out written, out error),
             _ => throw new ArgumentOutOfRangeException(nameof(format)),
         };
     }
@@ -183,12 +190,13 @@ public class FacadeContractTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void TiffOptionVariants_ProductFitsDeclaredBound(bool useDeflate)
+    [InlineData(TiffCompression.None)]
+    [InlineData(TiffCompression.Deflate)]
+    [InlineData(TiffCompression.Lzw)]
+    public void TiffOptionVariants_ProductFitsDeclaredBound(TiffCompression compression)
     {
         var source = ColorSource();
-        var options = new TiffEncodeOptions { UseDeflate = useDeflate };
+        var options = new TiffEncodeOptions { Compression = compression };
         AssertProductFitsDeclaredBound(ImageFormat.Tiff,
             (byte[] destination, out int written, out EncodeError error) => ImageCodec.TryEncodeTiff(source, Width, Height, Width * 4, options, destination, out written, out error));
     }

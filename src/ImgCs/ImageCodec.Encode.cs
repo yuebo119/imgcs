@@ -85,6 +85,14 @@ public static partial class ImageCodec
         return CompleteEncode(result, out bytesWritten, out error);
     }
 
+    /// <summary>编码 ICO 到调用方缓冲；单尺寸，条目用 PNG。容量不足时回填所需字节数（FR-E-04）。</summary>
+    public static bool TryEncodeIco(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, Span<byte> destination, out int bytesWritten, out EncodeError error)
+        => TryEncodeIcon(rgba, width, height, sourceStride, 0, 0, isCursor: false, destination, out bytesWritten, out error);
+
+    /// <summary>编码 CUR 到调用方缓冲；单尺寸，条目用 PNG，热点由选项给出。</summary>
+    public static bool TryEncodeCur(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in CurEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+        => TryEncodeIcon(rgba, width, height, sourceStride, options.HotspotX, options.HotspotY, isCursor: true, destination, out bytesWritten, out error);
+
     private static bool FailEncode(in EncodeResult result, out int bytesWritten, out EncodeError error)
     {
         bytesWritten = result.BytesWrittenOrRequired;

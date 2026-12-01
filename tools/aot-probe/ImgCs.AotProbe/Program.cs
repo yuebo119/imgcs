@@ -3,6 +3,7 @@
 // `--timing` 模式输出各格式在 1920×1080 下的中位耗时，用于对照 AOT 与 JIT 的差距（requirements 5.5）。
 using System.Diagnostics;
 using ImgCs;
+using ImgCs.Imaging;
 using ImgCs.TestKit;
 
 namespace ImgCs.AotProbe;
@@ -54,8 +55,8 @@ public static class Program
             ("PNG", ImageFormat.Png, default, default, default, default),
             ("GIF", ImageFormat.Gif, default, default, default, default),
             ("BMP", ImageFormat.Bmp, default, default, default, default),
-            ("TIFF-none", ImageFormat.Tiff, default, new TiffEncodeOptions { UseDeflate = false }, default, default),
-            ("TIFF-deflate", ImageFormat.Tiff, default, new TiffEncodeOptions { UseDeflate = true }, default, default),
+            ("TIFF-none", ImageFormat.Tiff, default, new TiffEncodeOptions { Compression = TiffCompression.None }, default, default),
+            ("TIFF-deflate", ImageFormat.Tiff, default, new TiffEncodeOptions { Compression = TiffCompression.Deflate }, default, default),
             ("WebP-lossless", ImageFormat.Webp, default, default, default, default),
             ("QOI", ImageFormat.Qoi, default, default, default, default),
             ("TGA-rle", ImageFormat.Tga, default, default, new TgaEncodeOptions { UseRle = true }, default),
@@ -244,7 +245,39 @@ public static class Program
             failures += RoundTrip(format);
         }
 
+        failures += ImagingCase();
         return failures;
+    }
+
+    private static int ImagingCase()
+    {
+        const int size = 16;
+        var rgba = BuildCorpus(size, size);
+
+        var resized = new byte[8 * 8 * 4];
+        if (!ImageOps.Resize(rgba, size, size, size * 4, resized, 8, 8, 8 * 4, ResizeOptions.Default, out var error))
+        {
+            Console.Error.WriteLine($"Imaging 缩放失败：{error}");
+            return 1;
+        }
+
+        var same = new byte[size * size * 4];
+        if (!ImageOps.Resize(rgba, size, size, size * 4, same, size, size, size * 4, ResizeOptions.Default, out error) ||
+            !same.AsSpan().SequenceEqual(rgba))
+        {
+            Console.Error.WriteLine($"Imaging 同尺寸缩放不一致：{error}");
+            return 1;
+        }
+
+        var rotated = new byte[size * size * 4];
+        if (!ImageOps.Transform(rgba, size, size, size * 4, rotated, size * 4, new TransformOptions { RotateDegrees = 90 }, out var width, out var height, out error) ||
+            width != size || height != size)
+        {
+            Console.Error.WriteLine($"Imaging 旋转失败：{error}");
+            return 1;
+        }
+
+        return 0;
     }
 
     private static int RoundTrip(ImageFormat format)

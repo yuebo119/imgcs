@@ -12,6 +12,8 @@
     <Project Path="src/ImgCs.Codecs.Qoi/ImgCs.Codecs.Qoi.csproj" />
     <Project Path="src/ImgCs.Codecs.Tga/ImgCs.Codecs.Tga.csproj" />
     <Project Path="src/ImgCs.Codecs.Pbm/ImgCs.Codecs.Pbm.csproj" />
+    <Project Path="src/ImgCs.Codecs.Icon/ImgCs.Codecs.Icon.csproj" />
+    <Project Path="src/ImgCs.Imaging/ImgCs.Imaging.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ImgCs.TestKit/ImgCs.TestKit.csproj" />

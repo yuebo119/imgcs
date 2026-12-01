@@ -91,8 +91,9 @@ public class FormatDetectionTests
     [Fact]
     public void TgaHeuristic_DoesNotClaimIconHeader()
     {
-        // ICO/CUR：00 00 01 00，首版不识别为任何格式。
-        Assert.Equal(ImageFormat.Unknown, ImageCodec.DetectFormat([0x00, 0x00, 0x01, 0x00, 0x01, 0x00]));
+        // ICO/CUR：00 00 01 00。TGA 启发式不得抢占；识别为 Ico（ADR-012）。
+        Assert.Equal(ImageFormat.Ico, ImageCodec.DetectFormat([0x00, 0x00, 0x01, 0x00, 0x01, 0x00]));
+        Assert.Equal(ImageFormat.Cur, ImageCodec.DetectFormat([0x00, 0x00, 0x02, 0x00, 0x01, 0x00]));
     }
 
     [Fact]
