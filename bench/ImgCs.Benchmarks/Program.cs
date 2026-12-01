@@ -453,6 +453,12 @@ public static class Program
             return SimdWidthProbe.Run();
         }
 
+        if (string.Equals(kernel, "product-hash", StringComparison.Ordinal))
+        {
+            // 九格式默认编码产物哈希基线（M-06）
+            return ProductHashProbe.Run();
+        }
+
         if (string.Equals(kernel, "paeth-avx512-sandbox", StringComparison.Ordinal))
         {
             // Paeth AVX-512 前缀和沙盒（BL-92 复活路径资产化：对拍 + A/B，换机后复制进 Unfilter）
@@ -2126,6 +2132,7 @@ public static class Program
         Console.Error.WriteLine("  --kernel parallel-eligibility");
         Console.Error.WriteLine("  --kernel zlib-overhead");
         Console.Error.WriteLine("  --kernel simd-width");
+        Console.Error.WriteLine("  --kernel product-hash");
         Console.Error.WriteLine("  --fuzz <jpeg|png|gif|bmp|tga|tiff|qoi|pbm|webp> <分钟>");
         Console.Error.WriteLine("  --profile <格式> <秒>");
         Console.Error.WriteLine("  --bdn [BenchmarkDotNet 过滤参数]（工具链暂不支持 net11，见 perf-budgets 2.1）");

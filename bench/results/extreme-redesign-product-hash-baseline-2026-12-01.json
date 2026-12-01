@@ -1,0 +1,63 @@
+{
+  "probe": "product-hash",
+  "width": 320,
+  "height": 240,
+  "profile": "PhotoLike",
+  "seed": "0xBEEF",
+  "results": [
+    {
+      "Format": "Jpeg",
+      "BytesWritten": 23201,
+      "Sha256": "A978991BC4269C49602A89889BA392CF8840C6AECF789CF66D1FF79284F7A2B1",
+      "Error": "None"
+    },
+    {
+      "Format": "Png",
+      "BytesWritten": 16453,
+      "Sha256": "94479AC098A3821AD8C59D704CF1DA8AAB441A2FC2B8CC5D1A760BF81A96B791",
+      "Error": "None"
+    },
+    {
+      "Format": "Gif",
+      "BytesWritten": 11690,
+      "Sha256": "F416459B876264F0C3CDE19F04DFBB9AAE0A82BFBC138B4A55C89BBB567D4EAD",
+      "Error": "None"
+    },
+    {
+      "Format": "Bmp",
+      "BytesWritten": 230454,
+      "Sha256": "8E46C93AAF27B9DDEF6EBE7C4454D161E3B150DF416B8CBB03D30D2271BDE368",
+      "Error": "None"
+    },
+    {
+      "Format": "Tiff",
+      "BytesWritten": 230540,
+      "Sha256": "A66E73088B09601067CBA214D6E2C53A7383B72AB869CAD570DE2AC4DE1437D7",
+      "Error": "None"
+    },
+    {
+      "Format": "Webp",
+      "BytesWritten": 13056,
+      "Sha256": "CA32408C7566F7D8EFAEAA446B30825F4583E9D0C668742AA3681E632EEDB9EE",
+      "Error": "None"
+    },
+    {
+      "Format": "Qoi",
+      "BytesWritten": 28392,
+      "Sha256": "DD599EB4B0736210694FF937C221FA061A5B2F793C0FF92AED45D119CEC75312",
+      "Error": "None"
+    },
+    {
+      "Format": "Tga",
+      "BytesWritten": 52598,
+      "Sha256": "7CA7DE9BA1951571CD1902B49FC06967E790228F2E07052412F24F822C34E1AE",
+      "Error": "None"
+    },
+    {
+      "Format": "Pbm",
+      "BytesWritten": 230415,
+      "Sha256": "43933AAA41CB7668FCA90DF1882CC222BA85DDEF1DC448053E00A277573E79A6",
+      "Error": "None"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "schema": "imgcs.extreme-redesign-baseline.v1",
+  "recordedAt": "2026-12-01",
+  "baselineCommit": "712501aca2c92947b85124fdfd74ef51e9eda36c",
+  "baselineTree": "a2fe82dceac4db8dd43015b17270853382141560",
+  "scope": "P0/P1 实施前基线；当前分支尚未改变 Release 编解码行为",
+  "performance": {
+    "resultFile": "bench/results/matrix3-1920x1080-20261201-103900.json",
+    "sha256": "54c1f08321f0ac92a0ff77a504acb5d4afab1333abd5132149b785ce26cbc1c0",
+    "width": 1920,
+    "height": 1080,
+    "quick": false,
+    "fromStreams": true,
+    "keyCount": 31
+  },
+  "allocation": {
+    "resultFile": "bench/results/extreme-redesign-allocation-baseline-2026-12-01.txt",
+    "sha256": "5d4dc046d3f61f2f2ca55acc758bde1046b304dde90ce4bf761f3435061734c1",
+    "width": 320,
+    "height": 240,
+    "warmup": 3,
+    "iterations": 10,
+    "metric": "GC.GetAllocatedBytesForCurrentThread delta / iterations"
+  },
+  "productHash": {
+    "resultFile": "bench/results/extreme-redesign-product-hash-baseline-2026-12-01.json",
+    "sha256": "45ef071103bc4092aeab58ae99d7c314a6aedf995ecd1f1eb03928878ffda27c",
+    "width": 320,
+    "height": 240,
+    "profile": "PhotoLike",
+    "seed": "0xBEEF",
+    "formatCount": 9
+  },
+  "abVerifyCalibration": {
+    "command": "node tools/ab-verify.mjs --calibrate",
+    "passed": true,
+    "baselineCommit": "5ac998cc",
+    "currentCommit": "86d7942",
+    "kernel": "crc32",
+    "baselineMedianMs": 3.5375,
+    "currentMedianMs": 3.0600,
+    "ratio": 0.8650,
+    "noiseBand": 0.02,
+    "verdict": "当前更快 1.16x"
+  }
+}
