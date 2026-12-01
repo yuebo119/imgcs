@@ -142,11 +142,20 @@ internal static class QoiCodec
         ref var srcRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(rgba);
         ref var dstRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(buffer);
         var total = width * height;
+        var sourceOffset = 0;
+        var column = 0;
+        var rowPadding = sourceStride - width * 4;
 
         for (var pixel = 0; pixel < total; pixel++)
         {
             var value = System.Runtime.CompilerServices.Unsafe.ReadUnaligned<uint>(
-                ref System.Runtime.CompilerServices.Unsafe.Add(ref srcRef, pixel * 4));
+                ref System.Runtime.CompilerServices.Unsafe.Add(ref srcRef, sourceOffset));
+            sourceOffset += 4;
+            if (++column == width)
+            {
+                column = 0;
+                sourceOffset += rowPadding;
+            }
 
             if (value == previous)
             {

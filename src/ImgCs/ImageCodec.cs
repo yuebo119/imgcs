@@ -253,11 +253,7 @@ public static class ImageCodec
         bytesWritten = 0;
         error = EncodeError.None;
 
-        if (width <= 0 || height <= 0 || sourceStride < width * 4)
-        {
-            error = EncodeError.InvalidArgument;
-            return false;
-        }
+        if (!SourceGuard.Ensure(rgba, sourceStride, width, height, out error)) return false;
 
         if (!ImageLimits.IsValid(width, height))
         {

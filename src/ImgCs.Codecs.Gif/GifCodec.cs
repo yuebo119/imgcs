@@ -70,9 +70,17 @@ internal static class GifCodec
         var encodeStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 
         var hasTransparency = false;
-        for (var i = 3; i < width * height * 4 && !hasTransparency; i += 4)
+        for (var y = 0; y < height && !hasTransparency; y++)
         {
-            if (rgba[i] < 128) hasTransparency = options.Transparency;
+            var row = y * sourceStride;
+            for (var x = 0; x < width; x++)
+            {
+                if (rgba[row + x * 4 + 3] < 128)
+                {
+                    hasTransparency = options.Transparency;
+                    break;
+                }
+            }
         }
 
         var afterAlphaScan = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
