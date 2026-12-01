@@ -4,12 +4,13 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using ImgCs.Core.Simd;
 
 namespace ImgCs.Core.Pixels;
 
 internal static class PixelOps
 {
-    private static readonly bool UseSimd = Vector128.IsHardwareAccelerated;
+    private static readonly bool UseSimd = SimdCaps.Vector128Accelerated;
 
     private static Vector128<byte> Mask(ReadOnlySpan<byte> bytes) => Vector128.Create<byte>(bytes);
 
@@ -484,7 +485,7 @@ internal static class PixelOps
             var x = 0;
             // 8 像素一批：两次 128 位 shuffle 后合成 256 位一次存储。
             // shuffle 本身只有 128 位通道粒度，但存储可以合并（--kernel bmp-unpack 实测 1.18× 于 4 像素/批）。
-            if (Vector256.IsHardwareAccelerated)
+            if (SimdCaps.Vector256Accelerated)
             {
                 for (; x + 10 <= width; x += 8)
                 {
@@ -550,7 +551,7 @@ internal static class PixelOps
             var target = destination.Slice(y * destinationStride, width * 4);
             ref var dstRef = ref MemoryMarshal.GetReference(target);
             var x = 0;
-            if (Vector256.IsHardwareAccelerated)
+            if (SimdCaps.Vector256Accelerated)
             {
                 for (; x + 8 <= width; x += 8)
                 {

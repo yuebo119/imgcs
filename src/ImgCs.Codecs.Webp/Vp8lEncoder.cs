@@ -5,6 +5,7 @@ using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using ImgCs.Core;
 using ImgCs.Core.Memory;
+using ImgCs.Core.Simd;
 
 namespace ImgCs.Codecs.Webp;
 
@@ -16,7 +17,7 @@ internal static class Vp8lEncoder
     /// 依据：模式选择段占 WebP-lossless enc 43-58%（--kernel webp-stat），其内循环每像素的
     /// cost 累加是 4 次 WrappedDelta（and + cmp + 条件减 + add），可被 PABSW 一批替代。
     /// </summary>
-    internal static bool CostSimd = Ssse3.IsSupported;
+    internal static bool CostSimd = SimdCaps.Ssse3;
 
     /// <summary>
     /// 诊断开关：L 模式获胜时用第一遍已算的 delta 作残差、跳过第二遍整块重算，置 false
@@ -731,6 +732,7 @@ internal static class Vp8lEncoder
         // 依据：--kernel webp-stat 实测获胜模式 L 占 82.0%（UiLow）/ 89.5%（PhotoLike），
         // 且第二遍残差（46.8 / 39.4 ms 插桩态）比模式选择段（22.2 ms）大 1.8-2.1 倍。
         var cacheResidual = CacheResidual && step == 1;
+        var useCostSimd = CostSimd && SimdCaps.Ssse3;
 
         var selectWatch = Diagnostics.Timing ? System.Diagnostics.Stopwatch.StartNew() : null;
         for (var by = 0; by < blocksHigh; by++)
@@ -822,7 +824,7 @@ internal static class Vp8lEncoder
                             if (delta != 0 && delta != leftDelta && delta != previous[col]) unmatchable++;
                             leftDelta = delta;
                             previous[col] = delta;
-                            if (CostSimd)
+                            if (useCostSimd)
                             {
                                 // 4 通道 abs 和走 PABSB + PSADBW：低 4 lane 是 delta 的 4 个通道
                                 // （CreateScalar 只置 lane 0，其余为 0），SAD 对零求绝对差即绝对值和。

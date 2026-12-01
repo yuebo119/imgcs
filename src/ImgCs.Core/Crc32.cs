@@ -12,6 +12,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
+using ImgCs.Core.Simd;
 
 namespace ImgCs.Core;
 
@@ -59,7 +60,7 @@ internal static class Crc32
     /// </summary>
     public static uint Update(uint crc, ReadOnlySpan<byte> data)
     {
-        if (FoldEnabled && data.Length >= FoldThreshold && Pclmulqdq.IsSupported && Ssse3.IsSupported)
+        if (FoldEnabled && data.Length >= FoldThreshold && SimdCaps.Pclmulqdq && SimdCaps.Ssse3)
         {
             return UpdateFold(crc, data);
         }

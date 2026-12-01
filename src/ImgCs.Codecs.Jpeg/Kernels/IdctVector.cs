@@ -21,6 +21,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
+using ImgCs.Core.Simd;
 
 namespace ImgCs.Codecs.Jpeg.Kernels;
 
@@ -31,7 +32,7 @@ internal static class IdctVector
     private const int OutputShift = ConstBits + Pass1Bits + 3;
 
     /// <summary>是否走向量路径：AVX2 提供 8×8 int32 转置所需的 64 位粒度交错。</summary>
-    internal static bool IsSupported => Avx2.IsSupported;
+    internal static bool IsSupported => SimdCaps.Avx2;
 
     /// <summary>与 FastIdct.Transform 同签名、同输出。</summary>
     public static void Transform(ReadOnlySpan<int> coefficients, Span<byte> destination, int destinationOffset, int stride)

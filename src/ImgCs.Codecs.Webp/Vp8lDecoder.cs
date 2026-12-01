@@ -6,6 +6,7 @@ using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using ImgCs.Core.Memory;
 using ImgCs.Core.Pixels;
+using ImgCs.Core.Simd;
 
 namespace ImgCs.Codecs.Webp;
 
@@ -711,7 +712,7 @@ internal static class Vp8lDecoder
             var blockWidth = (width + (1 << sizeBits) - 1) >> sizeBits;
             var data = transform.Data;
             var dataLength = data.Length;
-            var simd = ColorSimdEnabled && System.Runtime.Intrinsics.X86.Avx2.IsSupported;
+            var simd = ColorSimdEnabled && SimdCaps.Avx2;
 
             for (var y = 0; y < height; y++)
             {
@@ -805,6 +806,8 @@ internal static class Vp8lDecoder
             var blockWidth = (width + (1 << sizeBits) - 1) >> sizeBits;
             var modes = transform.Data;
             var modeCount = modes.Length;
+            var useM12Prefix = M12PrefixEnabled && SimdCaps.Ssse3 && SimdCaps.Sse41;
+            var useM2Vector = M2VectorEnabled && SimdCaps.Avx2;
             if (Vp8lDecoder.PhaseTrace) Vp8lDecoder.PredictModeHistogram[0] = modeCount;
 
             // 行基址、上邻行基址、mode 行偏移与「有无上邻行」提到内层循环外；
@@ -853,7 +856,7 @@ internal static class Vp8lDecoder
                         continue;
                     }
 
-                    if (tileMode == 12 && M12PrefixEnabled && hasTop && Ssse3.IsSupported && Sse41.IsSupported
+                    if (tileMode == 12 && useM12Prefix && hasTop
                         && tileEnd - tileX >= 8)
                     {
                         // m12（ClampAddSubtractFull，pred = clamp(left + top - topLeft)）前缀和路径。
@@ -977,7 +980,7 @@ internal static class Vp8lDecoder
                                 pixels[index] = Vp8lPredict.Add(pixels[index], pixels[index - 1]);
                             }
                         }
-                        else if (M2VectorEnabled && System.Runtime.Intrinsics.X86.Avx2.IsSupported && tileEnd - start >= 8)
+                        else if (useM2Vector && tileEnd - start >= 8)
                         {
                             // m2 只依赖上邻，每像素独立：8 像素一批 paddb（逐字节模 256，
                             // 与 Vp8lPredict.Add 的 SWAR 语义一致），无需行内递推。
@@ -1371,7 +1374,7 @@ internal static class Vp8lDecoder
                     var fillIndex = cache.Length == 0 ? 0 : (int)(unchecked(0x1e35a7bd * fill) >> (32 - cacheBits));
                     var vec = System.Runtime.Intrinsics.Vector256.Create(fill);
                     var i = 0;
-                    if (System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated)
+                    if (SimdCaps.Vector256Accelerated)
                     {
                         ref var dst = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(pixels);
                         for (; i + 8 <= available; i += 8)
@@ -1404,7 +1407,7 @@ internal static class Vp8lDecoder
                         // 启动开销（判定流 PhotoLike 平均 chunk 16 像素、约 39 万次调用累计可观测；
                         // LZ77 拷贝段占该语料熵段 35.2%）。chunk ≤ distance 保证源与目标区间
                         // 不重叠，复制方向无关。大 chunk 仍走 CopyTo（带宽形态）。
-                        if (chunk <= 32 && System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated)
+                        if (chunk <= 32 && SimdCaps.Vector256Accelerated)
                         {
                             ref var srcRef = ref System.Runtime.CompilerServices.Unsafe.Add(ref pixBase, position - distance);
                             ref var dstRef = ref System.Runtime.CompilerServices.Unsafe.Add(ref pixBase, position);

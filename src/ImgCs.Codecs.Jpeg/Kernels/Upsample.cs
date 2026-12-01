@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
+using ImgCs.Core.Simd;
 
 namespace ImgCs.Codecs.Jpeg.Kernels;
 
@@ -13,14 +14,14 @@ internal static class Upsample
     /// <summary>按运行时能力选择三档之一（ADR-002）。</summary>
     public static void Horizontal2(ReadOnlySpan<byte> source, Span<byte> destination)
     {
-        if (Avx2.IsSupported) Horizontal2Vector256(source, destination);
+        if (SimdCaps.Avx2) Horizontal2Vector256(source, destination);
         else Horizontal2Vector128(source, destination);
     }
 
     /// <summary>垂直 2 倍一行，按运行时能力选档。</summary>
     public static void VerticalRow(ReadOnlySpan<byte> above, ReadOnlySpan<byte> current, ReadOnlySpan<byte> below, bool evenRow, Span<byte> destination)
     {
-        if (Avx2.IsSupported) VerticalRowVector256(above, current, below, evenRow, destination);
+        if (SimdCaps.Avx2) VerticalRowVector256(above, current, below, evenRow, destination);
         else VerticalRowVector128(above, current, below, evenRow, destination);
     }
 
@@ -238,9 +239,9 @@ internal static class ColorConvert
     /// </summary>
     public static void YCbCrToRgba(ReadOnlySpan<byte> y, ReadOnlySpan<byte> cb, ReadOnlySpan<byte> cr, Span<byte> destination, int pixelCount)
     {
-        if (Avx2.IsSupported) YCbCrToRgbaQ7Vector256(y, cb, cr, destination, pixelCount);
-        else if (Sse41.IsSupported) YCbCrToRgbaQ7(y, cb, cr, destination, pixelCount);
-        else if (Vector256.IsHardwareAccelerated) YCbCrToRgbaPacked(y, cb, cr, destination, pixelCount);
+        if (SimdCaps.Avx2) YCbCrToRgbaQ7Vector256(y, cb, cr, destination, pixelCount);
+        else if (SimdCaps.Sse41) YCbCrToRgbaQ7(y, cb, cr, destination, pixelCount);
+        else if (SimdCaps.Vector256Accelerated) YCbCrToRgbaPacked(y, cb, cr, destination, pixelCount);
         else YCbCrToRgbaVector128(y, cb, cr, destination, pixelCount);
     }
 
@@ -268,6 +269,7 @@ internal static class ColorConvert
     /// <summary>三通道转 RGBA（Vector256，8 像素一批）。</summary>
     public static void YCbCrToRgbaVector256(ReadOnlySpan<byte> y, ReadOnlySpan<byte> cb, ReadOnlySpan<byte> cr, Span<byte> destination, int pixelCount)
     {
+        var useFastLoad = FastLoadEnabled && SimdCaps.Avx2;
         Span<int> rLanes = stackalloc int[8];
         Span<int> gLanes = stackalloc int[8];
         Span<int> bLanes = stackalloc int[8];
@@ -275,9 +277,9 @@ internal static class ColorConvert
 
         for (; i + 8 <= pixelCount; i += 8)
         {
-            var yv = Load8(y, i);
-            var cbv = Vector256.Subtract(Load8(cb, i), Vector256.Create(128));
-            var crv = Vector256.Subtract(Load8(cr, i), Vector256.Create(128));
+            var yv = Load8(y, i, useFastLoad);
+            var cbv = Vector256.Subtract(Load8(cb, i, useFastLoad), Vector256.Create(128));
+            var crv = Vector256.Subtract(Load8(cr, i, useFastLoad), Vector256.Create(128));
 
             var r = Vector256.Add(yv, RoundShift16Vector(Vector256.Multiply(crv, Vector256.Create(CrToR))));
             var gDelta = Vector256.Add(
@@ -310,6 +312,7 @@ internal static class ColorConvert
     /// 饱和打包与逐通道 clamp 等价（int 到 short 再到 byte），省掉栈中转与逐字节写。</summary>
     public static void YCbCrToRgbaPacked(ReadOnlySpan<byte> y, ReadOnlySpan<byte> cb, ReadOnlySpan<byte> cr, Span<byte> destination, int pixelCount)
     {
+        var useFastLoad = FastLoadEnabled && SimdCaps.Avx2;
         var interleave = Vector128.Create<byte>((ReadOnlySpan<byte>)[0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15]);
         var alpha = Vector128.Create(255);
         ref var dstRef = ref MemoryMarshal.GetReference(destination);
@@ -317,9 +320,9 @@ internal static class ColorConvert
 
         for (; i + 8 <= pixelCount; i += 8)
         {
-            var yv = Load8(y, i);
-            var cbv = Vector256.Subtract(Load8(cb, i), Vector256.Create(128));
-            var crv = Vector256.Subtract(Load8(cr, i), Vector256.Create(128));
+            var yv = Load8(y, i, useFastLoad);
+            var cbv = Vector256.Subtract(Load8(cb, i, useFastLoad), Vector256.Create(128));
+            var crv = Vector256.Subtract(Load8(cr, i, useFastLoad), Vector256.Create(128));
 
             var r = Vector256.Add(yv, RoundShift16Vector(Vector256.Multiply(crv, Vector256.Create(CrToR))));
             var gDelta = Vector256.Add(
@@ -533,7 +536,7 @@ internal static class ColorConvert
     public static void GrayToRgba(ReadOnlySpan<byte> y, Span<byte> destination, int pixelCount)
     {
         var i = 0;
-        if (Vector128.IsHardwareAccelerated)
+        if (SimdCaps.Vector128Accelerated)
         {
             ref var srcRef = ref MemoryMarshal.GetReference(y);
             ref var dstRef = ref MemoryMarshal.GetReference(destination);
@@ -602,9 +605,9 @@ internal static class ColorConvert
         (ReadOnlySpan<byte>)[0, 0x80, 0x80, 0x80, 1, 0x80, 0x80, 0x80, 2, 0x80, 0x80, 0x80, 3, 0x80, 0x80, 0x80]);
 
     /// <summary>装载 8 个字节并零扩展为 8 个 int lane。AVX2 下用单条 vpmovzxbd。</summary>
-    private static Vector256<int> Load8(ReadOnlySpan<byte> source, int offset)
+    private static Vector256<int> Load8(ReadOnlySpan<byte> source, int offset, bool useFastLoad)
     {
-        if (FastLoadEnabled && Avx2.IsSupported)
+        if (useFastLoad)
         {
             ref var srcRef = ref MemoryMarshal.GetReference(source);
             var half = Vector64.Create(Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref srcRef, offset))).AsByte();
