@@ -48,7 +48,7 @@ node tools/ab-verify.mjs --kernel <kernel> --baseline <ref> \
 | M-01 | DONE | 无 | M | `tests/ImgCs.Tests/DecodeAllocationTests.cs`、新并行分配测试 | 增加进程总分配测量；覆盖冷启动、池命中、回退；并行测试隔离进程 | 现有分配基线不回退；新测试可被新增分配触发 |
 | M-02 | DONE | 无 | S | `tests/ImgCs.Tests/SanityTests.cs`、`DecodeBoundaryTests.cs`、`CorePrimitiveTests.cs` | 锁定 1 亿像素、65535 边长、零尺寸、int/long 溢出、末行容量规则；`DecodeLimits` 专属测试随 A-01 实现 | 边界测试通过；删除校验后测试变红 |
 | M-03 | DONE | 无 | M | `src/ImgCs.Core/Memory/BufferPool.cs`、`CorePrimitiveTests.cs` | DEBUG 下重复归还检测；Release 零开销；覆盖异常路径与并发压力 | 重复归还 canary 失败；Release 分配不升 |
-| M-04 | READY | D0-02 | M | `tests/ImgCs.Tests/ApiCompatibilityTests.cs` | 验证旧签名仍可调用；新重载不产生歧义；命名参数兼容 | 兼容测试通过；ApiCompat/PublicAPI 0 警告 |
+| M-04 | DONE | D0-02 | M | `tests/ImgCs.Tests/ApiCompatibilityTests.cs` | 验证旧签名仍可调用；新重载不产生歧义；命名参数兼容 | 兼容测试通过；ApiCompat/PublicAPI 0 警告 |
 | M-05 | DONE | M-01、M-02、M-03 | M | 各门禁测试 | 为分配、limits、池、并行路径门禁加入 mutation canary | 每个 no-op/坏实现均能让对应测试失败 |
 | M-06 | DONE | 无 | S | `bench/results/`、`bench/reports/` | 记录实施前同批性能与分配基线，锁定参照版本与产物哈希 | `ab-verify --calibrate` 通过；基线 JSON 入库 |
 
@@ -72,7 +72,7 @@ node tools/ab-verify.mjs --kernel <kernel> --baseline <ref> \
 | A-02 | DONE | A-01 | S | `src/ImgCs.Abstractions/DecodeOptions.cs`、测试 | 默认单例不可变；入口快照为 DecodeContext | 选项测试通过；默认路径分配不升 |
 | A-03 | DONE | A-02 | M | `src/ImgCs/ImageCodec.cs`、9 个 Codec | 新增 TryReadInfo options 重载；旧签名转发；限界在门面统一校验，Codec 旧入口不变 | 9 格式读头测试通过；旧签名兼容 |
 | A-04 | DONE | A-02 | M | `src/ImgCs/ImageCodec.cs`、9 个 Codec | 新增 TryDecodeInto options 重载；统一 limits 与容量校验；Codec 旧入口不变 | 9 格式解码通过；边界错误码正确 |
-| A-05 | READY | A-03、A-04 | S | `ImageCodec.cs`、`ApiCompatibilityTests.cs` | 旧方法转发到 Default；禁止改旧签名 | 旧二进制调用测试通过 |
+| A-05 | DONE | A-03、A-04 | S | `ImageCodec.cs`、`ApiCompatibilityTests.cs` | 旧方法转发到 Default；禁止改旧签名；Default 单例走快速路径 | 旧二进制调用测试通过 |
 | A-06 | READY | A-01 至 A-05 | S | `PublicAPI.Unshipped.txt`、README、architecture | 登记新公开类型/重载；文档说明旧签名保留 | PublicAPI 0 警告；名称扫描通过 |
 | A-07 | READY | A-03、A-04 | M | `FacadeContractTests.cs` | 覆盖默认/严格 limits、输入超限、目标不足、旧新重载一致 | 契约测试通过；坏 limits 能被拒绝 |
 

@@ -13,6 +13,8 @@ public class ApiCompatibilityTests
     private delegate bool DecodeStreamSignature(Stream source, out byte[] rgba, out ImageInfo info, out DecodeError error);
     private delegate bool EncodeSpanSignature(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ImageFormat format, EncodeOptions? options, Span<byte> destination, out int bytesWritten, out EncodeError error);
     private delegate bool EncodeStreamSignature(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ImageFormat format, EncodeOptions? options, Stream destination, out int bytesWritten, out EncodeError error);
+    private delegate bool ReadInfoOptionsSignature(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error, DecodeOptions options);
+    private delegate bool DecodeIntoOptionsSignature(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, DecodeOptions options);
 
     [Fact]
     public void LegacyFacadeSignatures_RemainBindable()
@@ -30,6 +32,11 @@ public class ApiCompatibilityTests
         Assert.NotNull(decodeStream);
         Assert.NotNull(encodeSpan);
         Assert.NotNull(encodeStream);
+
+        ReadInfoOptionsSignature readInfoWithOptions = ImageCodec.TryReadInfo;
+        DecodeIntoOptionsSignature decodeIntoWithOptions = ImageCodec.TryDecodeInto;
+        Assert.NotNull(readInfoWithOptions);
+        Assert.NotNull(decodeIntoWithOptions);
     }
 
     [Fact]

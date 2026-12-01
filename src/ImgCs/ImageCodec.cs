@@ -59,6 +59,8 @@ public static class ImageCodec
     public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error, DecodeOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (ReferenceEquals(options, DecodeOptions.Default)) return TryReadInfoCore(data, out info, out error);
+
         var context = DecodeContext.From(options);
         if (!context.IsInputLengthValid(data.Length))
         {
@@ -119,12 +121,14 @@ public static class ImageCodec
 
     /// <summary>解码到调用方缓冲（RGBA8，行步长为字节）。目标不足返回 DestinationTooSmall（FR-D-02）。</summary>
     public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error) =>
-        TryDecodeIntoCore(data, destination, destinationStride, out info, out error);
+        TryDecodeInto(data, destination, destinationStride, out info, out error, DecodeOptions.Default);
 
     /// <summary>按解码安全上限解码到调用方缓冲；默认选项与旧签名行为一致。</summary>
     public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, DecodeOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (ReferenceEquals(options, DecodeOptions.Default)) return TryDecodeIntoCore(data, destination, destinationStride, out info, out error);
+
         if (!TryReadInfo(data, out info, out error, options)) return false;
         if (!DestinationGuard.Ensure(destination, destinationStride, info.Width, info.Height, out error)) return false;
         return TryDecodeIntoCore(data, destination, destinationStride, out info, out error);
