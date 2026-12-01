@@ -12,6 +12,16 @@ ImgCs.DecodeError.InvalidSignature = 1 -> ImgCs.DecodeError
 ImgCs.DecodeError.None = 0 -> ImgCs.DecodeError
 ImgCs.DecodeError.Truncated = 2 -> ImgCs.DecodeError
 ImgCs.DecodeError.UnsupportedFeature = 4 -> ImgCs.DecodeError
+ImgCs.DecodeLimits
+static ImgCs.DecodeLimits.Default.get -> ImgCs.DecodeLimits!
+ImgCs.DecodeLimits.DecodeLimits() -> void
+ImgCs.DecodeLimits.IsValid(int width, int height) -> bool
+ImgCs.DecodeLimits.MaxEdge.get -> int
+ImgCs.DecodeLimits.MaxEdge.init -> void
+ImgCs.DecodeLimits.MaxInputBytes.get -> long
+ImgCs.DecodeLimits.MaxInputBytes.init -> void
+ImgCs.DecodeLimits.MaxPixels.get -> long
+ImgCs.DecodeLimits.MaxPixels.init -> void
 ImgCs.EncodeError
 ImgCs.EncodeError.BufferTooSmall = 5 -> ImgCs.EncodeError
 ImgCs.EncodeError.CannotEncode = 6 -> ImgCs.EncodeError

@@ -68,7 +68,7 @@ node tools/ab-verify.mjs --kernel <kernel> --baseline <ref> \
 
 | ID | 状态 | 依赖 | 规模 | 载体 | 工作与完成定义 | 验收 |
 |---|---|---|---|---|---|---|
-| A-01 | READY | M-02、D0-01 | M | `src/ImgCs.Abstractions/DecodeLimits.cs`、`DecodeLimitsTests.cs` | 新 limits 只能收紧 ImageLimits；校验负数、零、超硬上限 | `DecodeLimitsTests` 全绿；旧 ImageLimits 常量不变 |
+| A-01 | DONE | M-02、D0-01 | M | `src/ImgCs.Abstractions/DecodeLimits.cs`、`DecodeLimitsTests.cs` | 新 limits 只能收紧 ImageLimits；校验负数、零、超硬上限 | `DecodeLimitsTests` 全绿；旧 ImageLimits 常量不变 |
 | A-02 | READY | A-01 | S | `src/ImgCs.Abstractions/DecodeOptions.cs`、测试 | 默认单例不可变；入口快照为 DecodeContext | 选项测试通过；默认路径分配不升 |
 | A-03 | READY | A-02 | M | `src/ImgCs/ImageCodec.cs`、9 个 Codec | 新增 TryReadInfo options 重载；旧签名转发 | 9 格式读头测试通过；旧签名兼容 |
 | A-04 | READY | A-02 | M | `src/ImgCs/ImageCodec.cs`、9 个 Codec | 新增 TryDecodeInto options 重载；统一 limits 与容量校验 | 9 格式解码通过；边界错误码正确 |
