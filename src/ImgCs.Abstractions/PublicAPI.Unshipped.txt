@@ -144,6 +144,15 @@ static ImgCs.TiffEncodeOptions.Default.get -> ImgCs.TiffEncodeOptions
 ImgCs.TiffEncodeOptions.Compression.get -> ImgCs.TiffCompression
 ImgCs.TiffEncodeOptions.Compression.init -> void
 ImgCs.TiffEncodeOptions.TiffEncodeOptions() -> void
+ImgCs.TiffEncodeOptions.TileWidth.get -> int
+ImgCs.TiffEncodeOptions.TileWidth.init -> void
+ImgCs.TiffEncodeOptions.Tiling.get -> bool
+ImgCs.TiffEncodeOptions.Tiling.init -> void
+ImgCs.TiffFloatEncodeOptions
+static ImgCs.TiffFloatEncodeOptions.Default.get -> ImgCs.TiffFloatEncodeOptions
+ImgCs.TiffFloatEncodeOptions.Compression.get -> ImgCs.TiffCompression
+ImgCs.TiffFloatEncodeOptions.Compression.init -> void
+ImgCs.TiffFloatEncodeOptions.TiffFloatEncodeOptions() -> void
 ImgCs.WebpLossyEncodeOptions
 static ImgCs.WebpLossyEncodeOptions.Default.get -> ImgCs.WebpLossyEncodeOptions
 ImgCs.WebpLossyEncodeOptions.Quality.get -> int

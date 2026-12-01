@@ -109,12 +109,33 @@ public readonly struct BmpEncodeOptions
     public bool Force32Bit { get; init; }
 }
 
-/// <summary>TIFF 编码选项（只写条带）。</summary>
+/// <summary>TIFF 编码选项（条带；可选平铺）。</summary>
 public readonly struct TiffEncodeOptions
 {
+    private readonly int? _tileWidth;
+
     public static TiffEncodeOptions Default => default;
 
     /// <summary>压缩方式，默认不压缩。</summary>
+    public TiffCompression Compression { get; init; }
+
+    /// <summary>是否按平铺布局写出（tag 322/323/324/325），默认条带。</summary>
+    public bool Tiling { get; init; }
+
+    /// <summary>平铺边长，16 的倍数，范围 16 至 256，默认 256。</summary>
+    public int TileWidth
+    {
+        get => _tileWidth ?? 256;
+        init => _tileWidth = value;
+    }
+}
+
+/// <summary>TIFF 浮点编码选项（条带，SampleFormat=IEEEFP、32 位）。</summary>
+public readonly struct TiffFloatEncodeOptions
+{
+    public static TiffFloatEncodeOptions Default => default;
+
+    /// <summary>压缩方式，默认不压缩；仅支持 None 与 Deflate。</summary>
     public TiffCompression Compression { get; init; }
 }
 

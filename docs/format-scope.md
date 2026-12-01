@@ -28,7 +28,7 @@
 | PNG | 灰度、RGB、调色板、灰度+Alpha、RGBA | 1/2/4/8/16（归一化到 8 位输出） | 无交错、Adam7 交错；全部 5 种滤波 | 全支持 |
 | GIF | 调色板（≤256 色）、透明索引 | 1~8 | 单帧；帧处置方式仅取首帧 | 只解首帧 |
 | BMP | 1/4/8/16/24/32 位 | 1~32 | 未压缩、RLE4、RLE8、位域 | 全支持 |
-| TIFF | 灰度、RGB、调色板、Alpha | 8/16（归一化到 8 位输出） | 无压缩、LZW、Deflate、PackBits；条带与平铺；Predictor 1/2；Orientation 1 | 全支持（单页）；Orientation 2-8、BigTIFF、多页显式拒绝 |
+| TIFF | 灰度、RGB、调色板、Alpha；浮点 RGB/灰度专用入口 | 8/16（归一化到 8 位输出）；32 位浮点走 `TryDecodeTiffFloat` | 无压缩、LZW、Deflate、PackBits；条带与平铺；Predictor 1/2（浮点不支持差分预测）；Orientation 1 | 全支持（单页）；浮点仅 SampleFormat=3；Orientation 2-8、BigTIFF、多页、内嵌 JPEG 显式拒绝 |
 | WebP | 有损 YUV420、无损 RGBA | 8 | VP8、VP8L、Alpha 块 | 全支持（静态） |
 | QOI | RGBA / RGB | 8 | 全部操作码 | 全支持 |
 | TGA | 灰度、调色板、真彩 | 8/16/24/32 | 类型 1/2/3/9/10/11；RLE；类型 32/33 显式拒绝（ADR-TGA-32-33） | 全支持（类型 32/33 除外） |
@@ -49,7 +49,7 @@
 | PNG | 灰度、RGB、RGBA、调色板 | 无损 | 滤波自适应；压缩档按第 6 节钉死 | 全支持 |
 | GIF | 调色板 256 色 | 无损 | 单帧；量化算法见 ADR-GIF-QUANT（`docs/decisions/README.md` 待立项，M4 前） | 全支持（单帧） |
 | BMP | 24 / 32 位 | 无损 | 未压缩 | 全支持 |
-| TIFF | RGB 8 位 | 无损 | 无压缩、Deflate、LZW；只写条带 | 全支持 |
+| TIFF | RGB 8 位；浮点 RGB 走 `TryEncodeTiffFloat` | 无损 | 无压缩、Deflate、LZW；条带与平铺（TileWidth 16–256 的 16 倍数）；浮点条带 None/Deflate | 全支持（ADR-016） |
 | WebP | 无损 RGBA | 无损 | VP8L | 全支持（P3） |
 | WebP | 有损 | 0~100 | VP8 | spike 验证（ADR-015：I16-only 最小关键帧；PSNR/耗时达标、体积未达，产品级不做，D-07） |
 | QOI | RGBA / RGB | 无损 | — | 全支持 |

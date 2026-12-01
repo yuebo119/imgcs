@@ -40,6 +40,7 @@ internal ref struct TiffPlan
     public int Width;
     public int Height;
     public int BitsPerSample;
+    public int SampleFormat;
     public int SamplesPerPixel;
     public int Compression;
     public int Photometric;
@@ -59,6 +60,9 @@ internal ref struct TiffPlan
     public TiffValues TileByteCounts;
 
     public TiffValues ColorMap;
+
+    /// <summary>SampleFormat=3（IEEEFP）且 32 位时为浮点像素（ADR-016）。</summary>
+    public bool IsFloat => SampleFormat == 3 && BitsPerSample == 32;
 }
 
 internal static class TiffParser
@@ -115,7 +119,25 @@ internal static class TiffParser
             if (bits[i] != firstBits) { error = DecodeError.UnsupportedFeature; return false; }
         }
 
-        if (plan.BitsPerSample is not (8 or 16)) { error = DecodeError.UnsupportedFeature; return false; }
+        if (plan.BitsPerSample is not (8 or 16 or 32)) { error = DecodeError.UnsupportedFeature; return false; }
+
+        var sampleFormats = GetValues(data, tags, 339, little);
+        plan.SampleFormat = sampleFormats.Length > 0 ? sampleFormats[0] : 1;
+        for (var i = 1; i < sampleFormats.Length; i++)
+        {
+            if (sampleFormats[i] != plan.SampleFormat) { error = DecodeError.UnsupportedFeature; return false; }
+        }
+        if (plan.SampleFormat == 3)
+        {
+            // 浮点只支持 32 位 float；double 与其它位深拒绝。
+            if (plan.BitsPerSample != 32) { error = DecodeError.UnsupportedFeature; return false; }
+        }
+        else if (plan.SampleFormat != 1 || plan.BitsPerSample == 32)
+        {
+            // 有符号整数与 32 位整数暂不支持；32 位仅浮点可用。
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
 
         plan.SamplesPerPixel = TryGetInt(data, tags, 277, little, out var samples, out _) ? samples : 1;
         plan.Compression = TryGetInt(data, tags, 259, little, out var compression, out _) ? compression : 1;
@@ -130,6 +152,13 @@ internal static class TiffParser
         if (plan.Compression is not (1 or 5 or 8 or 32946 or 32773)) { error = DecodeError.UnsupportedFeature; return false; }
         if (plan.Photometric is not (0 or 1 or 2 or 3)) { error = DecodeError.UnsupportedFeature; return false; }
         if (plan.Photometric == 3 && plan.SamplesPerPixel != 1) { error = DecodeError.InvalidData; return false; }
+
+        if (plan.IsFloat)
+        {
+            // 浮点差分预测与调色板语义未实现，显式拒绝而不是按整数路径误读。
+            if (plan.Predictor == 2) { error = DecodeError.UnsupportedFeature; return false; }
+            if (plan.Photometric is not (1 or 2)) { error = DecodeError.UnsupportedFeature; return false; }
+        }
 
         if (plan.SamplesPerPixel is < 1 or > 4) { error = DecodeError.UnsupportedFeature; return false; }
         if (plan.Photometric == 2 && plan.SamplesPerPixel < 3) { error = DecodeError.InvalidData; return false; }

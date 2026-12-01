@@ -32,6 +32,7 @@
 | FR-D-07 | 模糊测试：每格式至少一个种子语料目录，变异输入连续运行不得崩溃、不得超时、不得无界分配 | 每格式连续运行 30 分钟无崩溃与超时，覆盖路径数入台账 |
 | FR-D-08 | 高位深输入（16 位 PNG/TIFF/PBM）输出到 RGBA8 时按四舍五入归一化：`(v * 255 + 32767) / 65535`，等价于 `(v + 128) / 257` | 16 位阶梯用例（0、1、128、32767、65535 与随机采样）逐值核对 |
 | FR-D-09 | 输出像素布局可配置：`DecodeOptions.PixelFormat` 支持 Rgba32（默认）、Bgra32、Rgb24、Bgr24、Gray8；非 Rgba32 允许一次中间 RGBA 转换（ADR-016） | 各布局与 RGBA 参考转换逐字节一致；集式入口长度按目标 bpp；stride/容量按目标 bpp 校验 |
+| FR-D-10 | 浮点 TIFF（SampleFormat=IEEEFP、32 位）走专用 `TryDecodeTiffFloat`；通用 RGBA8 路径返回 UnsupportedFeature | 浮点往返 float 逐值一致；`TryReadInfo` 报 BitsPerChannel=32；通用解码显式不支持 |
 
 ### 2.2 编码
 
@@ -41,6 +42,7 @@
 | FR-E-02 | 质量参数对 JPEG 生效；WebP 有损编码首版不做（D-07）；保留 ADR-015 的 I16-only 最小关键帧 spike 作为可行性验证与回归资产 | 质量阶梯用例，检查文件大小单调性 |
 | FR-E-03 | 无损格式的产物可由本库与至少一个独立实现双向解码 | 往返用例 |
 | FR-E-04 | 编码输出可写入调用方缓冲，容量不足时返回所需大小 | 两段式调用用例 |
+| FR-E-05 | TIFF 支持平铺编码（8 位 RGB，TileWidth 16–256 的 16 倍数）与浮点编码（`TryEncodeTiffFloat`，RGB float 条带，None/Deflate） | 平铺产物本库解码与条带逐字节一致；浮点往返 float 逐值一致；非法 TileWidth 返回 InvalidArgument |
 
 ### 2.3 公共 API
 

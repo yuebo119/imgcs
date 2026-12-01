@@ -247,8 +247,48 @@ public static class Program
 
         failures += ImagingCase();
         failures += DecodeLayoutCase();
+        failures += TiffExtCase();
         failures += ExrCase();
         return failures;
+    }
+
+    private static int TiffExtCase()
+    {
+        const int size = 16;
+        var rgba = BuildCorpus(size, size);
+
+        var bound = ImageCodec.GetMaxEncodedSize(size, size, ImageFormat.Tiff);
+        var tiled = new byte[bound];
+        if (!ImageCodec.TryEncodeTiff(rgba, size, size, size * 4, new TiffEncodeOptions { Tiling = true, TileWidth = 16 }, tiled, out var tiledWritten, out var tiledEncodeError))
+        {
+            Console.Error.WriteLine($"TIFF 平铺编码失败：{tiledEncodeError}");
+            return 1;
+        }
+
+        var decoded = new byte[size * size * 4];
+        if (!ImageCodec.TryDecodeInto(tiled.AsSpan(0, tiledWritten), decoded, size * 4, out _, out var tiledDecodeError, DecodeOptions.Default))
+        {
+            Console.Error.WriteLine($"TIFF 平铺解码失败：{tiledDecodeError}");
+            return 1;
+        }
+
+        var floats = new float[size * size * 4];
+        for (var i = 0; i < floats.Length; i++) floats[i] = (i % 17) / 16.0f;
+        var floatBound = ImageCodec.GetMaxEncodedSizeTiffFloat(size, size);
+        var floatEncoded = new byte[floatBound];
+        if (!ImageCodec.TryEncodeTiffFloat(floats, size, size, size * 4, TiffFloatEncodeOptions.Default, floatEncoded, out var floatWritten, out var floatEncodeError))
+        {
+            Console.Error.WriteLine($"TIFF 浮点编码失败：{floatEncodeError}");
+            return 1;
+        }
+
+        if (!ImageCodec.TryDecodeTiffFloat(floatEncoded.AsSpan(0, floatWritten), out _, out _, out var floatDecodeError, DecodeOptions.Default))
+        {
+            Console.Error.WriteLine($"TIFF 浮点解码失败：{floatDecodeError}");
+            return 1;
+        }
+
+        return 0;
     }
 
     private static int DecodeLayoutCase()
