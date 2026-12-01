@@ -24,7 +24,7 @@ public readonly struct ImageInfo : IEquatable<ImageInfo>
     /// <summary>像素高度，正整数。</summary>
     public int Height { get; }
 
-    /// <summary>源数据每通道位深（1、2、4、8、16）。输出统一为每通道 8 位。</summary>
+    /// <summary>源数据每通道位深（1、2、4、8、16）。BMP/TGA 的真彩统一报告 8；索引格式报告索引位深。输出统一为每通道 8 位。</summary>
     public byte BitsPerChannel { get; }
 
     /// <summary>源数据是否携带 alpha 通道或透明索引。</summary>

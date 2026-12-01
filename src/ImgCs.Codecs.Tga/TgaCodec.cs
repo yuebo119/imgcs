@@ -21,7 +21,7 @@ internal static class TgaCodec
         info = default;
         if (!TryParseHeader(data, out var header, out error)) return false;
 
-        info = new ImageInfo(ImageFormat.Tga, header.Width, header.Height, (byte)header.BitsPerPixel, header.HasAlpha, isInterlaced: false);
+        info = new ImageInfo(ImageFormat.Tga, header.Width, header.Height, 8, header.HasAlpha, isInterlaced: false);
         return true;
     }
 
@@ -30,7 +30,7 @@ internal static class TgaCodec
         info = default;
         if (!TryParseHeader(data, out var header, out error)) return false;
 
-        info = new ImageInfo(ImageFormat.Tga, header.Width, header.Height, (byte)header.BitsPerPixel, header.HasAlpha, isInterlaced: false);
+        info = new ImageInfo(ImageFormat.Tga, header.Width, header.Height, 8, header.HasAlpha, isInterlaced: false);
 
         if (!DestinationGuard.Ensure(destination, stride, header.Width, header.Height, out error)) return false;
 

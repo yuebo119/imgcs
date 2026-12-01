@@ -43,7 +43,7 @@ internal static class GifCodec
         info = default;
         if (!TryParseHeader(data, out var header, out error)) return false;
 
-        info = new ImageInfo(ImageFormat.Gif, header.Width, header.Height, 8, header.HasTransparency, isInterlaced: false);
+        info = new ImageInfo(ImageFormat.Gif, header.Width, header.Height, 8, header.HasTransparency, header.IsInterlaced);
         return true;
     }
 
@@ -52,7 +52,7 @@ internal static class GifCodec
         info = default;
         if (!TryParseHeader(data, out var header, out error)) return false;
 
-        info = new ImageInfo(ImageFormat.Gif, header.Width, header.Height, 8, header.HasTransparency, isInterlaced: false);
+        info = new ImageInfo(ImageFormat.Gif, header.Width, header.Height, 8, header.HasTransparency, header.IsInterlaced);
 
         if (!DestinationGuard.Ensure(destination, stride, header.Width, header.Height, out error)) return false;
 
@@ -226,6 +226,7 @@ internal static class GifCodec
         public int Height;
         public byte[] GlobalPalette = [];
         public bool HasTransparency;
+        public bool IsInterlaced;
     }
 
     private static bool TryParseHeader(ReadOnlySpan<byte> data, out Header header, out DecodeError error)
@@ -269,7 +270,13 @@ internal static class GifCodec
         while (scan + 1 < data.Length)
         {
             var block = data[scan];
-            if (block is 0x3B or 0x2C) break;
+            if (block == 0x3B) break;
+            if (block == 0x2C)
+            {
+                if (scan + 10 <= data.Length) header.IsInterlaced = (data[scan + 9] & 0x40) != 0;
+                break;
+            }
+
             if (block != 0x21) break;
             var label = data[scan + 1];
             scan += 2;

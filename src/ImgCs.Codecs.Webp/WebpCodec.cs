@@ -14,12 +14,14 @@ internal static class WebpCodec
 
         if (file.HasLossless)
         {
-            var reader = new Vp8lBitReader(data.Slice(file.LosslessOffset, file.LosslessLength));
-            if (reader.ReadBits(8) != 0x2F) { error = DecodeError.InvalidData; return false; }
-            var width = reader.ReadBits(14) + 1;
-            var height = reader.ReadBits(14) + 1;
+            if (!TryReadLosslessInfo(data.Slice(file.LosslessOffset, file.LosslessLength), out var width, out var height, out var hasAlpha))
+            {
+                error = DecodeError.InvalidData;
+                return false;
+            }
+
             if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
-            info = new ImageInfo(ImageFormat.Webp, width, height, 8, hasAlpha: true, isInterlaced: false);
+            info = new ImageInfo(ImageFormat.Webp, width, height, 8, hasAlpha, isInterlaced: false);
             return true;
         }
 
@@ -55,7 +57,14 @@ internal static class WebpCodec
             // 解码器内部用池化整帧缓冲，并把 RGBA 打包 uint 直接置换写成目标 BGRA 字节序，
             // 因此这里不再新建中间像素数组。容器层只记块的偏移与长度，载荷不复制。
             var payload = data.Slice(file.LosslessOffset, file.LosslessLength);
-            if (!Vp8lDecoder.TryDecodeInto(payload, destination, stride, out var width, out var height))
+            if (!TryReadLosslessInfo(payload, out var width, out var height, out var hasAlpha))
+            {
+                error = DecodeError.InvalidData;
+                return false;
+            }
+
+            if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
+            if (!Vp8lDecoder.TryDecodeInto(payload, destination, stride, out width, out height))
             {
                 error = Vp8lDecoder.FailReason.StartsWith("destination", StringComparison.Ordinal)
                     || Vp8lDecoder.FailReason == "stride"
@@ -64,7 +73,7 @@ internal static class WebpCodec
                 return false;
             }
 
-            info = new ImageInfo(ImageFormat.Webp, width, height, 8, hasAlpha: true, isInterlaced: false);
+            info = new ImageInfo(ImageFormat.Webp, width, height, 8, hasAlpha, isInterlaced: false);
             return true;
         }
 
@@ -89,6 +98,21 @@ internal static class WebpCodec
         }
 
         info = new ImageInfo(ImageFormat.Webp, lossyWidth, lossyHeight, 8, file.AlphaLength > 0, isInterlaced: false);
+        return true;
+    }
+
+    private static bool TryReadLosslessInfo(ReadOnlySpan<byte> payload, out int width, out int height, out bool hasAlpha)
+    {
+        width = 0;
+        height = 0;
+        hasAlpha = false;
+        if (payload.Length < 5) return false;
+
+        var reader = new Vp8lBitReader(payload);
+        if (reader.ReadBits(8) != 0x2F) return false;
+        width = reader.ReadBits(14) + 1;
+        height = reader.ReadBits(14) + 1;
+        hasAlpha = reader.ReadBits(1) != 0;
         return true;
     }
 

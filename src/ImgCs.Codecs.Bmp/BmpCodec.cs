@@ -11,7 +11,7 @@ internal static class BmpCodec
         info = default;
         if (!TryParseHeader(data, out var header, out error)) return false;
 
-        info = new ImageInfo(ImageFormat.Bmp, header.Width, header.Height, (byte)header.BitsPerPixel, header.HasAlpha, isInterlaced: false);
+        info = new ImageInfo(ImageFormat.Bmp, header.Width, header.Height, (byte)(header.BitsPerPixel <= 8 ? header.BitsPerPixel : 8), header.HasAlpha, isInterlaced: false);
         return true;
     }
 
@@ -20,7 +20,7 @@ internal static class BmpCodec
         info = default;
         if (!TryParseHeader(data, out var header, out error)) return false;
 
-        info = new ImageInfo(ImageFormat.Bmp, header.Width, header.Height, (byte)header.BitsPerPixel, header.HasAlpha, isInterlaced: false);
+        info = new ImageInfo(ImageFormat.Bmp, header.Width, header.Height, (byte)(header.BitsPerPixel <= 8 ? header.BitsPerPixel : 8), header.HasAlpha, isInterlaced: false);
 
         if (!DestinationGuard.Ensure(destination, stride, header.Width, header.Height, out error)) return false;
 
@@ -240,7 +240,7 @@ internal static class BmpCodec
         header.GreenMask = greenMask;
         header.BlueMask = blueMask;
         header.AlphaMask = alphaMask;
-        header.HasAlpha = bitsPerPixel == 32 && compression == 3 && alphaMask != 0;
+        header.HasAlpha = bitsPerPixel == 32 && alphaMask != 0;
 
         if (paletteCount > 0 && paletteOffset + paletteCount * paletteEntrySize > data.Length)
         {
