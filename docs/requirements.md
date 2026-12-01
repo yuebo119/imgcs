@@ -1,6 +1,6 @@
 # 需求文档
 
-> 状态：v1.1 定稿（2026-11-18）。任何范围变更须改本文件并同步 `docs/format-scope.md`。
+> 状态：v1.2 定稿（2026-12-01，新增解码安全上限；其余范围不变）。任何范围变更须改本文件并同步 `docs/format-scope.md`。
 > 本文件是功能与非功能需求的唯一事实源；性能阈值细节在 `docs/performance-plan.md`，能力边界在 `docs/format-scope.md`。
 
 ## 1. 项目目标

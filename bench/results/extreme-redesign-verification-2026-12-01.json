@@ -1,0 +1,82 @@
+{
+  "schema": "imgcs.extreme-redesign-verification.v1",
+  "date": "2026-12-01",
+  "branch": "feat/extreme-redesign",
+  "baselineCommit": "712501aca2c92947b85124fdfd74ef51e9eda36c",
+  "verify": {
+    "fast": "passed",
+    "full": "passed",
+    "testsPassed": 495,
+    "testsFailed": 0,
+    "architectureTestsPassed": 7,
+    "aot": "OK",
+    "epsPerfCheck": "PASS",
+    "nameScan": "零命中",
+    "kernelIndex": "passed",
+    "diagnosticGuard": "passed"
+  },
+  "productHash": {
+    "baselineFile": "bench/results/extreme-redesign-product-hash-baseline-2026-12-01.json",
+    "finalFile": "bench/results/extreme-redesign-product-hash-final-2026-12-01.json",
+    "formatCount": 9,
+    "identical": true
+  },
+  "allocation": {
+    "baselineFile": "bench/results/extreme-redesign-allocation-baseline-2026-12-01.txt",
+    "finalFile": "bench/results/extreme-redesign-allocation-final-2026-12-01.txt",
+    "width": 320,
+    "height": 240,
+    "identical": true
+  },
+  "performanceBatches": [
+    "bench/results/matrix-1920x1080-20261201-145902.json",
+    "bench/results/matrix-1920x1080-20261201-150400.json"
+  ],
+  "targetedAb": {
+    "jpegFdct": {
+      "baselineMedianMs": 0.2425,
+      "currentMedianMs": 0.2495,
+      "ratio": 1.0289,
+      "noiseBand": 0.0701,
+      "verdict": "不可判定"
+    },
+    "bmpDecode": {
+      "baselineMs": 0.36,
+      "currentMs": 0.32,
+      "ratio": 0.8889,
+      "noiseBand": 2.1528,
+      "verdict": "不可判定"
+    },
+    "tgaDecode": {
+      "baselineMs": 1.84,
+      "currentMs": 0.49,
+      "ratio": 0.2663,
+      "noiseBand": 0.5788,
+      "verdict": "当前更快，但噪声带超过 50%，仅作观察"
+    },
+    "tgaType2Encode": {
+      "baselineMs": 0.55,
+      "currentMs": 0.61,
+      "ratio": 1.1091,
+      "noiseBand": 0.1393,
+      "verdict": "不可判定"
+    },
+    "tiffNoneEncode": {
+      "baselineMs": 0.32,
+      "currentMs": 0.33,
+      "ratio": 1.0313,
+      "noiseBand": 0.0758,
+      "verdict": "不可判定"
+    },
+    "webpLossless": {
+      "status": "skipped",
+      "reason": "定向 ab-verify 超过 15 分钟未结束，已停止；不据此宣称通过"
+    }
+  },
+  "thresholdChanges": false,
+  "notes": [
+    "两批完整矩阵的 31 键产物字节数与基线一致。",
+    "BMP、TGA、TIFF 的亚毫秒键跨批比值波动超过 15%，同批 A/B 均未检出实质回退。",
+    "WebP 两批完整矩阵比值分别为 1.032/1.065（无损解码）、1.376/1.377（有损解码）、0.386/0.384（无损编码），键集与基线一致。"
+  ]
+}
