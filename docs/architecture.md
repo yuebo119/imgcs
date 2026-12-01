@@ -194,6 +194,7 @@ node tools/ab-verify.mjs --kernel jpeg-fdct --baseline HEAD~1
 | ADR-007 | 公开 API 契约：静态门面、解码直写、两段式编码、选项一次解析 |
 | ADR-008 | 对照体系退役：性能对比唯一基准为 bench/baselines/ 外部基线表 |
 | ADR-009 | 架构 v2：保留 switch 加枚举契约测试、Core 边界只做文档标注、API 只加 Stream 两入口；新增内核登记（第 10 节）与优化验证一条命令（第 12 节） |
+| ADR-010 | 约束内的极致化目标：增量公开 API、先证据后改造、条件能力默认关闭 |
 | ADR-JPEG-PROG | 渐进式 JPEG 整图系数缓冲：上限 256 MB、释放点与超池登记 |
 | ADR-TGA-32-33 | TGA 类型 32/33 首版显式拒绝与复活条件 |
 | ADR-PNG-FILTER | PNG 编码逐行自适应滤波（选滤波类型） |

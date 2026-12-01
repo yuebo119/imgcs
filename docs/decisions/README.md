@@ -15,6 +15,7 @@
 | ADR-007 | 公开 API 契约：静态门面、解码直写、编码两段式、选项继承、错误码集合 | `ADR-007-public-api.md` |
 | ADR-008 | 对照体系退役：性能对比唯一基准为 `bench/baselines/` 外部基线表 | `ADR-008-baseline-only.md` |
 | ADR-009 | 架构 v2：保留 switch 加枚举契约测试、Core 边界只做文档标注、API 只加 Stream 入口；新增内核登记与 `ab-verify` 一条命令 | `ADR-009-architecture-v2.md` |
+| ADR-010 | 约束内的极致化目标：增量公开 API、先证据后改造、条件能力默认关闭 | `ADR-010-extreme-target.md` |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限（架构第 3 节例外登记） | `ADR-JPEG-PROG.md` |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略（逐行绝对值和最小，单遍） | `ADR-PNG-FILTER.md` |
 | ADR-GIF-QUANT | GIF 编码的 256 色中位切分量化（5-5-5 缓存映射） | `ADR-GIF-QUANT.md` |
