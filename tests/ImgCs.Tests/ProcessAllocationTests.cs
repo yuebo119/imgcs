@@ -80,8 +80,9 @@ public class ProcessAllocationTests
         var destination = new byte[width * height * 4];
 
         var coldBefore = GC.GetTotalAllocatedBytes(precise: true);
-        Assert.True(ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var coldError), coldError.ToString());
+        var coldOk = ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var coldError);
         var cold = GC.GetTotalAllocatedBytes(precise: true) - coldBefore;
+        Assert.True(coldOk, coldError.ToString());
 
         for (var i = 0; i < 10; i++)
         {
@@ -89,30 +90,39 @@ public class ProcessAllocationTests
         }
 
         var totalBefore = GC.GetTotalAllocatedBytes(precise: true);
+        var totalFailures = 0;
+        DecodeError totalError = DecodeError.None;
         for (var i = 0; i < iterations; i++)
         {
-            Assert.True(ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var error), error.ToString());
+            if (!ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out totalError)) totalFailures++;
         }
 
         var total = (GC.GetTotalAllocatedBytes(precise: true) - totalBefore) / iterations;
+        Assert.True(totalFailures == 0, totalError.ToString());
 
         var threadBefore = GC.GetAllocatedBytesForCurrentThread();
+        var threadFailures = 0;
+        DecodeError threadError = DecodeError.None;
         for (var i = 0; i < iterations; i++)
         {
-            Assert.True(ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out var error), error.ToString());
+            if (!ImageCodec.TryDecodeInto(encoded, destination, width * 4, out _, out threadError)) threadFailures++;
         }
 
         var thread = (GC.GetAllocatedBytesForCurrentThread() - threadBefore) / iterations;
+        Assert.True(threadFailures == 0, threadError.ToString());
 
         var tooSmall = new byte[16];
         var fallbackBefore = GC.GetTotalAllocatedBytes(precise: true);
+        var fallbackFailures = 0;
+        DecodeError fallbackError = DecodeError.None;
         for (var i = 0; i < iterations; i++)
         {
-            Assert.False(ImageCodec.TryDecodeInto(encoded, tooSmall, width * 4, out _, out var error));
-            Assert.Equal(DecodeError.DestinationTooSmall, error);
+            var decoded = ImageCodec.TryDecodeInto(encoded, tooSmall, width * 4, out _, out fallbackError);
+            if (decoded || fallbackError != DecodeError.DestinationTooSmall) fallbackFailures++;
         }
 
         var fallback = (GC.GetTotalAllocatedBytes(precise: true) - fallbackBefore) / iterations;
+        Assert.True(fallbackFailures == 0, fallbackError.ToString());
         File.WriteAllText(
             Environment.GetEnvironmentVariable(ResultPathVariable) ?? throw new InvalidOperationException("缺少子进程结果路径。"),
             $"ALLOC_CHILD_OK cold={cold} hotTotal={total} hotThread={thread} fallback={fallback}");

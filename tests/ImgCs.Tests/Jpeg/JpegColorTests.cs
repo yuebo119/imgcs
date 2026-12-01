@@ -2,6 +2,7 @@
 // Q7 定点档是独立精度档（最大差 1 LSB），不参与逐字节一致断言。
 using System.Runtime.Intrinsics.X86;
 using ImgCs.Codecs.Jpeg.Kernels;
+using ImgCs.Core.Simd;
 using Xunit;
 
 namespace ImgCs.Tests;
@@ -10,6 +11,29 @@ namespace ImgCs.Tests;
 public class JpegColorTests
 {
     private static readonly int[] Widths = [1, 3, 4, 7, 8, 9, 15, 16, 17, 31, 64, 1920];
+
+    [Fact]
+    public void YCbCrToRgba_DispatchMatchesSelectedTier()
+    {
+        const int width = 64;
+        var random = new Random(29);
+        var y = new byte[width];
+        var cb = new byte[width];
+        var cr = new byte[width];
+        random.NextBytes(y);
+        random.NextBytes(cb);
+        random.NextBytes(cr);
+
+        var expected = new byte[width * 4];
+        if (SimdCaps.Avx2) ColorConvert.YCbCrToRgbaQ7Vector256(y, cb, cr, expected, width);
+        else if (SimdCaps.Sse41) ColorConvert.YCbCrToRgbaQ7(y, cb, cr, expected, width);
+        else if (SimdCaps.Vector256Accelerated) ColorConvert.YCbCrToRgbaPacked(y, cb, cr, expected, width);
+        else ColorConvert.YCbCrToRgbaVector128(y, cb, cr, expected, width);
+
+        var actual = new byte[width * 4];
+        ColorConvert.YCbCrToRgba(y, cb, cr, actual, width);
+        Assert.Equal(expected, actual);
+    }
 
     [Fact]
     public void YCbCrToRgba_AllTiersMatchOnRandomInput()

@@ -113,7 +113,7 @@ src/
 `DecodeLimits` 与 `DecodeOptions` 位于 Abstractions，只提供收紧安全上限的增量配置。门面入口把选项快照为 Core 内部的 `readonly struct DecodeContext`，热路径不持有选项对象。
 
 - 旧 `TryReadInfo` / `TryDecodeInto` 签名保留，转发到 `DecodeOptions.Default`。
-- 默认单例走快速路径，不增加头部解析、分配或容量检查。
+- 默认单例走快速路径，不增加每次调用的头部解析、分配或容量检查；首次调用会初始化默认单例。
 - 严格 options 路径先校验输入字节与头部尺寸，再执行解码；目标容量统一走 `DestinationGuard`。
 - 9 个 Codec 的旧入口不变，限界规则集中在门面，避免同一规则扩散到九个格式项目。
 

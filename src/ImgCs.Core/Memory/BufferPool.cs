@@ -34,12 +34,15 @@ internal static class BufferPool
 
 #if DEBUG
     // 仅 DEBUG 记录数组租借状态；Release 不保留该表，也不增加租借/归还开销。
+    private const int Rented = 0;
+    private const int Returned = 1;
+    private const int ForeignReturned = 2;
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<byte[], RentalState> RentalStates = new();
 
     private sealed class RentalState
     {
-        // 1 = 已归还或新登记；0 = 已租借。
-        public int State = 1;
+        // 新登记视为已归还；外来数组首次归还记 ForeignReturned。
+        public int State = Returned;
     }
 #endif
 
@@ -84,7 +87,13 @@ internal static class BufferPool
         var array = minimumSize <= ArrayPoolLimit ? ArrayPool<byte>.Shared.Rent(minimumSize) : RentTier(minimumSize);
 #if DEBUG
         var state = RentalStates.GetValue(array, _ => new RentalState());
-        if (Interlocked.CompareExchange(ref state.State, 0, 1) != 1)
+        var observed = Interlocked.CompareExchange(ref state.State, Rented, Returned);
+        if (observed == ForeignReturned)
+        {
+            observed = Interlocked.CompareExchange(ref state.State, Rented, ForeignReturned);
+        }
+
+        if (observed != Returned && observed != ForeignReturned)
         {
             throw new InvalidOperationException("检测到缓冲在未归还时被重复租借。");
         }
@@ -111,9 +120,29 @@ internal static class BufferPool
         ArgumentNullException.ThrowIfNull(buffer);
 
 #if DEBUG
-        if (RentalStates.TryGetValue(buffer, out var state) && Interlocked.Exchange(ref state.State, 1) != 0)
+        var added = false;
+        if (!RentalStates.TryGetValue(buffer, out var state))
         {
-            throw new InvalidOperationException("检测到同一缓冲被重复归还。");
+            try
+            {
+                RentalStates.Add(buffer, new RentalState { State = ForeignReturned });
+                added = true;
+            }
+            catch (ArgumentException)
+            {
+                // 并发首次归还：另一个线程已登记，继续走统一状态检查。
+                if (!RentalStates.TryGetValue(buffer, out state)) throw;
+            }
+        }
+
+        if (!added)
+        {
+            if (state is null) throw new InvalidOperationException("无法登记缓冲归还状态。");
+            var observed = Interlocked.Exchange(ref state.State, Returned);
+            if (observed != Rented)
+            {
+                throw new InvalidOperationException("检测到同一缓冲被重复归还。");
+            }
         }
 #endif
         Interlocked.Increment(ref _returns);

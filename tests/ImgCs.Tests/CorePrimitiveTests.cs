@@ -281,6 +281,47 @@ public class BufferPoolTests
 
 #if DEBUG
     [Fact]
+    public void Return_ForeignArrayTwice_Throws()
+    {
+        var foreign = new byte[1024];
+        BufferPool.Return(foreign);
+        Assert.Throws<InvalidOperationException>(() => BufferPool.Return(foreign));
+    }
+
+    [Fact]
+    public async Task Return_ConcurrentForeignDuplicate_OneCallerFails()
+    {
+        var foreign = new byte[1024];
+        using var barrier = new Barrier(2);
+        var first = Task.Run(() =>
+        {
+            barrier.SignalAndWait();
+            return ReturnWithoutThrow(foreign);
+        });
+        var second = Task.Run(() =>
+        {
+            barrier.SignalAndWait();
+            return ReturnWithoutThrow(foreign);
+        });
+
+        var results = await Task.WhenAll(first, second);
+        Assert.NotEqual(results[0], results[1]);
+    }
+
+    private static bool ReturnWithoutThrow(byte[] buffer)
+    {
+        try
+        {
+            BufferPool.Return(buffer);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    [Fact]
     public void Return_SameBufferTwice_Throws()
     {
         var buffer = BufferPool.Rent(1024);

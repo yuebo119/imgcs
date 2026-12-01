@@ -6,7 +6,7 @@
   "verify": {
     "fast": "passed",
     "full": "passed",
-    "testsPassed": 496,
+    "testsPassed": 497,
     "testsFailed": 0,
     "architectureTestsPassed": 7,
     "aot": "OK",
@@ -74,6 +74,19 @@
     }
   },
   "thresholdChanges": false,
+  "independentReview": {
+    "critical": 0,
+    "important": [
+      { "status": "fixed", "finding": "DEBUG 池未登记外来数组的重复归还", "proof": "Return_ForeignArrayTwice_Throws 与并发外来数组 canary RED→GREEN" },
+      { "status": "fixed", "finding": "进程分配测量包含断言与字符串开销", "proof": "测量循环改为纯库调用，ProcessAllocationTests 通过" },
+      { "status": "fixed", "finding": "SIMD 能力测试未锁定实际分派档", "proof": "YCbCrToRgba_DispatchMatchesSelectedTier 通过" }
+    ],
+    "deferredMinors": [
+      "CompressionOperation.NeedMoreInput/InvalidData 当前没有一次性 BCL 压缩适配器路径，保留给流式或未来后端。",
+      "byte[] Return 无租借令牌，迟到归还只能在下一次归还可检测，无法归属调用者；已在 buffer-pool-contract.md 登记。"
+    ],
+    "withdrawn": "Zlib 非零 offset 长度疑点已由对照测试证伪并撤回。"
+  },
   "notes": [
     "两批完整矩阵的 31 键产物字节数与基线一致。",
     "BMP、TGA、TIFF 的亚毫秒键跨批比值波动超过 15%，同批 A/B 均未检出实质回退。",

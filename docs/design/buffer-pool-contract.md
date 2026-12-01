@@ -24,4 +24,10 @@
 
 - `RentWithView_ExposesOnlyRequestedLength`：视图长度等于请求值，写入反映到所有权数组。
 - `RentWithView_ReturnRestoresOutstandingCount`：视图填充后正常归还未破坏记账。
-- Release 全量 441 项测试通过。
+- `Return_ForeignArrayTwice_Throws`：外来数组首次归还仍按兼容契约接受，第二次归还在 DEBUG 下失败。
+- `Return_SameBufferTwice_Throws` 与并发重复归还测试覆盖本池数组。
+- Release 全量测试通过。
+
+## 边界
+
+`Return` 只接收 `byte[]`，没有租借令牌，因此 DEBUG 门禁无法判断调用者身份。数组归还后再次租借时，旧所有者的迟到归还会先把状态改为已归还，真正所有者的下一次归还才会失败；门禁能发现别名，但不能把错误归因到具体调用者。消除这一限制需要引入租借令牌或 `IDisposable` 句柄，与 ADR-010 保留 `byte[] Rent/Return` 的决策冲突，本轮不改变公开内部契约。
