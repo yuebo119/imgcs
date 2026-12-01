@@ -141,6 +141,12 @@ internal static class PngParser
             return false;
         }
 
+        if (file.ColorType == 3 && file.Palette is null)
+        {
+            error = DecodeError.InvalidData;
+            return false;
+        }
+
         file.IdatStart = file.IdatSpans[0].Offset;
         file.IdatEnd = file.IdatSpans[^1].Offset + file.IdatSpans[^1].Length;
         return true;

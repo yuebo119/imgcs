@@ -280,6 +280,12 @@ internal static class TgaCodec
         var colorMapEntryBytes = 0;
         if (header.ColorMapLength > 0)
         {
+            if (header.ColorMapEntryBits is not (15 or 16 or 24 or 32))
+            {
+                error = DecodeError.InvalidData;
+                return false;
+            }
+
             colorMapEntryBytes = Math.Max(1, (header.ColorMapEntryBits + 7) / 8);
             var mapBytes = header.ColorMapLength * colorMapEntryBytes;
             if (position + mapBytes > data.Length) { error = DecodeError.Truncated; return false; }
