@@ -36,7 +36,7 @@ public class DecodeOptionsFacadeTests
     public void TryReadInfo_StrictDimensionLimit_RejectsAfterHeaderParse(ImageFormat format)
     {
         var encoded = Encode(format);
-        var options = new DecodeOptions { Limits = new DecodeLimits { MaxEdge = Width - 1 } };
+        var options = new DecodeOptions { MaxEdge = Width - 1 };
 
         Assert.False(ImageCodec.TryReadInfo(encoded, out var info, out var error, options));
         Assert.Equal(DecodeError.DimensionTooLarge, error);
@@ -47,7 +47,7 @@ public class DecodeOptionsFacadeTests
     public void TryReadInfo_InputLimit_RejectsBeforeParsing()
     {
         var encoded = Encode(ImageFormat.Png);
-        var options = new DecodeOptions { Limits = new DecodeLimits { MaxInputBytes = encoded.Length - 1 } };
+        var options = new DecodeOptions { MaxInputBytes = encoded.Length - 1 };
 
         Assert.False(ImageCodec.TryReadInfo(encoded, out var info, out var error, options));
         Assert.Equal(DecodeError.DimensionTooLarge, error);
@@ -72,7 +72,7 @@ public class DecodeOptionsFacadeTests
     public void TryDecodeInto_StrictDimensionLimit_RejectsBeforeDecode(ImageFormat format)
     {
         var encoded = Encode(format);
-        var options = new DecodeOptions { Limits = new DecodeLimits { MaxEdge = Width - 1 } };
+        var options = new DecodeOptions { MaxEdge = Width - 1 };
         var destination = new byte[Width * Height * 4];
 
         Assert.False(ImageCodec.TryDecodeInto(encoded, destination, Width * 4, out _, out var error, options));
@@ -83,7 +83,7 @@ public class DecodeOptionsFacadeTests
     public void TryDecodeInto_InputLimit_RejectsBeforeDecode()
     {
         var encoded = Encode(ImageFormat.Png);
-        var options = new DecodeOptions { Limits = new DecodeLimits { MaxInputBytes = encoded.Length - 1 } };
+        var options = new DecodeOptions { MaxInputBytes = encoded.Length - 1 };
 
         Assert.False(ImageCodec.TryDecodeInto(encoded, new byte[Width * Height * 4], Width * 4, out _, out var error, options));
         Assert.Equal(DecodeError.DimensionTooLarge, error);
@@ -95,12 +95,6 @@ public class DecodeOptionsFacadeTests
         var encoded = Encode(ImageFormat.Png);
         Assert.False(ImageCodec.TryDecodeInto(encoded, new byte[16], Width * 4, out _, out var error, DecodeOptions.Default));
         Assert.Equal(DecodeError.DestinationTooSmall, error);
-    }
-
-    [Fact]
-    public void TryDecodeInto_NullOptions_Throws()
-    {
-        Assert.Throws<ArgumentNullException>(() => ImageCodec.TryDecodeInto([], [], 0, out _, out _, null!));
     }
 
     [Fact]
@@ -116,12 +110,6 @@ public class DecodeOptionsFacadeTests
             error: out var error,
             options: DecodeOptions.Default));
         Assert.Equal(DecodeError.None, error);
-    }
-
-    [Fact]
-    public void TryReadInfo_NullOptions_Throws()
-    {
-        Assert.Throws<ArgumentNullException>(() => ImageCodec.TryReadInfo([], out _, out _, null!));
     }
 
     private static byte[] Encode(ImageFormat format)

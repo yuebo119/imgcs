@@ -12,21 +12,20 @@ ImgCs.DecodeError.InvalidSignature = 1 -> ImgCs.DecodeError
 ImgCs.DecodeError.None = 0 -> ImgCs.DecodeError
 ImgCs.DecodeError.Truncated = 2 -> ImgCs.DecodeError
 ImgCs.DecodeError.UnsupportedFeature = 4 -> ImgCs.DecodeError
-ImgCs.DecodeLimits
-static ImgCs.DecodeLimits.Default.get -> ImgCs.DecodeLimits!
-ImgCs.DecodeLimits.DecodeLimits() -> void
-ImgCs.DecodeLimits.IsValid(int width, int height) -> bool
-ImgCs.DecodeLimits.MaxEdge.get -> int
-ImgCs.DecodeLimits.MaxEdge.init -> void
-ImgCs.DecodeLimits.MaxInputBytes.get -> long
-ImgCs.DecodeLimits.MaxInputBytes.init -> void
-ImgCs.DecodeLimits.MaxPixels.get -> long
-ImgCs.DecodeLimits.MaxPixels.init -> void
 ImgCs.DecodeOptions
-static ImgCs.DecodeOptions.Default.get -> ImgCs.DecodeOptions!
 ImgCs.DecodeOptions.DecodeOptions() -> void
-ImgCs.DecodeOptions.Limits.get -> ImgCs.DecodeLimits!
-ImgCs.DecodeOptions.Limits.init -> void
+ImgCs.DecodeOptions.Equals(ImgCs.DecodeOptions other) -> bool
+override ImgCs.DecodeOptions.Equals(object? obj) -> bool
+override ImgCs.DecodeOptions.GetHashCode() -> int
+static ImgCs.DecodeOptions.Default.get -> ImgCs.DecodeOptions
+ImgCs.DecodeOptions.IsInputLengthValid(int length) -> bool
+ImgCs.DecodeOptions.IsValid(int width, int height) -> bool
+ImgCs.DecodeOptions.MaxEdge.get -> int
+ImgCs.DecodeOptions.MaxEdge.init -> void
+ImgCs.DecodeOptions.MaxInputBytes.get -> long
+ImgCs.DecodeOptions.MaxInputBytes.init -> void
+ImgCs.DecodeOptions.MaxPixels.get -> long
+ImgCs.DecodeOptions.MaxPixels.init -> void
 ImgCs.EncodeError
 ImgCs.EncodeError.BufferTooSmall = 5 -> ImgCs.EncodeError
 ImgCs.EncodeError.CannotEncode = 6 -> ImgCs.EncodeError

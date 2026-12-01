@@ -1,4 +1,3 @@
-using ImgCs.Core;
 using Xunit;
 
 namespace ImgCs.Tests;
@@ -7,42 +6,53 @@ namespace ImgCs.Tests;
 public class DecodeOptionsTests
 {
     [Fact]
-    public void Default_UsesDefaultLimitsAndIsSingleton()
+    public void Default_EqualsDefaultStructAndUsesHardLimits()
     {
-        Assert.Same(DecodeOptions.Default, DecodeOptions.Default);
-        Assert.Same(DecodeLimits.Default, DecodeOptions.Default.Limits);
+        var options = DecodeOptions.Default;
+        Assert.Equal(default, options);
+        Assert.Equal(ImageLimits.MaxEdge, options.MaxEdge);
+        Assert.Equal(ImageLimits.MaxPixels, options.MaxPixels);
+        Assert.Equal(int.MaxValue, options.MaxInputBytes);
     }
 
     [Fact]
-    public void Limits_NullIsRejected()
-    {
-        Assert.Throws<ArgumentNullException>(() => new DecodeOptions { Limits = null! });
-    }
-
-    [Fact]
-    public void DecodeContext_SnapshotsLimits()
+    public void Options_CanOnlyTightenHardMaximums()
     {
         var options = new DecodeOptions
         {
-            Limits = new DecodeLimits { MaxEdge = 100, MaxPixels = 1000, MaxInputBytes = 2048 },
+            MaxEdge = 4096,
+            MaxPixels = 1_000_000,
+            MaxInputBytes = 1024,
         };
 
-        var context = DecodeContext.From(options);
-        Assert.Equal(100, context.MaxEdge);
-        Assert.Equal(1000L, context.MaxPixels);
-        Assert.Equal(2048L, context.MaxInputBytes);
-        Assert.True(context.IsValid(100, 10));
-        Assert.False(context.IsValid(101, 1));
-        Assert.True(context.IsInputLengthValid(2048));
-        Assert.False(context.IsInputLengthValid(2049));
+        Assert.Equal(4096, options.MaxEdge);
+        Assert.Equal(1_000_000, options.MaxPixels);
+        Assert.Equal(1024, options.MaxInputBytes);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { MaxEdge = ImageLimits.MaxEdge + 1 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { MaxPixels = ImageLimits.MaxPixels + 1 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { MaxInputBytes = (long)int.MaxValue + 1 });
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Options_RejectNonPositiveMaximums(int value)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { MaxEdge = value });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { MaxPixels = value });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { MaxInputBytes = value });
     }
 
     [Fact]
-    public void DecodeContext_NullUsesDefaults()
+    public void IsValid_EnforcesTightenedBoundariesWithoutOverflow()
     {
-        var context = DecodeContext.From(null);
-        Assert.Equal(ImageLimits.MaxEdge, context.MaxEdge);
-        Assert.Equal(ImageLimits.MaxPixels, context.MaxPixels);
-        Assert.Equal(int.MaxValue, context.MaxInputBytes);
+        var options = new DecodeOptions { MaxEdge = 100, MaxPixels = 1000, MaxInputBytes = 2048 };
+        Assert.True(options.IsValid(100, 10));
+        Assert.False(options.IsValid(101, 1));
+        Assert.False(options.IsValid(100, 11));
+        Assert.False(options.IsValid(0, 1));
+        Assert.False(options.IsValid(int.MaxValue, int.MaxValue));
+        Assert.True(options.IsInputLengthValid(2048));
+        Assert.False(options.IsInputLengthValid(2049));
     }
 }

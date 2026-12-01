@@ -58,11 +58,9 @@ public static class ImageCodec
     /// <summary>按解码安全上限读取图像头信息；旧签名行为不变。</summary>
     public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error, DecodeOptions options)
     {
-        ArgumentNullException.ThrowIfNull(options);
-        if (ReferenceEquals(options, DecodeOptions.Default)) return TryReadInfoCore(data, out info, out error);
+        if (options.Equals(DecodeOptions.Default)) return TryReadInfoCore(data, out info, out error);
 
-        var context = DecodeContext.From(options);
-        if (!context.IsInputLengthValid(data.Length))
+        if (!options.IsInputLengthValid(data.Length))
         {
             info = default;
             error = DecodeError.DimensionTooLarge;
@@ -70,7 +68,7 @@ public static class ImageCodec
         }
 
         if (!TryReadInfoCore(data, out info, out error)) return false;
-        if (!context.IsValid(info.Width, info.Height))
+        if (!options.IsValid(info.Width, info.Height))
         {
             info = default;
             error = DecodeError.DimensionTooLarge;
@@ -126,8 +124,7 @@ public static class ImageCodec
     /// <summary>按解码安全上限解码到调用方缓冲；默认选项与旧签名行为一致。</summary>
     public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, DecodeOptions options)
     {
-        ArgumentNullException.ThrowIfNull(options);
-        if (ReferenceEquals(options, DecodeOptions.Default)) return TryDecodeIntoCore(data, destination, destinationStride, out info, out error);
+        if (options.Equals(DecodeOptions.Default)) return TryDecodeIntoCore(data, destination, destinationStride, out info, out error);
 
         if (!TryReadInfo(data, out info, out error, options)) return false;
         if (!DestinationGuard.Ensure(destination, destinationStride, info.Width, info.Height, out error)) return false;
