@@ -47,3 +47,32 @@ ImgCs.Imaging.TransformOptions.FlipVertical.init -> void
 ImgCs.Imaging.TransformOptions.RotateDegrees.get -> int
 ImgCs.Imaging.TransformOptions.RotateDegrees.init -> void
 ImgCs.Imaging.TransformOptions.TransformOptions() -> void
+ImgCs.Imaging.ResamplerKind.Bicubic = 3 -> ImgCs.Imaging.ResamplerKind
+ImgCs.Imaging.ResamplerKind.Lanczos2 = 4 -> ImgCs.Imaging.ResamplerKind
+ImgCs.Imaging.BrightnessOptions
+static ImgCs.Imaging.BrightnessOptions.Default.get -> ImgCs.Imaging.BrightnessOptions
+ImgCs.Imaging.BrightnessOptions.BrightnessOptions() -> void
+ImgCs.Imaging.BrightnessOptions.Percent.get -> int
+ImgCs.Imaging.BrightnessOptions.Percent.init -> void
+ImgCs.Imaging.ContrastOptions
+static ImgCs.Imaging.ContrastOptions.Default.get -> ImgCs.Imaging.ContrastOptions
+ImgCs.Imaging.ContrastOptions.ContrastOptions() -> void
+ImgCs.Imaging.ContrastOptions.Percent.get -> int
+ImgCs.Imaging.ContrastOptions.Percent.init -> void
+ImgCs.Imaging.SaturationOptions
+static ImgCs.Imaging.SaturationOptions.Default.get -> ImgCs.Imaging.SaturationOptions
+ImgCs.Imaging.SaturationOptions.SaturationOptions() -> void
+ImgCs.Imaging.SaturationOptions.Percent.get -> int
+ImgCs.Imaging.SaturationOptions.Percent.init -> void
+ImgCs.Imaging.GammaOptions
+static ImgCs.Imaging.GammaOptions.Default.get -> ImgCs.Imaging.GammaOptions
+ImgCs.Imaging.GammaOptions.Gamma.get -> double
+ImgCs.Imaging.GammaOptions.Gamma.init -> void
+ImgCs.Imaging.GammaOptions.GammaOptions() -> void
+static ImgCs.Imaging.ImageOps.Grayscale(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.Invert(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.Sepia(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.Brightness(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.BrightnessOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.Contrast(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.ContrastOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.Saturation(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.SaturationOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.Gamma(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.GammaOptions options, out ImgCs.Imaging.ProcessingError error) -> bool

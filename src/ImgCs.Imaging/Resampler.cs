@@ -31,6 +31,12 @@ internal static class Resampler
             return false;
         }
 
+        if (!IsSupported(kind))
+        {
+            error = ProcessingError.UnsupportedFeature;
+            return false;
+        }
+
         if (!Validate(destination, destinationWidth, destinationHeight, destinationStride, out error))
         {
             return false;
@@ -77,6 +83,11 @@ internal static class Resampler
         error = ProcessingError.None;
         return true;
     }
+
+    /// <summary>未知采样器返回 UnsupportedFeature，避免 Kernel 的 default 分支静默按 Lanczos3 输出。</summary>
+    private static bool IsSupported(ResamplerKind kind) =>
+        kind is ResamplerKind.Nearest or ResamplerKind.Bilinear or ResamplerKind.Bicubic
+            or ResamplerKind.Lanczos2 or ResamplerKind.Lanczos3;
 
     private static bool Validate(ReadOnlySpan<byte> pixels, int width, int height, int stride, out ProcessingError error)
     {
@@ -229,7 +240,7 @@ internal static class Resampler
 
             var scale = (double)sourceSize / destinationSize;
             var filterScale = Math.Max(1.0, scale);
-            var radius = kind == ResamplerKind.Bilinear ? 1.0 : 3.0;
+            var radius = Radius(kind);
             var support = radius * filterScale;
 
             for (var i = 0; i < destinationSize; i++)
@@ -283,23 +294,39 @@ internal static class Resampler
         private static double Kernel(ResamplerKind kind, double x)
         {
             var absolute = Math.Abs(x);
-            if (kind == ResamplerKind.Bilinear)
+            switch (kind)
             {
-                return absolute < 1 ? 1 - absolute : 0;
+                case ResamplerKind.Bilinear:
+                    return absolute < 1 ? 1 - absolute : 0;
+                case ResamplerKind.Bicubic:
+                    // Catmull-Rom（a = -0.5）
+                    if (absolute < 1) return (1.5 * absolute - 2.5) * absolute * absolute + 1;
+                    if (absolute < 2) return ((-0.5 * absolute + 2.5) * absolute - 4) * absolute + 2;
+                    return 0;
+                case ResamplerKind.Lanczos2:
+                    return Lanczos(absolute, 2);
+                case ResamplerKind.Lanczos3:
+                    return Lanczos(absolute, 3);
+                default:
+                    return 0;
             }
+        }
 
-            if (absolute >= 3)
-            {
-                return 0;
-            }
+        private static double Radius(ResamplerKind kind) => kind switch
+        {
+            ResamplerKind.Bilinear => 1.0,
+            ResamplerKind.Bicubic => 2.0,
+            ResamplerKind.Lanczos2 => 2.0,
+            ResamplerKind.Lanczos3 => 3.0,
+            _ => 3.0,
+        };
 
-            if (absolute == 0)
-            {
-                return 1;
-            }
-
+        private static double Lanczos(double absolute, int lobes)
+        {
+            if (absolute >= lobes) return 0;
+            if (absolute == 0) return 1;
             var pix = Math.PI * absolute;
-            return 3 * Math.Sin(pix) * Math.Sin(pix / 3) / (pix * pix);
+            return lobes * Math.Sin(pix) * Math.Sin(pix / lobes) / (pix * pix);
         }
     }
 }

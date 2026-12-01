@@ -40,6 +40,8 @@ public class ImagingTests
     [Theory]
     [InlineData(ResamplerKind.Bilinear)]
     [InlineData(ResamplerKind.Lanczos3)]
+    [InlineData(ResamplerKind.Bicubic)]
+    [InlineData(ResamplerKind.Lanczos2)]
     public void Resize_ConstantImage_StaysConstant(ResamplerKind kind)
     {
         var source = new byte[4 * 4 * 4];
@@ -65,6 +67,8 @@ public class ImagingTests
     [Theory]
     [InlineData(ResamplerKind.Bilinear)]
     [InlineData(ResamplerKind.Lanczos3)]
+    [InlineData(ResamplerKind.Bicubic)]
+    [InlineData(ResamplerKind.Lanczos2)]
     public void Resize_MatchesDoubleReference(ResamplerKind kind)
     {
         const int sw = 8, sh = 6, dw = 5, dh = 4;
@@ -299,7 +303,13 @@ public class ImagingTests
     private static (int Start, int Count, double[] Weights) Weights(int index, int sourceSize, int destinationSize, double scale, ResamplerKind kind)
     {
         var filterScale = Math.Max(1.0, scale);
-        var radius = kind == ResamplerKind.Bilinear ? 1.0 : 3.0;
+        var radius = kind switch
+        {
+            ResamplerKind.Bilinear => 1.0,
+            ResamplerKind.Bicubic => 2.0,
+            ResamplerKind.Lanczos2 => 2.0,
+            _ => 3.0,
+        };
         var support = radius * filterScale;
         var center = (index + 0.5) * scale;
         var start = Math.Max(0, (int)Math.Ceiling(center - support - 0.5));
@@ -337,22 +347,26 @@ public class ImagingTests
     private static double Kernel(ResamplerKind kind, double x)
     {
         var absolute = Math.Abs(x);
-        if (kind == ResamplerKind.Bilinear)
+        switch (kind)
         {
-            return absolute < 1 ? 1 - absolute : 0;
+            case ResamplerKind.Bilinear:
+                return absolute < 1 ? 1 - absolute : 0;
+            case ResamplerKind.Bicubic:
+                if (absolute < 1) return (1.5 * absolute - 2.5) * absolute * absolute + 1;
+                if (absolute < 2) return ((-0.5 * absolute + 2.5) * absolute - 4) * absolute + 2;
+                return 0;
+            case ResamplerKind.Lanczos2:
+                return Lanczos(absolute, 2);
+            default:
+                return Lanczos(absolute, 3);
         }
+    }
 
-        if (absolute >= 3)
-        {
-            return 0;
-        }
-
-        if (absolute == 0)
-        {
-            return 1;
-        }
-
+    private static double Lanczos(double absolute, int lobes)
+    {
+        if (absolute >= lobes) return 0;
+        if (absolute == 0) return 1;
         var pix = Math.PI * absolute;
-        return 3 * Math.Sin(pix) * Math.Sin(pix / 3) / (pix * pix);
+        return lobes * Math.Sin(pix) * Math.Sin(pix / lobes) / (pix * pix);
     }
 }

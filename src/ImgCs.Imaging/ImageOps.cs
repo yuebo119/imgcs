@@ -391,6 +391,155 @@ public static class ImageOps
         }
     }
 
+    /// <summary>灰度化：BT.601 亮度写入 RGB 三通道，alpha 不变。</summary>
+    public static bool Grayscale(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        out ProcessingError error)
+    {
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, out error)) return false;
+        Filters.Grayscale(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight);
+        return true;
+    }
+
+    /// <summary>反色：RGB 取 255 减，alpha 不变。</summary>
+    public static bool Invert(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        out ProcessingError error)
+    {
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, out error)) return false;
+        Filters.Invert(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight);
+        return true;
+    }
+
+    /// <summary>棕褐色效果。</summary>
+    public static bool Sepia(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        out ProcessingError error)
+    {
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, out error)) return false;
+        Filters.Sepia(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight);
+        return true;
+    }
+
+    /// <summary>亮度调整，百分比 -100 至 100。</summary>
+    public static bool Brightness(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        in BrightnessOptions options,
+        out ProcessingError error)
+    {
+        if (!IsPercentValid(options.Percent))
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, out error)) return false;
+        Filters.Brightness(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent);
+        return true;
+    }
+
+    /// <summary>对比度调整，百分比 -100 至 100。</summary>
+    public static bool Contrast(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        in ContrastOptions options,
+        out ProcessingError error)
+    {
+        if (!IsPercentValid(options.Percent))
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, out error)) return false;
+        Filters.Contrast(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent);
+        return true;
+    }
+
+    /// <summary>饱和度调整，百分比 -100 至 100。</summary>
+    public static bool Saturation(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        in SaturationOptions options,
+        out ProcessingError error)
+    {
+        if (!IsPercentValid(options.Percent))
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, out error)) return false;
+        Filters.Saturation(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent);
+        return true;
+    }
+
+    /// <summary>Gamma 校正，gamma 范围 0.1 至 10。</summary>
+    public static bool Gamma(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        in GammaOptions options,
+        out ProcessingError error)
+    {
+        var gamma = options.Gamma;
+        if (gamma < 0.1 || gamma > 10.0 || double.IsNaN(gamma))
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, out error)) return false;
+        Filters.Gamma(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, gamma);
+        return true;
+    }
+
+    private static bool EnsureFilterBuffers(
+        ReadOnlySpan<byte> source,
+        int width,
+        int height,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        out ProcessingError error)
+    {
+        if (!Ensure(source, width, height, sourceStride, out error)) return false;
+        return Ensure(destination, width, height, destinationStride, out error);
+    }
+
+    private static bool IsPercentValid(int percent) => percent is >= -100 and <= 100;
+
     private static bool Ensure(ReadOnlySpan<byte> pixels, int width, int height, int stride, out ProcessingError error)
     {
         if (width <= 0 || height <= 0 || stride < width * 4)

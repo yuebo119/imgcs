@@ -29,6 +29,54 @@ public enum ResamplerKind : byte
 
     /// <summary>Lanczos3，质量默认。</summary>
     Lanczos3 = 2,
+
+    /// <summary>双三次（Catmull-Rom），锐度与振铃折中。</summary>
+    Bicubic = 3,
+
+    /// <summary>Lanczos2，比 Lanczos3 更收敛、振铃更少。</summary>
+    Lanczos2 = 4,
+}
+
+/// <summary>亮度调整，百分比 -100 至 100，正值变亮。</summary>
+public readonly struct BrightnessOptions
+{
+    public static BrightnessOptions Default => default;
+
+    /// <summary>改变量百分比，范围 -100 至 100。</summary>
+    public int Percent { get; init; }
+}
+
+/// <summary>对比度调整，百分比 -100 至 100，正值增强对比。</summary>
+public readonly struct ContrastOptions
+{
+    public static ContrastOptions Default => default;
+
+    /// <summary>改变量百分比，范围 -100 至 100。</summary>
+    public int Percent { get; init; }
+}
+
+/// <summary>饱和度调整，百分比 -100 至 100，负值趋向灰度。</summary>
+public readonly struct SaturationOptions
+{
+    public static SaturationOptions Default => default;
+
+    /// <summary>改变量百分比，范围 -100 至 100。</summary>
+    public int Percent { get; init; }
+}
+
+/// <summary>Gamma 校正。值大于 1 提亮暗部，小于 1 压暗。</summary>
+public readonly struct GammaOptions
+{
+    private readonly double? _gamma;
+
+    public static GammaOptions Default => default;
+
+    /// <summary>Gamma 值，范围 0.1 至 10，默认 1（不变）。</summary>
+    public double Gamma
+    {
+        get => _gamma ?? 1.0;
+        init => _gamma = value;
+    }
 }
 
 /// <summary>目标框语义。</summary>

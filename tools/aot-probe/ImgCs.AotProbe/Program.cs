@@ -343,6 +343,23 @@ public static class Program
             return 1;
         }
 
+        var bicubic = new byte[8 * 8 * 4];
+        if (!ImageOps.Resize(rgba, size, size, size * 4, bicubic, 8, 8, 8 * 4, new ResizeOptions { Resampler = ResamplerKind.Bicubic }, out error) ||
+            !ImageOps.Resize(rgba, size, size, size * 4, bicubic, 8, 8, 8 * 4, new ResizeOptions { Resampler = ResamplerKind.Lanczos2 }, out error))
+        {
+            Console.Error.WriteLine($"Imaging 新采样器失败：{error}");
+            return 1;
+        }
+
+        var filtered = new byte[size * size * 4];
+        if (!ImageOps.Grayscale(rgba, size, size, size * 4, filtered, size * 4, out error) ||
+            !ImageOps.Contrast(rgba, size, size, size * 4, filtered, size * 4, new ContrastOptions { Percent = 10 }, out error) ||
+            !ImageOps.Gamma(rgba, size, size, size * 4, filtered, size * 4, new GammaOptions { Gamma = 1.2 }, out error))
+        {
+            Console.Error.WriteLine($"Imaging 滤镜失败：{error}");
+            return 1;
+        }
+
         return 0;
     }
 

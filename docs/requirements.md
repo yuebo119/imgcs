@@ -81,11 +81,12 @@
 
 | 编号 | 需求 | 验收方式 |
 |---|---|---|
-| FR-P-01 | 任意宽高缩放为 RGBA8，采样器 Nearest/Bilinear/Lanczos3 | 与双精度参考 PSNR ≥45 dB 且最大误差 ≤2 LSB；常量图不变、1:1 恒等、整倍 Nearest 逐字节断言 |
+| FR-P-01 | 任意宽高缩放为 RGBA8，采样器 Nearest/Bilinear/Lanczos3/Bicubic/Lanczos2 | 与双精度参考 PSNR ≥45 dB 且最大误差 ≤2 LSB；常量图不变、1:1 恒等、整倍 Nearest 逐字节断言 |
 | FR-P-02 | 裁剪、Pad、缩略图、90/180/270 旋转与水平/垂直翻转 | 手工样本逐像素断言；输出尺寸由 out 参数返回 |
 | FR-P-03 | Fit/Fill/Crop/Pad/Stretch 五种目标框模式 | 各模式输出尺寸与内容断言 |
 | FR-P-04 | 同输入同选项逐字节确定（同平台） | 重复调用断言；跨平台权重推导列入 NFR-06 部分验证 |
 | FR-P-05 | NativeAOT 兼容、无新增外部运行时依赖 | AOT 探针含 Imaging 用例、0 裁剪警告 |
+| FR-P-06 | 逐像素滤镜最小集：Grayscale/Invert/Sepia/Brightness/Contrast/Saturation/Gamma，alpha 不变 | 精确值断言与确定性；百分比越界、gamma 越界返回 InvalidArgument；未知采样器返回 UnsupportedFeature |
 
 ### 2.7 EXR（OpenEXR）
 
