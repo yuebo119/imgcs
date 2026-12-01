@@ -74,7 +74,7 @@ node tools/ab-verify.mjs --kernel <kernel> --baseline <ref> \
 | A-04 | DONE | A-02 | M | `src/ImgCs/ImageCodec.cs`、9 个 Codec | 新增 TryDecodeInto options 重载；统一 limits 与容量校验；Codec 旧入口不变 | 9 格式解码通过；边界错误码正确 |
 | A-05 | DONE | A-03、A-04 | S | `ImageCodec.cs`、`ApiCompatibilityTests.cs` | 旧方法转发到 Default；禁止改旧签名；Default 单例走快速路径 | 旧二进制调用测试通过 |
 | A-06 | DONE | A-01 至 A-05 | S | `PublicAPI.Unshipped.txt`、README、architecture | 登记新公开类型/重载；文档说明旧签名保留 | PublicAPI 0 警告；名称扫描通过 |
-| A-07 | READY | A-03、A-04 | M | `FacadeContractTests.cs` | 覆盖默认/严格 limits、输入超限、目标不足、旧新重载一致 | 契约测试通过；坏 limits 能被拒绝 |
+| A-07 | DONE | A-03、A-04 | M | `DecodeOptionsFacadeTests.cs`、`ApiCompatibilityTests.cs` | 覆盖默认/严格 limits、输入超限、目标不足、旧新重载一致与命名参数 | 契约测试通过；坏 limits 能被拒绝 |
 
 ## P4：并行编解码（条件）
 

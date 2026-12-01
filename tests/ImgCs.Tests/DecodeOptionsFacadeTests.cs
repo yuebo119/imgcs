@@ -104,6 +104,21 @@ public class DecodeOptionsFacadeTests
     }
 
     [Fact]
+    public void TryDecodeInto_OptionsNamedArguments_Compile()
+    {
+        var encoded = Encode(ImageFormat.Qoi);
+        var destination = new byte[Width * Height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(
+            data: encoded,
+            destination: destination,
+            destinationStride: Width * 4,
+            info: out _,
+            error: out var error,
+            options: DecodeOptions.Default));
+        Assert.Equal(DecodeError.None, error);
+    }
+
+    [Fact]
     public void TryReadInfo_NullOptions_Throws()
     {
         Assert.Throws<ArgumentNullException>(() => ImageCodec.TryReadInfo([], out _, out _, null!));
