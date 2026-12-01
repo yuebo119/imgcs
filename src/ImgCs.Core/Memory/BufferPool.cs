@@ -32,6 +32,17 @@ internal static class BufferPool
     private static long _rentals;
     private static long _returns;
 
+#if DEBUG
+    // 仅 DEBUG 记录数组租借状态；Release 不保留该表，也不增加租借/归还开销。
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<byte[], RentalState> RentalStates = new();
+
+    private sealed class RentalState
+    {
+        // 1 = 已归还或新登记；0 = 已租借。
+        public int State = 1;
+    }
+#endif
+
     /// <summary>当前未归还的字节数（测试用）。</summary>
     public static long OutstandingBytes => Interlocked.Read(ref _outstandingBytes);
 
@@ -71,6 +82,13 @@ internal static class BufferPool
 
         Interlocked.Increment(ref _rentals);
         var array = minimumSize <= ArrayPoolLimit ? ArrayPool<byte>.Shared.Rent(minimumSize) : RentTier(minimumSize);
+#if DEBUG
+        var state = RentalStates.GetValue(array, _ => new RentalState());
+        if (Interlocked.CompareExchange(ref state.State, 0, 1) != 1)
+        {
+            throw new InvalidOperationException("检测到缓冲在未归还时被重复租借。");
+        }
+#endif
         Interlocked.Add(ref _outstandingBytes, array.Length);
         Interlocked.Increment(ref _outstandingRentals);
         return array;
@@ -81,6 +99,12 @@ internal static class BufferPool
     {
         ArgumentNullException.ThrowIfNull(buffer);
 
+#if DEBUG
+        if (RentalStates.TryGetValue(buffer, out var state) && Interlocked.Exchange(ref state.State, 1) != 0)
+        {
+            throw new InvalidOperationException("检测到同一缓冲被重复归还。");
+        }
+#endif
         Interlocked.Increment(ref _returns);
         Interlocked.Add(ref _outstandingBytes, -buffer.Length);
         Interlocked.Decrement(ref _outstandingRentals);

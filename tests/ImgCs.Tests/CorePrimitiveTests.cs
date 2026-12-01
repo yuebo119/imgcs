@@ -252,6 +252,69 @@ public class BufferPoolTests
             BufferPool.ClearPool();
         }
     }
+#if DEBUG
+    [Fact]
+    public void Return_SameBufferTwice_Throws()
+    {
+        var buffer = BufferPool.Rent(1024);
+        BufferPool.Return(buffer);
+
+        Assert.Throws<InvalidOperationException>(() => BufferPool.Return(buffer));
+    }
+
+    [Fact]
+    public async Task Return_ConcurrentDuplicate_OneCallerFails()
+    {
+        var buffer = BufferPool.Rent(1024);
+        var first = Task.Run(() =>
+        {
+            try
+            {
+                BufferPool.Return(buffer);
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+        });
+        var second = Task.Run(() =>
+        {
+            try
+            {
+                BufferPool.Return(buffer);
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+        });
+
+        var results = await Task.WhenAll(first, second);
+        Assert.NotEqual(results[0], results[1]);
+    }
+
+    [Fact]
+    public void Return_AfterExceptionPath_DoesNotTriggerOwnershipGuard()
+    {
+        var before = BufferPool.OutstandingRentals;
+        var rented = BufferPool.Rent(1024);
+        try
+        {
+            throw new InvalidOperationException("模拟处理失败");
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "模拟处理失败")
+        {
+        }
+        finally
+        {
+            BufferPool.Return(rented);
+        }
+
+        Assert.Equal(before, BufferPool.OutstandingRentals);
+    }
+#endif
 }
 
 [Trait("Category", "Core")]
