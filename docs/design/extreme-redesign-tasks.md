@@ -35,7 +35,7 @@ node tools/ab-verify.mjs --kernel <kernel> --baseline <ref> \
 | D0-01 | DONE | 无 | S | `docs/decisions/ADR-010-extreme-target.md`、`architecture.md` | 写明目标函数、保留约束、取代原草案的哪些结论；ADR 索引同步 | `dotnet build -c Release`；人工核对 ADR 索引 |
 | D0-02 | DONE | D0-01 | S | `src/*/PublicAPI.*.txt`、`tests/ImgCs.Tests/ApiCompatibilityTests.cs` | 固化现有公开 API 快照；旧签名禁止删除或改参 | PublicAPI 分析器 0 警告；兼容测试通过 |
 | D0-03 | DONE | D0-01 | M | `docs/design/parallel-eligibility.md`、`bench/ImgCs.Benchmarks` | 建立格式×阶段可并行矩阵，标注依赖、屏障、共享状态、串行段 | 文档覆盖 9 格式；每格有证据或标 `[推断]` |
-| D0-04 | READY | D0-03 | M | `bench/ImgCs.Benchmarks` 新探针 | 测量候选并行段占比、Amdahl 上限、1/2/4/8 线程扩展；不接生产 | 探针输出可复现；`--selfcheck all` 通过 |
+| D0-04 | DONE | D0-03 | M | `bench/ImgCs.Benchmarks` 新探针 | 测量候选并行段占比、Amdahl 上限、1/2/4/8 线程扩展；不接生产 | 探针输出可复现；`--selfcheck all` 通过 |
 | D0-05 | READY | D0-01 | M | `bench/ImgCs.Benchmarks`、`src/ImgCs.Core/ZlibCompressor.cs` | 在 .NET 11 BCL/zlib-ng 上重测 inflate/deflate 残余瓶颈与封装成本 | 同批 A/B 报告；产物哈希记录 |
 | D0-06 | READY | D0-01 | M | `bench/ImgCs.Benchmarks` 的 `simd-width` 探针 | 在可用硬件上测 512 位乘加与混合负载；无硬件则记录跳过原因 | 报告含 CPU、构建形态、比值、噪声带 |
 | D0-07 | GATED DG-01 | D0-03、D0-04 | S | `docs/compliance.md`、法务意见 | 取得 C-08 书面意见；明确 C-13 解除后的专利、度量与取消口径 | 法务意见入库；项目负责人签署 |

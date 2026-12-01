@@ -7,7 +7,7 @@ namespace ImgCs.Benchmarks;
 
 internal static class SelfChecks
 {
-    public static readonly string[] Names = ["sentinel", "timing", "corpus", "oracle"];
+    public static readonly string[] Names = ["sentinel", "timing", "corpus", "oracle", "parallel"];
 
     public static bool TryRun(string name, out string report, out bool passed)
     {
@@ -18,6 +18,7 @@ internal static class SelfChecks
             case "timing": (report, passed) = RunTiming(); return true;
             case "corpus": (report, passed) = RunCorpus(); return true;
             case "oracle": (report, passed) = RunOracle(); return true;
+            case "parallel": (report, passed) = ParallelEligibilityProbe.SelfCheck(); return true;
             default: report = $"未知的自检项：{name}（可选：{string.Join(", ", Names)}）"; return false;
         }
     }

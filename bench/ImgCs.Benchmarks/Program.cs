@@ -206,7 +206,7 @@ public static class Program
                 if (!passed) failed++;
             }
 
-            Console.WriteLine(failed == 0 ? "自检四项全部通过" : $"自检失败 {failed} 项");
+            Console.WriteLine(failed == 0 ? "自检五项全部通过" : $"自检失败 {failed} 项");
             return failed == 0 ? 0 : ExitSelfCheckFailed;
         }
 
@@ -433,6 +433,12 @@ public static class Program
         {
             // CPU intrinsic 支持面检测（AVX-512 部署目标评估）
             return CpuInfoProbe.Run();
+        }
+
+        if (string.Equals(kernel, "parallel-eligibility", StringComparison.Ordinal))
+        {
+            // 并行资格与扩展探针（只在 bench 运行，不接入生产路径）
+            return ParallelEligibilityProbe.Run(streamPath);
         }
 
         if (string.Equals(kernel, "paeth-avx512-sandbox", StringComparison.Ordinal))
@@ -2101,10 +2107,11 @@ public static class Program
     private static void Usage()
     {
         Console.Error.WriteLine("用法：");
-        Console.Error.WriteLine("  --selfcheck <sentinel|timing|corpus|oracle|all>");
+        Console.Error.WriteLine("  --selfcheck <sentinel|timing|corpus|oracle|parallel|all>");
         Console.Error.WriteLine("  --matrix [宽 高] [--all-sizes] [--format <JPEG|PNG|GIF|WebP|BMP|TIFF|TGA|PBM|QOI>] [--from-streams] [--quick] [键名过滤]");
         Console.Error.WriteLine("  --matrix --corpus external [--format <格式>] [--quick]  （真实图观察口径，不进判定）");
         Console.Error.WriteLine("  --kernel png-dec");
+        Console.Error.WriteLine("  --kernel parallel-eligibility");
         Console.Error.WriteLine("  --fuzz <jpeg|png|gif|bmp|tga|tiff|qoi|pbm|webp> <分钟>");
         Console.Error.WriteLine("  --profile <格式> <秒>");
         Console.Error.WriteLine("  --bdn [BenchmarkDotNet 过滤参数]（工具链暂不支持 net11，见 perf-budgets 2.1）");
