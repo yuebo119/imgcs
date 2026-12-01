@@ -124,12 +124,12 @@ if [ $FAST -eq 0 ]; then
     fi
 fi
 
-# 6) bench 自检四项
+# 6) bench 自检五项
 if [ $BUILD_EXIT -eq 0 ]; then
-    step_start "bench 自检四项"
+    step_start "bench 自检五项"
     dotnet run -c Release --no-build --project bench/ImgCs.Benchmarks -- --selfcheck all >"$LOG_DIR/verify-selfcheck-$STAMP.log" 2>&1
     SC_EXIT=$?
-    grep -E "^\[selfcheck|自检四项" "$LOG_DIR/verify-selfcheck-$STAMP.log" | tail -6
+    grep -E "^\[selfcheck|自检五项" "$LOG_DIR/verify-selfcheck-$STAMP.log" | tail -6
     [ $SC_EXIT -eq 0 ] && step_end OK || step_end FAIL
 fi
 

@@ -1,4 +1,4 @@
-// 骨架自检四项（T-M0-05 至 T-M0-08）。自检回答「测量装置本身可信吗」，不回答任何性能结论。
+// 骨架自检五项（T-M0-05 至 T-M0-08 + 并行路径）。自检回答「测量装置本身可信吗」，不回答任何性能结论。
 using System.Security.Cryptography;
 using System.Text;
 using ImgCs.TestKit;
