@@ -93,6 +93,14 @@ public static partial class ImageCodec
     public static bool TryEncodeCur(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in CurEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
         => TryEncodeIcon(rgba, width, height, sourceStride, options.HotspotX, options.HotspotY, isCursor: true, destination, out bytesWritten, out error);
 
+    /// <summary>编码 WebP 有损图像到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
+    public static bool TryEncodeWebpLossy(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in WebpLossyEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    {
+        var request = new EncodeRequest<WebpLossyEncodeOptions>(new PixelSource(rgba, width, height, sourceStride), destination, options);
+        if (!WebpCodec.TryEncodeLossy(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
+        return CompleteEncode(result, out bytesWritten, out error);
+    }
+
     private static bool FailEncode(in EncodeResult result, out int bytesWritten, out EncodeError error)
     {
         bytesWritten = result.BytesWrittenOrRequired;

@@ -265,6 +265,64 @@ internal static class WebpCodec
         }
     }
 
+    public static bool TryEncodeLossy(in EncodeRequest<WebpLossyEncodeOptions> request, out EncodeResult result)
+    {
+        if (!request.TryPrepare(out var error))
+        {
+            result = EncodeResult.Failure(error);
+            return false;
+        }
+
+        var rgba = request.Source.Pixels;
+        var width = request.Source.Width;
+        var height = request.Source.Height;
+        var stride = request.Source.Stride;
+        var destination = request.Destination;
+
+        var bound = GetMaxEncodedSize(width, height);
+        var rented = ImgCs.Core.Memory.BufferPool.Rent(bound);
+        try
+        {
+            if (!Vp8Encoder.TryEncode(rgba, width, height, stride, request.Options.Quality, rented, out var payloadLength, out error))
+            {
+                result = new EncodeResult(payloadLength, error);
+                return false;
+            }
+
+            var riffSize = 4 + 8 + payloadLength + (payloadLength & 1);
+            var total = 8 + riffSize;
+            if (destination.Length < total)
+            {
+                result = new EncodeResult(total, EncodeError.BufferTooSmall);
+                return false;
+            }
+
+            destination[0] = (byte)'R';
+            destination[1] = (byte)'I';
+            destination[2] = (byte)'F';
+            destination[3] = (byte)'F';
+            WriteInt32(destination, 4, riffSize);
+            destination[8] = (byte)'W';
+            destination[9] = (byte)'E';
+            destination[10] = (byte)'B';
+            destination[11] = (byte)'P';
+            destination[12] = (byte)'V';
+            destination[13] = (byte)'P';
+            destination[14] = (byte)'8';
+            destination[15] = (byte)' ';
+            WriteInt32(destination, 16, payloadLength);
+            rented.AsSpan(0, payloadLength).CopyTo(destination[20..]);
+            if ((payloadLength & 1) != 0) destination[20 + payloadLength] = 0;
+
+            result = new EncodeResult(total, EncodeError.None);
+            return true;
+        }
+        finally
+        {
+            ImgCs.Core.Memory.BufferPool.Return(rented);
+        }
+    }
+
     private static void WriteInt32(Span<byte> data, int offset, int value)
     {
         data[offset] = (byte)value;

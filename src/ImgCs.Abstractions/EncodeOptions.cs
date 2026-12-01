@@ -128,6 +128,21 @@ public enum TiffCompression : byte
     Lzw = 2,
 }
 
+/// <summary>WebP 有损编码选项。</summary>
+public readonly struct WebpLossyEncodeOptions
+{
+    private readonly int? _quality;
+
+    public static WebpLossyEncodeOptions Default => default;
+
+    /// <summary>质量 0 至 100，默认 75。</summary>
+    public int Quality
+    {
+        get => _quality ?? 75;
+        init => _quality = value;
+    }
+}
+
 /// <summary>EXR 编码选项。</summary>
 public readonly struct ExrEncodeOptions
 {

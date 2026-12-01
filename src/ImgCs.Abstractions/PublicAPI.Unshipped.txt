@@ -144,6 +144,11 @@ static ImgCs.TiffEncodeOptions.Default.get -> ImgCs.TiffEncodeOptions
 ImgCs.TiffEncodeOptions.Compression.get -> ImgCs.TiffCompression
 ImgCs.TiffEncodeOptions.Compression.init -> void
 ImgCs.TiffEncodeOptions.TiffEncodeOptions() -> void
+ImgCs.WebpLossyEncodeOptions
+static ImgCs.WebpLossyEncodeOptions.Default.get -> ImgCs.WebpLossyEncodeOptions
+ImgCs.WebpLossyEncodeOptions.Quality.get -> int
+ImgCs.WebpLossyEncodeOptions.Quality.init -> void
+ImgCs.WebpLossyEncodeOptions.WebpLossyEncodeOptions() -> void
 override ImgCs.ImageInfo.Equals(object? obj) -> bool
 override ImgCs.ImageInfo.GetHashCode() -> int
 override ImgCs.ImageInfo.ToString() -> string!

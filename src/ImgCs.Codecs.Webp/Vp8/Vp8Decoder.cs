@@ -1223,7 +1223,7 @@ internal sealed partial class Vp8Decoder
     /// 原为 16 次标量乘法；整块 64 字节正好是两个 Vector256，一次载入、一次乘、一次存储。
     /// 第 0 个元素用掩码换成 dcFactor 的结果。
     /// </summary>
-    private static void DequantizeBlock(ReadOnlySpan<int> coefficients, int dcFactor, int acFactor, Span<int> destination)
+    internal static void DequantizeBlock(ReadOnlySpan<int> coefficients, int dcFactor, int acFactor, Span<int> destination)
     {
         if (!Vector256.IsHardwareAccelerated)
         {
@@ -1693,7 +1693,7 @@ internal sealed partial class Vp8Decoder
         }
     }
 
-    private static void InverseWht(ReadOnlySpan<int> input, Span<int> output)
+    internal static void InverseWht(ReadOnlySpan<int> input, Span<int> output)
     {
         // RFC 6386 14.3
         Span<int> first = stackalloc int[16];
@@ -1731,7 +1731,7 @@ internal sealed partial class Vp8Decoder
     /// 4×4 逆变换（RFC 6386 14.4）。两趟 1-D 变换都是「4 组同位置元素」的蝶形，
     /// 故把 4 行装进 4 个 Vector128 即可并行；两趟之间需一次转置把按列改为按行。
     /// </summary>
-    private static void InverseDct(ReadOnlySpan<int> input, Span<int> output)
+    internal static void InverseDct(ReadOnlySpan<int> input, Span<int> output)
     {
         if (!Vector128.IsHardwareAccelerated)
         {

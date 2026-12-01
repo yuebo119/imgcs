@@ -27,6 +27,7 @@
 | M5 | WebP 与收尾 | 除 WebP 有损编码（D-07 不做）外全部阈值 stop；需求文档第 5 节五条；发布前检查六项 | `docs/performance-plan.md` 第 8 节、`docs/requirements.md` 第 5 节 |
 | M6 | 范围扩展：ICO/CUR/ANI 接入 + WebP 有损评估 | ICO/CUR 编解码 DoD 全过且 ADR-012 已接受；ANI 按 ADR-012 第 6 节范围；WebP 有损编码评估报告已出（不实现）；README/requirements/format-scope 计数同步 | `docs/decisions/ADR-012-ico-cur-ani.md`、`docs/format-scope.md` §3 |
 | M9 | EXR 浮点 HDR 编解码 | scanline RGBA half/float、NONE/RLE/ZIPS/ZIP 双向互操作；oracle 对拍；AOT 全过 | `docs/decisions/ADR-014-exr.md`、`docs/format-scope.md` §2.1/§2.2 |
+| M10 | WebP 有损编码可行性 spike（S1） | 最小关键帧 I16 编码器往返正确；三条判据 PSNR 差 ≤1.0 dB 与耗时 ≤3× 达、体积 ≤1.30× 未达（实测 1.47–2.02×）；维持 D-07 | `docs/decisions/ADR-015-webp-lossy-encode.md` |
 
 M1 出口是 M2 的前置（用 JPEG 验证数据流与内核形态）；M3 与 M4 的编码开发可并行，但基准测量必须同机同批串行，不得跨批比较。
 
@@ -209,6 +210,17 @@ T-M0-13 在轨道 C 里先做，因为 T-M0-05 依赖统一的容差。
 | T-M9-06 | 门面与浮点 API | T-M9-04、T-M9-05 | M | `ImageCodec.Exr.cs`、PublicAPI | `TryDecodeExr`/`TryDecodeExrInto`/`TryEncodeExr`；通用 RGBA8 返回 UnsupportedFeature |
 | T-M9-07 | 测试与 oracle | T-M9-06 | M | `tests/ImgCs.Tests/M9/ExrTests.cs` | 四种压缩 × HALF/FLOAT 往返；测试侧 EXR oracle 双向对拍；截断/畸形；确定性 |
 | T-M9-08 | AOT 与文档同步 | T-M9-07 | S | AOT 探针、README、format-scope、requirements、architecture | AOT 0 警告；文档计数与矩阵同步；verify.sh 全绿 |
+
+## 10.2 M10 任务（WebP 有损编码可行性 spike）
+
+> 设计与结论见 `docs/decisions/ADR-015-webp-lossy-encode.md`。本次只实现最小关键帧 I16 编码器验证三条 spike 判据，不宣称产品级有损编码已交付；体积判据未达，维持 D-07。B_PRED、环路滤波、RD 优化留待完整里程碑（XL 规模）。
+
+| 编号 | 任务 | 依赖 | 规模 | 交付物 | 完成判据 |
+|---|---|---|---|---|---|
+| T-M10-S1-01 | 范围编码器与解码器逐位对偶 | 无 | M | `Vp8/Vp8RangeEncoder.cs` | 与 `Vp8BoolDecoder` 往返逐位一致；树/字面量/增量写出正确 |
+| T-M10-S1-02 | 正向变换与重建回路 | T-M10-S1-01 | L | `Vp8/Vp8Encoder.cs` | 正向 DCT/WHT 与逆变换增益配对（往返 ≤2/≤4 LSB）；每宏块重建写回，与解码器严格对偶 |
+| T-M10-S1-03 | 图像级编码器与容器 | T-M10-S1-02 | M | `WebpCodec.TryEncodeLossy`、`WebpLossyEncodeOptions`、门面 | RIFF/WEBP/`VP8 ` 容器；多尺寸与非 16 倍数往返正确 |
+| T-M10-S1-04 | 三条判据与测试 | T-M10-S1-03 | M | `tests/.../WebpLossyEncodeTests.cs`、`WebpLossyParityTests.cs` | 往返、确定性、质量阶梯、缓冲回填、对拍（PSNR 差、体积比、耗时比） |
 
 ## 11. 裁决记录
 
