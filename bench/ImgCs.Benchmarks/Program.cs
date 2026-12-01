@@ -441,6 +441,12 @@ public static class Program
             return ParallelEligibilityProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "zlib-overhead", StringComparison.Ordinal))
+        {
+            // BCL 压缩与 inflate 封装成本同批 A/B（D0-05）
+            return ZlibOverheadProbe.Run();
+        }
+
         if (string.Equals(kernel, "paeth-avx512-sandbox", StringComparison.Ordinal))
         {
             // Paeth AVX-512 前缀和沙盒（BL-92 复活路径资产化：对拍 + A/B，换机后复制进 Unfilter）
@@ -2112,6 +2118,7 @@ public static class Program
         Console.Error.WriteLine("  --matrix --corpus external [--format <格式>] [--quick]  （真实图观察口径，不进判定）");
         Console.Error.WriteLine("  --kernel png-dec");
         Console.Error.WriteLine("  --kernel parallel-eligibility");
+        Console.Error.WriteLine("  --kernel zlib-overhead");
         Console.Error.WriteLine("  --fuzz <jpeg|png|gif|bmp|tga|tiff|qoi|pbm|webp> <分钟>");
         Console.Error.WriteLine("  --profile <格式> <秒>");
         Console.Error.WriteLine("  --bdn [BenchmarkDotNet 过滤参数]（工具链暂不支持 net11，见 perf-budgets 2.1）");

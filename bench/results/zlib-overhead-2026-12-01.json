@@ -1,0 +1,73 @@
+{
+  "probe": "zlib-overhead",
+  "framework": ".NET 11.0.0",
+  "processArchitecture": "X64",
+  "processorCount": 32,
+  "rounds": 24,
+  "tailRounds": 6,
+  "deflate": {
+    "compressible": {
+      "Name": "adaptive-vs-bcl-optimal",
+      "AMedianMs": 33.851749999999996,
+      "BMedianMs": 33.8515,
+      "BOverA": 0.99999261485743,
+      "NoiseBand": 0.02,
+      "AAllocatedBytes": 632,
+      "BAllocatedBytes": 336,
+      "HashA": "DD166BCF26A9F44090E123BC9EB6D68519A92D146300A0AAC92AFE9523090B7C",
+      "HashB": "DD166BCF26A9F44090E123BC9EB6D68519A92D146300A0AAC92AFE9523090B7C",
+      "ProductsEqual": true
+    },
+    "incompressible": {
+      "Name": "adaptive-vs-bcl-optimal",
+      "AMedianMs": 2.5629,
+      "BMedianMs": 170.92775,
+      "BOverA": 66.69310156463382,
+      "NoiseBand": 0.04176908970307069,
+      "AAllocatedBytes": 2960,
+      "BAllocatedBytes": 296,
+      "HashA": "E5397B40F4E0320B7ADA4C7881BF254F9F7007B4326473BB22512207AA14E66B",
+      "HashB": "BD116B0920DECE46A845551F0E5A083D392013984355DA4959DE60305D82711D",
+      "ProductsEqual": false
+    }
+  },
+  "inflate": {
+    "compressible": {
+      "Name": "span-decoder-vs-stream-wrapper",
+      "AMedianMs": 1.01475,
+      "BMedianMs": 1.26335,
+      "BOverA": 1.2449864498644985,
+      "NoiseBand": 0.020026121027427072,
+      "AAllocatedBytes": 144,
+      "BAllocatedBytes": 312,
+      "HashA": "FBED5740919AC2F1D714124DA481AD46982014EAA72BE79BD97CEE2A98B87E8B",
+      "HashB": "FBED5740919AC2F1D714124DA481AD46982014EAA72BE79BD97CEE2A98B87E8B",
+      "ProductsEqual": true
+    },
+    "incompressible": {
+      "Name": "span-decoder-vs-stream-wrapper",
+      "AMedianMs": 0.39505,
+      "BMedianMs": 0.9418,
+      "BOverA": 2.384002025060119,
+      "NoiseBand": 0.06720668269839258,
+      "AAllocatedBytes": 144,
+      "BAllocatedBytes": 312,
+      "HashA": "1617838CFD54E2BC0F14DFBCC587ECF91132D3B6B6F2603217E2C93BDB907CC4",
+      "HashB": "1617838CFD54E2BC0F14DFBCC587ECF91132D3B6B6F2603217E2C93BDB907CC4",
+      "ProductsEqual": true
+    }
+  },
+  "correctness": {
+    "photoAdaptiveLength": 285418,
+    "photoBclLength": 285418,
+    "photoProductsEqual": true,
+    "noiseAdaptiveLength": 8295676,
+    "noiseBclLength": 8296941,
+    "photoDirectOk": true,
+    "photoStreamOk": true,
+    "noiseDirectOk": true,
+    "noiseStreamOk": true,
+    "photoInflatedEqualsRaw": true,
+    "noiseInflatedEqualsRaw": true
+  }
+}
