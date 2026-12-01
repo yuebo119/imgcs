@@ -76,3 +76,12 @@ static ImgCs.Imaging.ImageOps.Brightness(System.ReadOnlySpan<byte> source, int s
 static ImgCs.Imaging.ImageOps.Contrast(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.ContrastOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
 static ImgCs.Imaging.ImageOps.Saturation(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.SaturationOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
 static ImgCs.Imaging.ImageOps.Gamma(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.GammaOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
+ImgCs.Imaging.RotateOptions
+static ImgCs.Imaging.RotateOptions.Default.get -> ImgCs.Imaging.RotateOptions
+ImgCs.Imaging.RotateOptions.AngleDegrees.get -> double
+ImgCs.Imaging.RotateOptions.AngleDegrees.init -> void
+ImgCs.Imaging.RotateOptions.Resampler.get -> ImgCs.Imaging.ResamplerKind
+ImgCs.Imaging.RotateOptions.Resampler.init -> void
+ImgCs.Imaging.RotateOptions.RotateOptions() -> void
+static ImgCs.Imaging.ImageOps.GetRotateSize(int sourceWidth, int sourceHeight, in ImgCs.Imaging.RotateOptions options, out int destinationWidth, out int destinationHeight, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.Rotate(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.RotateOptions options, out int destinationWidth, out int destinationHeight, out ImgCs.Imaging.ProcessingError error) -> bool

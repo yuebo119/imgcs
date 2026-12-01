@@ -525,6 +525,37 @@ public static class ImageOps
         return true;
     }
 
+    /// <summary>计算任意角度旋转后的输出尺寸（源矩形旋转后的外接框）。</summary>
+    public static bool GetRotateSize(int sourceWidth, int sourceHeight, in RotateOptions options, out int destinationWidth, out int destinationHeight, out ProcessingError error)
+        => Rotator.TryGetSize(sourceWidth, sourceHeight, options.AngleDegrees, out destinationWidth, out destinationHeight, out error);
+
+    /// <summary>任意角度旋转，顺时针为正，框外填充透明；采样支持 Nearest 与 Bilinear。</summary>
+    public static bool Rotate(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        in RotateOptions options,
+        out int destinationWidth,
+        out int destinationHeight,
+        out ProcessingError error)
+    {
+        if (!Ensure(source, sourceWidth, sourceHeight, sourceStride, out error))
+        {
+            destinationWidth = 0;
+            destinationHeight = 0;
+            return false;
+        }
+
+        return Rotator.TryRotate(
+            source, sourceWidth, sourceHeight, sourceStride,
+            destination, destinationStride,
+            options.AngleDegrees, options.Resampler,
+            out destinationWidth, out destinationHeight, out error);
+    }
+
     private static bool EnsureFilterBuffers(
         ReadOnlySpan<byte> source,
         int width,

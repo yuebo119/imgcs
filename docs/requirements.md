@@ -89,6 +89,7 @@
 | FR-P-04 | 同输入同选项逐字节确定（同平台） | 重复调用断言；跨平台权重推导列入 NFR-06 部分验证 |
 | FR-P-05 | NativeAOT 兼容、无新增外部运行时依赖 | AOT 探针含 Imaging 用例、0 裁剪警告 |
 | FR-P-06 | 逐像素滤镜最小集：Grayscale/Invert/Sepia/Brightness/Contrast/Saturation/Gamma，alpha 不变 | 精确值断言与确定性；百分比越界、gamma 越界返回 InvalidArgument；未知采样器返回 UnsupportedFeature |
+| FR-P-07 | 任意角度旋转：顺时针为正、输出为旋转后外接框、框外透明；采样支持 Nearest 与 Bilinear | 0° 逐字节恒等；90° 与 Transform 一致；外接框尺寸；常量图内部不变且四角透明；确定性；非法角度与不支持采样器返回错误 |
 
 ### 2.7 EXR（OpenEXR）
 

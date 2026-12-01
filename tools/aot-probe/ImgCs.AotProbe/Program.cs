@@ -400,6 +400,19 @@ public static class Program
             return 1;
         }
 
+        if (!ImageOps.GetRotateSize(size, size, new RotateOptions { AngleDegrees = 30 }, out var rotatedWidth, out var rotatedHeight, out error))
+        {
+            Console.Error.WriteLine($"Imaging 旋转尺寸失败：{error}");
+            return 1;
+        }
+
+        var rotatedAny = new byte[rotatedWidth * rotatedHeight * 4];
+        if (!ImageOps.Rotate(rgba, size, size, size * 4, rotatedAny, rotatedWidth * 4, new RotateOptions { AngleDegrees = 30 }, out _, out _, out error))
+        {
+            Console.Error.WriteLine($"Imaging 任意角度旋转失败：{error}");
+            return 1;
+        }
+
         return 0;
     }
 

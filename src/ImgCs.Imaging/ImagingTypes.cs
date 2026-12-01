@@ -128,6 +128,29 @@ public readonly struct TransformOptions
     public bool FlipVertical { get; init; }
 }
 
+/// <summary>任意角度旋转选项（顺时针为正，输出画布为旋转后外接框）。</summary>
+public readonly struct RotateOptions
+{
+    private readonly double? _angle;
+    private readonly ResamplerKind? _resampler;
+
+    public static RotateOptions Default => default;
+
+    /// <summary>顺时针角度，单位度，范围 -360 至 360（含端点），默认 0。</summary>
+    public double AngleDegrees
+    {
+        get => _angle ?? 0;
+        init => _angle = value;
+    }
+
+    /// <summary>采样器，支持 Nearest 与 Bilinear，默认 Bilinear。</summary>
+    public ResamplerKind Resampler
+    {
+        get => _resampler ?? ResamplerKind.Bilinear;
+        init => _resampler = value;
+    }
+}
+
 /// <summary>Pad 背景色，默认完全透明。</summary>
 public readonly struct PadOptions
 {
