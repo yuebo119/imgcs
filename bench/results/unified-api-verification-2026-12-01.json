@@ -1,0 +1,80 @@
+{
+  "schema": "imgcs.unified-api-verification.v1",
+  "verifiedAt": "2026-12-01",
+  "sourceCommit": "d9cd7ee7249aa741d4f5f12e54a5ab1cd065a75f",
+  "baseline": "bench/baselines/unified-api-2026-12-01.json",
+  "build": {
+    "releaseWarnings": 0,
+    "releaseErrors": 0,
+    "debugWarnings": 0,
+    "debugErrors": 0
+  },
+  "tests": {
+    "releaseTotal": 477,
+    "releaseFailed": 0,
+    "debugBehavior": 475,
+    "debugArchitecture": 7,
+    "debugFailed": 0
+  },
+  "verify": {
+    "command": "bash tools/verify.sh",
+    "stepsPassed": 10,
+    "stepsFailed": 0,
+    "stepsSkipped": 0,
+    "aotPublished": true,
+    "aotWarnings": 0,
+    "aotProbePassed": true
+  },
+  "productHash": {
+    "file": "bench/results/unified-api-product-hash-2026-12-01.json",
+    "sha256": "45ef071103bc4092aeab58ae99d7c314a6aedf995ecd1f1eb03928878ffda27c",
+    "formats": 9,
+    "matchesFrozenBaseline": true
+  },
+  "allocation": {
+    "file": "bench/results/unified-api-allocation-2026-12-01.txt",
+    "sha256": "71b3d5d65886652742205bc6817c7e187848e4fb5474ee616ae61a26f177dc70",
+    "width": 320,
+    "height": 240,
+    "notableChanges": {
+      "PngDecodeBytes": { "before": 480, "after": 288 },
+      "GifDecodeBytes": { "before": 1880, "after": 1048 },
+      "BmpEncodeBytes": { "before": 24, "after": 0 },
+      "TgaEncodeBytes": { "before": 24, "after": 0 },
+      "TiffEncodeBytes": { "before": 32, "after": 0 }
+    }
+  },
+  "performance": {
+    "primaryBatches": [
+      "bench/results/matrix-1920x1080-20261201-192940.json",
+      "bench/results/matrix-1920x1080-20261201-193435.json"
+    ],
+    "observationBatches": [
+      "bench/results/matrix-1920x1080-20261201-194810.json",
+      "bench/results/matrix-1920x1080-20261201-195259.json",
+      "bench/results/matrix-1920x1080-20261201-195805.json",
+      "bench/results/matrix-256x256-20261201-195954.json",
+      "bench/results/matrix-64x64-20261201-200040.json"
+    ],
+    "keys": 31,
+    "smallSizeStreamSource": "256x256 与 64x64 现场生成，meta.fromStreams=false",
+    "jpeg444AbVerify": {
+      "baseline": "3d407a3",
+      "kernelRatio": 0.9964,
+      "kernelBand": 0.0335,
+      "verdict": "不可判定，段级无回退证据"
+    },
+    "note": "冻结批次与当前批次的参照侧绝对耗时差异较大，跨批比值不用于单独判定回退；结论以同批交替与产物哈希为准。"
+  },
+  "apiSurface": {
+    "gate": "node tools/api-surface.mjs --check",
+    "passed": true,
+    "standardCallCompiles": true,
+    "oldStreamAndGenericEncodeCallsFail": true,
+    "note": "省略 options 是标准签名的合法调用，不代表旧重载存在。"
+  },
+  "deferred": [
+    "VP8 有损输入零拷贝：ref struct 转义限制导致改造扩散，已回退。",
+    "诊断字段完全迁出生产程序集：保留内部探针契约，写入继续受诊断开关控制。"
+  ]
+}
