@@ -13,6 +13,7 @@
 // 快筛通过后再均匀抽 8 段 × 32 KB 逐段确认，全部 ≥ 90% 才切 NoCompression。
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using ImgCs.Core.Compression;
 using ImgCs.Core.Memory;
 
 namespace ImgCs.Core;
@@ -56,8 +57,21 @@ internal static class ZlibCompressor
     /// </summary>
     public static bool TryCompressTo(ReadOnlySpan<byte> raw, byte[] destination, int offset, int count, out int length)
     {
-        length = 0;
-        if (offset < 0 || count < 0 || offset > destination.Length || count > destination.Length - offset) return false;
+        var result = CompressTo(raw, destination, offset, count);
+        length = result.BytesWritten;
+        return result.Status == OperationStatus.Done;
+    }
+
+    /// <summary>
+    /// 直写目标的压缩，返回消费量、写出量与结构化状态。旧 <see cref="TryCompressTo"/>
+    /// 保留为布尔包装，供现有调用方使用。
+    /// </summary>
+    public static CompressionOperation CompressTo(ReadOnlySpan<byte> raw, byte[] destination, int offset, int count)
+    {
+        if (offset < 0 || count < 0 || offset > destination.Length || count > destination.Length - offset)
+        {
+            return new CompressionOperation(0, 0, OperationStatus.DestinationTooSmall);
+        }
 
         var level = IsIncompressible(raw) ? CompressionLevel.NoCompression : CompressionLevel.Optimal;
         try
@@ -68,13 +82,16 @@ internal static class ZlibCompressor
                 zlib.Write(raw);
             }
 
-            length = (int)output.Position;
-            return true;
+            return new CompressionOperation(raw.Length, (int)output.Position, OperationStatus.Done);
         }
         catch (NotSupportedException)
         {
             // 目标容量不足（MemoryStream 包固定数组不可扩容）
-            return false;
+            return new CompressionOperation(0, 0, OperationStatus.DestinationTooSmall);
+        }
+        catch (System.IO.InvalidDataException)
+        {
+            return new CompressionOperation(0, 0, OperationStatus.InvalidData);
         }
     }
 

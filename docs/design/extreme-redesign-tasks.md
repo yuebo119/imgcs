@@ -62,7 +62,7 @@ node tools/ab-verify.mjs --kernel <kernel> --baseline <ref> \
 | I-04 | DONE | M-03 | S | `src/ImgCs.Core/Memory/BufferPool.cs` | 增加内部“请求长度/实际容量”辅助契约，审计所有调用方 | `grep` 调用点全核对；长度陷阱测试通过 |
 | I-05 | DONE | 无 | S | `src/`、`tools/diagnostic-guard.mjs` | 审计新增代码无无条件 Stopwatch、无热路径字符串/闭包/装箱 | `node tools/diagnostic-guard.mjs` 通过 |
 | I-06 | DONE | I-01、I-02、I-03 | S | `src/**/Kernels/*.cs`、`docs/kernel-registry.md` | 更新 kernel/falsified 登记，新证伪入 `perf-falsified-index.json` | `node tools/kernel-index.mjs --check` 通过 |
-| I-07 | READY | 无 | S | `src/ImgCs.Core/Compression/CompressionOperation.cs` | 引入 consumed/written/status 内部结果类型；先供 BCL 封装使用 | 单元测试覆盖 Done/NeedMoreInput/DestinationTooSmall/InvalidData |
+| I-07 | DONE | 无 | S | `src/ImgCs.Core/Compression/CompressionOperation.cs` | 引入 consumed/written/status 内部结果类型；先供 BCL 封装使用 | 单元测试覆盖 Done/NeedMoreInput/DestinationTooSmall/InvalidData |
 
 ## P3：增量公开 API
 
