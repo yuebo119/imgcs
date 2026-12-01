@@ -102,12 +102,11 @@ internal static class WebpCodec
         var bitstream = payload[1..];
         var pixelCount = width * height;
 
-        // filter ≠ 0 时反滤波要就地改写，整帧 alpha 缓冲不能省；但它原为每次 new / ToArray 的
-        // 2 MB 大对象，改走池。显式取 pixelCount 长度（池块的 Length 大于请求值）
-        var alphaBuffer = ImgCs.Core.Memory.BufferPool.Rent(pixelCount);
+        // filter ≠ 0 时反滤波要就地改写，整帧 alpha 缓冲不能省；请求视图固定为 pixelCount，
+        // 避免把池块的实际容量误当成有效像素长度。
+        var alphaBuffer = ImgCs.Core.Memory.BufferPool.Rent(pixelCount, out var alpha);
         try
         {
-            var alpha = alphaBuffer.AsSpan(0, pixelCount);
             if (compression == 0)
             {
                 if (bitstream.Length < pixelCount) return false;

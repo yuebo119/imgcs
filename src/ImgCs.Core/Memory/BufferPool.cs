@@ -94,6 +94,17 @@ internal static class BufferPool
         return array;
     }
 
+    /// <summary>
+    /// 租借至少 <paramref name="minimumSize"/> 字节的缓冲，并返回仅覆盖请求长度的视图。
+    /// 数组仍由调用方负责 <see cref="Return"/>；需要实际池容量的调用方继续使用单参数重载。
+    /// </summary>
+    public static byte[] Rent(int minimumSize, out Span<byte> requestedView)
+    {
+        var buffer = Rent(minimumSize);
+        requestedView = buffer.AsSpan(0, minimumSize);
+        return buffer;
+    }
+
     /// <summary>归还租借的缓冲。非本池租借的数组按其长度同样处理，不抛异常。</summary>
     public static void Return(byte[] buffer)
     {

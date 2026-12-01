@@ -504,11 +504,11 @@ internal static class Vp8lDecoder
         if (workWidth <= 0 || workHeight <= 0) { FailReason = "dimensions"; return false; }
 
         var workLength = checked(workWidth * workHeight);
-        var work = BufferPool.Rent(workLength * 4);
+        var work = BufferPool.Rent(workLength * 4, out var workView);
         byte[]? expansion = null;
         try
         {
-            var current = MemoryMarshal.Cast<byte, uint>(work.AsSpan(0, workLength * 4));
+            var current = MemoryMarshal.Cast<byte, uint>(workView);
 
             var stageStart = System.Diagnostics.Stopwatch.GetTimestamp();
             if (!DecodeImage(ref reader, workWidth, workHeight, allowMeta: true, current))
@@ -532,8 +532,8 @@ internal static class Vp8lDecoder
                         var outputWidth = transform.WidthAtRead;
                         var outputLength = checked(outputWidth * workHeight);
                         if (outputLength != width * height) { FailReason = "color-indexing-size"; return false; }
-                        expansion = BufferPool.Rent(outputLength * 4);
-                        var expanded = MemoryMarshal.Cast<byte, uint>(expansion.AsSpan(0, outputLength * 4));
+                        expansion = BufferPool.Rent(outputLength * 4, out var expandedView);
+                        var expanded = MemoryMarshal.Cast<byte, uint>(expandedView);
                         InverseColorIndexing(current, currentWidth, workHeight, transform, expanded, outputWidth);
                         current = expanded;
                         currentWidth = outputWidth;
@@ -622,11 +622,11 @@ internal static class Vp8lDecoder
         if (workWidth <= 0 || workHeight <= 0) return false;
 
         var workLength = checked(workWidth * workHeight);
-        var work = BufferPool.Rent(workLength * 4);
+        var work = BufferPool.Rent(workLength * 4, out var workView);
         byte[]? expansion = null;
         try
         {
-            var current = MemoryMarshal.Cast<byte, uint>(work.AsSpan(0, workLength * 4));
+            var current = MemoryMarshal.Cast<byte, uint>(workView);
             if (!DecodeImage(ref reader, workWidth, workHeight, allowMeta: true, current)) return false;
 
             var currentWidth = workWidth;
@@ -641,8 +641,8 @@ internal static class Vp8lDecoder
                         var outputWidth = transform.WidthAtRead;
                         var outputLength = checked(outputWidth * workHeight);
                         if (outputLength != width * height) return false;
-                        expansion = BufferPool.Rent(outputLength * 4);
-                        var expanded = MemoryMarshal.Cast<byte, uint>(expansion.AsSpan(0, outputLength * 4));
+                        expansion = BufferPool.Rent(outputLength * 4, out var expandedView);
+                        var expanded = MemoryMarshal.Cast<byte, uint>(expandedView);
                         InverseColorIndexing(current, currentWidth, workHeight, transform, expanded, outputWidth);
                         current = expanded;
                         currentWidth = outputWidth;

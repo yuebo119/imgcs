@@ -618,11 +618,11 @@ internal sealed partial class Vp8Decoder
             return false;
         }
 
-        var payload = BufferPool.Rent(data.Length);
+        var payload = BufferPool.Rent(data.Length, out var payloadView);
         Vp8Decoder? decoder = null;
         try
         {
-            data.CopyTo(payload);
+            data.CopyTo(payloadView);
             try
             {
                 decoder = new Vp8Decoder(payload, 0, data.Length);

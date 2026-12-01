@@ -81,13 +81,13 @@ internal static class GifCodec
         var allocStart = AllocNow();
         // indices 与输出缓冲都走池租借（ADR-003）。池返回的数组可能大于请求，indices 的有效长度是像素数
         var pixelCount = width * height;
-        var indices = BufferPool.Rent(pixelCount);
+        var indices = BufferPool.Rent(pixelCount, out var indicesView);
         var bound = GetMaxEncodedSize(width, height);
         var rented = BufferPool.Rent(bound);
         try
         {
             AllocMark("indices", ref allocStart);
-            var palette = Quantizer.Build(rgba, width, height, sourceStride, paletteSize, hasTransparency, indices.AsSpan(0, pixelCount), out var usedColors);
+            var palette = Quantizer.Build(rgba, width, height, sourceStride, paletteSize, hasTransparency, indicesView, out var usedColors);
             AllocMark("quantize", ref allocStart);
 
             var afterQuantize = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -137,7 +137,7 @@ internal static class GifCodec
             rented[position++] = (byte)(height >> 8);
             rented[position++] = 0; // 无局部颜色表、无交错
 
-            var lzw = LzwEncoder.Encode(indices.AsSpan(0, pixelCount), 8, out var lzwLength);
+            var lzw = LzwEncoder.Encode(indicesView, 8, out var lzwLength);
             AllocMark("lzw", ref allocStart);
             var afterLzw = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             try

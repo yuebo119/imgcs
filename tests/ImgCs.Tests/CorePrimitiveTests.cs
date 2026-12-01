@@ -252,6 +252,33 @@ public class BufferPoolTests
             BufferPool.ClearPool();
         }
     }
+    [Fact]
+    public void RentWithView_ExposesOnlyRequestedLength()
+    {
+        var buffer = BufferPool.Rent(1000, out var requested);
+        try
+        {
+            Assert.Equal(1000, requested.Length);
+            Assert.True(buffer.Length >= requested.Length);
+            requested[0] = 123;
+            Assert.Equal(123, buffer[0]);
+        }
+        finally
+        {
+            BufferPool.Return(buffer);
+        }
+    }
+
+    [Fact]
+    public void RentWithView_ReturnRestoresOutstandingCount()
+    {
+        var before = BufferPool.OutstandingRentals;
+        var buffer = BufferPool.Rent(1000, out var requested);
+        requested.Fill(255);
+        BufferPool.Return(buffer);
+        Assert.Equal(before, BufferPool.OutstandingRentals);
+    }
+
 #if DEBUG
     [Fact]
     public void Return_SameBufferTwice_Throws()
