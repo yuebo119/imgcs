@@ -36,39 +36,40 @@ internal static class WebpContainer
         while (position + 8 <= data.Length)
         {
             var fourCc = data.Slice(position, 4);
-            var size = data[position + 4] | data[position + 5] << 8 | data[position + 6] << 16 | data[position + 7] << 24;
-            if (size < 0 || position + 8 + size > data.Length)
+            long size = (uint)(data[position + 4] | data[position + 5] << 8 | data[position + 6] << 16 | data[position + 7] << 24);
+            if (position + 8L + size > data.Length)
             {
                 error = DecodeError.Truncated;
                 return false;
             }
 
+            var chunkSize = (int)size;
             var payloadOffset = position + 8;
             if (fourCc.SequenceEqual("VP8L"u8))
             {
                 file.HasLossless = true;
                 file.LosslessOffset = payloadOffset;
-                file.LosslessLength = size;
+                file.LosslessLength = chunkSize;
             }
             else if (fourCc.SequenceEqual("VP8 "u8))
             {
                 file.LossyOffset = payloadOffset;
-                file.LossyLength = size;
+                file.LossyLength = chunkSize;
             }
             else if (fourCc.SequenceEqual("ALPH"u8))
             {
                 file.AlphaOffset = payloadOffset;
-                file.AlphaLength = size;
+                file.AlphaLength = chunkSize;
             }
             else if (fourCc.SequenceEqual("VP8X"u8))
             {
-                if (size < 10) { error = DecodeError.InvalidData; return false; }
-                var payload = data.Slice(payloadOffset, size);
+                if (chunkSize < 10) { error = DecodeError.InvalidData; return false; }
+                var payload = data.Slice(payloadOffset, chunkSize);
                 file.Width = 1 + (payload[4] | payload[5] << 8 | payload[6] << 16);
                 file.Height = 1 + (payload[7] | payload[8] << 8 | payload[9] << 16);
             }
 
-            position += 8 + size + (size & 1);
+            position = (int)(position + 8L + size + (size & 1));
         }
 
         if (!file.HasLossless && file.LossyLength == 0)

@@ -618,6 +618,18 @@ internal sealed partial class Vp8Decoder
             return false;
         }
 
+        if (!TryReadSize(data, out width, out height))
+        {
+            error = DecodeError.InvalidData;
+            return false;
+        }
+
+        if (!ImageLimits.IsValid(width, height))
+        {
+            error = DecodeError.DimensionTooLarge;
+            return false;
+        }
+
         var payload = BufferPool.Rent(data.Length, out var payloadView);
         Vp8Decoder? decoder = null;
         try
