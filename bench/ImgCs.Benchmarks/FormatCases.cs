@@ -63,18 +63,23 @@ internal sealed class OurEncodeCase : IBenchCase
     private readonly int _width;
     private readonly int _height;
     private readonly ImageFormat _format;
-    private readonly EncodeOptions? _options;
+    private readonly JpegEncodeOptions _jpegOptions;
+    private readonly TiffEncodeOptions _tiffOptions;
+    private readonly TgaEncodeOptions _tgaOptions;
     private readonly byte[] _destination;
 
-    public OurEncodeCase(string caseName, byte[] rgba, int width, int height, ImageFormat format, EncodeOptions? options)
+    public OurEncodeCase(string caseName, byte[] rgba, int width, int height, ImageFormat format,
+        JpegEncodeOptions jpegOptions = default, TiffEncodeOptions tiffOptions = default, TgaEncodeOptions tgaOptions = default)
     {
         CaseName = caseName;
         _rgba = rgba;
         _width = width;
         _height = height;
         _format = format;
-        _options = options;
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, format, options);
+        _jpegOptions = jpegOptions;
+        _tiffOptions = tiffOptions;
+        _tgaOptions = tgaOptions;
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, format);
         _destination = new byte[Math.Max(bound, 1024)];
     }
 
@@ -84,12 +89,12 @@ internal sealed class OurEncodeCase : IBenchCase
 
     public byte[] Run()
     {
-        if (!ImageCodec.TryEncode(_rgba, _width, _height, _width * 4, _format, _options, _destination, out var written, out var error))
+        if (!TryEncode(_rgba, _width, _height, _width * 4, _destination, out var written, out var error))
         {
             if (error == EncodeError.BufferTooSmall)
             {
                 var bigger = new byte[written + (written / 4) + 1024];
-                if (!ImageCodec.TryEncode(_rgba, _width, _height, _width * 4, _format, _options, bigger, out written, out error))
+                if (!TryEncode(_rgba, _width, _height, _width * 4, bigger, out written, out error))
                 {
                     throw new InvalidOperationException($"encode failed: {error}");
                 }
@@ -103,6 +108,24 @@ internal sealed class OurEncodeCase : IBenchCase
         // 产物切片在预热轮建立，后续轮直接复用，避免把拷贝计入计时
         if (_product is null || _product.Length != written) _product = _destination.AsSpan(0, written).ToArray();
         return _product;
+    }
+
+    private bool TryEncode(byte[] rgba, int width, int height, int stride, byte[] destination,
+        out int written, out EncodeError error)
+    {
+        return _format switch
+        {
+            ImageFormat.Jpeg => ImageCodec.TryEncodeJpeg(rgba, width, height, stride, _jpegOptions, destination, out written, out error),
+            ImageFormat.Png => ImageCodec.TryEncodePng(rgba, width, height, stride, PngEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Gif => ImageCodec.TryEncodeGif(rgba, width, height, stride, GifEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Bmp => ImageCodec.TryEncodeBmp(rgba, width, height, stride, BmpEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Tiff => ImageCodec.TryEncodeTiff(rgba, width, height, stride, _tiffOptions, destination, out written, out error),
+            ImageFormat.Webp => ImageCodec.TryEncodeWebp(rgba, width, height, stride, destination, out written, out error),
+            ImageFormat.Qoi => ImageCodec.TryEncodeQoi(rgba, width, height, stride, destination, out written, out error),
+            ImageFormat.Tga => ImageCodec.TryEncodeTga(rgba, width, height, stride, _tgaOptions, destination, out written, out error),
+            ImageFormat.Pbm => ImageCodec.TryEncodePbm(rgba, width, height, stride, PbmEncodeOptions.Default, destination, out written, out error),
+            _ => throw new ArgumentOutOfRangeException(nameof(_format)),
+        };
     }
 }
 

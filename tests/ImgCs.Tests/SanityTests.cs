@@ -8,10 +8,10 @@ public class SanityTests
     [Fact]
     public void ImageLimits_RejectsOversizeDimensions()
     {
-        Assert.True(ImageLimits.IsValid(1920, 1080));
-        Assert.False(ImageLimits.IsValid(0, 1080));
-        Assert.False(ImageLimits.IsValid(65536, 1080));
-        Assert.False(ImageLimits.IsValid(20000, 20000)); // 4 亿像素，超上限
+        Assert.True(DecodeOptions.Default.IsValid(1920, 1080));
+        Assert.False(DecodeOptions.Default.IsValid(0, 1080));
+        Assert.False(DecodeOptions.Default.IsValid(65536, 1080));
+        Assert.False(DecodeOptions.Default.IsValid(20000, 20000)); // 4 亿像素，超上限
     }
 
     [Fact]
@@ -25,18 +25,18 @@ public class SanityTests
     [Fact]
     public void ImageLimits_AcceptsExactHardBoundaries()
     {
-        Assert.True(ImageLimits.IsValid(ImageLimits.MaxEdge, 1));
-        Assert.True(ImageLimits.IsValid(10_000, 10_000));
-        Assert.False(ImageLimits.IsValid(10_001, 10_000));
+        Assert.True(DecodeOptions.Default.IsValid(DecodeOptions.Default.MaxEdge, 1));
+        Assert.True(DecodeOptions.Default.IsValid(10_000, 10_000));
+        Assert.False(DecodeOptions.Default.IsValid(10_001, 10_000));
     }
 
     [Fact]
     public void ImageLimits_RejectsNegativeAndOverflowingDimensions()
     {
-        Assert.False(ImageLimits.IsValid(-1, 1));
-        Assert.False(ImageLimits.IsValid(1, -1));
-        Assert.False(ImageLimits.IsValid(int.MaxValue, int.MaxValue));
-        Assert.False(ImageLimits.IsValid(int.MinValue, int.MinValue));
+        Assert.False(DecodeOptions.Default.IsValid(-1, 1));
+        Assert.False(DecodeOptions.Default.IsValid(1, -1));
+        Assert.False(DecodeOptions.Default.IsValid(int.MaxValue, int.MaxValue));
+        Assert.False(DecodeOptions.Default.IsValid(int.MinValue, int.MinValue));
     }
 
     [Fact]
@@ -49,9 +49,14 @@ public class SanityTests
     }
 
     [Fact]
-    public void EncodeOptions_QualityDefault_IsEightyFive()
+    public void EncodeOptions_Defaults_MatchFormatContracts()
     {
-        Assert.Equal(85, new EncodeOptions().Quality);
-        Assert.Equal(JpegSampling.Ycbcr420, new JpegEncodeOptions().Sampling);
+        Assert.Equal(85, JpegEncodeOptions.Default.Quality);
+        Assert.Equal(JpegSampling.Ycbcr420, JpegEncodeOptions.Default.Sampling);
+        Assert.Equal(PngColorType.Auto, PngEncodeOptions.Default.ColorType);
+        Assert.True(GifEncodeOptions.Default.Transparency);
+        Assert.True(TgaEncodeOptions.Default.UseRle);
+        Assert.False(TiffEncodeOptions.Default.UseDeflate);
+        Assert.False(PbmEncodeOptions.Default.Ascii);
     }
 }

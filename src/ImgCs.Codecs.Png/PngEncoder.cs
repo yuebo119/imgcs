@@ -9,12 +9,6 @@ namespace ImgCs.Codecs.Png;
 
 internal static partial class PngCodec
 {
-    /// <summary>
-    /// 与对照默认等价的 zlib 级别（可压缩内容用此档）。
-    /// 不可压缩内容改走 stored block，判据与共用实现见 <see cref="ZlibCompressor"/>（ADR-006 追加决策）。
-    /// </summary>
-    public const int CompressionLevelEquivalent = 6;
-
     /// <summary>编码三段耗时（诊断用）：色彩扫描 / 行构建与滤波 / zlib 压缩，供段归因探针读取。</summary>
     internal static (double ScanMs, double FilterMs, double CompressMs) LastPhaseMs;
 
@@ -24,6 +18,19 @@ internal static partial class PngCodec
         // 旧公式 raw+常数 在白噪声语料下实测产物超界（10.37 MB > 8.29 MB 上界），靠池桶对齐掩盖。
         var raw = (long)height * (width * 4 + 1);
         return (int)Math.Min(int.MaxValue, raw * 2 + 8 + 25 + 12 + 12 + 12 + 1024 + 768);
+    }
+
+    public static bool TryEncode(in EncodeRequest<PngEncodeOptions> request, out EncodeResult result)
+    {
+        if (!request.TryPrepare(out var error))
+        {
+            result = EncodeResult.Failure(error);
+            return false;
+        }
+
+        var encoded = TryEncode(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Options, request.Destination, out var bytesWritten, out error);
+        result = new EncodeResult(bytesWritten, error);
+        return encoded;
     }
 
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, PngEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
@@ -37,7 +44,7 @@ internal static partial class PngCodec
             return false;
         }
 
-        if (!ImageLimits.IsValid(width, height))
+        if (!DecodeOptions.Default.IsValid(width, height))
         {
             error = EncodeError.DimensionTooLarge;
             return false;

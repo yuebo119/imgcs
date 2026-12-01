@@ -24,12 +24,12 @@ internal static class MemCompareProbe
         Console.WriteLine();
         Console.WriteLine($"{"格式",-12}{"imgcs dec",12}{"参照 dec",12}{"dec优劣",10}{"imgcs enc",12}{"参照 enc",12}{"enc优劣",10}");
 
-        foreach (var (name, format, options) in Keys())
+        foreach (var (name, format, jpegOptions, tiffOptions) in Keys())
         {
             var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 0xBEEF);
-            var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, format, options);
+            var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, format);
             var encoded = new byte[Math.Max(bound, 1024)];
-            if (!ImgCs.ImageCodec.TryEncode(rgba, width, height, stride, format, options, encoded, out var written, out var encErr))
+            if (!TryEncode(rgba, width, height, stride, format, jpegOptions, tiffOptions, encoded, out var written, out var encErr))
             {
                 Console.WriteLine($"{name,-12}imgcs 编码失败 {encErr}");
                 continue;
@@ -63,11 +63,11 @@ internal static class MemCompareProbe
             // enc：imgcs（目标缓冲复用）
             var ourEnc = Measure(() =>
             {
-                ImgCs.ImageCodec.TryEncode(rgba, width, height, stride, format, options, encoded, out _, out _);
+                TryEncode(rgba, width, height, stride, format, jpegOptions, tiffOptions, encoded, out _, out _);
             });
 
             // enc：参照
-            var refEncoder = RefEncoder(format, options);
+            var refEncoder = RefEncoder(format, jpegOptions, tiffOptions);
             if (refEncoder is null)
             {
                 Console.WriteLine($"{name,-12}{ourDec,12:F0}{(refDec < 0 ? "解不了" : refDec.ToString("F0")),12}{Verdict(ourDec, refDec),10}{ourEnc,12:F0}{"无参照",12}{"—",10}");
@@ -87,13 +87,33 @@ internal static class MemCompareProbe
         return 0;
     }
 
+    private static bool TryEncode(byte[] rgba, int width, int height, int stride, ImgCs.ImageFormat format,
+        ImgCs.JpegEncodeOptions jpegOptions, ImgCs.TiffEncodeOptions tiffOptions, byte[] destination,
+        out int written, out ImgCs.EncodeError error)
+    {
+        return format switch
+        {
+            ImgCs.ImageFormat.Jpeg => ImgCs.ImageCodec.TryEncodeJpeg(rgba, width, height, stride, jpegOptions, destination, out written, out error),
+            ImgCs.ImageFormat.Png => ImgCs.ImageCodec.TryEncodePng(rgba, width, height, stride, ImgCs.PngEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Gif => ImgCs.ImageCodec.TryEncodeGif(rgba, width, height, stride, ImgCs.GifEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Bmp => ImgCs.ImageCodec.TryEncodeBmp(rgba, width, height, stride, ImgCs.BmpEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Tiff => ImgCs.ImageCodec.TryEncodeTiff(rgba, width, height, stride, tiffOptions, destination, out written, out error),
+            ImgCs.ImageFormat.Webp => ImgCs.ImageCodec.TryEncodeWebp(rgba, width, height, stride, destination, out written, out error),
+            ImgCs.ImageFormat.Qoi => ImgCs.ImageCodec.TryEncodeQoi(rgba, width, height, stride, destination, out written, out error),
+            ImgCs.ImageFormat.Tga => ImgCs.ImageCodec.TryEncodeTga(rgba, width, height, stride, ImgCs.TgaEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Pbm => ImgCs.ImageCodec.TryEncodePbm(rgba, width, height, stride, ImgCs.PbmEncodeOptions.Default, destination, out written, out error),
+            _ => throw new ArgumentOutOfRangeException(nameof(format)),
+        };
+    }
+
     /// <summary>参照编码器（与 MatrixRunner 的 EncodeKey 同配置）。</summary>
-    private static SixLabors.ImageSharp.Formats.IImageEncoder? RefEncoder(ImgCs.ImageFormat format, ImgCs.EncodeOptions? options)
+    private static SixLabors.ImageSharp.Formats.IImageEncoder? RefEncoder(ImgCs.ImageFormat format,
+        ImgCs.JpegEncodeOptions jpegOptions, ImgCs.TiffEncodeOptions tiffOptions)
     {
         switch (format)
         {
             case ImgCs.ImageFormat.Jpeg:
-                var sampling = (options as ImgCs.JpegEncodeOptions)?.Sampling ?? ImgCs.JpegSampling.Ycbcr420;
+                var sampling = jpegOptions.Sampling;
                 var colorType = sampling == ImgCs.JpegSampling.Ycbcr444
                     ? SixLabors.ImageSharp.Formats.Jpeg.JpegEncodingColor.YCbCrRatio444
                     : SixLabors.ImageSharp.Formats.Jpeg.JpegEncodingColor.YCbCrRatio420;
@@ -105,7 +125,7 @@ internal static class MemCompareProbe
             case ImgCs.ImageFormat.Bmp:
                 return new SixLabors.ImageSharp.Formats.Bmp.BmpEncoder();
             case ImgCs.ImageFormat.Tiff:
-                var useDeflate = (options as ImgCs.TiffEncodeOptions)?.UseDeflate ?? false;
+                var useDeflate = tiffOptions.UseDeflate;
                 return new SixLabors.ImageSharp.Formats.Tiff.TiffEncoder
                 {
                     Compression = useDeflate
@@ -139,21 +159,21 @@ internal static class MemCompareProbe
         return (GC.GetAllocatedBytesForCurrentThread() - before) / 10.0;
     }
 
-    private static (string Name, ImgCs.ImageFormat Format, ImgCs.EncodeOptions? Options)[] Keys()
+    private static (string Name, ImgCs.ImageFormat Format, ImgCs.JpegEncodeOptions Jpeg, ImgCs.TiffEncodeOptions Tiff)[] Keys()
     {
         return
         [
-            ("JPEG-baseline", ImgCs.ImageFormat.Jpeg, new ImgCs.JpegEncodeOptions { Quality = 85 }),
-            ("JPEG-444", ImgCs.ImageFormat.Jpeg, new ImgCs.JpegEncodeOptions { Quality = 85, Sampling = ImgCs.JpegSampling.Ycbcr444 }),
-            ("PNG", ImgCs.ImageFormat.Png, null),
-            ("GIF", ImgCs.ImageFormat.Gif, null),
-            ("BMP", ImgCs.ImageFormat.Bmp, null),
-            ("TIFF-none", ImgCs.ImageFormat.Tiff, new ImgCs.TiffEncodeOptions { UseDeflate = false }),
-            ("TIFF-deflate", ImgCs.ImageFormat.Tiff, new ImgCs.TiffEncodeOptions { UseDeflate = true }),
-            ("WebP", ImgCs.ImageFormat.Webp, null),
-            ("QOI", ImgCs.ImageFormat.Qoi, null),
-            ("TGA", ImgCs.ImageFormat.Tga, null),
-            ("PBM", ImgCs.ImageFormat.Pbm, null),
+            ("JPEG-baseline", ImgCs.ImageFormat.Jpeg, new ImgCs.JpegEncodeOptions { Quality = 85 }, default),
+            ("JPEG-444", ImgCs.ImageFormat.Jpeg, new ImgCs.JpegEncodeOptions { Quality = 85, Sampling = ImgCs.JpegSampling.Ycbcr444 }, default),
+            ("PNG", ImgCs.ImageFormat.Png, default, default),
+            ("GIF", ImgCs.ImageFormat.Gif, default, default),
+            ("BMP", ImgCs.ImageFormat.Bmp, default, default),
+            ("TIFF-none", ImgCs.ImageFormat.Tiff, default, new ImgCs.TiffEncodeOptions { UseDeflate = false }),
+            ("TIFF-deflate", ImgCs.ImageFormat.Tiff, default, new ImgCs.TiffEncodeOptions { UseDeflate = true }),
+            ("WebP", ImgCs.ImageFormat.Webp, default, default),
+            ("QOI", ImgCs.ImageFormat.Qoi, default, default),
+            ("TGA", ImgCs.ImageFormat.Tga, default, default),
+            ("PBM", ImgCs.ImageFormat.Pbm, default, default),
         ];
     }
 }

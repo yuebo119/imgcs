@@ -38,28 +38,46 @@ internal static class GifCodec
     private static long _quantizeTicks;
     private static long _lzwTicks;
 
-    public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error)
+    public static bool TryDecode(in DecodeRequest request, out DecodeResult result)
     {
-        info = default;
-        if (!TryParseHeader(data, out var header, out error)) return false;
+        if (!TryParseHeader(request.Input, out var header, out var error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
 
-        info = new ImageInfo(ImageFormat.Gif, header.Width, header.Height, 8, header.HasTransparency, header.IsInterlaced);
-        return true;
-    }
+        var info = new ImageInfo(ImageFormat.Gif, header.Width, header.Height, 8, header.HasTransparency, header.IsInterlaced);
+        if (!request.TryPrepare(info, out var destination, out var allocatedRgba, out error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
 
-    public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
-    {
-        info = default;
-        if (!TryParseHeader(data, out var header, out error)) return false;
+        if (request.Mode == DecodeMode.InfoOnly)
+        {
+            result = new DecodeResult(info, DecodeError.None, allocatedRgba);
+            return true;
+        }
 
-        info = new ImageInfo(ImageFormat.Gif, header.Width, header.Height, 8, header.HasTransparency, header.IsInterlaced);
-
-        if (!DestinationGuard.Ensure(destination, stride, header.Width, header.Height, out error)) return false;
-
-        return Decode(data, header, destination, stride, out error);
+        var decoded = Decode(request.Input, header, destination.Pixels, destination.Stride, out error);
+        result = decoded ? new DecodeResult(info, DecodeError.None, allocatedRgba) : DecodeResult.Failure(error);
+        return decoded;
     }
 
     public static int GetMaxEncodedSize(int width, int height) => 13 + 768 + width * height * 2 + width * height / 255 + 64;
+
+    public static bool TryEncode(in EncodeRequest<GifEncodeOptions> request, out EncodeResult result)
+    {
+        if (!request.TryPrepare(out var error))
+        {
+            result = EncodeResult.Failure(error);
+            return false;
+        }
+
+        var encoded = TryEncode(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Options, request.Destination, out var bytesWritten, out error);
+        result = new EncodeResult(bytesWritten, error);
+        return encoded;
+    }
 
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, GifEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
     {
@@ -220,18 +238,29 @@ internal static class GifCodec
         return position;
     }
 
-    private sealed class Header
+    private readonly struct Header
     {
-        public int Width;
-        public int Height;
-        public byte[] GlobalPalette = [];
-        public bool HasTransparency;
-        public bool IsInterlaced;
+        public readonly int Width;
+        public readonly int Height;
+        public readonly int PaletteOffset;
+        public readonly int PaletteLength;
+        public readonly bool HasTransparency;
+        public readonly bool IsInterlaced;
+
+        public Header(int width, int height, int paletteOffset, int paletteLength, bool hasTransparency, bool isInterlaced)
+        {
+            Width = width;
+            Height = height;
+            PaletteOffset = paletteOffset;
+            PaletteLength = paletteLength;
+            HasTransparency = hasTransparency;
+            IsInterlaced = isInterlaced;
+        }
     }
 
     private static bool TryParseHeader(ReadOnlySpan<byte> data, out Header header, out DecodeError error)
     {
-        header = new Header();
+        header = default;
         error = DecodeError.None;
 
         if (data.Length < 13)
@@ -249,11 +278,13 @@ internal static class GifCodec
         var width = data[6] | data[7] << 8;
         var height = data[8] | data[9] << 8;
         if (width <= 0 || height <= 0) { error = DecodeError.InvalidData; return false; }
-        if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
+        if (!DecodeOptions.Default.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
 
         var packed = data[10];
-        header.Width = width;
-        header.Height = height;
+        var paletteOffset = 13;
+        var paletteLength = 0;
+        var hasTransparency = false;
+        var isInterlaced = false;
 
         var position = 13;
         if ((packed & 0x80) != 0)
@@ -261,7 +292,7 @@ internal static class GifCodec
             var entries = 1 << ((packed & 0x07) + 1);
             var bytes = entries * 3;
             if (position + bytes > data.Length) { error = DecodeError.Truncated; return false; }
-            header.GlobalPalette = data.Slice(position, bytes).ToArray();
+            paletteLength = bytes;
             position += bytes;
         }
 
@@ -273,7 +304,7 @@ internal static class GifCodec
             if (block == 0x3B) break;
             if (block == 0x2C)
             {
-                if (scan + 10 <= data.Length) header.IsInterlaced = (data[scan + 9] & 0x40) != 0;
+                if (scan + 10 <= data.Length) isInterlaced = (data[scan + 9] & 0x40) != 0;
                 break;
             }
 
@@ -282,7 +313,7 @@ internal static class GifCodec
             scan += 2;
             if (label == 0xF9 && scan + 4 < data.Length && data[scan] == 4)
             {
-                header.HasTransparency = (data[scan + 1] & 0x01) != 0;
+                hasTransparency = (data[scan + 1] & 0x01) != 0;
                 break;
             }
 
@@ -295,13 +326,15 @@ internal static class GifCodec
             }
         }
 
+        header = new Header(width, height, paletteOffset, paletteLength, hasTransparency, isInterlaced);
         return true;
     }
 
     private static bool Decode(ReadOnlySpan<byte> data, Header header, Span<byte> destination, int stride, out DecodeError error)
     {
         error = DecodeError.None;
-        var position = 13 + header.GlobalPalette.Length;
+        var position = 13 + header.PaletteLength;
+        var hasTransparency = header.HasTransparency;
 
         // 背景按规范忽略；画布默认透明（alpha=0）以免首帧未覆盖区域出现黑边。
         // 2026-11-27 实测：全画布无透明时跳过这 8.3 MB 的 Clear 只快 1.2%（PhotoLike 1.012×、
@@ -312,7 +345,7 @@ internal static class GifCodec
         }
 
         var transparentIndex = -1;
-        var palette = header.GlobalPalette;
+        var palette = data.Slice(header.PaletteOffset, header.PaletteLength);
 
         while (position < data.Length)
         {
@@ -330,7 +363,7 @@ internal static class GifCodec
                     if (size != 4) { error = DecodeError.InvalidData; return false; }
                     var flags = data[position + 1];
                     transparentIndex = (flags & 0x01) != 0 ? data[position + 4] : -1;
-                    header.HasTransparency = transparentIndex >= 0;
+                    hasTransparency = transparentIndex >= 0;
                     position += 5;
                     position++; // 终止符
                     continue;

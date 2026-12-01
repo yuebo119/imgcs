@@ -17,7 +17,7 @@ public class JpegCapabilityTests
 
         Assert.True(JpegFloatReference.TryDecode(jpeg, out _, out var reference));
         var destination = new byte[32 * 32 * 4];
-        Assert.True(JpegCodec.TryDecodeInto(jpeg, destination, 32 * 4, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(jpeg, destination, 32 * 4, out var info, out var error, DecodeOptions.Default), error.ToString());
 
         Assert.Equal(ImageFormat.Jpeg, info.Format);
         var summary = Oracle.Compare(reference, destination);
@@ -35,7 +35,7 @@ public class JpegCapabilityTests
 
         Assert.True(JpegFloatReference.TryDecode(jpeg, out _, out var reference));
         var destination = new byte[32 * 32 * 4];
-        Assert.True(JpegCodec.TryDecodeInto(jpeg, destination, 32 * 4, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(jpeg, destination, 32 * 4, out _, out var error, DecodeOptions.Default), error.ToString());
 
         var summary = Oracle.Compare(reference, destination);
         Assert.True(Oracle.MeetsLossyCriteria(summary), $"4:2:2 PSNR {summary.Psnr:F2} dB、最大误差 {summary.MaxAbsoluteError}");
@@ -51,7 +51,7 @@ public class JpegCapabilityTests
             Assert.Equal(1, component.HorizontalSampling);
             Assert.Equal(1, component.VerticalSampling);
         });
-        Assert.True(JpegCodec.TryDecodeInto(jpeg, new byte[32 * 32 * 4], 32 * 4, out _, out _));
+        Assert.True(ImageCodec.TryDecodeInto(jpeg, new byte[32 * 32 * 4], 32 * 4, out _, out _, DecodeOptions.Default));
     }
 
     [Fact]

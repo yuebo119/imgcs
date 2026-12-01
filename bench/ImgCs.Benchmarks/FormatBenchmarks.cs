@@ -11,17 +11,15 @@ public abstract class FormatBenchBase
     private const int Size = 512;
 
     private readonly ImgCs.ImageFormat _format;
-    private readonly ImgCs.EncodeOptions? _options;
     private readonly byte[] _rgba;
     private readonly byte[] _encoded;
     private readonly int _encodedLength;
     private readonly byte[] _destination;
     private readonly int _stride;
 
-    protected FormatBenchBase(ImgCs.ImageFormat format, ImgCs.EncodeOptions? options)
+    protected FormatBenchBase(ImgCs.ImageFormat format)
     {
         _format = format;
-        _options = options;
         _stride = Size * 4;
         _rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, Size, Size, 0xBEEF);
         if (format == ImgCs.ImageFormat.Pbm)
@@ -30,9 +28,9 @@ public abstract class FormatBenchBase
             for (var i = 3; i < _rgba.Length; i += 4) _rgba[i] = 255;
         }
 
-        var bound = ImgCs.ImageCodec.GetMaxEncodedSize(Size, Size, format, options);
+        var bound = ImgCs.ImageCodec.GetMaxEncodedSize(Size, Size, format);
         _encoded = new byte[bound + 1024];
-        if (!ImgCs.ImageCodec.TryEncode(_rgba, Size, Size, _stride, format, options, _encoded, out _encodedLength, out var error))
+        if (!TryEncode(_rgba, _encoded, out _encodedLength, out var error))
         {
             throw new InvalidOperationException($"基准负载编码失败：{format} {error}");
         }
@@ -54,12 +52,28 @@ public abstract class FormatBenchBase
     /// <summary>编码主循环；返回产物字节数。</summary>
     protected int EncodeCore()
     {
-        if (!ImgCs.ImageCodec.TryEncode(_rgba, Size, Size, _stride, _format, _options, _encoded, out var written, out var error))
+        if (!TryEncode(_rgba, _encoded, out var written, out var error))
         {
             throw new InvalidOperationException($"基准负载编码失败：{_format} {error}");
         }
 
         return written;
+    }
+    private bool TryEncode(byte[] rgba, byte[] destination, out int written, out ImgCs.EncodeError error)
+    {
+        return _format switch
+        {
+            ImgCs.ImageFormat.Jpeg => ImgCs.ImageCodec.TryEncodeJpeg(rgba, Size, Size, _stride, ImgCs.JpegEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Png => ImgCs.ImageCodec.TryEncodePng(rgba, Size, Size, _stride, ImgCs.PngEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Gif => ImgCs.ImageCodec.TryEncodeGif(rgba, Size, Size, _stride, ImgCs.GifEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Bmp => ImgCs.ImageCodec.TryEncodeBmp(rgba, Size, Size, _stride, ImgCs.BmpEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Tiff => ImgCs.ImageCodec.TryEncodeTiff(rgba, Size, Size, _stride, ImgCs.TiffEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Webp => ImgCs.ImageCodec.TryEncodeWebp(rgba, Size, Size, _stride, destination, out written, out error),
+            ImgCs.ImageFormat.Qoi => ImgCs.ImageCodec.TryEncodeQoi(rgba, Size, Size, _stride, destination, out written, out error),
+            ImgCs.ImageFormat.Tga => ImgCs.ImageCodec.TryEncodeTga(rgba, Size, Size, _stride, ImgCs.TgaEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Pbm => ImgCs.ImageCodec.TryEncodePbm(rgba, Size, Size, _stride, ImgCs.PbmEncodeOptions.Default, destination, out written, out error),
+            _ => throw new ArgumentOutOfRangeException(nameof(_format)),
+        };
     }
 }
 
@@ -67,7 +81,7 @@ public abstract class FormatBenchBase
 [MemoryDiagnoser]
 public class JpegBenchmarks : FormatBenchBase
 {
-    public JpegBenchmarks() : base(ImgCs.ImageFormat.Jpeg, new ImgCs.JpegEncodeOptions { Quality = 85 }) { }
+    public JpegBenchmarks() : base(ImgCs.ImageFormat.Jpeg) { }
 
     [Benchmark]
     public int Decode() => DecodeCore();
@@ -80,7 +94,7 @@ public class JpegBenchmarks : FormatBenchBase
 [MemoryDiagnoser]
 public class PngBenchmarks : FormatBenchBase
 {
-    public PngBenchmarks() : base(ImgCs.ImageFormat.Png, null) { }
+    public PngBenchmarks() : base(ImgCs.ImageFormat.Png) { }
 
     [Benchmark]
     public int Decode() => DecodeCore();
@@ -93,7 +107,7 @@ public class PngBenchmarks : FormatBenchBase
 [MemoryDiagnoser]
 public class GifBenchmarks : FormatBenchBase
 {
-    public GifBenchmarks() : base(ImgCs.ImageFormat.Gif, null) { }
+    public GifBenchmarks() : base(ImgCs.ImageFormat.Gif) { }
 
     [Benchmark]
     public int Decode() => DecodeCore();
@@ -106,7 +120,7 @@ public class GifBenchmarks : FormatBenchBase
 [MemoryDiagnoser]
 public class BmpBenchmarks : FormatBenchBase
 {
-    public BmpBenchmarks() : base(ImgCs.ImageFormat.Bmp, null) { }
+    public BmpBenchmarks() : base(ImgCs.ImageFormat.Bmp) { }
 
     [Benchmark]
     public int Decode() => DecodeCore();
@@ -119,7 +133,7 @@ public class BmpBenchmarks : FormatBenchBase
 [MemoryDiagnoser]
 public class TiffBenchmarks : FormatBenchBase
 {
-    public TiffBenchmarks() : base(ImgCs.ImageFormat.Tiff, new ImgCs.TiffEncodeOptions { UseDeflate = false }) { }
+    public TiffBenchmarks() : base(ImgCs.ImageFormat.Tiff) { }
 
     [Benchmark]
     public int Decode() => DecodeCore();
@@ -132,7 +146,7 @@ public class TiffBenchmarks : FormatBenchBase
 [MemoryDiagnoser]
 public class TgaBenchmarks : FormatBenchBase
 {
-    public TgaBenchmarks() : base(ImgCs.ImageFormat.Tga, new ImgCs.TgaEncodeOptions { UseRle = true }) { }
+    public TgaBenchmarks() : base(ImgCs.ImageFormat.Tga) { }
 
     [Benchmark]
     public int Decode() => DecodeCore();
@@ -145,7 +159,7 @@ public class TgaBenchmarks : FormatBenchBase
 [MemoryDiagnoser]
 public class QoiBenchmarks : FormatBenchBase
 {
-    public QoiBenchmarks() : base(ImgCs.ImageFormat.Qoi, null) { }
+    public QoiBenchmarks() : base(ImgCs.ImageFormat.Qoi) { }
 
     [Benchmark]
     public int Decode() => DecodeCore();
@@ -158,7 +172,7 @@ public class QoiBenchmarks : FormatBenchBase
 [MemoryDiagnoser]
 public class PbmBenchmarks : FormatBenchBase
 {
-    public PbmBenchmarks() : base(ImgCs.ImageFormat.Pbm, null) { }
+    public PbmBenchmarks() : base(ImgCs.ImageFormat.Pbm) { }
 
     [Benchmark]
     public int Decode() => DecodeCore();
@@ -171,7 +185,7 @@ public class PbmBenchmarks : FormatBenchBase
 [MemoryDiagnoser]
 public class WebpBenchmarks : FormatBenchBase
 {
-    public WebpBenchmarks() : base(ImgCs.ImageFormat.Webp, new ImgCs.WebpEncodeOptions()) { }
+    public WebpBenchmarks() : base(ImgCs.ImageFormat.Webp) { }
 
     [Benchmark]
     public int Decode() => DecodeCore();

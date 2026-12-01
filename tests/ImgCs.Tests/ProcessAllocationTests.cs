@@ -73,9 +73,9 @@ public class ProcessAllocationTests
         const int height = 240;
         const int iterations = 50;
         var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 0xBEEF);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png);
         var encodedBuffer = new byte[Math.Max(bound, 4096)];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, null, encodedBuffer, out var written, out var encodeError), encodeError.ToString());
+        Assert.True(ImageCodec.TryEncodePng(rgba, width, height, width * 4, PngEncodeOptions.Default, encodedBuffer, out var written, out var encodeError), encodeError.ToString());
         var encoded = encodedBuffer.AsSpan(0, written).ToArray();
         var destination = new byte[width * height * 4];
 

@@ -45,17 +45,14 @@ imgcs/
 
 ## 解码安全上限
 
-旧签名保持可用。需要收紧输入字节、边长或像素总数时，使用新增的 options 重载：
+需要收紧输入字节、边长或像素总数时，传入 `DecodeOptions`；省略时使用项目硬上限：
 
 ```csharp
 var options = new DecodeOptions
 {
-    Limits = new DecodeLimits
-    {
-        MaxInputBytes = 16 * 1024 * 1024,
-        MaxEdge = 4096,
-        MaxPixels = 8_000_000,
-    },
+    MaxInputBytes = 16 * 1024 * 1024,
+    MaxEdge = 4096,
+    MaxPixels = 8_000_000,
 };
 
 if (ImageCodec.TryDecodeInto(data, destination, stride, out var info, out var error, options))
@@ -64,7 +61,22 @@ if (ImageCodec.TryDecodeInto(data, destination, stride, out var info, out var er
 }
 ```
 
-`DecodeLimits` 只能收紧 `ImageLimits`，不能放宽项目硬上限。输入字节或尺寸超限返回 `DecodeError.DimensionTooLarge`；目标缓冲不足仍返回 `DestinationTooSmall`。`DecodeOptions.Default` 与旧签名行为一致。
+`DecodeOptions` 只能收紧项目硬上限，不能放宽。输入字节或尺寸超限返回 `DecodeError.DimensionTooLarge`；目标缓冲不足返回 `DestinationTooSmall`。`DecodeOptions.Default` 等价于 `default`。
+
+## 编码入口
+
+编码按格式调用强类型入口，选项为 `readonly struct`：
+
+```csharp
+var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png);
+var output = new byte[bound];
+if (ImageCodec.TryEncodePng(rgba, width, height, stride, PngEncodeOptions.Default, output, out var written, out var error))
+{
+    // output[..written] 是 PNG 产物。
+}
+```
+
+JPEG、PNG、GIF、BMP、TIFF、TGA、PBM 各自接收对应选项；QOI 与 WebP 无选项。目标不足时返回 `false`、`EncodeError.BufferTooSmall`，并回填所需字节数。核心 API 只接收 `ReadOnlySpan<byte>` 与 `Span<byte>`，不提供 Stream 入口。
 
 ## 当前进展
 

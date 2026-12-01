@@ -10,7 +10,9 @@ public class ImageInfoSemanticsTests
     {
         var source = new byte[4 * 4];
         for (var i = 3; i < source.Length; i += 4) source[i] = 255;
-        var encoded = Encode(ImageFormat.Bmp, source, new BmpEncodeOptions { Force32Bit = true });
+        var destination = new byte[ImageCodec.GetMaxEncodedSize(2, 2, ImageFormat.Bmp)];
+        Assert.True(ImageCodec.TryEncodeBmp(source, 2, 2, 8, new BmpEncodeOptions { Force32Bit = true }, destination, out var written, out var encodeError), encodeError.ToString());
+        var encoded = destination.AsSpan(0, written).ToArray();
 
         Assert.True(ImageCodec.TryReadInfo(encoded, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(8, info.BitsPerChannel);
@@ -22,7 +24,9 @@ public class ImageInfoSemanticsTests
     {
         var source = new byte[4 * 4];
         for (var i = 3; i < source.Length; i += 4) source[i] = 255;
-        var encoded = Encode(ImageFormat.Tga, source, new TgaEncodeOptions { UseRle = false });
+        var destination = new byte[ImageCodec.GetMaxEncodedSize(2, 2, ImageFormat.Tga)];
+        Assert.True(ImageCodec.TryEncodeTga(source, 2, 2, 8, new TgaEncodeOptions { UseRle = false }, destination, out var written, out var encodeError), encodeError.ToString());
+        var encoded = destination.AsSpan(0, written).ToArray();
 
         Assert.True(ImageCodec.TryReadInfo(encoded, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(8, info.BitsPerChannel);
@@ -33,7 +37,9 @@ public class ImageInfoSemanticsTests
     {
         var source = new byte[4 * 4];
         for (var i = 3; i < source.Length; i += 4) source[i] = 255;
-        var encoded = Encode(ImageFormat.Gif, source, new GifEncodeOptions { Transparency = false });
+        var destination = new byte[ImageCodec.GetMaxEncodedSize(2, 2, ImageFormat.Gif)];
+        Assert.True(ImageCodec.TryEncodeGif(source, 2, 2, 8, new GifEncodeOptions { Transparency = false }, destination, out var written, out var encodeError), encodeError.ToString());
+        var encoded = destination.AsSpan(0, written).ToArray();
         var position = 13;
         if ((encoded[10] & 0x80) != 0) position += 3 * (1 << ((encoded[10] & 0x07) + 1));
         Assert.Equal(0x2C, encoded[position]);
@@ -48,16 +54,11 @@ public class ImageInfoSemanticsTests
     {
         var source = new byte[4 * 4];
         for (var i = 3; i < source.Length; i += 4) source[i] = 255;
-        var encoded = Encode(ImageFormat.Webp, source, null);
+        var destination = new byte[ImageCodec.GetMaxEncodedSize(2, 2, ImageFormat.Webp)];
+        Assert.True(ImageCodec.TryEncodeWebp(source, 2, 2, 8, destination, out var written, out var encodeError), encodeError.ToString());
+        var encoded = destination.AsSpan(0, written).ToArray();
 
         Assert.True(ImageCodec.TryReadInfo(encoded, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.False(info.HasAlpha);
-    }
-
-    private static byte[] Encode(ImageFormat format, byte[] source, EncodeOptions? options)
-    {
-        var destination = new byte[ImageCodec.GetMaxEncodedSize(2, 2, format, options)];
-        Assert.True(ImageCodec.TryEncode(source, 2, 2, 8, format, options, destination, out var written, out var error), error.ToString());
-        return destination.AsSpan(0, written).ToArray();
     }
 }

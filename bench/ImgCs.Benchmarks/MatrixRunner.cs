@@ -26,8 +26,9 @@ internal static class MatrixRunner
 
     private sealed record DecodeKey(string Name, Func<byte[], int, int, (byte[] Encoded, string Reference)?> Encode);
 
-    private sealed record EncodeKey(string Name, ImgCs.ImageFormat Format, ImgCs.EncodeOptions? Options, Func<SixLabors.ImageSharp.Formats.IImageEncoder> Reference,
-        Func<(Sdcb.SimdCodecs.Abstractions.ImageFormat Format, Sdcb.SimdCodecs.Abstractions.EncodeOptions? Options)>? Sdcb);
+    private sealed record EncodeKey(string Name, ImgCs.ImageFormat Format, Func<SixLabors.ImageSharp.Formats.IImageEncoder> Reference,
+        Func<(Sdcb.SimdCodecs.Abstractions.ImageFormat Format, Sdcb.SimdCodecs.Abstractions.EncodeOptions? Options)>? Sdcb,
+        ImgCs.JpegEncodeOptions Jpeg = default, ImgCs.TiffEncodeOptions Tiff = default, ImgCs.TgaEncodeOptions Tga = default);
 
     private sealed record DumpEntry(string Key, string Profile, int Width, int Height, string Format, string Reference, string File, int Bytes, string Sha256);
 
@@ -118,7 +119,7 @@ internal static class MatrixRunner
             foreach (var key in groupEnc)
             {
                 if (filter is not null && !key.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
-                var worst = MeasureEncode(key.Name, key.Format, key.Options, key.Reference, width, height, threeImpl ? key.Sdcb : null);
+                var worst = MeasureEncode(key.Name, key.Format, key.Jpeg, key.Tiff, key.Tga, key.Reference, width, height, threeImpl ? key.Sdcb : null);
                 if (worst is null)
                 {
                     Console.WriteLine($"{key.Name} enc | 对照不可用");
@@ -264,31 +265,31 @@ internal static class MatrixRunner
 
         var encodeKeys = new List<EncodeKey>
         {
-            new("JPEG-baseline", ImgCs.ImageFormat.Jpeg, new ImgCs.JpegEncodeOptions { Quality = 85 },
+            new("JPEG-baseline", ImgCs.ImageFormat.Jpeg,
                 () => new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = 85 },
-                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Jpeg, new Sdcb.SimdCodecs.Jpeg.JpegEncodeOptions { Quality = 85, Subsampling = Sdcb.SimdCodecs.Jpeg.JpegSubsampling.Chroma420 })),
-            new("JPEG-baseline-444", ImgCs.ImageFormat.Jpeg, new ImgCs.JpegEncodeOptions { Quality = 85, Sampling = ImgCs.JpegSampling.Ycbcr444 },
+                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Jpeg, new Sdcb.SimdCodecs.Jpeg.JpegEncodeOptions { Quality = 85, Subsampling = Sdcb.SimdCodecs.Jpeg.JpegSubsampling.Chroma420 }), Jpeg: new ImgCs.JpegEncodeOptions { Quality = 85 }),
+            new("JPEG-baseline-444", ImgCs.ImageFormat.Jpeg,
                 () => new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = 85, ColorType = SixLabors.ImageSharp.Formats.Jpeg.JpegEncodingColor.YCbCrRatio444 },
-                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Jpeg, new Sdcb.SimdCodecs.Jpeg.JpegEncodeOptions { Quality = 85, Subsampling = Sdcb.SimdCodecs.Jpeg.JpegSubsampling.Chroma444 })),
-            new("PNG", ImgCs.ImageFormat.Png, null, () => ReferenceEncoders.Png(false),
+                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Jpeg, new Sdcb.SimdCodecs.Jpeg.JpegEncodeOptions { Quality = 85, Subsampling = Sdcb.SimdCodecs.Jpeg.JpegSubsampling.Chroma444 }), Jpeg: new ImgCs.JpegEncodeOptions { Quality = 85, Sampling = ImgCs.JpegSampling.Ycbcr444 }),
+            new("PNG", ImgCs.ImageFormat.Png, () => ReferenceEncoders.Png(false),
                 () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Png, null)),
-            new("GIF", ImgCs.ImageFormat.Gif, null, ReferenceEncoders.Gif,
+            new("GIF", ImgCs.ImageFormat.Gif, ReferenceEncoders.Gif,
                 () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Gif, null)),
-            new("BMP", ImgCs.ImageFormat.Bmp, null, ReferenceEncoders.Bmp,
+            new("BMP", ImgCs.ImageFormat.Bmp, ReferenceEncoders.Bmp,
                 () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Bmp, null)),
-            new("TIFF-none", ImgCs.ImageFormat.Tiff, new ImgCs.TiffEncodeOptions { UseDeflate = false },
+            new("TIFF-none", ImgCs.ImageFormat.Tiff,
                 () => ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.None),
                 () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Tiff, null)),
-            new("TIFF-deflate", ImgCs.ImageFormat.Tiff, new ImgCs.TiffEncodeOptions { UseDeflate = true },
+            new("TIFF-deflate", ImgCs.ImageFormat.Tiff,
                 () => ReferenceEncoders.Tiff(SixLabors.ImageSharp.Formats.Tiff.Constants.TiffCompression.Deflate),
-                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Tiff, null)),
-            new("WebP-lossless", ImgCs.ImageFormat.Webp, new ImgCs.WebpEncodeOptions(), () => ReferenceEncoders.Webp(lossless: true),
+                () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Tiff, null), Tiff: new ImgCs.TiffEncodeOptions { UseDeflate = true }),
+            new("WebP-lossless", ImgCs.ImageFormat.Webp, () => ReferenceEncoders.Webp(lossless: true),
                 () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Webp, new Sdcb.SimdCodecs.Webp.WebpLosslessEncodeOptions())),
-            new("QOI", ImgCs.ImageFormat.Qoi, null, ReferenceEncoders.Qoi,
+            new("QOI", ImgCs.ImageFormat.Qoi, ReferenceEncoders.Qoi,
                 () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Qoi, null)),
-            new("TGA", ImgCs.ImageFormat.Tga, new ImgCs.TgaEncodeOptions { UseRle = true }, () => ReferenceEncoders.Tga(rle: true), null),
-            new("TGA-type2", ImgCs.ImageFormat.Tga, new ImgCs.TgaEncodeOptions { UseRle = false }, () => ReferenceEncoders.Tga(rle: false), null),
-            new("PBM", ImgCs.ImageFormat.Pbm, null, ReferenceEncoders.PbmGrayBinary,
+            new("TGA", ImgCs.ImageFormat.Tga, () => ReferenceEncoders.Tga(rle: true), null, Tga: new ImgCs.TgaEncodeOptions { UseRle = true }),
+            new("TGA-type2", ImgCs.ImageFormat.Tga, () => ReferenceEncoders.Tga(rle: false), null, Tga: new ImgCs.TgaEncodeOptions { UseRle = false }),
+            new("PBM", ImgCs.ImageFormat.Pbm, ReferenceEncoders.PbmGrayBinary,
                 () => (Sdcb.SimdCodecs.Abstractions.ImageFormat.Pnm, null)),
         };
 
@@ -441,7 +442,8 @@ internal static class MatrixRunner
     }
 
     private static (double OurMs, double RefMs, double Ratio, int OurBytes, int RefBytes, string Reference, double? SdcbMs, string WorstProfile, string SizeWorstProfile)? MeasureEncode(
-        string name, ImgCs.ImageFormat format, ImgCs.EncodeOptions? options, Func<SixLabors.ImageSharp.Formats.IImageEncoder> referenceEncoder, int width, int height,
+        string name, ImgCs.ImageFormat format, ImgCs.JpegEncodeOptions jpegOptions, ImgCs.TiffEncodeOptions tiffOptions,
+        ImgCs.TgaEncodeOptions tgaOptions, Func<SixLabors.ImageSharp.Formats.IImageEncoder> referenceEncoder, int width, int height,
         Func<(Sdcb.SimdCodecs.Abstractions.ImageFormat Format, Sdcb.SimdCodecs.Abstractions.EncodeOptions? Options)>? sdcb)
     {
         double worstRatio = 0;
@@ -466,7 +468,7 @@ internal static class MatrixRunner
                 for (var j = 3; j < rgba.Length; j += 4) rgba[j] = 255;
             }
 
-            var ourCase = new OurEncodeCase(name, rgba, width, height, format, options);
+            var ourCase = new OurEncodeCase(name, rgba, width, height, format, jpegOptions, tiffOptions, tgaOptions);
             var refCase = new ReferenceEncodeCase(name, rgba, width, height, referenceEncoder());
             double? sdcbMedian = null;
             if (sdcb is not null && !sdcbBroken)
@@ -606,7 +608,7 @@ internal static class MatrixRunner
                 for (var j = 3; j < rgba.Length; j += 4) rgba[j] = 255;
             }
 
-            var ourCase = new OurEncodeCase($"{key.Name}-{image.File}", rgba, image.Width, image.Height, key.Format, key.Options);
+            var ourCase = new OurEncodeCase($"{key.Name}-{image.File}", rgba, image.Width, image.Height, key.Format, key.Jpeg, key.Tiff, key.Tga);
             var refCase = new ReferenceEncodeCase($"{key.Name}-{image.File}", rgba, image.Width, image.Height, key.Reference());
             double ourMedian, refMedian;
             if (Environment.GetEnvironmentVariable("MATRIX_LEGACY_ORDER") == "1")

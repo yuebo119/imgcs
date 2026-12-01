@@ -90,9 +90,9 @@ public static class Program
                 var pixels = TestCorpus.Build(profile, width, height, seed);
                 var pixelsHash = TestCorpus.Sha256Hex(pixels);
 
-                var maxSize = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+                var maxSize = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png);
                 var destination = new byte[maxSize];
-                if (!ImageCodec.TryEncode(pixels, width, height, width * 4, ImageFormat.Png, null, destination, out var written, out var error))
+                if (!ImageCodec.TryEncodePng(pixels, width, height, width * 4, PngEncodeOptions.Default, destination, out var written, out var error))
                 {
                     Console.Error.WriteLine($"{profile} {width}x{height} 编码失败：{error}");
                     return 1;

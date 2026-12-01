@@ -28,6 +28,24 @@ internal static class MemoryProbe
         ("Noise", TestCorpusProfile.WhiteNoise),
     ];
 
+    private static bool TryEncode(byte[] rgba, int width, int height, ImgCs.ImageFormat format, byte[] destination,
+        out int written, out ImgCs.EncodeError error)
+    {
+        return format switch
+        {
+            ImgCs.ImageFormat.Jpeg => ImgCs.ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4, ImgCs.JpegEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Png => ImgCs.ImageCodec.TryEncodePng(rgba, width, height, width * 4, ImgCs.PngEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Gif => ImgCs.ImageCodec.TryEncodeGif(rgba, width, height, width * 4, ImgCs.GifEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Bmp => ImgCs.ImageCodec.TryEncodeBmp(rgba, width, height, width * 4, ImgCs.BmpEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Tiff => ImgCs.ImageCodec.TryEncodeTiff(rgba, width, height, width * 4, ImgCs.TiffEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Webp => ImgCs.ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, destination, out written, out error),
+            ImgCs.ImageFormat.Qoi => ImgCs.ImageCodec.TryEncodeQoi(rgba, width, height, width * 4, destination, out written, out error),
+            ImgCs.ImageFormat.Tga => ImgCs.ImageCodec.TryEncodeTga(rgba, width, height, width * 4, ImgCs.TgaEncodeOptions.Default, destination, out written, out error),
+            ImgCs.ImageFormat.Pbm => ImgCs.ImageCodec.TryEncodePbm(rgba, width, height, width * 4, ImgCs.PbmEncodeOptions.Default, destination, out written, out error),
+            _ => throw new ArgumentOutOfRangeException(nameof(format)),
+        };
+    }
+
     public static int Run(string[] args)
     {
         var width = args.Length > 0 && int.TryParse(args[0], out var w) ? w : 1024;
@@ -45,9 +63,9 @@ internal static class MemoryProbe
             foreach (var (name, profile) in Corpora)
             {
                 var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
-                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, format, null);
+                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, format);
                 var destination = new byte[bound];
-                if (!ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, format, null, destination, out var written, out var encodeError))
+                if (!TryEncode(rgba, width, height, format, destination, out var written, out var encodeError))
                 {
                     Console.WriteLine($"{format,-6} {name,-6} 编码失败 {encodeError}");
                     continue;
@@ -58,14 +76,14 @@ internal static class MemoryProbe
 
                 for (var i = 0; i < warmup; i++)
                 {
-                    ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, format, null, destination, out _, out _);
+                    TryEncode(rgba, width, height, format, destination, out _, out _);
                     ImgCs.ImageCodec.TryDecodeInto(encoded, decoded, width * 4, out _, out _, DecodeOptions.Default);
                 }
 
                 var before = GC.GetAllocatedBytesForCurrentThread();
                 for (var i = 0; i < iterations; i++)
                 {
-                    ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, format, null, destination, out _, out _);
+                    TryEncode(rgba, width, height, format, destination, out _, out _);
                 }
 
                 var encodeBytes = (GC.GetAllocatedBytesForCurrentThread() - before) / iterations;
@@ -115,9 +133,9 @@ internal static class MemoryProbe
     private static void MeasurePeak(ImgCs.ImageFormat format, int width, int height, long outputBytes)
     {
         var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 0xBEEF);
-        var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, format, null);
+        var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, format);
         var encoded = new byte[bound];
-        if (!ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, format, null, encoded, out var written, out _))
+        if (!TryEncode(rgba, width, height, format, encoded, out var written, out _))
         {
             Console.WriteLine($"{format,-6} 该格式无可用编码输入（跳过）");
             return;
@@ -157,7 +175,7 @@ internal static class MemoryProbe
     {
         var width = args.Length > 0 && int.TryParse(args[0], out var w) ? w : 1024;
         var height = args.Length > 1 && int.TryParse(args[1], out var h) ? h : 768;
-        var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Webp, null);
+        var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Webp);
         var reuse = new byte[bound];
         var legacy = new byte[bound];
         var allSame = true;
@@ -190,9 +208,9 @@ internal static class MemoryProbe
         foreach (var (name, rgba) in cases)
         {
             ImgCs.Codecs.Webp.Vp8lEncoder.ReuseScratch = true;
-            ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, reuse, out var reuseLength, out _);
+            ImgCs.ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, reuse, out var reuseLength, out _);
             ImgCs.Codecs.Webp.Vp8lEncoder.ReuseScratch = false;
-            ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, legacy, out var legacyLength, out _);
+            ImgCs.ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, legacy, out var legacyLength, out _);
             ImgCs.Codecs.Webp.Vp8lEncoder.ReuseScratch = true;
 
             var same = reuseLength == legacyLength && reuse.AsSpan(0, reuseLength).SequenceEqual(legacy.AsSpan(0, legacyLength));
@@ -221,9 +239,9 @@ internal static class MemoryProbe
     {
         ImgCs.Codecs.Webp.Vp8lEncoder.ReuseScratch = reuseOn;
         // 预热一次再计时，避免首轮 JIT/池冷启动污染
-        ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out _, out _);
+        ImgCs.ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, destination, out _, out _);
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
-        ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out _, out _);
+        ImgCs.ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, destination, out _, out _);
         var elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - start;
         ImgCs.Codecs.Webp.Vp8lEncoder.ReuseScratch = true;
         return elapsed * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -235,7 +253,7 @@ internal static class MemoryProbe
         var width = args.Length > 0 && int.TryParse(args[0], out var w) ? w : 1024;
         var height = args.Length > 1 && int.TryParse(args[1], out var h) ? h : 768;
         var pixels = (double)width * height;
-        var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Gif, null);
+        var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Gif);
         var destination = new byte[bound];
 
         foreach (var (name, profile) in Corpora)
@@ -243,12 +261,12 @@ internal static class MemoryProbe
             var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
             for (var i = 0; i < 3; i++)
             {
-                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Gif, null, destination, out _, out _);
+                ImgCs.ImageCodec.TryEncodeGif(rgba, width, height, width * 4, ImgCs.GifEncodeOptions.Default, destination, out _, out _);
             }
 
             var trace = new List<(string Label, long Bytes)>();
             ImgCs.Codecs.Gif.GifCodec.AllocTrace = trace;
-            ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Gif, null, destination, out var written, out _);
+            ImgCs.ImageCodec.TryEncodeGif(rgba, width, height, width * 4, ImgCs.GifEncodeOptions.Default, destination, out var written, out _);
             ImgCs.Codecs.Gif.GifCodec.AllocTrace = null;
 
             var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(destination.AsSpan(0, written)));
@@ -270,7 +288,7 @@ internal static class MemoryProbe
         var width = args.Length > 0 && int.TryParse(args[0], out var w) ? w : 1024;
         var height = args.Length > 1 && int.TryParse(args[1], out var h) ? h : 768;
         var pixels = (double)width * height;
-        var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Webp, null);
+        var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Webp);
         var destination = new byte[bound];
 
         foreach (var (name, profile) in Corpora)
@@ -278,12 +296,12 @@ internal static class MemoryProbe
             var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
             for (var i = 0; i < 3; i++)
             {
-                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out _, out _);
+                ImgCs.ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, destination, out _, out _);
             }
 
             var trace = new List<(string Label, long Bytes)>();
             ImgCs.Codecs.Webp.Vp8lEncoder.AllocTrace = trace;
-            ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out var written, out _);
+            ImgCs.ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, destination, out var written, out _);
             ImgCs.Codecs.Webp.Vp8lEncoder.AllocTrace = null;
 
             var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(destination.AsSpan(0, written)));

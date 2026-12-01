@@ -70,9 +70,9 @@ public class GifTests
         const int width = 24;
         const int height = 18;
         var rgba = MakePaletteFriendly(width, height);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Gif, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Gif);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Gif, null, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeGif(rgba, width, height, width * 4, GifEncodeOptions.Default, encoded, out var written, out var error), error.ToString());
 
         var decoded = new byte[width * height * 4];
         Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
@@ -90,9 +90,9 @@ public class GifTests
             if (i % 5 == 0) rgba[i * 4 + 3] = 0; // 部分像素透明
         }
 
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Gif, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Gif);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Gif, null, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeGif(rgba, width, height, width * 4, GifEncodeOptions.Default, encoded, out var written, out var error), error.ToString());
         Assert.True(ImageCodec.TryReadInfo(encoded.AsSpan(0, written).ToArray(), out var info, out _, DecodeOptions.Default));
         Assert.True(info.HasAlpha);
 
@@ -120,9 +120,9 @@ public class GifTests
         const int width = 20;
         const int height = 15;
         var rgba = MakePaletteFriendly(width, height);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Gif, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Gif);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Gif, null, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeGif(rgba, width, height, width * 4, GifEncodeOptions.Default, encoded, out var written, out var error), error.ToString());
 
         var reference = DecodeWithImageSharp(encoded.AsSpan(0, written).ToArray());
         Assert.Equal(rgba, reference);
@@ -189,9 +189,9 @@ public class GifTests
     public void TruncatedGif_Fails()
     {
         var rgba = MakePaletteFriendly(16, 16);
-        var bound = ImageCodec.GetMaxEncodedSize(16, 16, ImageFormat.Gif, null);
+        var bound = ImageCodec.GetMaxEncodedSize(16, 16, ImageFormat.Gif);
         var encoded = new byte[bound];
-        ImageCodec.TryEncode(rgba, 16, 16, 64, ImageFormat.Gif, null, encoded, out var written, out _);
+        ImageCodec.TryEncodeGif(rgba, 16, 16, 64, GifEncodeOptions.Default, encoded, out var written, out _);
 
         var destination = new byte[16 * 16 * 4];
         Assert.False(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written / 2), destination, 64, out _, out var error, DecodeOptions.Default));

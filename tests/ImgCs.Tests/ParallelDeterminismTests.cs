@@ -31,12 +31,29 @@ public class ParallelDeterminismTests
         ImageFormat.Tiff,
     ];
 
+    private static bool TryEncode(byte[] source, ImageFormat format, byte[] destination, out int written, out EncodeError error)
+    {
+        return format switch
+        {
+            ImageFormat.Jpeg => ImageCodec.TryEncodeJpeg(source, Width, Height, Width * 4, JpegEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Png => ImageCodec.TryEncodePng(source, Width, Height, Width * 4, PngEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Gif => ImageCodec.TryEncodeGif(source, Width, Height, Width * 4, GifEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Bmp => ImageCodec.TryEncodeBmp(source, Width, Height, Width * 4, BmpEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Tiff => ImageCodec.TryEncodeTiff(source, Width, Height, Width * 4, TiffEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Webp => ImageCodec.TryEncodeWebp(source, Width, Height, Width * 4, destination, out written, out error),
+            ImageFormat.Qoi => ImageCodec.TryEncodeQoi(source, Width, Height, Width * 4, destination, out written, out error),
+            ImageFormat.Tga => ImageCodec.TryEncodeTga(source, Width, Height, Width * 4, TgaEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Pbm => ImageCodec.TryEncodePbm(source, Width, Height, Width * 4, PbmEncodeOptions.Default, destination, out written, out error),
+            _ => throw new ArgumentOutOfRangeException(nameof(format)),
+        };
+    }
+
     private static (byte[] Encoded, byte[] Decoded) RunOnce(byte[] source, ImageFormat format)
     {
-        var maxSize = ImageCodec.GetMaxEncodedSize(Width, Height, format, null);
+        var maxSize = ImageCodec.GetMaxEncodedSize(Width, Height, format);
         var product = new byte[maxSize];
         Assert.True(
-            ImageCodec.TryEncode(source, Width, Height, Width * 4, format, null, product, out var written, out var encodeError),
+            TryEncode(source, format, product, out var written, out var encodeError),
             $"{format} 编码失败：{encodeError}");
 
         var encoded = product.AsSpan(0, written).ToArray();

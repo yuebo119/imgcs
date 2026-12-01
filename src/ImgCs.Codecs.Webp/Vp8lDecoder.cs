@@ -468,7 +468,15 @@ internal static class Vp8lDecoder
     internal static readonly long[] CopyLengthHistogram = new long[25];
     internal static int CopyHistogramMaxLength = 1024;
 
-    internal static string FailReason = "";
+    internal enum Vp8lDecodeError
+    {
+        None,
+        DestinationTooSmall,
+        InvalidData,
+    }
+
+    [ThreadStatic]
+    internal static Vp8lDecodeError Error;
 
     /// <summary>诊断开关：统计逆预测的 mode 分布（[0] 存 modeCount，[1..14] 存 0..13 的计数）。</summary>
     internal static bool PhaseTrace;
@@ -489,19 +497,19 @@ internal static class Vp8lDecoder
     {
         width = 0;
         height = 0;
-        FailReason = "";
+        Error = Vp8lDecodeError.None;
 
         var reader = new Vp8lBitReader(data);
         if (!ReadHeader(ref reader, out width, out height)) return false;
-        if (stride < width * 4) { FailReason = "stride"; return false; }
-        if (destination.Length < (long)stride * (height - 1) + width * 4L) { FailReason = "destination"; return false; }
+        if (stride < width * 4) { Error = Vp8lDecodeError.DestinationTooSmall; return false; }
+        if (destination.Length < (long)stride * (height - 1) + width * 4L) { Error = Vp8lDecodeError.DestinationTooSmall; return false; }
 
         var state = new DecodeState(width, height);
-        if (!ReadTransforms(ref reader, state)) { FailReason = "transforms:" + FailReason; return false; }
+        if (!ReadTransforms(ref reader, state)) { Error = Vp8lDecodeError.InvalidData; return false; }
 
         var workWidth = state.CurrentWidth;
         var workHeight = state.CurrentHeight;
-        if (workWidth <= 0 || workHeight <= 0) { FailReason = "dimensions"; return false; }
+        if (workWidth <= 0 || workHeight <= 0) { Error = Vp8lDecodeError.InvalidData; return false; }
 
         var workLength = checked(workWidth * workHeight);
         var work = BufferPool.Rent(workLength * 4, out var workView);
@@ -513,7 +521,7 @@ internal static class Vp8lDecoder
             var stageStart = System.Diagnostics.Stopwatch.GetTimestamp();
             if (!DecodeImage(ref reader, workWidth, workHeight, allowMeta: true, current))
             {
-                FailReason = "main-image:" + FailReason;
+                Error = Vp8lDecodeError.InvalidData;
                 return false;
             }
 
@@ -528,10 +536,10 @@ internal static class Vp8lDecoder
                     case TransformKind.ColorIndexing:
                     {
                         // 调色板展开改变行宽，无法原地进行：从池里取一块整帧缓冲作为展开结果。
-                        if (currentWidth != transform.PackedWidth) { FailReason = "color-indexing-width"; return false; }
+                        if (currentWidth != transform.PackedWidth) { Error = Vp8lDecodeError.InvalidData; return false; }
                         var outputWidth = transform.WidthAtRead;
                         var outputLength = checked(outputWidth * workHeight);
-                        if (outputLength != width * height) { FailReason = "color-indexing-size"; return false; }
+                        if (outputLength != width * height) { Error = Vp8lDecodeError.InvalidData; return false; }
                         expansion = BufferPool.Rent(outputLength * 4, out var expandedView);
                         var expanded = MemoryMarshal.Cast<byte, uint>(expandedView);
                         InverseColorIndexing(current, currentWidth, workHeight, transform, expanded, outputWidth);
@@ -541,17 +549,17 @@ internal static class Vp8lDecoder
                     }
 
                     case TransformKind.SubtractGreen:
-                        if (transform.WidthAtRead != currentWidth) { FailReason = "subtract-green-width"; return false; }
+                        if (transform.WidthAtRead != currentWidth) { Error = Vp8lDecodeError.InvalidData; return false; }
                         InverseSubtractGreen(current);
                         break;
 
                     case TransformKind.Color:
-                        if (transform.WidthAtRead != currentWidth) { FailReason = "color-width"; return false; }
+                        if (transform.WidthAtRead != currentWidth) { Error = Vp8lDecodeError.InvalidData; return false; }
                         InverseColor(current, currentWidth, workHeight, transform);
                         break;
 
                     case TransformKind.Predictor:
-                        if (transform.WidthAtRead != currentWidth) { FailReason = "predictor-width"; return false; }
+                        if (transform.WidthAtRead != currentWidth) { Error = Vp8lDecodeError.InvalidData; return false; }
                         InversePredictor(current, currentWidth, workHeight, transform);
                         break;
                 }
@@ -570,7 +578,7 @@ internal static class Vp8lDecoder
                 }
             }
 
-            if (currentWidth != width) { FailReason = "inverse-width"; return false; }
+            if (currentWidth != width) { Error = Vp8lDecodeError.InvalidData; return false; }
             LastDims = (workWidth, workHeight, currentWidth);
             var stageEnd = System.Diagnostics.Stopwatch.GetTimestamp();
             var ticksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -591,14 +599,14 @@ internal static class Vp8lDecoder
     {
         width = 0;
         height = 0;
-        if (reader.ReadBits(8) != 0x2F) { FailReason = "signature"; return false; }
+        if (reader.ReadBits(8) != 0x2F) { Error = Vp8lDecodeError.InvalidData; return false; }
         width = reader.ReadBits(14) + 1;
         height = reader.ReadBits(14) + 1;
         var alphaHint = reader.ReadBits(1);
         var version = reader.ReadBits(3);
         if (Trace) Log.Add($"header {width}x{height} alpha={alphaHint} ver={version}");
-        if (version != 0) { FailReason = "version"; return false; }
-        if (!ImageLimits.IsValid(width, height)) { FailReason = "limits"; return false; }
+        if (version != 0) { Error = Vp8lDecodeError.InvalidData; return false; }
+        if (!DecodeOptions.Default.IsValid(width, height)) { Error = Vp8lDecodeError.InvalidData; return false; }
         return true;
     }
 
@@ -609,9 +617,9 @@ internal static class Vp8lDecoder
     /// </summary>
     public static bool TryDecodeAlpha(ReadOnlySpan<byte> data, int width, int height, Span<byte> alpha)
     {
-        FailReason = "";
+        Error = Vp8lDecodeError.None;
         if (alpha.Length < (long)width * height) return false;
-        if (!ImageLimits.IsValid(width, height)) return false;
+        if (!DecodeOptions.Default.IsValid(width, height)) return false;
 
         var reader = new Vp8lBitReader(data);
         var state = new DecodeState(width, height);
@@ -1241,7 +1249,7 @@ internal static class Vp8lDecoder
         {
             cacheBits = reader.ReadBits(4);
             if (Trace) Log.Add($"cache bits={cacheBits}");
-            if (cacheBits is < 1 or > 11) { FailReason = "cache-bits"; return false; }
+            if (cacheBits is < 1 or > 11) { Error = Vp8lDecodeError.InvalidData; return false; }
             cache = new uint[1 << cacheBits];
         }
         if (metaProf) { MetaCacheMs += EntropyTick(outerStamp); outerStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
@@ -1261,7 +1269,7 @@ internal static class Vp8lDecoder
                 entropyWidth = DivRoundUp(width, 1 << prefixBits);
                 var entropyHeight = DivRoundUp(height, 1 << prefixBits);
                 entropyImage = DecodeSubImage(ref reader, entropyWidth, entropyHeight);
-                if (entropyImage.Length == 0) { FailReason = "meta-sub"; return false; }
+                if (entropyImage.Length == 0) { Error = Vp8lDecodeError.InvalidData; return false; }
 
                 var maxCode = 0;
                 for (var i = 0; i < entropyImage.Length; i++)
@@ -1277,21 +1285,21 @@ internal static class Vp8lDecoder
                 {
                     groups[i] = ReadGroup(ref reader, cache.Length);
                     if (metaProf) MetaGroupsRead++;
-                    if (groups[i][0] is null) { FailReason = "meta-group:" + FailReason; return false; }
+                    if (groups[i][0] is null) { Error = Vp8lDecodeError.InvalidData; return false; }
                 }
             }
             else
             {
                 singleGroup = ReadGroup(ref reader, cache.Length);
                 if (metaProf) MetaGroupsRead++;
-                if (singleGroup[0] is null) { FailReason = "single-group:" + FailReason; return false; }
+                if (singleGroup[0] is null) { Error = Vp8lDecodeError.InvalidData; return false; }
             }
         }
         else
         {
             singleGroup = ReadGroup(ref reader, cache.Length);
             if (metaProf) MetaGroupsRead++;
-            if (singleGroup[0] is null) { FailReason = "sub-group:" + FailReason; return false; }
+            if (singleGroup[0] is null) { Error = Vp8lDecodeError.InvalidData; return false; }
         }
         if (metaProf) { MetaGroupMs += EntropyTick(outerStamp); }
 
@@ -1310,7 +1318,7 @@ internal static class Vp8lDecoder
                 var y = position / width;
                 var entropyIndex = (y >> prefixBits) * entropyWidth + (x >> prefixBits);
                 var meta = entropyIndex < entropyImage!.Length ? (int)((entropyImage[entropyIndex] >> 8) & 0xFFFF) : 0;
-                if (meta >= groups.Length) { FailReason = "meta-range"; return false; }
+                if (meta >= groups.Length) { Error = Vp8lDecodeError.InvalidData; return false; }
                 if (metaProf && _usedGroups is not null) _usedGroups[meta] = true;
                 group = groups[meta];
             }
@@ -1347,7 +1355,7 @@ internal static class Vp8lDecoder
                 distance = Vp8lDistance.MapDistance(distance, width);
 
                 var source = position - distance;
-                if (source < 0) { FailReason = $"copy-source pos={position} dist={distance} len={length}"; return false; }
+                if (source < 0) { Error = Vp8lDecodeError.InvalidData; return false; }
                 if (PhaseTrace)
                 {
                     var clipped = Math.Min(length, total - position);
@@ -1454,7 +1462,7 @@ internal static class Vp8lDecoder
 
         var cacheIndex = green - 280;
         if (PhaseTrace) SymbolCounts.CacheHits++;
-        if (cacheIndex >= cache.Length) { FailReason = "cache-index"; return false; }
+        if (cacheIndex >= cache.Length) { Error = Vp8lDecodeError.InvalidData; return false; }
         var cached = cache[cacheIndex];
         pixels[position++] = cached;
         if (cache.Length != 0) InsertCache(cached);
@@ -1476,15 +1484,15 @@ internal static class Vp8lDecoder
     {
         var group = new Vp8lHuffman?[5];
         group[0] = ReadPrefixCode(ref reader, 256 + 24 + cacheSize);
-        if (group[0] is null) { FailReason += " G:" + FailReason; return group; }
+        if (group[0] is null) { Error = Vp8lDecodeError.InvalidData; return group; }
         group[1] = ReadPrefixCode(ref reader, 256);
-        if (group[1] is null) { FailReason = "R:" + FailReason; return group; }
+        if (group[1] is null) { Error = Vp8lDecodeError.InvalidData; return group; }
         group[2] = ReadPrefixCode(ref reader, 256);
-        if (group[2] is null) { FailReason = "B:" + FailReason; return group; }
+        if (group[2] is null) { Error = Vp8lDecodeError.InvalidData; return group; }
         group[3] = ReadPrefixCode(ref reader, 256);
-        if (group[3] is null) { FailReason = "A:" + FailReason; return group; }
+        if (group[3] is null) { Error = Vp8lDecodeError.InvalidData; return group; }
         group[4] = ReadPrefixCode(ref reader, 40);
-        if (group[4] is null) { FailReason = "D:" + FailReason; return group; }
+        if (group[4] is null) { Error = Vp8lDecodeError.InvalidData; return group; }
         return group;
     }
 
@@ -1501,12 +1509,12 @@ internal static class Vp8lDecoder
             var firstIs8Bits = reader.ReadBits(1);
             var symbol0 = reader.ReadBits(1 + 7 * firstIs8Bits);
             if (Trace) Log.Add($"  simple syms={numSymbols} s0={symbol0}");
-            if (symbol0 >= alphabetSize) { FailReason = $"simple-s0 {symbol0}>={alphabetSize}"; return null; }
+            if (symbol0 >= alphabetSize) { Error = Vp8lDecodeError.InvalidData; return null; }
             lengths[symbol0] = 1;
             if (numSymbols == 2)
             {
                 var symbol1 = reader.ReadBits(8);
-                if (symbol1 >= alphabetSize) { FailReason = $"simple-s1 {symbol1}>={alphabetSize}"; return null; }
+                if (symbol1 >= alphabetSize) { Error = Vp8lDecodeError.InvalidData; return null; }
                 lengths[symbol1] = 1;
             }
 
@@ -1523,7 +1531,7 @@ internal static class Vp8lDecoder
         var numCodeLengths = 4 + reader.ReadBits(4);
         if (Trace) Log.Add($"  after numCodeLengths@{reader.BitPosition}");
         if (Trace) Log.Add($"  normal numCodeLengths={numCodeLengths}");
-        if (numCodeLengths > 19) { FailReason = "num-cl"; return null; }
+        if (numCodeLengths > 19) { Error = Vp8lDecodeError.InvalidData; return null; }
         ReadOnlySpan<int> order = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
         var codeLengthLengths = new byte[19];
         for (var i = 0; i < numCodeLengths; i++) codeLengthLengths[order[i]] = (byte)reader.ReadBits(3);
@@ -1536,7 +1544,7 @@ internal static class Vp8lDecoder
         }
 
         var codeLengthCode = Vp8lHuffman.Build(codeLengthLengths);
-        if (codeLengthCode is null) { FailReason = "cl-build"; return null; }
+        if (codeLengthCode is null) { Error = Vp8lDecodeError.InvalidData; return null; }
 
         var maxSymbol = alphabetSize;
         if (reader.ReadBit() != 0)
@@ -1545,7 +1553,7 @@ internal static class Vp8lDecoder
             if (Trace) Log.Add($"  after lengthNbits@{reader.BitPosition}");
             maxSymbol = 2 + reader.ReadBits(lengthNbits);
             if (Trace) Log.Add($"  normal maxSymbol={maxSymbol}");
-            if (maxSymbol > alphabetSize) { FailReason = "max-sym"; return null; }
+            if (maxSymbol > alphabetSize) { Error = Vp8lDecodeError.InvalidData; return null; }
         }
 
         // max_symbol 限制的是「还能读多少个码」：重复码只算一个码，被它展开的槽位可以越过 max_symbol
@@ -1570,7 +1578,7 @@ internal static class Vp8lDecoder
                     17 => 3 + reader.ReadBits(3),
                     _ => 11 + reader.ReadBits(7),
                 };
-                if (symbol + repeat > alphabetSize) { FailReason = $"rle-overflow sym={symbol} rep={repeat}"; return null; }
+                if (symbol + repeat > alphabetSize) { Error = Vp8lDecodeError.InvalidData; return null; }
                 var value = code == 16 ? previousNonZero : 0;
                 for (var i = 0; i < repeat; i++) lengths[symbol++] = (byte)value;
             }

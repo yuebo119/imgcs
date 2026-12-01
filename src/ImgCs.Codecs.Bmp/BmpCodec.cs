@@ -6,34 +6,52 @@ namespace ImgCs.Codecs.Bmp;
 
 internal static class BmpCodec
 {
-    public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error)
+    public static bool TryDecode(in DecodeRequest request, out DecodeResult result)
     {
-        info = default;
-        if (!TryParseHeader(data, out var header, out error)) return false;
-
-        info = new ImageInfo(ImageFormat.Bmp, header.Width, header.Height, (byte)(header.BitsPerPixel <= 8 ? header.BitsPerPixel : 8), header.HasAlpha, isInterlaced: false);
-        return true;
-    }
-
-    public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
-    {
-        info = default;
-        if (!TryParseHeader(data, out var header, out error)) return false;
-
-        info = new ImageInfo(ImageFormat.Bmp, header.Width, header.Height, (byte)(header.BitsPerPixel <= 8 ? header.BitsPerPixel : 8), header.HasAlpha, isInterlaced: false);
-
-        if (!DestinationGuard.Ensure(destination, stride, header.Width, header.Height, out error)) return false;
-
-        return header.Compression switch
+        if (!TryParseHeader(request.Input, out var header, out var error))
         {
-            0 or 3 or 6 => DecodeUncompressed(data, header, destination, stride, out error),
-            1 => DecodeRle8(data, header, destination, stride, out error),
-            2 => DecodeRle4(data, header, destination, stride, out error),
+            result = DecodeResult.Failure(error);
+            return false;
+        }
+
+        var info = new ImageInfo(ImageFormat.Bmp, header.Width, header.Height, (byte)(header.BitsPerPixel <= 8 ? header.BitsPerPixel : 8), header.HasAlpha, isInterlaced: false);
+        if (!request.TryPrepare(info, out var destination, out var allocatedRgba, out error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
+
+        if (request.Mode == DecodeMode.InfoOnly)
+        {
+            result = new DecodeResult(info, DecodeError.None, allocatedRgba);
+            return true;
+        }
+
+        var decoded = header.Compression switch
+        {
+            0 or 3 or 6 => DecodeUncompressed(request.Input, header, destination.Pixels, destination.Stride, out error),
+            1 => DecodeRle8(request.Input, header, destination.Pixels, destination.Stride, out error),
+            2 => DecodeRle4(request.Input, header, destination.Pixels, destination.Stride, out error),
             _ => Fail(DecodeError.UnsupportedFeature, out error),
         };
+        result = decoded ? new DecodeResult(info, DecodeError.None, allocatedRgba) : DecodeResult.Failure(error);
+        return decoded;
     }
 
     public static int GetMaxEncodedSize(int width, int height) => 14 + 124 + width * height * 4 + height * 4 + 16;
+
+    public static bool TryEncode(in EncodeRequest<BmpEncodeOptions> request, out EncodeResult result)
+    {
+        if (!request.TryPrepare(out var error))
+        {
+            result = EncodeResult.Failure(error);
+            return false;
+        }
+
+        var encoded = TryEncode(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Options, request.Destination, out var bytesWritten, out error);
+        result = new EncodeResult(bytesWritten, error);
+        return encoded;
+    }
 
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, BmpEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
     {
@@ -85,27 +103,45 @@ internal static class BmpCodec
         return false;
     }
 
-    private sealed class Header
+    private readonly struct Header
     {
-        public int Width;
-        public int Height;
-        public int BitsPerPixel;
-        public int Compression;
-        public int PixelOffset;
-        public int PaletteOffset;
-        public int PaletteCount;
-        public int PaletteEntrySize;
-        public bool HasAlpha;
-        public uint RedMask;
-        public uint GreenMask;
-        public uint BlueMask;
-        public uint AlphaMask;
-        public bool TopDown;
+        public readonly int Width;
+        public readonly int Height;
+        public readonly int BitsPerPixel;
+        public readonly int Compression;
+        public readonly int PixelOffset;
+        public readonly int PaletteOffset;
+        public readonly int PaletteCount;
+        public readonly int PaletteEntrySize;
+        public readonly bool HasAlpha;
+        public readonly uint RedMask;
+        public readonly uint GreenMask;
+        public readonly uint BlueMask;
+        public readonly uint AlphaMask;
+        public readonly bool TopDown;
+
+        public Header(int width, int height, int bitsPerPixel, int compression, int pixelOffset, int paletteOffset, int paletteCount, int paletteEntrySize, bool hasAlpha, uint redMask, uint greenMask, uint blueMask, uint alphaMask, bool topDown)
+        {
+            Width = width;
+            Height = height;
+            BitsPerPixel = bitsPerPixel;
+            Compression = compression;
+            PixelOffset = pixelOffset;
+            PaletteOffset = paletteOffset;
+            PaletteCount = paletteCount;
+            PaletteEntrySize = paletteEntrySize;
+            HasAlpha = hasAlpha;
+            RedMask = redMask;
+            GreenMask = greenMask;
+            BlueMask = blueMask;
+            AlphaMask = alphaMask;
+            TopDown = topDown;
+        }
     }
 
     private static bool TryParseHeader(ReadOnlySpan<byte> data, out Header header, out DecodeError error)
     {
-        header = new Header();
+        header = default;
         error = DecodeError.None;
 
         if (data.Length < 26 || data[0] != (byte)'B' || data[1] != (byte)'M')
@@ -169,7 +205,7 @@ internal static class BmpCodec
         var topDown = height < 0;
         if (topDown) height = -height;
         if (height <= 0) { error = DecodeError.InvalidData; return false; }
-        if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
+        if (!DecodeOptions.Default.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
 
         if (bitsPerPixel is not (1 or 4 or 8 or 16 or 24 or 32))
         {
@@ -227,20 +263,7 @@ internal static class BmpCodec
             : 0;
         var paletteCount = Math.Min(declaredPaletteCount, Math.Max(0, availableEntries));
 
-        header.Width = width;
-        header.Height = height;
-        header.BitsPerPixel = bitsPerPixel;
-        header.Compression = compression;
-        header.PixelOffset = pixelOffset;
-        header.PaletteOffset = paletteOffset;
-        header.PaletteCount = paletteCount;
-        header.PaletteEntrySize = paletteEntrySize;
-        header.TopDown = topDown;
-        header.RedMask = redMask;
-        header.GreenMask = greenMask;
-        header.BlueMask = blueMask;
-        header.AlphaMask = alphaMask;
-        header.HasAlpha = bitsPerPixel == 32 && alphaMask != 0;
+        header = new Header(width, height, bitsPerPixel, compression, pixelOffset, paletteOffset, paletteCount, paletteEntrySize, bitsPerPixel == 32 && alphaMask != 0, redMask, greenMask, blueMask, alphaMask, topDown);
 
         if (paletteCount > 0 && paletteOffset + paletteCount * paletteEntrySize > data.Length)
         {

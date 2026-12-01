@@ -1,103 +1,98 @@
 ﻿// WebP 编解码入口：容器解析 → VP8 有损解码 / VP8L 无损解码，ALPH 透明通道合成；编码输出 VP8L。
 using System.Runtime.InteropServices;
 using ImgCs.Codecs.Webp.Vp8;
+using ImgCs.Core;
 using ImgCs.Core.Pixels;
 
 namespace ImgCs.Codecs.Webp;
 
 internal static class WebpCodec
 {
-    public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error)
+    public static bool TryDecode(in DecodeRequest request, out DecodeResult result)
     {
-        info = default;
-        if (!WebpContainer.TryParse(data, out var file, out error)) return false;
+        var data = request.Input;
+        if (!WebpContainer.TryParse(data, out var file, out var error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
 
+        ImageInfo info;
         if (file.HasLossless)
         {
-            if (!TryReadLosslessInfo(data.Slice(file.LosslessOffset, file.LosslessLength), out var width, out var height, out var hasAlpha))
-            {
-                error = DecodeError.InvalidData;
-                return false;
-            }
-
-            if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
-            info = new ImageInfo(ImageFormat.Webp, width, height, 8, hasAlpha, isInterlaced: false);
-            return true;
-        }
-
-        if (file.LossyLength == 0)
-        {
-            error = DecodeError.InvalidData;
-            return false;
-        }
-
-        if (!Vp8Decoder.TryReadSize(data.Slice(file.LossyOffset, file.LossyLength), out var lossyWidth, out var lossyHeight))
-        {
-            error = DecodeError.InvalidData;
-            return false;
-        }
-
-        if (!ImageLimits.IsValid(lossyWidth, lossyHeight))
-        {
-            error = DecodeError.DimensionTooLarge;
-            return false;
-        }
-
-        info = new ImageInfo(ImageFormat.Webp, lossyWidth, lossyHeight, 8, file.AlphaLength > 0, isInterlaced: false);
-        return true;
-    }
-
-    public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
-    {
-        info = default;
-        if (!WebpContainer.TryParse(data, out var file, out error)) return false;
-
-        if (file.HasLossless)
-        {
-            // 解码器内部用池化整帧缓冲，并把 RGBA 打包 uint 直接置换写成目标 BGRA 字节序，
-            // 因此这里不再新建中间像素数组。容器层只记块的偏移与长度，载荷不复制。
             var payload = data.Slice(file.LosslessOffset, file.LosslessLength);
             if (!TryReadLosslessInfo(payload, out var width, out var height, out var hasAlpha))
             {
-                error = DecodeError.InvalidData;
-                return false;
-            }
-
-            if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
-            if (!Vp8lDecoder.TryDecodeInto(payload, destination, stride, out width, out height))
-            {
-                error = Vp8lDecoder.FailReason.StartsWith("destination", StringComparison.Ordinal)
-                    || Vp8lDecoder.FailReason == "stride"
-                    ? DecodeError.DestinationTooSmall
-                    : DecodeError.InvalidData;
+                result = DecodeResult.Failure(DecodeError.InvalidData);
                 return false;
             }
 
             info = new ImageInfo(ImageFormat.Webp, width, height, 8, hasAlpha, isInterlaced: false);
+            if (!request.TryPrepare(info, out var destination, out var allocatedLossless, out error))
+            {
+                result = DecodeResult.Failure(error);
+                return false;
+            }
+
+            if (request.Mode == DecodeMode.InfoOnly)
+            {
+                result = new DecodeResult(info, DecodeError.None, allocatedLossless);
+                return true;
+            }
+
+            if (!Vp8lDecoder.TryDecodeInto(payload, destination.Pixels, destination.Stride, out width, out height))
+            {
+                error = Vp8lDecoder.Error == Vp8lDecoder.Vp8lDecodeError.DestinationTooSmall
+                    ? DecodeError.DestinationTooSmall
+                    : DecodeError.InvalidData;
+                result = DecodeResult.Failure(error);
+                return false;
+            }
+
+            result = new DecodeResult(info, DecodeError.None, allocatedLossless);
             return true;
         }
 
         if (file.LossyLength == 0)
         {
-            error = DecodeError.InvalidData;
+            result = DecodeResult.Failure(DecodeError.InvalidData);
             return false;
         }
 
-        if (!Vp8Decoder.TryDecode(data.Slice(file.LossyOffset, file.LossyLength), destination, stride, out var lossyWidth, out var lossyHeight, out error))
+        var lossyPayload = data.Slice(file.LossyOffset, file.LossyLength);
+        if (!Vp8Decoder.TryReadSize(lossyPayload, out var lossyWidth, out var lossyHeight))
         {
+            result = DecodeResult.Failure(DecodeError.InvalidData);
             return false;
-        }
-
-        if (file.AlphaLength > 0)
-        {
-            if (!TryApplyAlpha(data.Slice(file.AlphaOffset, file.AlphaLength), destination, stride, lossyWidth, lossyHeight))
-            {
-                error = DecodeError.InvalidData;
-                return false;
-            }
         }
 
         info = new ImageInfo(ImageFormat.Webp, lossyWidth, lossyHeight, 8, file.AlphaLength > 0, isInterlaced: false);
+        if (!request.TryPrepare(info, out var lossyDestination, out var allocatedRgba, out error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
+
+        if (request.Mode == DecodeMode.InfoOnly)
+        {
+            result = new DecodeResult(info, DecodeError.None, allocatedRgba);
+            return true;
+        }
+
+        if (!Vp8Decoder.TryDecode(lossyPayload, lossyDestination.Pixels, lossyDestination.Stride, out lossyWidth, out lossyHeight, out error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
+
+        if (file.AlphaLength > 0 &&
+            !TryApplyAlpha(data.Slice(file.AlphaOffset, file.AlphaLength), lossyDestination.Pixels, lossyDestination.Stride, lossyWidth, lossyHeight))
+        {
+            result = DecodeResult.Failure(DecodeError.InvalidData);
+            return false;
+        }
+
+        result = new DecodeResult(info, DecodeError.None, allocatedRgba);
         return true;
     }
 
@@ -202,11 +197,23 @@ internal static class WebpCodec
 
     public static int GetMaxEncodedSize(int width, int height) => 12 + 8 + 64 + width * height * 8 + 1024;
 
-    public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, WebpEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    public static bool TryEncode(in EncodeRequest<EmptyEncodeConfig> request, out EncodeResult result)
+    {
+        if (!request.TryPrepare(out var error))
+        {
+            result = EncodeResult.Failure(error);
+            return false;
+        }
+
+        var encoded = TryEncode(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Destination, out var bytesWritten, out error);
+        result = new EncodeResult(bytesWritten, error);
+        return encoded;
+    }
+
+    public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, out int bytesWritten, out EncodeError error)
     {
         bytesWritten = 0;
         error = EncodeError.None;
-        _ = options;
 
         var bound = GetMaxEncodedSize(width, height);
         var rented = ImgCs.Core.Memory.BufferPool.Rent(bound);

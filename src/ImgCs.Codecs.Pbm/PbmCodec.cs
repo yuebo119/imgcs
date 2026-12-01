@@ -16,37 +16,37 @@ internal static class PbmCodec
         RgbBinary,
     }
 
-    public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error)
+    public static bool TryDecode(in DecodeRequest request, out DecodeResult result)
     {
-        info = default;
-        if (!TryParseHeader(data, out var kind, out var width, out var height, out var maxValue, out _, out error)) return false;
+        var data = request.Input;
+        if (!TryParseHeader(data, out var kind, out var width, out var height, out var maxValue, out var dataOffset, out var error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
 
-        info = new ImageInfo(
+        var info = new ImageInfo(
             ImageFormat.Pbm,
             width,
             height,
             bitsPerChannel: (byte)(maxValue > 255 ? 16 : kind is Kind.BitmapAscii or Kind.BitmapBinary ? 1 : 8),
             hasAlpha: false,
             isInterlaced: false);
-        return true;
-    }
+        if (!request.TryPrepare(info, out var prepared, out var allocatedRgba, out error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
 
-    public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
-    {
-        info = default;
-        if (!TryParseHeader(data, out var kind, out var width, out var height, out var maxValue, out var dataOffset, out error)) return false;
+        if (request.Mode == DecodeMode.InfoOnly)
+        {
+            result = new DecodeResult(info, DecodeError.None, allocatedRgba);
+            return true;
+        }
 
-        info = new ImageInfo(
-            ImageFormat.Pbm,
-            width,
-            height,
-            bitsPerChannel: (byte)(maxValue > 255 ? 16 : kind is Kind.BitmapAscii or Kind.BitmapBinary ? 1 : 8),
-            hasAlpha: false,
-            isInterlaced: false);
-
-        if (!DestinationGuard.Ensure(destination, stride, width, height, out error)) return false;
-
-        return kind switch
+        var destination = prepared.Pixels;
+        var stride = prepared.Stride;
+        var decoded = kind switch
         {
             Kind.BitmapAscii => DecodeBitmapAscii(data, dataOffset, width, height, destination, stride, out error),
             Kind.GrayAscii => DecodeGrayAscii(data, dataOffset, width, height, maxValue, destination, stride, out error),
@@ -55,9 +55,24 @@ internal static class PbmCodec
             Kind.GrayBinary => DecodeGrayBinary(data, dataOffset, width, height, maxValue, destination, stride, out error),
             _ => DecodeRgbBinary(data, dataOffset, width, height, maxValue, destination, stride, out error),
         };
+        result = decoded ? new DecodeResult(info, DecodeError.None, allocatedRgba) : DecodeResult.Failure(error);
+        return decoded;
     }
 
     public static int GetMaxEncodedSize(int width, int height) => 64 + width * height * 4 * 3 + height;
+
+    public static bool TryEncode(in EncodeRequest<PbmEncodeOptions> request, out EncodeResult result)
+    {
+        if (!request.TryPrepare(out var error))
+        {
+            result = EncodeResult.Failure(error);
+            return false;
+        }
+
+        var encoded = TryEncode(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Options, request.Destination, out var bytesWritten, out error);
+        result = new EncodeResult(bytesWritten, error);
+        return encoded;
+    }
 
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, PbmEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
     {
@@ -257,7 +272,7 @@ internal static class PbmCodec
         }
 
         if (width <= 0 || height <= 0) { error = DecodeError.InvalidData; return false; }
-        if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
+        if (!DecodeOptions.Default.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
 
         // 二进制格式要求头部后恰好一个空白字节。
         if (position >= data.Length) { error = DecodeError.Truncated; return false; }

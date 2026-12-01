@@ -83,7 +83,7 @@ public class JpegDecodeTests
         var cut = jpeg.AsSpan(0, jpeg.Length / 2);
         var destination = new byte[32 * 32 * 4];
 
-        Assert.False(JpegCodec.TryDecodeInto(cut, destination, 32 * 4, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(cut, destination, 32 * 4, out _, out var error, DecodeOptions.Default));
         Assert.NotEqual(DecodeError.None, error);
     }
 
@@ -93,7 +93,7 @@ public class JpegDecodeTests
         var jpeg = JpegFixtures.Encode(32, 32);
         var destination = new byte[16 * 32 * 4];
 
-        Assert.False(JpegCodec.TryDecodeInto(jpeg, destination, 32 * 4, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeInto(jpeg, destination, 32 * 4, out _, out var error, DecodeOptions.Default));
         Assert.Equal(DecodeError.DestinationTooSmall, error);
     }
 
@@ -101,7 +101,7 @@ public class JpegDecodeTests
     public void TryReadInfo_ReportsDimensionsWithoutFullDecode()
     {
         var jpeg = JpegFixtures.Encode(48, 24);
-        Assert.True(JpegCodec.TryReadInfo(jpeg, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryReadInfo(jpeg, out var info, out var error, DecodeOptions.Default), error.ToString());
         Assert.Equal(48, info.Width);
         Assert.Equal(24, info.Height);
         Assert.Equal(ImageFormat.Jpeg, info.Format);
@@ -173,11 +173,11 @@ public class JpegDecodeTests
 
     private static (ImageInfo Info, byte[] Pixels) Decode(byte[] jpeg, int? width = null, int? height = null)
     {
-        Assert.True(JpegCodec.TryReadInfo(jpeg, out var info, out var infoError), infoError.ToString());
+        Assert.True(ImageCodec.TryReadInfo(jpeg, out var info, out var infoError, DecodeOptions.Default), infoError.ToString());
         var w = width ?? info.Width;
         var h = height ?? info.Height;
         var destination = new byte[w * h * 4];
-        Assert.True(JpegCodec.TryDecodeInto(jpeg, destination, w * 4, out var decoded, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(jpeg, destination, w * 4, out var decoded, out var error, DecodeOptions.Default), error.ToString());
         return (decoded, destination);
     }
 

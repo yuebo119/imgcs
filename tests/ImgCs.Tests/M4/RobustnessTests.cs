@@ -16,9 +16,9 @@ public class RobustnessTests
         const int width = 24;
         const int height = 18;
         var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 71);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, format, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, format);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, format, null, encoded, out var written, out var error), error.ToString());
+        Assert.True(TryEncode(rgba, width, height, format, encoded, out var written, out var error), error.ToString());
 
         var destination = new byte[width * height * 4];
         foreach (var cut in new[] { 18, written / 2, written - 1 })
@@ -27,6 +27,24 @@ public class RobustnessTests
             Assert.False(ok, $"{format} 截断到 {cut} 字节仍解码成功");
             Assert.NotEqual(DecodeError.None, decodeError);
         }
+    }
+
+    private static bool TryEncode(byte[] rgba, int width, int height, ImageFormat format, byte[] destination,
+        out int written, out EncodeError error)
+    {
+        return format switch
+        {
+            ImageFormat.Jpeg => ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4, JpegEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Png => ImageCodec.TryEncodePng(rgba, width, height, width * 4, PngEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Gif => ImageCodec.TryEncodeGif(rgba, width, height, width * 4, GifEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Bmp => ImageCodec.TryEncodeBmp(rgba, width, height, width * 4, BmpEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Tiff => ImageCodec.TryEncodeTiff(rgba, width, height, width * 4, TiffEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Webp => ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, destination, out written, out error),
+            ImageFormat.Qoi => ImageCodec.TryEncodeQoi(rgba, width, height, width * 4, destination, out written, out error),
+            ImageFormat.Tga => ImageCodec.TryEncodeTga(rgba, width, height, width * 4, TgaEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Pbm => ImageCodec.TryEncodePbm(rgba, width, height, width * 4, PbmEncodeOptions.Default, destination, out written, out error),
+            _ => throw new ArgumentOutOfRangeException(nameof(format)),
+        };
     }
 
     [Fact]

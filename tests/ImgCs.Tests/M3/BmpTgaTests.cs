@@ -76,9 +76,9 @@ public class BmpTests
     public void RoundTrip_OursToImageSharp(bool force32)
     {
         var rgba = force32 ? MakeTranslucentRgba(20, 12) : MakeOpaqueRgba(20, 12);
-        var bound = ImageCodec.GetMaxEncodedSize(20, 12, ImageFormat.Bmp, null);
+        var bound = ImageCodec.GetMaxEncodedSize(20, 12, ImageFormat.Bmp);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, 20, 12, 80, ImageFormat.Bmp, new BmpEncodeOptions { Force32Bit = force32 }, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeBmp(rgba, 20, 12, 80, new BmpEncodeOptions { Force32Bit = force32 }, encoded, out var written, out var error), error.ToString());
 
         var reference = DecodeWithImageSharp(encoded.AsSpan(0, written).ToArray());
         Assert.Equal(rgba, reference);
@@ -154,9 +154,9 @@ public class TgaTests
     public void RoundTrip_OursToImageSharp(bool useRle)
     {
         var rgba = BmpTests.MakeOpaqueRgba(21, 11);
-        var bound = ImageCodec.GetMaxEncodedSize(21, 11, ImageFormat.Tga, null);
+        var bound = ImageCodec.GetMaxEncodedSize(21, 11, ImageFormat.Tga);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, 21, 11, 84, ImageFormat.Tga, new TgaEncodeOptions { UseRle = useRle }, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeTga(rgba, 21, 11, 84, new TgaEncodeOptions { UseRle = useRle }, encoded, out var written, out var error), error.ToString());
 
         var reference = DecodeWithImageSharp(encoded.AsSpan(0, written).ToArray());
         Assert.Equal(rgba, reference);
@@ -178,9 +178,9 @@ public class TgaTests
     public void TruncatedTga_Fails()
     {
         var rgba = BmpTests.MakeOpaqueRgba(16, 16);
-        var bound = ImageCodec.GetMaxEncodedSize(16, 16, ImageFormat.Tga, null);
+        var bound = ImageCodec.GetMaxEncodedSize(16, 16, ImageFormat.Tga);
         var encoded = new byte[bound];
-        ImageCodec.TryEncode(rgba, 16, 16, 64, ImageFormat.Tga, null, encoded, out var written, out _);
+        ImageCodec.TryEncodeTga(rgba, 16, 16, 64, TgaEncodeOptions.Default, encoded, out var written, out _);
 
         var destination = new byte[16 * 16 * 4];
         Assert.False(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written / 3), destination, 64, out _, out var error, DecodeOptions.Default));

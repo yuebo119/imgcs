@@ -10,29 +10,47 @@ namespace ImgCs.Codecs.Tiff;
 
 internal static class TiffCodec
 {
-    public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error)
+    public static bool TryDecode(in DecodeRequest request, out DecodeResult result)
     {
-        info = default;
-        if (!TiffParser.TryParse(data, out var file, out error)) return false;
+        if (!TiffParser.TryParse(request.Input, out var file, out var error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
 
-        info = new ImageInfo(ImageFormat.Tiff, file.Width, file.Height, (byte)file.BitsPerSample, file.HasAlpha, isInterlaced: false);
-        return true;
-    }
+        var info = new ImageInfo(ImageFormat.Tiff, file.Width, file.Height, (byte)file.BitsPerSample, file.HasAlpha, isInterlaced: false);
+        if (!request.TryPrepare(info, out var destination, out var allocatedRgba, out error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
 
-    public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
-    {
-        info = default;
-        if (!TiffParser.TryParse(data, out var file, out error)) return false;
+        if (request.Mode == DecodeMode.InfoOnly)
+        {
+            result = new DecodeResult(info, DecodeError.None, allocatedRgba);
+            return true;
+        }
 
-        info = new ImageInfo(ImageFormat.Tiff, file.Width, file.Height, (byte)file.BitsPerSample, file.HasAlpha, isInterlaced: false);
-
-        if (!DestinationGuard.Ensure(destination, stride, file.Width, file.Height, out error)) return false;
-
-        return TiffDecoder.TryDecode(file, data, destination, stride, out error);
+        var decoded = TiffDecoder.TryDecode(file, request.Input, destination.Pixels, destination.Stride, out error);
+        result = decoded ? new DecodeResult(info, DecodeError.None, allocatedRgba) : DecodeResult.Failure(error);
+        return decoded;
     }
 
     // w×h×3 × 2：Deflate 档的不可压缩膨胀上界（literal 最深 15 bit ≈ 1.875×；白噪声实测产物 7.78 MB 曾超旧上界 6.22 MB，靠池桶对齐掩盖）。无压缩档原始就是 w×h×3。
     public static int GetMaxEncodedSize(int width, int height) => 8 + 64 * 12 + 4 + width * height * 3 * 2 + 1024;
+
+    public static bool TryEncode(in EncodeRequest<TiffEncodeOptions> request, out EncodeResult result)
+    {
+        if (!request.TryPrepare(out var error))
+        {
+            result = EncodeResult.Failure(error);
+            return false;
+        }
+
+        var encoded = TryEncode(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Options, request.Destination, out var bytesWritten, out error);
+        result = new EncodeResult(bytesWritten, error);
+        return encoded;
+    }
 
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, TiffEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
     {

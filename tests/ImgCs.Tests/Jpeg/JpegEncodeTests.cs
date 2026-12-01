@@ -32,9 +32,9 @@ public class JpegEncodeTests
             JpegEncodingColor.YCbCrRatio444 => JpegSampling.Ycbcr444,
             _ => JpegSampling.Ycbcr420,
         };
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Jpeg, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Jpeg);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Jpeg, new JpegEncodeOptions { Quality = quality, Sampling = sampling }, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4, new JpegEncodeOptions { Quality = quality, Sampling = sampling }, encoded, out var written, out var error), error.ToString());
 
         var ourDecoded = new byte[width * height * 4];
         Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), ourDecoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
@@ -55,14 +55,14 @@ public class JpegEncodeTests
         var color = gray ? JpegEncodingColor.Luminance : JpegEncodingColor.YCbCrRatio420;
         var referenceSummary = Oracle.Compare(rgba, DecodeToRgba(EncodeWithReference(rgba, width, height, color, quality)));
 
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Jpeg, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Jpeg);
         var encoded = new byte[bound];
         var options = new JpegEncodeOptions
         {
             Quality = quality,
             Sampling = gray ? JpegSampling.Grayscale : JpegSampling.Ycbcr420,
         };
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Jpeg, options, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4, options, encoded, out var written, out var error), error.ToString());
 
         var reference = JpegFixtures.DecodeWithSdcbPublic(encoded.AsSpan(0, written).ToArray());
         var summary = Oracle.Compare(rgba, reference);
@@ -79,9 +79,9 @@ public class JpegEncodeTests
         var sizes = new List<int>();
         foreach (var quality in new[] { 50, 75, 95 })
         {
-            var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Jpeg, null);
+            var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Jpeg);
             var encoded = new byte[bound];
-            Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Jpeg, new JpegEncodeOptions { Quality = quality }, encoded, out var written, out _));
+            Assert.True(ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4, new JpegEncodeOptions { Quality = quality }, encoded, out var written, out _));
             sizes.Add(written);
         }
 
@@ -95,7 +95,7 @@ public class JpegEncodeTests
         const int height = 32;
         var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 64);
         var buffer = new byte[32];
-        Assert.False(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Jpeg, null, buffer, out var required, out var error));
+        Assert.False(ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4, JpegEncodeOptions.Default, buffer, out var required, out var error));
         Assert.Equal(EncodeError.BufferTooSmall, error);
         Assert.True(required > buffer.Length);
     }
@@ -104,9 +104,9 @@ public class JpegEncodeTests
     public void EncodedJpeg_HasExpectedMarkers()
     {
         var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, 16, 16, 65);
-        var bound = ImageCodec.GetMaxEncodedSize(16, 16, ImageFormat.Jpeg, null);
+        var bound = ImageCodec.GetMaxEncodedSize(16, 16, ImageFormat.Jpeg);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, 16, 16, 64, ImageFormat.Jpeg, null, encoded, out var written, out _));
+        Assert.True(ImageCodec.TryEncodeJpeg(rgba, 16, 16, 64, JpegEncodeOptions.Default, encoded, out var written, out _));
 
         Assert.Equal(0xFF, encoded[0]);
         Assert.Equal(0xD8, encoded[1]);

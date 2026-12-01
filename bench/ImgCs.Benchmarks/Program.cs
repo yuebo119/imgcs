@@ -912,16 +912,16 @@ public static class Program
             foreach (var profile in Enum.GetValues<TestCorpusProfile>())
             {
                 var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
-                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Gif, null);
+                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Gif);
                 var destination = new byte[bound];
 
                 var hot = CaseRunner.MeasureKernel(new ActionKernelCase($"gif-enc.{profile}", () =>
                 {
-                    ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Gif, null, destination, out _, out _);
+                    ImgCs.ImageCodec.TryEncodeGif(rgba, width, height, width * 4, ImgCs.GifEncodeOptions.Default, destination, out _, out _);
                 }), warmup: 3, iterations: 11);
 
                 ImgCs.Codecs.Gif.GifCodec.PhaseTrace = true;
-                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Gif, null, destination, out var written, out var encodeError);
+                ImgCs.ImageCodec.TryEncodeGif(rgba, width, height, width * 4, ImgCs.GifEncodeOptions.Default, destination, out var written, out var encodeError);
                 ImgCs.Codecs.Gif.GifCodec.PhaseTrace = false;
                 var phases = ImgCs.Codecs.Gif.GifCodec.EncodePhaseMs;
                 var sum = phases.AlphaScanMs + phases.QuantizeMs + phases.LzwMs;
@@ -943,23 +943,23 @@ public static class Program
             {
                 var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
                 var options = new ImgCs.JpegEncodeOptions { Quality = 85, Sampling = use444 ? ImgCs.JpegSampling.Ycbcr444 : ImgCs.JpegSampling.Ycbcr420 };
-                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Jpeg, options);
+                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Jpeg);
                 var destination = new byte[Math.Max(bound, 1024)];
 
                 var hot = CaseRunner.MeasureKernel(new ActionKernelCase($"jpeg-enc.{profile}", () =>
                 {
-                    ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Jpeg, options, destination, out _, out _);
+                    ImgCs.ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4, options, destination, out _, out _);
                 }), warmup: 3, iterations: 11);
 
                 // 归因单独跑一次（PhaseTrace 引入计时开销，不能混进热态测量）
                 ImgCs.Codecs.Jpeg.JpegEncoder.PhaseTrace = true;
-                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Jpeg, options, destination, out var written, out var encodeError);
+                ImgCs.ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4, options, destination, out var written, out var encodeError);
                 ImgCs.Codecs.Jpeg.JpegEncoder.PhaseTrace = false;
                 var phases = ImgCs.Codecs.Jpeg.JpegEncoder.EncodePhaseMs;
                 var sum = phases.SampleMs + phases.DctMs + phases.HuffmanMs;
                 ImgCs.Codecs.Jpeg.JpegBitWriter.WriteTicks = 0;
                 ImgCs.Codecs.Jpeg.JpegBitWriter.ProfileWrites = true;
-                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Jpeg, options, destination, out _, out _);
+                ImgCs.ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4, options, destination, out _, out _);
                 ImgCs.Codecs.Jpeg.JpegBitWriter.ProfileWrites = false;
                 var writeMs = ImgCs.Codecs.Jpeg.JpegBitWriter.WriteTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 // AC 扫描非零占比（ProfileSymbols 归因跑一次）：量 zigzag 63 次扫描中零系数比例
@@ -967,7 +967,7 @@ public static class Program
                 ImgCs.Codecs.Jpeg.JpegEncoder.NonZeroCount = 0;
                 Array.Clear(ImgCs.Codecs.Jpeg.JpegEncoder.RunHistogram);
                 ImgCs.Codecs.Jpeg.JpegEncoder.ProfileSymbols = true;
-                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Jpeg, options, destination, out _, out _);
+                ImgCs.ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4, options, destination, out _, out _);
                 ImgCs.Codecs.Jpeg.JpegEncoder.ProfileSymbols = false;
                 var nonZeroPct = ImgCs.Codecs.Jpeg.JpegEncoder.NonZeroCount * 100.0 / Math.Max(1, ImgCs.Codecs.Jpeg.JpegEncoder.NonZeroScanCount);
                 var runHist = ImgCs.Codecs.Jpeg.JpegEncoder.RunHistogram;
@@ -994,10 +994,10 @@ public static class Program
             const int height = 256;
             var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 0xBEEF);
             var options = new ImgCs.JpegEncodeOptions { Quality = 85 };
-            var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Jpeg, options);
+            var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Jpeg);
             var destination = new byte[Math.Max(bound, 1024)];
             var decoded = new byte[width * height * 4];
-            if (!ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Jpeg, options, destination, out var written, out var encodeError))
+            if (!ImgCs.ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4, options, destination, out var written, out var encodeError))
             {
                 Console.Error.WriteLine($"encode failed: {encodeError}");
                 return ExitSelfCheckFailed;
@@ -1005,7 +1005,7 @@ public static class Program
 
             var encodeSmall = CaseRunner.MeasureKernel(new ActionKernelCase("jpeg.enc256", () =>
             {
-                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Jpeg, options, destination, out _, out _);
+                ImgCs.ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4, options, destination, out _, out _);
             }));
             Directory.CreateDirectory("tmp");
             File.WriteAllBytes("tmp/jpeg256-ours.bin", destination.AsSpan(0, written));
@@ -1099,9 +1099,9 @@ public static class Program
             foreach (var profile in Enum.GetValues<TestCorpusProfile>())
             {
                 var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
-                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Webp, null);
+                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Webp);
                 var encoded = new byte[bound];
-                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, encoded, out var written, out _);
+                ImgCs.ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, encoded, out var written, out _);
                 var stream = encoded.AsSpan(0, written).ToArray();
                 var destination = new byte[width * height * 4];
                 var hot = CaseRunner.MeasureKernel(new ActionKernelCase($"webp-dec.{profile}", () =>
@@ -1195,7 +1195,7 @@ public static class Program
         {
             // 导出本库解码后的亮度平面（原始 Y，非 RGB 反算），供与参考解码逐像素比对。
             var webp = File.ReadAllBytes(streamPath);
-            var (width, height) = ImgCs.Codecs.Webp.WebpCodec.TryReadInfo(webp, out var info, out _)
+            var (width, height) = ImgCs.ImageCodec.TryReadInfo(webp, out var info, out _, DecodeOptions.Default)
                 ? (info.Width, info.Height)
                 : (1920, 1080);
             var destination = new byte[width * height * 4];
@@ -1258,7 +1258,7 @@ public static class Program
             // 此前只对拍过 token 分区的位消耗，头分区的模式值从未被独立实现验证。
             var webp = File.ReadAllBytes(streamPath);
             var coeffLimit = int.TryParse(Environment.GetEnvironmentVariable("IMGCS_COEFF_LIMIT"), out var limitValue) ? limitValue : 0;
-            var (width, height) = ImgCs.Codecs.Webp.WebpCodec.TryReadInfo(webp, out var info, out _)
+            var (width, height) = ImgCs.ImageCodec.TryReadInfo(webp, out var info, out _, DecodeOptions.Default)
                 ? (info.Width, info.Height)
                 : (1920, 1080);
             var destination = new byte[width * height * 4];
@@ -1509,10 +1509,10 @@ public static class Program
             foreach (var profile in new[] { TestCorpusProfile.PhotoLike, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.WhiteNoise })
             {
                 var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
-                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Tiff, new ImgCs.TiffEncodeOptions { UseDeflate = true });
+                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Tiff);
                 var buffer = new byte[bound];
                 var options = new ImgCs.TiffEncodeOptions { UseDeflate = true };
-                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Tiff, options, buffer, out var written, out var error);
+                ImgCs.ImageCodec.TryEncodeTiff(rgba, width, height, width * 4, options, buffer, out var written, out var error);
 
                 // 直接压同一份 RGB 原始流，对比压缩产物长度
                 var rgb = new byte[width * height * 3];
@@ -1675,9 +1675,9 @@ public static class Program
             foreach (var profile in new[] { TestCorpusProfile.UiLowEntropy, TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike })
             {
                 var rgba = TestCorpus.Build(profile, 1920, 1080, 0xBEEF);
-                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(1920, 1080, ImgCs.ImageFormat.Webp, null);
+                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(1920, 1080, ImgCs.ImageFormat.Webp);
                 var encoded = new byte[bound];
-                ImgCs.ImageCodec.TryEncode(rgba, 1920, 1080, 1920 * 4, ImgCs.ImageFormat.Webp, null, encoded, out var written, out _);
+                ImgCs.ImageCodec.TryEncodeWebp(rgba, 1920, 1080, 1920 * 4, encoded, out var written, out _);
                 var st = ImgCs.Codecs.Webp.Vp8lEncoder.LastStats;
                 // 第二遍残差归因（插桩跑一次，不计入热态）
                 ImgCs.Codecs.Webp.Vp8lEncoder.ProfileResidual = true;
@@ -1685,7 +1685,7 @@ public static class Program
                 Array.Clear(ImgCs.Codecs.Webp.Vp8lEncoder.BestModeHist);
                 ImgCs.Codecs.Webp.Vp8lEncoder.ProfilePhase = true;
                 ImgCs.Codecs.Webp.Vp8lEncoder.LastPhaseSplit = default;
-                ImgCs.ImageCodec.TryEncode(rgba, 1920, 1080, 1920 * 4, ImgCs.ImageFormat.Webp, null, encoded, out _, out _);
+                ImgCs.ImageCodec.TryEncodeWebp(rgba, 1920, 1080, 1920 * 4, encoded, out _, out _);
                 ImgCs.Codecs.Webp.Vp8lEncoder.ProfileResidual = false;
                 ImgCs.Codecs.Webp.Vp8lEncoder.ProfilePhase = false;
                 var hist = ImgCs.Codecs.Webp.Vp8lEncoder.BestModeHist;
@@ -1848,9 +1848,9 @@ public static class Program
             foreach (var profile in new[] { TestCorpusProfile.TextLike, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.PhotoLike, TestCorpusProfile.Gradient, TestCorpusProfile.WhiteNoise })
             {
                 var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
-                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Png, null);
+                var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Png);
                 var ours = new byte[bound];
-                ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Png, null, ours, out var ourLen, out _);
+                ImgCs.ImageCodec.TryEncodePng(rgba, width, height, width * 4, ImgCs.PngEncodeOptions.Default, ours, out var ourLen, out _);
 
                 using var image = SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, width, height);
                 using var stream = new MemoryStream();

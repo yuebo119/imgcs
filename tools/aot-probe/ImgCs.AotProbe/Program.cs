@@ -47,28 +47,28 @@ public static class Program
             TestCorpusProfile.WhiteNoise, TestCorpusProfile.Gradient, TestCorpusProfile.UiLowEntropy,
             TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike,
         };
-        var keys = new (string Name, ImageFormat Format, EncodeOptions? Options)[]
+        var keys = new (string Name, ImageFormat Format, JpegEncodeOptions Jpeg, TiffEncodeOptions Tiff, TgaEncodeOptions Tga, PbmEncodeOptions Pbm)[]
         {
-            ("JPEG-baseline", ImageFormat.Jpeg, new JpegEncodeOptions { Quality = 85 }),
-            ("JPEG-baseline-444", ImageFormat.Jpeg, new JpegEncodeOptions { Quality = 85, Sampling = JpegSampling.Ycbcr444 }),
-            ("PNG", ImageFormat.Png, null),
-            ("GIF", ImageFormat.Gif, null),
-            ("BMP", ImageFormat.Bmp, null),
-            ("TIFF-none", ImageFormat.Tiff, new TiffEncodeOptions { UseDeflate = false }),
-            ("TIFF-deflate", ImageFormat.Tiff, new TiffEncodeOptions { UseDeflate = true }),
-            ("WebP-lossless", ImageFormat.Webp, new WebpEncodeOptions()),
-            ("QOI", ImageFormat.Qoi, null),
-            ("TGA-rle", ImageFormat.Tga, new TgaEncodeOptions { UseRle = true }),
-            ("TGA-type2", ImageFormat.Tga, new TgaEncodeOptions { UseRle = false }),
-            ("PBM", ImageFormat.Pbm, null),
-            ("PBM-ascii", ImageFormat.Pbm, new PbmEncodeOptions { Ascii = true }),
+            ("JPEG-baseline", ImageFormat.Jpeg, new JpegEncodeOptions { Quality = 85 }, default, default, default),
+            ("JPEG-baseline-444", ImageFormat.Jpeg, new JpegEncodeOptions { Quality = 85, Sampling = JpegSampling.Ycbcr444 }, default, default, default),
+            ("PNG", ImageFormat.Png, default, default, default, default),
+            ("GIF", ImageFormat.Gif, default, default, default, default),
+            ("BMP", ImageFormat.Bmp, default, default, default, default),
+            ("TIFF-none", ImageFormat.Tiff, default, new TiffEncodeOptions { UseDeflate = false }, default, default),
+            ("TIFF-deflate", ImageFormat.Tiff, default, new TiffEncodeOptions { UseDeflate = true }, default, default),
+            ("WebP-lossless", ImageFormat.Webp, default, default, default, default),
+            ("QOI", ImageFormat.Qoi, default, default, default, default),
+            ("TGA-rle", ImageFormat.Tga, default, default, new TgaEncodeOptions { UseRle = true }, default),
+            ("TGA-type2", ImageFormat.Tga, default, default, new TgaEncodeOptions { UseRle = false }, default),
+            ("PBM", ImageFormat.Pbm, default, default, default, default),
+            ("PBM-ascii", ImageFormat.Pbm, default, default, default, new PbmEncodeOptions { Ascii = true }),
         };
 
         Console.WriteLine($"matrix-aot {width}x{height} keys={keys.Length} profiles={profiles.Length}");
         foreach (var profile in profiles)
         {
             var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
-            foreach (var (name, format, options) in keys)
+            foreach (var (name, format, jpegOptions, tiffOptions, tgaOptions, pbmOptions) in keys)
             {
                 // PBM 无 alpha 通道，编码器对透明输入显式拒绝：语料先不透明化（与 MatrixRunner 口径一致）
                 var source = rgba;
@@ -79,21 +79,21 @@ public static class Program
                     source = opaque;
                 }
 
-                var bound = ImageCodec.GetMaxEncodedSize(width, height, format, options);
+                var bound = ImageCodec.GetMaxEncodedSize(width, height, format);
                 var encoded = new byte[bound];
                 var written = 0;
-                if (!ImageCodec.TryEncode(source, width, height, width * 4, format, options, encoded, out written, out var encodeError))
+                if (!TryEncode(source, width, height, format, jpegOptions, tiffOptions, tgaOptions, pbmOptions, encoded, out written, out var encodeError))
                 {
                     Console.Error.WriteLine($"{profile} {name} 编码失败：{encodeError}");
                     continue;
                 }
 
-                ImageCodec.TryEncode(source, width, height, width * 4, format, options, encoded, out written, out _);
+                TryEncode(source, width, height, format, jpegOptions, tiffOptions, tgaOptions, pbmOptions, encoded, out written, out _);
                 var encSamples = new double[3];
                 for (var i = 0; i < 3; i++)
                 {
                     var watch = Stopwatch.StartNew();
-                    ImageCodec.TryEncode(source, width, height, width * 4, format, options, encoded, out written, out _);
+                    TryEncode(source, width, height, format, jpegOptions, tiffOptions, tgaOptions, pbmOptions, encoded, out written, out _);
                     watch.Stop();
                     encSamples[i] = watch.Elapsed.TotalMilliseconds;
                 }
@@ -180,12 +180,12 @@ public static class Program
 
         foreach (var format in Formats)
         {
-            var bound = ImageCodec.GetMaxEncodedSize(width, height, format, null);
+            var bound = ImageCodec.GetMaxEncodedSize(width, height, format);
             var encoded = new byte[bound];
             var written = 0;
             for (var i = 0; i < 2; i++)
             {
-                if (!ImageCodec.TryEncode(rgba, width, height, width * 4, format, null, encoded, out written, out var warmupError))
+                if (!TryEncode(rgba, width, height, format, encoded, out written, out var warmupError))
                 {
                     Console.Error.WriteLine($"{format} 预热编码失败：{warmupError}");
                     return 1;
@@ -196,7 +196,7 @@ public static class Program
             for (var i = 0; i < 5; i++)
             {
                 var watch = Stopwatch.StartNew();
-                ImageCodec.TryEncode(rgba, width, height, width * 4, format, null, encoded, out written, out _);
+                TryEncode(rgba, width, height, format, encoded, out written, out _);
                 watch.Stop();
                 encSamples[i] = watch.Elapsed.TotalMilliseconds;
             }
@@ -258,9 +258,9 @@ public static class Program
     {
         const int size = 64;
         var rgba = BuildCorpus(size, size);
-        var bound = ImageCodec.GetMaxEncodedSize(size, size, format, null);
+        var bound = ImageCodec.GetMaxEncodedSize(size, size, format);
         var encoded = new byte[bound];
-        if (!ImageCodec.TryEncode(rgba, size, size, size * 4, format, null, encoded, out var written, out var encodeError))
+        if (!TryEncode(rgba, size, size, format, encoded, out var written, out var encodeError))
         {
             Console.Error.WriteLine($"{format} 编码失败：{encodeError}");
             return 1;
@@ -292,6 +292,30 @@ public static class Program
         }
 
         return 0;
+    }
+
+    private static bool TryEncode(byte[] rgba, int width, int height, ImageFormat format, byte[] destination,
+        out int written, out EncodeError error) =>
+        TryEncode(rgba, width, height, format, JpegEncodeOptions.Default, TiffEncodeOptions.Default,
+            TgaEncodeOptions.Default, PbmEncodeOptions.Default, destination, out written, out error);
+
+    private static bool TryEncode(byte[] rgba, int width, int height, ImageFormat format,
+        JpegEncodeOptions jpegOptions, TiffEncodeOptions tiffOptions, TgaEncodeOptions tgaOptions,
+        PbmEncodeOptions pbmOptions, byte[] destination, out int written, out EncodeError error)
+    {
+        return format switch
+        {
+            ImageFormat.Jpeg => ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4, jpegOptions, destination, out written, out error),
+            ImageFormat.Png => ImageCodec.TryEncodePng(rgba, width, height, width * 4, PngEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Gif => ImageCodec.TryEncodeGif(rgba, width, height, width * 4, GifEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Bmp => ImageCodec.TryEncodeBmp(rgba, width, height, width * 4, BmpEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Tiff => ImageCodec.TryEncodeTiff(rgba, width, height, width * 4, tiffOptions, destination, out written, out error),
+            ImageFormat.Webp => ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, destination, out written, out error),
+            ImageFormat.Qoi => ImageCodec.TryEncodeQoi(rgba, width, height, width * 4, destination, out written, out error),
+            ImageFormat.Tga => ImageCodec.TryEncodeTga(rgba, width, height, width * 4, tgaOptions, destination, out written, out error),
+            ImageFormat.Pbm => ImageCodec.TryEncodePbm(rgba, width, height, width * 4, pbmOptions, destination, out written, out error),
+            _ => throw new ArgumentOutOfRangeException(nameof(format)),
+        };
     }
 
     private static byte[] BuildCorpus(int width, int height)

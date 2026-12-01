@@ -16,28 +16,46 @@ internal static class TgaCodec
     /// <summary>补 alpha=255 的按位置掩码。</summary>
     private static readonly Vector256<byte> AlphaBytes256 = Vector256.Create(0xFF000000u).AsByte();
 
-    public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error)
+    public static bool TryDecode(in DecodeRequest request, out DecodeResult result)
     {
-        info = default;
-        if (!TryParseHeader(data, out var header, out error)) return false;
+        if (!TryParseHeader(request.Input, out var header, out var error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
 
-        info = new ImageInfo(ImageFormat.Tga, header.Width, header.Height, 8, header.HasAlpha, isInterlaced: false);
-        return true;
-    }
+        var info = new ImageInfo(ImageFormat.Tga, header.Width, header.Height, 8, header.HasAlpha, isInterlaced: false);
+        if (!request.TryPrepare(info, out var destination, out var allocatedRgba, out error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
 
-    public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
-    {
-        info = default;
-        if (!TryParseHeader(data, out var header, out error)) return false;
+        if (request.Mode == DecodeMode.InfoOnly)
+        {
+            result = new DecodeResult(info, DecodeError.None, allocatedRgba);
+            return true;
+        }
 
-        info = new ImageInfo(ImageFormat.Tga, header.Width, header.Height, 8, header.HasAlpha, isInterlaced: false);
-
-        if (!DestinationGuard.Ensure(destination, stride, header.Width, header.Height, out error)) return false;
-
-        return Decode(data, header, destination, stride, out error);
+        var decoded = Decode(request.Input, header, destination.Pixels, destination.Stride, out error);
+        result = decoded ? new DecodeResult(info, DecodeError.None, allocatedRgba) : DecodeResult.Failure(error);
+        return decoded;
     }
 
     public static int GetMaxEncodedSize(int width, int height) => 18 + width * height * 5 + height * 6 + 1024;
+
+    public static bool TryEncode(in EncodeRequest<TgaEncodeOptions> request, out EncodeResult result)
+    {
+        if (!request.TryPrepare(out var error))
+        {
+            result = EncodeResult.Failure(error);
+            return false;
+        }
+
+        var encoded = TryEncode(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Options, request.Destination, out var bytesWritten, out error);
+        result = new EncodeResult(bytesWritten, error);
+        return encoded;
+    }
 
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, TgaEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
     {
@@ -189,23 +207,37 @@ internal static class TgaCodec
             ref System.Runtime.CompilerServices.Unsafe.Add(
                 ref System.Runtime.InteropServices.MemoryMarshal.GetReference(row), b * 4));
 
-    private sealed class Header
+    private readonly struct Header
     {
-        public int ImageType;
-        public int ColorMapFirst;
-        public int ColorMapLength;
-        public int ColorMapEntryBits;
-        public int Width;
-        public int Height;
-        public int BitsPerPixel;
-        public int Descriptor;
-        public int IdLength;
-        public bool HasAlpha;
+        public readonly int ImageType;
+        public readonly int ColorMapFirst;
+        public readonly int ColorMapLength;
+        public readonly int ColorMapEntryBits;
+        public readonly int Width;
+        public readonly int Height;
+        public readonly int BitsPerPixel;
+        public readonly int Descriptor;
+        public readonly int IdLength;
+        public readonly bool HasAlpha;
+
+        public Header(int imageType, int colorMapFirst, int colorMapLength, int colorMapEntryBits, int width, int height, int bitsPerPixel, int descriptor, int idLength, bool hasAlpha)
+        {
+            ImageType = imageType;
+            ColorMapFirst = colorMapFirst;
+            ColorMapLength = colorMapLength;
+            ColorMapEntryBits = colorMapEntryBits;
+            Width = width;
+            Height = height;
+            BitsPerPixel = bitsPerPixel;
+            Descriptor = descriptor;
+            IdLength = idLength;
+            HasAlpha = hasAlpha;
+        }
     }
 
     private static bool TryParseHeader(ReadOnlySpan<byte> data, out Header header, out DecodeError error)
     {
-        header = new Header();
+        header = default;
         error = DecodeError.None;
 
         if (data.Length < 18)
@@ -237,7 +269,7 @@ internal static class TgaCodec
         var descriptor = data[17];
 
         if (width <= 0 || height <= 0) { error = DecodeError.InvalidData; return false; }
-        if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
+        if (!DecodeOptions.Default.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
         if ((descriptor & 0xC0) != 0) { error = DecodeError.InvalidData; return false; }
 
         if (imageType is 1 or 9)
@@ -254,17 +286,8 @@ internal static class TgaCodec
             return false;
         }
 
-        header.ImageType = imageType;
-        header.ColorMapFirst = data[3] | data[4] << 8;
-        header.ColorMapLength = data[5] | data[6] << 8;
-        header.ColorMapEntryBits = data[7];
-        header.Width = width;
-        header.Height = height;
-        header.BitsPerPixel = bitsPerPixel;
-        header.Descriptor = descriptor;
-        header.IdLength = data[0];
         var attributeBits = descriptor & 0x0F;
-        header.HasAlpha = attributeBits > 0 || bitsPerPixel == 32;
+        header = new Header(imageType, data[3] | data[4] << 8, data[5] | data[6] << 8, data[7], width, height, bitsPerPixel, descriptor, data[0], attributeBits > 0 || bitsPerPixel == 32);
 
         return true;
     }

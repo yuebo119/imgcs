@@ -11,48 +11,59 @@ namespace ImgCs.Codecs.Jpeg;
 
 internal static class JpegCodec
 {
-    public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error)
+    public static bool TryDecode(in DecodeRequest request, out DecodeResult result)
     {
-        info = default;
-        if (!JpegParser.TryParse(data, out var file, out error)) return false;
-
-        info = new ImageInfo(
-            ImageFormat.Jpeg,
-            file.Frame.Width,
-            file.Frame.Height,
-            bitsPerChannel: 8,
-            hasAlpha: false,
-            isInterlaced: file.Frame.Progressive);
-        return true;
-    }
-
-    public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
-    {
-        info = default;
         var timing = Diagnostics.Timing;
         var parseWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
-        if (!JpegParser.TryParse(data, out var file, out error)) return false;
+        if (!JpegParser.TryParse(request.Input, out var file, out var error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
         parseWatch?.Stop();
 
         var frame = file.Frame;
-        info = new ImageInfo(ImageFormat.Jpeg, frame.Width, frame.Height, bitsPerChannel: 8, hasAlpha: false, isInterlaced: frame.Progressive);
+        var info = new ImageInfo(ImageFormat.Jpeg, frame.Width, frame.Height, bitsPerChannel: 8, hasAlpha: false, isInterlaced: frame.Progressive);
+        if (!request.TryPrepare(info, out var destination, out var allocatedRgba, out error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
 
-        if (!DestinationGuard.Ensure(destination, stride, frame.Width, frame.Height, out error)) return false;
+        if (request.Mode == DecodeMode.InfoOnly)
+        {
+            result = new DecodeResult(info, DecodeError.None, allocatedRgba);
+            return true;
+        }
 
         var decoded = frame.Progressive
-            ? JpegProgressiveDecoder.TryDecode(file, data, destination, stride, out error)
-            : JpegBaselineDecoder.TryDecode(file, data, destination, stride, out error);
+            ? JpegProgressiveDecoder.TryDecode(file, request.Input, destination.Pixels, destination.Stride, out error)
+            : JpegBaselineDecoder.TryDecode(file, request.Input, destination.Pixels, destination.Stride, out error);
         if (timing)
         {
             var phases = JpegBaselineDecoder.LastPhaseMs;
             JpegBaselineDecoder.LastPhaseMs = (parseWatch!.Elapsed.TotalMilliseconds, phases.EntropyMs, phases.TransformMs, phases.WriteMs);
         }
 
+        result = decoded ? new DecodeResult(info, DecodeError.None, allocatedRgba) : DecodeResult.Failure(error);
         return decoded;
     }
 
     // 编码入口转发：与其余 8 格式「XxxCodec 统一入口」形态对齐（编码实现留在 JpegEncoder）。
     internal static int GetMaxEncodedSize(int width, int height) => JpegEncoder.GetMaxEncodedSize(width, height);
+
+    public static bool TryEncode(in EncodeRequest<JpegEncodeOptions> request, out EncodeResult result)
+    {
+        if (!request.TryPrepare(out var error))
+        {
+            result = EncodeResult.Failure(error);
+            return false;
+        }
+
+        var encoded = TryEncode(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Options, request.Destination, out var bytesWritten, out error);
+        result = new EncodeResult(bytesWritten, error);
+        return encoded;
+    }
 
     internal static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, JpegEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error) =>
         JpegEncoder.TryEncode(rgba, width, height, sourceStride, options, destination, out bytesWritten, out error);

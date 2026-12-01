@@ -13,8 +13,8 @@ namespace ImgCs.Codecs.Png.Kernels;
 
 internal static class Unfilter
 {
-    /// <summary>诊断开关：Paeth 选择器分布统计（环境变量 IMGCS_PNG_PAETH_HIST=1）。</summary>
-    internal static bool PaethHistEnabled = Environment.GetEnvironmentVariable("IMGCS_PNG_PAETH_HIST") == "1";
+    /// <summary>Paeth 选择器分布统计开关，由基准探针显式设置。</summary>
+    internal static bool PaethHistEnabled;
 
     /// <summary>Paeth 选择器分布计数（bit0 = 选 b，bit1 = 选 c，0 = 选 a）；仅 <see cref="PaethHistEnabled"/> 为 true 时填充。</summary>
     internal static readonly long[] PaethSelectorHist = new long[4];

@@ -169,7 +169,19 @@ else
     step_end FAIL
 fi
 
-# 10) AOT 产物跑 bench 自检：2026-11-20 处置为不适用
+# 10) 公开 API 门禁：唯一标准签名，无旧重载、Obsolete 与兼容命名
+step_start "公开 API 门禁（api-surface）"
+node tools/api-surface.mjs --check >"$LOG_DIR/verify-api-surface-$STAMP.log" 2>&1
+API_EXIT=$?
+if [ $API_EXIT -eq 0 ]; then
+    grep -E "PASS" "$LOG_DIR/verify-api-surface-$STAMP.log" | tail -1
+    step_end OK
+else
+    cat "$LOG_DIR/verify-api-surface-$STAMP.log"
+    step_end FAIL
+fi
+
+# 11) AOT 产物跑 bench 自检：2026-11-20 处置为不适用
 # bench 工程依赖 BenchmarkDotNet 及其诊断器（System.Management / TraceEvent / Capstone），
 # 这些包不满足 AOT 分析器要求（IL3000/IL2104/IL3053），无法 AOT 发布。
 # AOT 产物的功能验证由第 4 步的探针工程承担：它已覆盖 9 格式（JPEG/PNG/GIF/BMP/TIFF/TGA/QOI/PBM/WebP）

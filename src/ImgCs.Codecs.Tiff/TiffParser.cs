@@ -70,7 +70,7 @@ internal static class TiffParser
         if (!TryGetInt(data, tags, 256, little, out var width, out error)) return false;
         if (!TryGetInt(data, tags, 257, little, out var height, out error)) return false;
         if (width <= 0 || height <= 0) { error = DecodeError.InvalidData; return false; }
-        if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
+        if (!DecodeOptions.Default.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
         file.Width = width;
         file.Height = height;
 

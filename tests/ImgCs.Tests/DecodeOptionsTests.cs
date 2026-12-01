@@ -10,8 +10,8 @@ public class DecodeOptionsTests
     {
         var options = DecodeOptions.Default;
         Assert.Equal(default, options);
-        Assert.Equal(ImageLimits.MaxEdge, options.MaxEdge);
-        Assert.Equal(ImageLimits.MaxPixels, options.MaxPixels);
+        Assert.Equal(65535, options.MaxEdge);
+        Assert.Equal(100_000_000, options.MaxPixels);
         Assert.Equal(int.MaxValue, options.MaxInputBytes);
     }
 
@@ -28,8 +28,8 @@ public class DecodeOptionsTests
         Assert.Equal(4096, options.MaxEdge);
         Assert.Equal(1_000_000, options.MaxPixels);
         Assert.Equal(1024, options.MaxInputBytes);
-        Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { MaxEdge = ImageLimits.MaxEdge + 1 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { MaxPixels = ImageLimits.MaxPixels + 1 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { MaxEdge = DecodeOptions.Default.MaxEdge + 1 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { MaxPixels = DecodeOptions.Default.MaxPixels + 1 });
         Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { MaxInputBytes = (long)int.MaxValue + 1 });
     }
 

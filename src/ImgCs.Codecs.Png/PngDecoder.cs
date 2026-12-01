@@ -8,45 +8,43 @@ namespace ImgCs.Codecs.Png;
 
 internal static partial class PngCodec
 {
-    public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error)
+    public static bool TryDecode(in DecodeRequest request, out DecodeResult result)
     {
-        info = default;
-        if (!PngParser.TryParse(data, out var file, out error)) return false;
-
-        info = new ImageInfo(
-            ImageFormat.Png,
-            file.Width,
-            file.Height,
-            (byte)file.BitDepth,
-            hasAlpha: file.ColorType is 4 or 6 || file.Transparency is not null,
-            isInterlaced: file.Interlace == 1);
-        return true;
-    }
-
-    public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
-    {
-        info = default;
         var timing = Diagnostics.Timing;
         var parseWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
-        if (!PngParser.TryParse(data, out var file, out error)) return false;
+        if (!PngParser.TryParse(request.Input, out var file, out var error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
         parseWatch?.Stop();
 
-        info = new ImageInfo(
+        var info = new ImageInfo(
             ImageFormat.Png,
             file.Width,
             file.Height,
             (byte)file.BitDepth,
             hasAlpha: file.ColorType is 4 or 6 || file.Transparency is not null,
             isInterlaced: file.Interlace == 1);
+        if (!request.TryPrepare(info, out var destination, out var allocatedRgba, out error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
 
-        if (!DestinationGuard.Ensure(destination, stride, file.Width, file.Height, out error)) return false;
+        if (request.Mode == DecodeMode.InfoOnly)
+        {
+            result = new DecodeResult(info, DecodeError.None, allocatedRgba);
+            return true;
+        }
 
-        var decoded = PngDecoder.TryDecode(file, data, destination, stride, out error);
+        var decoded = PngDecoder.TryDecode(file, request.Input, destination.Pixels, destination.Stride, out error);
         if (timing)
         {
             var phases = PngDecoder.LastPhaseMs;
             PngDecoder.LastPhaseMs = (parseWatch!.Elapsed.TotalMilliseconds, phases.InflateMs, phases.UnfilterMs);
         }
+        result = decoded ? new DecodeResult(info, DecodeError.None, allocatedRgba) : DecodeResult.Failure(error);
         return decoded;
     }
 }
@@ -151,8 +149,6 @@ internal static class PngDecoder
 
                     // 8 位 RGBA 且非水平交错：反滤波直接写入目标行，省掉整行拷贝与展开
                     var directToDestination = bitsPerPixel == 32 && pass.XStep == 1 && pass.X0 == 0 && stride >= file.Width * 4;
-                    // 形态对照开关：IMGCS_PNG_NO_DIRECT=1 时连非交错也走「就地反滤波 + 展开」，用于分离形态差异。
-                    if (Environment.GetEnvironmentVariable("IMGCS_PNG_NO_DIRECT") == "1") directToDestination = false;
                     var previousDirect = Span<byte>.Empty;
 
                     for (var row = 0; row < passHeight; row++)

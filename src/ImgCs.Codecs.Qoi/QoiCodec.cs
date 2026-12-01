@@ -5,23 +5,30 @@ namespace ImgCs.Codecs.Qoi;
 
 internal static class QoiCodec
 {
-    public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error)
+    public static bool TryDecode(in DecodeRequest request, out DecodeResult result)
     {
-        info = default;
-        if (!TryParseHeader(data, out var width, out var height, out var channels, out error)) return false;
+        var data = request.Input;
+        if (!TryParseHeader(data, out var width, out var height, out var channels, out var error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
 
-        info = new ImageInfo(ImageFormat.Qoi, width, height, 8, hasAlpha: channels == 4, isInterlaced: false);
-        return true;
-    }
+        var info = new ImageInfo(ImageFormat.Qoi, width, height, 8, hasAlpha: channels == 4, isInterlaced: false);
+        if (!request.TryPrepare(info, out var prepared, out var allocatedRgba, out error))
+        {
+            result = DecodeResult.Failure(error);
+            return false;
+        }
 
-    public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int stride, out ImageInfo info, out DecodeError error)
-    {
-        info = default;
-        if (!TryParseHeader(data, out var width, out var height, out var channels, out error)) return false;
+        if (request.Mode == DecodeMode.InfoOnly)
+        {
+            result = new DecodeResult(info, DecodeError.None, allocatedRgba);
+            return true;
+        }
 
-        info = new ImageInfo(ImageFormat.Qoi, width, height, 8, hasAlpha: channels == 4, isInterlaced: false);
-
-        if (!DestinationGuard.Ensure(destination, stride, width, height, out error)) return false;
+        var destination = prepared.Pixels;
+        var stride = prepared.Stride;
 
         var index = new (byte R, byte G, byte B, byte A)[64];
         byte r = 0, g = 0, b = 0, a = 255;
@@ -34,12 +41,12 @@ internal static class QoiCodec
 
         while (pixel < total)
         {
-            if (offset >= data.Length) { error = DecodeError.Truncated; return false; }
+            if (offset >= data.Length) { error = DecodeError.Truncated; result = DecodeResult.Failure(error); return false; }
             var op = data[offset++];
 
             if (op == 0xFE) // QOI_OP_RGB
             {
-                if (offset + 3 > data.Length) { error = DecodeError.Truncated; return false; }
+                if (offset + 3 > data.Length) { error = DecodeError.Truncated; result = DecodeResult.Failure(error); return false; }
                 r = data[offset];
                 g = data[offset + 1];
                 b = data[offset + 2];
@@ -50,7 +57,7 @@ internal static class QoiCodec
             }
             else if (op == 0xFF) // QOI_OP_RGBA
             {
-                if (offset + 4 > data.Length) { error = DecodeError.Truncated; return false; }
+                if (offset + 4 > data.Length) { error = DecodeError.Truncated; result = DecodeResult.Failure(error); return false; }
                 r = data[offset];
                 g = data[offset + 1];
                 b = data[offset + 2];
@@ -80,7 +87,7 @@ internal static class QoiCodec
                         break;
 
                     case 0x80: // QOI_OP_LUMA
-                        if (offset >= data.Length) { error = DecodeError.Truncated; return false; }
+                        if (offset >= data.Length) { error = DecodeError.Truncated; result = DecodeResult.Failure(error); return false; }
                         var b2 = data[offset++];
                         var dg = (op & 0x3F) - 32;
                         r = (byte)(r + dg + ((b2 >> 4) & 0x0F) - 8);
@@ -104,10 +111,24 @@ internal static class QoiCodec
             }
         }
 
-        return true;
+        result = new DecodeResult(info, error, allocatedRgba);
+        return error == DecodeError.None;
     }
 
     public static int GetMaxEncodedSize(int width, int height) => 14 + width * height * 5 + 8;
+
+    public static bool TryEncode(in EncodeRequest<EmptyEncodeConfig> request, out EncodeResult result)
+    {
+        if (!request.TryPrepare(out var error))
+        {
+            result = EncodeResult.Failure(error);
+            return false;
+        }
+
+        var encoded = TryEncode(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Destination, out var bytesWritten, out error);
+        result = new EncodeResult(bytesWritten, error);
+        return encoded;
+    }
 
     public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, Span<byte> destination, out int bytesWritten, out EncodeError error)
     {
@@ -265,7 +286,7 @@ internal static class QoiCodec
         var colorSpace = data[13];
 
         if (width <= 0 || height <= 0) { error = DecodeError.InvalidData; return false; }
-        if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
+        if (!DecodeOptions.Default.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
         if (channels is not (3 or 4)) { error = DecodeError.InvalidData; return false; }
         if (colorSpace > 1) { error = DecodeError.UnsupportedFeature; return false; }
         return true;

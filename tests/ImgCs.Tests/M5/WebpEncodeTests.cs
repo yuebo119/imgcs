@@ -18,9 +18,9 @@ public class WebpEncodeTests
     public void RoundTrip_OursToOurs(int width, int height)
     {
         var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 51);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Webp, null, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, encoded, out var written, out var error), error.ToString());
 
         var decoded = new byte[width * height * 4];
         Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
@@ -38,9 +38,9 @@ public class WebpEncodeTests
         const int width = 1920;
         const int height = 64;
         var rgba = TestCorpus.Build(TestCorpusProfile.TextLike, width, height, 0xBEEF);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Webp, null, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, encoded, out var written, out var error), error.ToString());
 
         var decoded = new byte[width * height * 4];
         Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
@@ -59,9 +59,9 @@ public class WebpEncodeTests
         const int width = 1920;
         const int height = 1080;
         var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 0xBEEF);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Webp, null, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, encoded, out var written, out var error), error.ToString());
 
         var decoded = new byte[width * height * 4];
         Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
@@ -79,19 +79,19 @@ public class WebpEncodeTests
     public void RoundTrip_SmallAfterLarge_ScratchResidualNotReusedAcrossSizes()
     {
         var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, 64, 64, 51);
-        var bound = ImageCodec.GetMaxEncodedSize(64, 64, ImageFormat.Webp, null);
+        var bound = ImageCodec.GetMaxEncodedSize(64, 64, ImageFormat.Webp);
         var clean = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, 64, 64, 64 * 4, ImageFormat.Webp, null, clean, out var cleanWritten, out var cleanError), cleanError.ToString());
+        Assert.True(ImageCodec.TryEncodeWebp(rgba, 64, 64, 64 * 4, clean, out var cleanWritten, out var cleanError), cleanError.ToString());
 
         const int bigWidth = 1920;
         const int bigHeight = 1080;
         var big = TestCorpus.Build(TestCorpusProfile.PhotoLike, bigWidth, bigHeight, 0xBEEF);
-        var bigBound = ImageCodec.GetMaxEncodedSize(bigWidth, bigHeight, ImageFormat.Webp, null);
+        var bigBound = ImageCodec.GetMaxEncodedSize(bigWidth, bigHeight, ImageFormat.Webp);
         var bigEncoded = new byte[bigBound];
-        Assert.True(ImageCodec.TryEncode(big, bigWidth, bigHeight, bigWidth * 4, ImageFormat.Webp, null, bigEncoded, out _, out var bigError), bigError.ToString());
+        Assert.True(ImageCodec.TryEncodeWebp(big, bigWidth, bigHeight, bigWidth * 4, bigEncoded, out _, out var bigError), bigError.ToString());
 
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, 64, 64, 64 * 4, ImageFormat.Webp, null, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeWebp(rgba, 64, 64, 64 * 4, encoded, out var written, out var error), error.ToString());
         Assert.Equal(cleanWritten, written);
         Assert.True(clean.AsSpan(0, cleanWritten).SequenceEqual(encoded.AsSpan(0, written)));
 
@@ -115,10 +115,10 @@ public class WebpEncodeTests
             rgba[i * 4 + 3] = 255;
         }
 
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp);
         var encoded = new byte[bound];
         ImgCs.Codecs.Webp.Vp8lEncoder.Log = [];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Webp, null, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, encoded, out var written, out var error), error.ToString());
         var encLog = ImgCs.Codecs.Webp.Vp8lEncoder.Log.ToArray();
         ImgCs.Codecs.Webp.Vp8lEncoder.Log = null;
 
@@ -139,9 +139,9 @@ public class WebpEncodeTests
     public void EncodedWebp_IsReadableByReferenceDecoder(int width, int height)
     {
         var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 52);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Webp, null, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, encoded, out var written, out var error), error.ToString());
 
         using var sdcb = ImageCodecs.Decode(encoded.AsSpan(0, written).ToArray(), PixelFormat.Rgba32);
         var pixels = sdcb.Pixels.ToArray();

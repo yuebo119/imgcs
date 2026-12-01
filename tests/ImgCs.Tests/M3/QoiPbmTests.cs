@@ -36,8 +36,8 @@ public class QoiTests
         const int width = 40;
         const int height = 30;
         var rgba = TestCorpus.Build(TestCorpusProfile.WhiteNoise, width, height, 8);
-        var encoded = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Qoi, null)];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Qoi, null, encoded, out var written, out var error), error.ToString());
+        var encoded = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Qoi)];
+        Assert.True(ImageCodec.TryEncodeQoi(rgba, width, height, width * 4, encoded, out var written, out var error), error.ToString());
 
         var decoded = new byte[width * height * 4];
         Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
@@ -50,8 +50,8 @@ public class QoiTests
         const int width = 24;
         const int height = 18;
         var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 2);
-        var encoded = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Qoi, null)];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Qoi, null, encoded, out var written, out var error), error.ToString());
+        var encoded = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Qoi)];
+        Assert.True(ImageCodec.TryEncodeQoi(rgba, width, height, width * 4, encoded, out var written, out var error), error.ToString());
 
         using var image = Image.Load<Rgba32>(encoded.AsSpan(0, written).ToArray());
         var pixels = new byte[width * height * 4];
@@ -63,8 +63,8 @@ public class QoiTests
     public void TruncatedQoi_Fails()
     {
         var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, 32, 32, 3);
-        var encoded = new byte[ImageCodec.GetMaxEncodedSize(32, 32, ImageFormat.Qoi, null)];
-        ImageCodec.TryEncode(rgba, 32, 32, 32 * 4, ImageFormat.Qoi, null, encoded, out var written, out _);
+        var encoded = new byte[ImageCodec.GetMaxEncodedSize(32, 32, ImageFormat.Qoi)];
+        ImageCodec.TryEncodeQoi(rgba, 32, 32, 32 * 4, encoded, out var written, out _);
 
         var destination = new byte[32 * 32 * 4];
         Assert.False(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written / 2), destination, 32 * 4, out _, out var error, DecodeOptions.Default));
@@ -113,8 +113,8 @@ public class PbmTests
         foreach (var (width, height, profile) in new[] { (16, 16, TestCorpusProfile.Gradient), (9, 5, TestCorpusProfile.UiLowEntropy) })
         {
             var rgba = MakeGrayOrRgb(profile, width, height);
-            var encoded = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Pbm, null)];
-            Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Pbm, null, encoded, out var written, out var error), error.ToString());
+            var encoded = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Pbm)];
+            Assert.True(ImageCodec.TryEncodePbm(rgba, width, height, width * 4, PbmEncodeOptions.Default, encoded, out var written, out var error), error.ToString());
 
             var decoded = new byte[width * height * 4];
             Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());

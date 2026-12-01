@@ -108,20 +108,21 @@ src/
 
 宽度选择规则：满 8 lane 的吞吐段用 `Vector256`；受通道数限制装不满的段（PNG 反滤波 bpp=4）用 `Vector128`；16 位段优先 `Vector128<short>` 走单泵通路。全链路统一 `Vector128<ushort>` 在 QOI alpha 扫描（0.267 对 0.131 ms）与 JPEG IDCT（1.042 对 0.388 ms）两处有实测反证，不采纳。
 
-## 6.2 解码限界（2026-12-01）
+## 6.2 解码限界（2026-12-01，ADR-011）
 
-`DecodeLimits` 与 `DecodeOptions` 位于 Abstractions，只提供收紧安全上限的增量配置。门面入口把选项快照为 Core 内部的 `readonly struct DecodeContext`，热路径不持有选项对象。
+`DecodeOptions` 是唯一公开安全上限类型，以 `readonly struct` 承载 `MaxEdge`、`MaxPixels`、`MaxInputBytes`。`default` 与 `DecodeOptions.Default` 都等价于项目硬上限。
 
-- 旧 `TryReadInfo` / `TryDecodeInto` 签名保留，转发到 `DecodeOptions.Default`。
-- 默认单例走快速路径，不增加每次调用的头部解析、分配或容量检查；首次调用会初始化默认单例。
-- 严格 options 路径先校验输入字节与头部尺寸，再执行解码；目标容量统一走 `DestinationGuard`。
-- 9 个 Codec 的旧入口不变，限界规则集中在门面，避免同一规则扩散到九个格式项目。
+- `TryReadInfo`、`TryDecodeInto`、`TryDecode` 只保留带 `in DecodeOptions options = default` 的标准签名。
+- 九格式统一接收栈上 `DecodeRequest`，解析一次头部后由 `TryPrepare` 校验输入、尺寸与目标容量。
+- 分配型解码在同一格式入口内完成解析、分配与解码，不再先读头再调用第二入口。
+- 源与目标容量校验分别由 `SourceGuard` / `DestinationGuard` 负责，末行不计 stride 填充。
+- 核心 API 不提供 Stream 适配、能力查询、默认选项工厂或旧重载。
 
 ## 7. 格式模块内部结构
 
 | 项 | 规则 |
 |---|---|
-| 入口 | 每个格式对外只暴露 `XxxCodec` 静态类（`TryReadInfo` / `TryDecodeInto` / `TryEncode` / `GetMaxEncodedSize`）；分支逻辑由同项目的内部文件承载 |
+| 入口 | 每个格式对外只暴露 `XxxCodec` 静态类（`TryDecode` / `TryEncode` / `GetMaxEncodedSize`）；分支逻辑由同项目的内部文件承载 |
 | 拆分阈值 | 单文件超过 150 行且承担两类以上职责时才拆；拆出的文件按职责命名，不按层建空壳 |
 | 双流形态 | 有损与无损走不同子流的格式（WebP 的 VP8/VP8L）按子流开子目录 |
 | 内核 | `Kernels/` 一算法一文件，文件头登记 `kernel:` 与 `falsified:`（见第 11 节） |
@@ -223,4 +224,4 @@ node tools/ab-verify.mjs --kernel jpeg-fdct --baseline HEAD~1
 | 段归因命令在执行前统一置 `Diagnostics.Timing = true`（bench Program.cs 的 `--kernel` 入口） | bench |
 | 例外：`GifCodec` 的 `phaseWatch` 无条件计时，随 ADR-009 §6 的 GIF 例外在编码进入优化轮时处理 | diagnostic-guard 白名单 |
 
-已知内部命名项（非缺陷，记录以免重复排查）：9 个 Codec 的 `TryDecodeInto` 形参名为 `stride`、门面为 `destinationStride`；`JpegEncoder`/`WebpCodec` 的 `TryEncode` 形参名为 `stride`、其余 7 格式为 `sourceStride`。二者都是 internal 形参名、无命名参数调用者，公开门面已统一；`QoiEncodeOptions` 为空类，其 `TryEncode` 省略 options 形参（唯一例外）。
+已知内部命名项（非缺陷，记录以免重复排查）：编解码实现的部分 `stride` 形参保留原名单词，公开门面已统一为 `sourceStride` / `destinationStride`；QOI 与 WebP 编码没有选项参数。

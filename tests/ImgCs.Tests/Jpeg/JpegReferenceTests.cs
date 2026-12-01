@@ -1,4 +1,3 @@
-using ImgCs.Codecs.Jpeg;
 using ImgCs.TestKit;
 using Xunit;
 
@@ -20,7 +19,7 @@ public class JpegReferenceTests
 
         Assert.True(JpegFloatReference.TryDecode(jpeg, out _, out var reference));
         var destination = new byte[width * height * 4];
-        Assert.True(JpegCodec.TryDecodeInto(jpeg, destination, width * 4, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(jpeg, destination, width * 4, out _, out var error, DecodeOptions.Default), error.ToString());
 
         var summary = Oracle.Compare(reference, destination);
         if (!Oracle.MeetsLossyCriteria(summary))
@@ -43,7 +42,7 @@ public class JpegReferenceTests
         Assert.True(JpegFloatReference.TryDecode(jpeg, out _, out var reference));
 
         var destination = new byte[48 * 48 * 4];
-        Assert.True(JpegCodec.TryDecodeInto(jpeg, destination, 48 * 4, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeInto(jpeg, destination, 48 * 4, out _, out var error, DecodeOptions.Default), error.ToString());
 
         var summary = Oracle.Compare(reference, destination);
         Assert.True(Oracle.MeetsLossyCriteria(summary), $"PSNR {summary.Psnr:F2} dB、最大误差 {summary.MaxAbsoluteError}");

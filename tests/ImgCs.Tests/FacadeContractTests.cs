@@ -61,12 +61,12 @@ public class FacadeContractTests
             // （纯色块是 DC-only，量化误差可忽略）。严格质量门槛由 JpegEncodeTests 的质量对等用例承担。
             var source = format == ImageFormat.Jpeg ? SolidSource() : ColorSource();
 
-            var maxSize = ImageCodec.GetMaxEncodedSize(Width, Height, format, null);
+            var maxSize = ImageCodec.GetMaxEncodedSize(Width, Height, format);
             Assert.True(maxSize > 0, $"{format} 上界为 0");
 
             var product = new byte[maxSize];
             Assert.True(
-                ImageCodec.TryEncode(source, Width, Height, Width * 4, format, null, product, out var written, out var encodeError),
+                TryEncode(source, format, product, out var written, out var encodeError),
                 $"{format} 编码失败：{encodeError}");
             var encoded = product.AsSpan(0, written).ToArray();
 
@@ -90,6 +90,23 @@ public class FacadeContractTests
                 Assert.Equal(source, decoded);
             }
         }
+    }
+
+    private static bool TryEncode(byte[] source, ImageFormat format, byte[] destination, out int written, out EncodeError error)
+    {
+        return format switch
+        {
+            ImageFormat.Jpeg => ImageCodec.TryEncodeJpeg(source, Width, Height, Width * 4, JpegEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Png => ImageCodec.TryEncodePng(source, Width, Height, Width * 4, PngEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Gif => ImageCodec.TryEncodeGif(source, Width, Height, Width * 4, GifEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Bmp => ImageCodec.TryEncodeBmp(source, Width, Height, Width * 4, BmpEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Tiff => ImageCodec.TryEncodeTiff(source, Width, Height, Width * 4, TiffEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Webp => ImageCodec.TryEncodeWebp(source, Width, Height, Width * 4, destination, out written, out error),
+            ImageFormat.Qoi => ImageCodec.TryEncodeQoi(source, Width, Height, Width * 4, destination, out written, out error),
+            ImageFormat.Tga => ImageCodec.TryEncodeTga(source, Width, Height, Width * 4, TgaEncodeOptions.Default, destination, out written, out error),
+            ImageFormat.Pbm => ImageCodec.TryEncodePbm(source, Width, Height, Width * 4, PbmEncodeOptions.Default, destination, out written, out error),
+            _ => throw new ArgumentOutOfRangeException(nameof(format)),
+        };
     }
 
     /// <summary>
@@ -116,50 +133,118 @@ public class FacadeContractTests
     }
 
     /// <summary>上界完备性矩阵：每格式 × 每选项档位。</summary>
-    public static TheoryData<ImageFormat, EncodeOptions?> OptionVariants() => new()
-    {
-        { ImageFormat.Jpeg, new JpegEncodeOptions { Sampling = JpegSampling.Ycbcr420 } },
-        { ImageFormat.Jpeg, new JpegEncodeOptions { Sampling = JpegSampling.Ycbcr444 } },
-        { ImageFormat.Jpeg, new JpegEncodeOptions { Sampling = JpegSampling.Grayscale } },
-        { ImageFormat.Jpeg, new JpegEncodeOptions { RestartInterval = 1 } },
-        { ImageFormat.Png, new PngEncodeOptions { ColorType = PngColorType.Auto, CompressionLevel = 0 } },
-        { ImageFormat.Png, new PngEncodeOptions { ColorType = PngColorType.Rgb, CompressionLevel = 9 } },
-        { ImageFormat.Png, new PngEncodeOptions { ColorType = PngColorType.Palette } },
-        { ImageFormat.Png, new PngEncodeOptions { ColorType = PngColorType.Grayscale } },
-        { ImageFormat.Png, new PngEncodeOptions { ColorType = PngColorType.GrayAlpha } },
-        { ImageFormat.Png, new PngEncodeOptions { ColorType = PngColorType.Rgba } },
-        { ImageFormat.Gif, new GifEncodeOptions { Transparency = false } },
-        { ImageFormat.Gif, new GifEncodeOptions { Transparency = true } },
-        { ImageFormat.Bmp, new BmpEncodeOptions { Force32Bit = false } },
-        { ImageFormat.Bmp, new BmpEncodeOptions { Force32Bit = true } },
-        { ImageFormat.Tiff, new TiffEncodeOptions { UseDeflate = false } },
-        { ImageFormat.Tiff, new TiffEncodeOptions { UseDeflate = true, DeflateLevel = 9 } },
-        { ImageFormat.Webp, new WebpEncodeOptions { Effort = 0 } },
-        { ImageFormat.Webp, new WebpEncodeOptions { Effort = 6 } },
-        { ImageFormat.Qoi, new QoiEncodeOptions() },
-        { ImageFormat.Tga, new TgaEncodeOptions { UseRle = false } },
-        { ImageFormat.Tga, new TgaEncodeOptions { UseRle = true } },
-        { ImageFormat.Pbm, new PbmEncodeOptions { Ascii = false } },
-        { ImageFormat.Pbm, new PbmEncodeOptions { Ascii = true } },
-    };
-
     [Theory]
-    [MemberData(nameof(OptionVariants))]
-    public void ProductFitsDeclaredBound(ImageFormat format, EncodeOptions? options)
+    [InlineData(JpegSampling.Ycbcr420)]
+    [InlineData(JpegSampling.Ycbcr444)]
+    [InlineData(JpegSampling.Grayscale)]
+    public void JpegOptionVariants_ProductFitsDeclaredBound(JpegSampling sampling)
     {
         var source = ColorSource();
-        var maxSize = ImageCodec.GetMaxEncodedSize(Width, Height, format, options);
+        var options = new JpegEncodeOptions { Sampling = sampling };
+        AssertProductFitsDeclaredBound(ImageFormat.Jpeg,
+            (byte[] destination, out int written, out EncodeError error) => ImageCodec.TryEncodeJpeg(source, Width, Height, Width * 4, options, destination, out written, out error));
+    }
+
+    [Theory]
+    [InlineData(PngColorType.Auto)]
+    [InlineData(PngColorType.Rgb)]
+    [InlineData(PngColorType.Palette)]
+    [InlineData(PngColorType.Grayscale)]
+    [InlineData(PngColorType.GrayAlpha)]
+    [InlineData(PngColorType.Rgba)]
+    public void PngOptionVariants_ProductFitsDeclaredBound(PngColorType colorType)
+    {
+        var source = ColorSource();
+        var options = new PngEncodeOptions { ColorType = colorType };
+        AssertProductFitsDeclaredBound(ImageFormat.Png,
+            (byte[] destination, out int written, out EncodeError error) => ImageCodec.TryEncodePng(source, Width, Height, Width * 4, options, destination, out written, out error));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GifOptionVariants_ProductFitsDeclaredBound(bool transparency)
+    {
+        var source = ColorSource();
+        var options = new GifEncodeOptions { Transparency = transparency };
+        AssertProductFitsDeclaredBound(ImageFormat.Gif,
+            (byte[] destination, out int written, out EncodeError error) => ImageCodec.TryEncodeGif(source, Width, Height, Width * 4, options, destination, out written, out error));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BmpOptionVariants_ProductFitsDeclaredBound(bool force32Bit)
+    {
+        var source = ColorSource();
+        var options = new BmpEncodeOptions { Force32Bit = force32Bit };
+        AssertProductFitsDeclaredBound(ImageFormat.Bmp,
+            (byte[] destination, out int written, out EncodeError error) => ImageCodec.TryEncodeBmp(source, Width, Height, Width * 4, options, destination, out written, out error));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TiffOptionVariants_ProductFitsDeclaredBound(bool useDeflate)
+    {
+        var source = ColorSource();
+        var options = new TiffEncodeOptions { UseDeflate = useDeflate };
+        AssertProductFitsDeclaredBound(ImageFormat.Tiff,
+            (byte[] destination, out int written, out EncodeError error) => ImageCodec.TryEncodeTiff(source, Width, Height, Width * 4, options, destination, out written, out error));
+    }
+
+    [Fact]
+    public void WebpOptionVariants_ProductFitsDeclaredBound()
+    {
+        var source = ColorSource();
+        AssertProductFitsDeclaredBound(ImageFormat.Webp,
+            (byte[] destination, out int written, out EncodeError error) => ImageCodec.TryEncodeWebp(source, Width, Height, Width * 4, destination, out written, out error));
+    }
+
+    [Fact]
+    public void QoiOptionVariants_ProductFitsDeclaredBound()
+    {
+        var source = ColorSource();
+        AssertProductFitsDeclaredBound(ImageFormat.Qoi,
+            (byte[] destination, out int written, out EncodeError error) => ImageCodec.TryEncodeQoi(source, Width, Height, Width * 4, destination, out written, out error));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TgaOptionVariants_ProductFitsDeclaredBound(bool useRle)
+    {
+        var source = ColorSource();
+        var options = new TgaEncodeOptions { UseRle = useRle };
+        AssertProductFitsDeclaredBound(ImageFormat.Tga,
+            (byte[] destination, out int written, out EncodeError error) => ImageCodec.TryEncodeTga(source, Width, Height, Width * 4, options, destination, out written, out error));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PbmOptionVariants_ProductFitsDeclaredBound(bool ascii)
+    {
+        var source = ColorSource();
+        var options = new PbmEncodeOptions { Ascii = ascii };
+        AssertProductFitsDeclaredBound(ImageFormat.Pbm,
+            (byte[] destination, out int written, out EncodeError error) => ImageCodec.TryEncodePbm(source, Width, Height, Width * 4, options, destination, out written, out error));
+    }
+
+    private delegate bool EncodeInto(byte[] destination, out int written, out EncodeError error);
+
+    private static void AssertProductFitsDeclaredBound(ImageFormat format, EncodeInto encode)
+    {
+        var maxSize = ImageCodec.GetMaxEncodedSize(Width, Height, format);
         Assert.True(maxSize > 0, $"{format} 上界为 0");
 
         var product = new byte[maxSize];
-        Assert.True(
-            ImageCodec.TryEncode(source, Width, Height, Width * 4, format, options, product, out var written, out var error),
-            $"{format} 在声明上界内编码失败：{error}");
+        Assert.True(encode(product, out var written, out var error), $"{format} 在声明上界内编码失败：{error}");
         Assert.InRange(written, 1, maxSize);
 
         // 上界是硬承诺：少一个字节必须失败，且回填所需大小不低于实际产物（FR-E-04）。
         var tooSmall = new byte[written - 1];
-        Assert.False(ImageCodec.TryEncode(source, Width, Height, Width * 4, format, options, tooSmall, out var required, out var smallError));
+        Assert.False(encode(tooSmall, out var required, out var smallError));
         Assert.Equal(EncodeError.BufferTooSmall, smallError);
         Assert.True(required >= written, $"{format} 失败时回填的所需大小 {required} 小于实际产物 {written}");
     }
@@ -169,9 +254,9 @@ public class FacadeContractTests
     {
         // format-scope 第 6 节：首版 JPEG 编码只做 4:2:0、4:4:4 与灰度；422 必须显式拒绝而不是静默按 4:2:0 处理。
         var options = new JpegEncodeOptions { Sampling = JpegSampling.Ycbcr422 };
-        var product = new byte[ImageCodec.GetMaxEncodedSize(Width, Height, ImageFormat.Jpeg, options)];
+        var product = new byte[ImageCodec.GetMaxEncodedSize(Width, Height, ImageFormat.Jpeg)];
         var source = ColorSource();
-        Assert.False(ImageCodec.TryEncode(source, Width, Height, Width * 4, ImageFormat.Jpeg, options, product, out var written, out var error));
+        Assert.False(ImageCodec.TryEncodeJpeg(source, Width, Height, Width * 4, options, product, out var written, out var error));
         Assert.Equal(EncodeError.UnsupportedFeature, error);
         Assert.Equal(0, written);
     }

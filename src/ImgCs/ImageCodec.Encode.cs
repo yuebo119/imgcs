@@ -1,0 +1,101 @@
+using ImgCs.Codecs.Bmp;
+using ImgCs.Codecs.Gif;
+using ImgCs.Codecs.Jpeg;
+using ImgCs.Codecs.Pbm;
+using ImgCs.Codecs.Png;
+using ImgCs.Codecs.Qoi;
+using ImgCs.Codecs.Tga;
+using ImgCs.Codecs.Tiff;
+using ImgCs.Codecs.Webp;
+using ImgCs.Core;
+
+namespace ImgCs;
+
+public static partial class ImageCodec
+{
+    /// <summary>编码 JPEG 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
+    public static bool TryEncodeJpeg(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in JpegEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    {
+        var request = new EncodeRequest<JpegEncodeOptions>(new PixelSource(rgba, width, height, sourceStride), destination, options);
+        if (!JpegCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
+        return CompleteEncode(result, out bytesWritten, out error);
+    }
+
+    /// <summary>编码 PNG 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
+    public static bool TryEncodePng(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in PngEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    {
+        var request = new EncodeRequest<PngEncodeOptions>(new PixelSource(rgba, width, height, sourceStride), destination, options);
+        if (!PngCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
+        return CompleteEncode(result, out bytesWritten, out error);
+    }
+
+    /// <summary>编码 GIF 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
+    public static bool TryEncodeGif(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in GifEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    {
+        var request = new EncodeRequest<GifEncodeOptions>(new PixelSource(rgba, width, height, sourceStride), destination, options);
+        if (!GifCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
+        return CompleteEncode(result, out bytesWritten, out error);
+    }
+
+    /// <summary>编码 BMP 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
+    public static bool TryEncodeBmp(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in BmpEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    {
+        var request = new EncodeRequest<BmpEncodeOptions>(new PixelSource(rgba, width, height, sourceStride), destination, options);
+        if (!BmpCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
+        return CompleteEncode(result, out bytesWritten, out error);
+    }
+
+    /// <summary>编码 TIFF 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
+    public static bool TryEncodeTiff(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in TiffEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    {
+        var request = new EncodeRequest<TiffEncodeOptions>(new PixelSource(rgba, width, height, sourceStride), destination, options);
+        if (!TiffCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
+        return CompleteEncode(result, out bytesWritten, out error);
+    }
+
+    /// <summary>编码 TGA 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
+    public static bool TryEncodeTga(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in TgaEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    {
+        var request = new EncodeRequest<TgaEncodeOptions>(new PixelSource(rgba, width, height, sourceStride), destination, options);
+        if (!TgaCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
+        return CompleteEncode(result, out bytesWritten, out error);
+    }
+
+    /// <summary>编码 Netpbm 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
+    public static bool TryEncodePbm(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in PbmEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    {
+        var request = new EncodeRequest<PbmEncodeOptions>(new PixelSource(rgba, width, height, sourceStride), destination, options);
+        if (!PbmCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
+        return CompleteEncode(result, out bytesWritten, out error);
+    }
+
+    /// <summary>编码 QOI 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
+    public static bool TryEncodeQoi(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    {
+        var request = new EncodeRequest<EmptyEncodeConfig>(new PixelSource(rgba, width, height, sourceStride), destination, default);
+        if (!QoiCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
+        return CompleteEncode(result, out bytesWritten, out error);
+    }
+
+    /// <summary>编码 WebP 无损图像到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
+    public static bool TryEncodeWebp(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    {
+        var request = new EncodeRequest<EmptyEncodeConfig>(new PixelSource(rgba, width, height, sourceStride), destination, default);
+        if (!WebpCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
+        return CompleteEncode(result, out bytesWritten, out error);
+    }
+
+    private static bool FailEncode(in EncodeResult result, out int bytesWritten, out EncodeError error)
+    {
+        bytesWritten = result.BytesWrittenOrRequired;
+        error = result.Error;
+        return false;
+    }
+
+    private static bool CompleteEncode(in EncodeResult result, out int bytesWritten, out EncodeError error)
+    {
+        bytesWritten = result.BytesWrittenOrRequired;
+        error = result.Error;
+        return true;
+    }
+}

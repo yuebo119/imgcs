@@ -79,9 +79,9 @@ public class TiffTests
         const int width = 25;
         const int height = 13;
         var rgba = MakeOpaqueRgba(width, height);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tiff, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tiff);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Tiff, null, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeTiff(rgba, width, height, width * 4, TiffEncodeOptions.Default, encoded, out var written, out var error), error.ToString());
 
         var reference = DecodeWithImageSharp(encoded.AsSpan(0, written).ToArray());
         Assert.Equal(rgba, reference);
@@ -97,9 +97,9 @@ public class TiffTests
         const int width = 19;
         const int height = 11;
         var rgba = MakeOpaqueRgba(width, height);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tiff, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tiff);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Tiff, new TiffEncodeOptions { UseDeflate = true }, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeTiff(rgba, width, height, width * 4, new TiffEncodeOptions { UseDeflate = true }, encoded, out var written, out var error), error.ToString());
         Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), new byte[width * height * 4], width * 4, out _, out var decodeError, DecodeOptions.Default), decodeError.ToString());
     }
 
@@ -110,9 +110,9 @@ public class TiffTests
         const int width = 1920;
         const int height = 1080;
         var rgba = TestCorpus.Build(TestCorpusProfile.WhiteNoise, width, height, 1);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tiff, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tiff);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Tiff, new TiffEncodeOptions { UseDeflate = true }, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeTiff(rgba, width, height, width * 4, new TiffEncodeOptions { UseDeflate = true }, encoded, out var written, out var error), error.ToString());
         Assert.InRange(written, 1, bound);
     }
 

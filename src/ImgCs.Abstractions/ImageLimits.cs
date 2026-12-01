@@ -3,7 +3,7 @@ namespace ImgCs;
 /// <summary>
 /// 尺寸上限（perf-budgets.md 第 1 节）：边长 ≤ 65535 且像素总数 ≤ 1 亿，两者同时生效。
 /// </summary>
-public static class ImageLimits
+internal static class ImageLimits
 {
     /// <summary>单边最大像素数。</summary>
     public const int MaxEdge = 65535;

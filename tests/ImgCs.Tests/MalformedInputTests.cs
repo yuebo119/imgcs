@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using ImgCs.Codecs.Png;
-using ImgCs.Codecs.Tga;
 using ImgCs.Core;
 using Xunit;
 
@@ -34,7 +33,7 @@ public class MalformedInputTests
         data[16] = 8; // pixel index depth
         data[19] = 0; // pixel index
 
-        var ok = TgaCodec.TryDecodeInto(data, new byte[4], 4, out _, out var error);
+        var ok = ImageCodec.TryDecodeInto(data, new byte[4], 4, out _, out var error, DecodeOptions.Default);
 
         Assert.False(ok);
         Assert.Equal(DecodeError.InvalidData, error);

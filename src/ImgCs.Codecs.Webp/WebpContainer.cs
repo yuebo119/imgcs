@@ -6,24 +6,46 @@ namespace ImgCs.Codecs.Webp;
 /// 旧实现按块 <c>ToArray()</c>，每轮解码复制一份压缩数据（白噪 1920×1080 即 8.29 MB/次），
 /// 是 ADR-003 分配预算里剩余的最大项。
 /// </summary>
-internal sealed class WebpFile
+internal readonly struct WebpFile
 {
-    public bool HasLossless;
-    public int LosslessOffset;
-    public int LosslessLength;
-    public int LossyOffset;
-    public int LossyLength;
-    public int AlphaOffset;
-    public int AlphaLength;
-    public int Width;
-    public int Height;
+    public readonly bool HasLossless;
+    public readonly int LosslessOffset;
+    public readonly int LosslessLength;
+    public readonly int LossyOffset;
+    public readonly int LossyLength;
+    public readonly int AlphaOffset;
+    public readonly int AlphaLength;
+    public readonly int Width;
+    public readonly int Height;
+
+    public WebpFile(bool hasLossless, int losslessOffset, int losslessLength, int lossyOffset, int lossyLength, int alphaOffset, int alphaLength, int width, int height)
+    {
+        HasLossless = hasLossless;
+        LosslessOffset = losslessOffset;
+        LosslessLength = losslessLength;
+        LossyOffset = lossyOffset;
+        LossyLength = lossyLength;
+        AlphaOffset = alphaOffset;
+        AlphaLength = alphaLength;
+        Width = width;
+        Height = height;
+    }
 }
 
 internal static class WebpContainer
 {
     public static bool TryParse(ReadOnlySpan<byte> data, out WebpFile file, out DecodeError error)
     {
-        file = new WebpFile();
+        file = default;
+        var hasLossless = false;
+        var losslessOffset = 0;
+        var losslessLength = 0;
+        var lossyOffset = 0;
+        var lossyLength = 0;
+        var alphaOffset = 0;
+        var alphaLength = 0;
+        var width = 0;
+        var height = 0;
         error = DecodeError.None;
 
         if (data.Length < 12 || !data[..4].SequenceEqual("RIFF"u8) || !data.Slice(8, 4).SequenceEqual("WEBP"u8))
@@ -47,37 +69,38 @@ internal static class WebpContainer
             var payloadOffset = position + 8;
             if (fourCc.SequenceEqual("VP8L"u8))
             {
-                file.HasLossless = true;
-                file.LosslessOffset = payloadOffset;
-                file.LosslessLength = chunkSize;
+                hasLossless = true;
+                losslessOffset = payloadOffset;
+                losslessLength = chunkSize;
             }
             else if (fourCc.SequenceEqual("VP8 "u8))
             {
-                file.LossyOffset = payloadOffset;
-                file.LossyLength = chunkSize;
+                lossyOffset = payloadOffset;
+                lossyLength = chunkSize;
             }
             else if (fourCc.SequenceEqual("ALPH"u8))
             {
-                file.AlphaOffset = payloadOffset;
-                file.AlphaLength = chunkSize;
+                alphaOffset = payloadOffset;
+                alphaLength = chunkSize;
             }
             else if (fourCc.SequenceEqual("VP8X"u8))
             {
                 if (chunkSize < 10) { error = DecodeError.InvalidData; return false; }
                 var payload = data.Slice(payloadOffset, chunkSize);
-                file.Width = 1 + (payload[4] | payload[5] << 8 | payload[6] << 16);
-                file.Height = 1 + (payload[7] | payload[8] << 8 | payload[9] << 16);
+                width = 1 + (payload[4] | payload[5] << 8 | payload[6] << 16);
+                height = 1 + (payload[7] | payload[8] << 8 | payload[9] << 16);
             }
 
             position = (int)(position + 8L + size + (size & 1));
         }
 
-        if (!file.HasLossless && file.LossyLength == 0)
+        if (!hasLossless && lossyLength == 0)
         {
             error = DecodeError.InvalidData;
             return false;
         }
 
+        file = new WebpFile(hasLossless, losslessOffset, losslessLength, lossyOffset, lossyLength, alphaOffset, alphaLength, width, height);
         return true;
     }
 }

@@ -1,6 +1,7 @@
 #nullable enable
 ImgCs.BmpEncodeOptions
 ImgCs.BmpEncodeOptions.BmpEncodeOptions() -> void
+static ImgCs.BmpEncodeOptions.Default.get -> ImgCs.BmpEncodeOptions
 ImgCs.BmpEncodeOptions.Force32Bit.get -> bool
 ImgCs.BmpEncodeOptions.Force32Bit.init -> void
 ImgCs.DecodeError
@@ -34,11 +35,8 @@ ImgCs.EncodeError.InvalidArgument = 3 -> ImgCs.EncodeError
 ImgCs.EncodeError.None = 0 -> ImgCs.EncodeError
 ImgCs.EncodeError.UnsupportedFeature = 2 -> ImgCs.EncodeError
 ImgCs.EncodeError.UnsupportedFormat = 1 -> ImgCs.EncodeError
-ImgCs.EncodeOptions
-ImgCs.EncodeOptions.EncodeOptions() -> void
-ImgCs.EncodeOptions.Quality.get -> int
-ImgCs.EncodeOptions.Quality.init -> void
 ImgCs.GifEncodeOptions
+static ImgCs.GifEncodeOptions.Default.get -> ImgCs.GifEncodeOptions
 ImgCs.GifEncodeOptions.GifEncodeOptions() -> void
 ImgCs.GifEncodeOptions.Transparency.get -> bool
 ImgCs.GifEncodeOptions.Transparency.init -> void
@@ -64,11 +62,11 @@ ImgCs.ImageInfo.ImageInfo(ImgCs.ImageFormat format, int width, int height, byte 
 ImgCs.ImageInfo.IsInterlaced.get -> bool
 ImgCs.ImageInfo.RgbaByteCount.get -> long
 ImgCs.ImageInfo.Width.get -> int
-ImgCs.ImageLimits
 ImgCs.JpegEncodeOptions
+static ImgCs.JpegEncodeOptions.Default.get -> ImgCs.JpegEncodeOptions
 ImgCs.JpegEncodeOptions.JpegEncodeOptions() -> void
-ImgCs.JpegEncodeOptions.RestartInterval.get -> int
-ImgCs.JpegEncodeOptions.RestartInterval.init -> void
+ImgCs.JpegEncodeOptions.Quality.get -> int
+ImgCs.JpegEncodeOptions.Quality.init -> void
 ImgCs.JpegEncodeOptions.Sampling.get -> ImgCs.JpegSampling
 ImgCs.JpegEncodeOptions.Sampling.init -> void
 ImgCs.JpegSampling
@@ -79,6 +77,7 @@ ImgCs.JpegSampling.Ycbcr444 = 2 -> ImgCs.JpegSampling
 ImgCs.PbmEncodeOptions
 ImgCs.PbmEncodeOptions.Ascii.get -> bool
 ImgCs.PbmEncodeOptions.Ascii.init -> void
+static ImgCs.PbmEncodeOptions.Default.get -> ImgCs.PbmEncodeOptions
 ImgCs.PbmEncodeOptions.PbmEncodeOptions() -> void
 ImgCs.PngColorType
 ImgCs.PngColorType.Auto = 0 -> ImgCs.PngColorType
@@ -90,30 +89,20 @@ ImgCs.PngColorType.Rgba = 5 -> ImgCs.PngColorType
 ImgCs.PngEncodeOptions
 ImgCs.PngEncodeOptions.ColorType.get -> ImgCs.PngColorType
 ImgCs.PngEncodeOptions.ColorType.init -> void
-ImgCs.PngEncodeOptions.CompressionLevel.get -> int
-ImgCs.PngEncodeOptions.CompressionLevel.init -> void
+static ImgCs.PngEncodeOptions.Default.get -> ImgCs.PngEncodeOptions
 ImgCs.PngEncodeOptions.PngEncodeOptions() -> void
-ImgCs.QoiEncodeOptions
-ImgCs.QoiEncodeOptions.QoiEncodeOptions() -> void
 ImgCs.TgaEncodeOptions
+static ImgCs.TgaEncodeOptions.Default.get -> ImgCs.TgaEncodeOptions
 ImgCs.TgaEncodeOptions.TgaEncodeOptions() -> void
 ImgCs.TgaEncodeOptions.UseRle.get -> bool
 ImgCs.TgaEncodeOptions.UseRle.init -> void
 ImgCs.TiffEncodeOptions
-ImgCs.TiffEncodeOptions.DeflateLevel.get -> int
-ImgCs.TiffEncodeOptions.DeflateLevel.init -> void
+static ImgCs.TiffEncodeOptions.Default.get -> ImgCs.TiffEncodeOptions
 ImgCs.TiffEncodeOptions.TiffEncodeOptions() -> void
 ImgCs.TiffEncodeOptions.UseDeflate.get -> bool
 ImgCs.TiffEncodeOptions.UseDeflate.init -> void
-ImgCs.WebpEncodeOptions
-ImgCs.WebpEncodeOptions.Effort.get -> int
-ImgCs.WebpEncodeOptions.Effort.init -> void
-ImgCs.WebpEncodeOptions.WebpEncodeOptions() -> void
-const ImgCs.ImageLimits.MaxEdge = 65535 -> int
-const ImgCs.ImageLimits.MaxPixels = 100000000 -> long
 override ImgCs.ImageInfo.Equals(object? obj) -> bool
 override ImgCs.ImageInfo.GetHashCode() -> int
 override ImgCs.ImageInfo.ToString() -> string!
 static ImgCs.ImageInfo.operator !=(ImgCs.ImageInfo left, ImgCs.ImageInfo right) -> bool
 static ImgCs.ImageInfo.operator ==(ImgCs.ImageInfo left, ImgCs.ImageInfo right) -> bool
-static ImgCs.ImageLimits.IsValid(int width, int height) -> bool

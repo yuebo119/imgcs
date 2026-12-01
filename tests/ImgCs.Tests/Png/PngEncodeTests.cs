@@ -15,9 +15,9 @@ public class PngEncodeTests
     public void RoundTrip_OursToOurs_IsByteExact(int width, int height)
     {
         var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 7);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, null, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodePng(rgba, width, height, width * 4, PngEncodeOptions.Default, encoded, out var written, out var error), error.ToString());
 
         var decoded = new byte[width * height * 4];
         Assert.True(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), decoded, width * 4, out var info, out var decodeError, DecodeOptions.Default), decodeError.ToString());
@@ -33,9 +33,9 @@ public class PngEncodeTests
         const int width = 1920;
         const int height = 1080;
         var rgba = TestCorpus.Build(TestCorpusProfile.WhiteNoise, width, height, 1);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, null, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodePng(rgba, width, height, width * 4, PngEncodeOptions.Default, encoded, out var written, out var error), error.ToString());
         Assert.InRange(written, 1, bound);
     }
 
@@ -45,9 +45,9 @@ public class PngEncodeTests
         const int width = 33;
         const int height = 29;
         var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 11);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, new PngEncodeOptions { ColorType = PngColorType.Rgba }, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodePng(rgba, width, height, width * 4, new PngEncodeOptions { ColorType = PngColorType.Rgba }, encoded, out var written, out var error), error.ToString());
 
         var reference = PngFixtures.DecodeWithImageSharp(encoded.AsSpan(0, written).ToArray());
         Assert.Equal(rgba, reference);
@@ -68,9 +68,9 @@ public class PngEncodeTests
             rgba[i * 4 + 3] = color == 3 ? (byte)128 : (byte)255;
         }
 
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, new PngEncodeOptions { ColorType = PngColorType.Palette }, encoded, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodePng(rgba, width, height, width * 4, new PngEncodeOptions { ColorType = PngColorType.Palette }, encoded, out var written, out var error), error.ToString());
 
         var reference = PngFixtures.DecodeWithImageSharp(encoded.AsSpan(0, written).ToArray());
         Assert.Equal(rgba, reference);
@@ -82,9 +82,9 @@ public class PngEncodeTests
         const int width = 64;
         const int height = 64;
         var rgba = TestCorpus.Build(TestCorpusProfile.WhiteNoise, width, height, 3);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png);
         var encoded = new byte[bound];
-        Assert.False(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, new PngEncodeOptions { ColorType = PngColorType.Palette }, encoded, out _, out var error));
+        Assert.False(ImageCodec.TryEncodePng(rgba, width, height, width * 4, new PngEncodeOptions { ColorType = PngColorType.Palette }, encoded, out _, out var error));
         Assert.Equal(EncodeError.CannotEncode, error);
     }
 
@@ -94,9 +94,9 @@ public class PngEncodeTests
         const int width = 16;
         const int height = 16;
         var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 5);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png);
         var tooSmall = new byte[8];
-        Assert.False(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, null, tooSmall, out var required, out var error));
+        Assert.False(ImageCodec.TryEncodePng(rgba, width, height, width * 4, PngEncodeOptions.Default, tooSmall, out var required, out var error));
         Assert.Equal(EncodeError.BufferTooSmall, error);
         Assert.True(required > tooSmall.Length);
         Assert.True(required <= bound);
@@ -108,11 +108,11 @@ public class PngEncodeTests
         const int width = 24;
         const int height = 18;
         var rgba = TestCorpus.Build(TestCorpusProfile.TextLike, width, height, 9);
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png);
         var first = new byte[bound];
         var second = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, null, first, out var firstLength, out _));
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, null, second, out var secondLength, out _));
+        Assert.True(ImageCodec.TryEncodePng(rgba, width, height, width * 4, PngEncodeOptions.Default, first, out var firstLength, out _));
+        Assert.True(ImageCodec.TryEncodePng(rgba, width, height, width * 4, PngEncodeOptions.Default, second, out var secondLength, out _));
         Assert.Equal(firstLength, secondLength);
         Assert.Equal(first.AsSpan(0, firstLength).ToArray(), second.AsSpan(0, secondLength).ToArray());
     }
@@ -157,8 +157,8 @@ public class PngEncodeTests
             twoColor[i * 4 + 3] = 255;
         }
 
-        var encoded = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null)];
-        Assert.True(ImageCodec.TryEncode(twoColor, width, height, width * 4, ImageFormat.Png, null, encoded, out var written, out var error), error.ToString());
+        var encoded = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png)];
+        Assert.True(ImageCodec.TryEncodePng(twoColor, width, height, width * 4, PngEncodeOptions.Default, encoded, out var written, out var error), error.ToString());
         Assert.Equal(3, encoded[25]);
         Assert.Equal(1, encoded[24]); // IHDR 位深 1
 
@@ -178,8 +178,8 @@ public class PngEncodeTests
             threeColor[i * 4 + 3] = 255;
         }
 
-        var encoded3 = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null)];
-        Assert.True(ImageCodec.TryEncode(threeColor, width, height, width * 4, ImageFormat.Png, null, encoded3, out var written3, out _), "3 色编码失败");
+        var encoded3 = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png)];
+        Assert.True(ImageCodec.TryEncodePng(threeColor, width, height, width * 4, PngEncodeOptions.Default, encoded3, out var written3, out _), "3 色编码失败");
         Assert.Equal(3, encoded3[25]);
         Assert.Equal(2, encoded3[24]); // IHDR 位深 2
         var decoded3 = new byte[width * height * 4];
@@ -189,9 +189,9 @@ public class PngEncodeTests
 
     private static int EncodedColorType(byte[] rgba, int width, int height)
     {
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png, null);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncode(rgba, width, height, width * 4, ImageFormat.Png, null, encoded, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodePng(rgba, width, height, width * 4, PngEncodeOptions.Default, encoded, out _, out var error), error.ToString());
         return encoded[25]; // IHDR 色型字节：8 签名 + 4 长度 + 4 类型 + 8 宽高 + 1 位深
     }
 }

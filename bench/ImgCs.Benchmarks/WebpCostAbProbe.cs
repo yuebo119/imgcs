@@ -25,13 +25,13 @@ internal static class WebpCostAbProbe
         foreach (var profile in new[] { TestCorpusProfile.UiLowEntropy, TestCorpusProfile.PhotoLike, TestCorpusProfile.TextLike, TestCorpusProfile.Gradient, TestCorpusProfile.WhiteNoise })
         {
             var rgba = TestCorpus.Build(profile, width, height, 0xBEEF);
-            var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Webp, null);
+            var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Webp);
             var destination = new byte[bound];
             var reference = new byte[bound];
             int referenceWritten = 0;
 
             Vp8lEncoder.CostSimd = true;
-            if (!ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out referenceWritten, out var encodeError))
+            if (!ImgCs.ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, destination, out referenceWritten, out var encodeError))
             {
                 Console.WriteLine($"{profile}: 编码失败 {encodeError}");
                 return 1;
@@ -50,7 +50,7 @@ internal static class WebpCostAbProbe
                 Vp8lEncoder.BitWriter.AccumulatorEnabled = false;
                 Vp8lEncoder.FusedScan = false;
                 var watch = Stopwatch.StartNew();
-                if (!ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out var writtenA, out _)) { Console.WriteLine("编码失败"); return 1; }
+                if (!ImgCs.ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, destination, out var writtenA, out _)) { Console.WriteLine("编码失败"); return 1; }
                 watch.Stop();
                 if (i >= rounds - tail) scalar.Add(watch.Elapsed.TotalMilliseconds);
                 if (writtenA != referenceWritten || !destination.AsSpan(0, writtenA).SequenceEqual(reference.AsSpan(0, referenceWritten))) mismatch = true;
@@ -59,7 +59,7 @@ internal static class WebpCostAbProbe
                 Vp8lEncoder.BitWriter.AccumulatorEnabled = true;
                 Vp8lEncoder.FusedScan = true;
                 watch.Restart();
-                if (!ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out var writtenB, out _)) { Console.WriteLine("编码失败"); return 1; }
+                if (!ImgCs.ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, destination, out var writtenB, out _)) { Console.WriteLine("编码失败"); return 1; }
                 watch.Stop();
                 if (i >= rounds - tail) simd.Add(watch.Elapsed.TotalMilliseconds);
                 if (writtenB != referenceWritten || !destination.AsSpan(0, writtenB).SequenceEqual(reference.AsSpan(0, referenceWritten))) mismatch = true;
@@ -70,13 +70,13 @@ internal static class WebpCostAbProbe
             Vp8lEncoder.FusedScan = false;
             Vp8lEncoder.ProfilePhase = true;
             Vp8lEncoder.LastPhaseSplit = default;
-            ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out _, out _);
+            ImgCs.ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, destination, out _, out _);
             var phaseA = Vp8lEncoder.LastPhaseSplit;
 
             Vp8lEncoder.BitWriter.AccumulatorEnabled = true;
             Vp8lEncoder.FusedScan = true;
             Vp8lEncoder.LastPhaseSplit = default;
-            ImgCs.ImageCodec.TryEncode(rgba, width, height, width * 4, ImgCs.ImageFormat.Webp, null, destination, out _, out _);
+            ImgCs.ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, destination, out _, out _);
             var phaseB = Vp8lEncoder.LastPhaseSplit;
 
             Vp8lEncoder.ProfilePhase = false;

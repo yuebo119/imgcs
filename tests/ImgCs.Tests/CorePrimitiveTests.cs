@@ -514,8 +514,8 @@ public class DestinationGuardTests
     [Fact]
     public void Ensure_RequiredLengthCalculationDoesNotOverflowInt()
     {
-        const int width = ImageLimits.MaxEdge;
-        const int height = ImageLimits.MaxEdge;
+        const int width = 65535;
+        const int height = 65535;
         var destination = Array.Empty<byte>();
 
         Assert.False(DestinationGuard.Ensure(destination, width * 4, width, height, out var error));
