@@ -209,7 +209,7 @@ public class ImagingTests
         }
 
         var measured = (GC.GetAllocatedBytesForCurrentThread() - before) / 20;
-        Assert.True(measured < 16_384, $"缩放稳态分配 {measured} 字节/次，超过 16 KB");
+        Assert.True(measured < 1024, $"缩放稳态分配 {measured} 字节/次，超过 1 KB");
     }
 
     private static byte[] BuildRgba(int width, int height)
