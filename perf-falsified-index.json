@@ -7,7 +7,7 @@
   "maintenance": "每轮收尾新增条目；条目只增不改，结论翻转时新增一条并给原条目加 supersededBy。"
  },
  "project": "imgcs",
- "updated": "2026-11-29",
+ "updated": "2026-12-01",
  "modules": [
   "jpeg",
   "png",
@@ -2101,6 +2101,38 @@
    "baselineKey": "",
    "shareAtRound": "",
    "source": "2026-11-30 第一百二十四轮"
+  },
+  {
+   "id": "BL-135",
+   "class": "falsified",
+   "module": "core",
+   "segment": "compression.deflate",
+   "technique": "span-encoder",
+   "variant": "用 .NET 11 ZLibEncoder.TryCompress 跨度入口替代 ZLibStream + MemoryStream 封装",
+   "verdict": "negative",
+   "reason": "同进程 ABBA 24 轮末 6 轮：ZLibStream 33.804 ms 对 ZLibEncoder 217.855 ms（6.445× 更慢），产物哈希不同（285,418 B 对 285,410 B）；分配虽从 296 B 降到 144 B，但时延与确定性代价不可接受",
+   "revival": "后续运行时修复跨度编码性能且产物与现有 ZLibStream 逐字节一致",
+   "type": "optimization",
+   "proofType": "ab-sandbox",
+   "baselineKey": "",
+   "shareAtRound": "",
+   "source": "2026-12-01 D0-05 / I-02，bench/results/zlib-overhead-span-2026-12-01.json"
+  },
+  {
+   "id": "BL-136",
+   "class": "falsified",
+   "module": "kernel",
+   "segment": "general.simd-width",
+   "technique": "avx512-wide-vector",
+   "variant": "Vector512 对 Vector256 的整数乘加链与乘加 + 比较 + 选择 + 异或混合负载",
+   "verdict": "negative",
+   "reason": "AMD64 Family 25 Model 97 上同进程 ABBA 24 轮末 6 轮：乘加 Vector256/Vector512 = 1.083×，混合负载 = 1.100×；噪声带分别 ±10.22% 与 ±17.48%，均未达到 DG-06 的 1.10× 净收益门槛",
+   "revival": "目标硬件具备原生 512 位执行单元，且同批混合负载稳定 ≥1.10× 并修订 ADR-002",
+   "type": "optimization",
+   "proofType": "ab-sandbox",
+   "baselineKey": "",
+   "shareAtRound": "",
+   "source": "2026-12-01 D0-06，bench/results/simd-width-2026-12-01-release.json"
   }
  ]
 }

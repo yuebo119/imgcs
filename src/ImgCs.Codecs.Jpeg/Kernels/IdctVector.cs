@@ -1,7 +1,7 @@
 // IDCT 列向量化（8 列并行，Vector256 主路径；不支持 AVX2 时回退标量 Loeffler）。
 //
 // kernel: jpeg.idct.vector
-// falsified: BL-1
+// falsified: BL-1 BL-136
 //
 // 与 FastIdct 的关系：两者是同一 Loeffler 整数蝶形，区别在并行维度。
 // FastIdct 一次算 1 块（16 次标量蝶形，8 列 × 2 趟）；本实现一次算 1 块的 8 列
