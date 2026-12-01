@@ -43,6 +43,29 @@ imgcs/
 └── tools/                    # 语料生成、报告渲染等脚本
 ```
 
+## 解码安全上限
+
+旧签名保持可用。需要收紧输入字节、边长或像素总数时，使用新增的 options 重载：
+
+```csharp
+var options = new DecodeOptions
+{
+    Limits = new DecodeLimits
+    {
+        MaxInputBytes = 16 * 1024 * 1024,
+        MaxEdge = 4096,
+        MaxPixels = 8_000_000,
+    },
+};
+
+if (ImageCodec.TryDecodeInto(data, destination, stride, out var info, out var error, options))
+{
+    // destination 已写入 RGBA8 像素。
+}
+```
+
+`DecodeLimits` 只能收紧 `ImageLimits`，不能放宽项目硬上限。输入字节或尺寸超限返回 `DecodeError.DimensionTooLarge`；目标缓冲不足仍返回 `DestinationTooSmall`。`DecodeOptions.Default` 与旧签名行为一致。
+
 ## 当前进展
 
 时点状态不写死在本文件，统一以 `.ai/state.md` 的 status 与未决清单为准；任务执行状态与裁决记录见 `docs/task-plan.md`。

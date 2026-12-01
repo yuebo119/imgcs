@@ -24,13 +24,16 @@
 
 ```csharp
 bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error)
+bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error, DecodeOptions options)
 bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error)
+bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, DecodeOptions options)
 bool TryDecode(ReadOnlySpan<byte> data, out byte[] rgba, out ImageInfo info, out DecodeError error)
 ```
 
 - 输出统一 RGBA8；`destinationStride` 为字节步长，必须 ≥ `Width × 4`。
 - `TryDecodeInto` 直写调用方缓冲（D-04、FR-D-02），目标不足返回 `false` + `DestinationTooSmall`，不抛异常。
 - 头部读取与完整解码走同一解析入口，`TryReadInfo` 只解析而不解码像素（FR-D-03）。
+- 2026-12-01 按 ADR-010 增加 `DecodeLimits`、`DecodeOptions` 与两个 options 重载。旧签名原样保留并转发到 `DecodeOptions.Default`；默认单例走快速路径，不增加头部解析或分配。严格限界只在门面校验，输入字节或尺寸超限返回 `DimensionTooLarge`。
 
 放弃的选项：返回新分配的 `byte[]` 作为唯一入口（无法满足零分配）、`Stream` 入口（首版以内存中的 span 为准，流适配可后加）、目标按行 `Span<byte>` 回调（调用方需闭包，热路径分配不可控）。
 

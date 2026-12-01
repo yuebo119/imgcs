@@ -108,6 +108,15 @@ src/
 
 宽度选择规则：满 8 lane 的吞吐段用 `Vector256`；受通道数限制装不满的段（PNG 反滤波 bpp=4）用 `Vector128`；16 位段优先 `Vector128<short>` 走单泵通路。全链路统一 `Vector128<ushort>` 在 QOI alpha 扫描（0.267 对 0.131 ms）与 JPEG IDCT（1.042 对 0.388 ms）两处有实测反证，不采纳。
 
+## 6.2 解码限界（2026-12-01）
+
+`DecodeLimits` 与 `DecodeOptions` 位于 Abstractions，只提供收紧安全上限的增量配置。门面入口把选项快照为 Core 内部的 `readonly struct DecodeContext`，热路径不持有选项对象。
+
+- 旧 `TryReadInfo` / `TryDecodeInto` 签名保留，转发到 `DecodeOptions.Default`。
+- 默认单例走快速路径，不增加头部解析、分配或容量检查。
+- 严格 options 路径先校验输入字节与头部尺寸，再执行解码；目标容量统一走 `DestinationGuard`。
+- 9 个 Codec 的旧入口不变，限界规则集中在门面，避免同一规则扩散到九个格式项目。
+
 ## 7. 格式模块内部结构
 
 | 项 | 规则 |
