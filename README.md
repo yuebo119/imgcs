@@ -21,7 +21,7 @@
 | 包 | 内容 |
 |---|---|
 | `ImgCs` | 编解码入口 `ImageCodec` + Core、Primitives 与 11 个 codec 程序集；依赖 `ImgCs.Abstractions` |
-| `ImgCs.Abstractions` | 公开契约：`ImageFormat`、`DecodeOptions`/`EncodeOptions`、错误码、能力表 |
+| `ImgCs.Abstractions` | 公开契约：`ImageFormat`、`DecodeOptions`、各格式独立的编码选项结构、错误码、能力表 |
 | `ImgCs.Imaging` | 图像处理层 `ImageOps` + Primitives；依赖 `ImgCs.Abstractions` |
 
 ```bash

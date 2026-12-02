@@ -234,7 +234,7 @@ internal readonly struct CodecEntry
 |---|---|---|
 | 输入不合法（截断、魔数错、参数越界） | 可恢复失败 | 返回 `false` 并写 `DecodeError` 枚举 |
 | 编程错误（空引用、非法参数组合） | 抛异常 | `ArgumentNullException` / `ArgumentOutOfRangeException` |
-| 资源不足（缓冲不够） | 可恢复失败，返回所需大小 | `EncodeRequirement` 结构 |
+| 资源不足（缓冲不够） | 可恢复失败，返回所需大小 | 返回 `false`，写 `EncodeError.BufferTooSmall`，`bytesWritten` 带所需字节数 |
 | 内部不变量破坏 | 抛异常，属缺陷 | `InvalidOperationException`，测试覆盖 |
 
 禁止：吞异常返回默认值；用异常表达正常控制流。
@@ -271,14 +271,14 @@ internal readonly struct CodecEntry
 | 编号 | 载体 | 拦什么 |
 |---|---|---|
 | V1 | `tests/ImgCs.Tests/Conformance/FacadeContractTests.cs`：枚举驱动 13 格式往返 | 门面任一分派漏改、能力表与枚举不一致 |
-| V2 | 同上 `ProductFitsDeclaredBound`：产物 ≤ `GetMaxEncodedSize`，少一字节必须失败 | 上界公式失效 |
+| V2 | 同上 `AssertProductFitsDeclaredBound` 驱动的 `*_ProductFitsDeclaredBound` 用例：产物 ≤ `GetMaxEncodedSize`，少一字节必须失败 | 上界公式失效 |
 | V3 | `Conformance/ParallelDeterminismTests.cs`：8 线程并发编解码，产物与像素逐字节等于串行 | 非 `[ThreadStatic]` 的可变静态状态、池的重复归还与别名 |
 | V4 | `Capability/CapabilityTableTests.cs`：表与门面行为一致 | 能力声明漂移 |
 | V5 | `tools/kernel-index.mjs --check` | 内核无登记、台账与代码脱钩 |
 
 V1 的覆盖边界：只用本库编码器产流，验证自洽；外部流与畸形输入由 `Conformance/ExternalCorpusTests` 与 `Robustness/` 独立覆盖，两者互不替代。
 
-`tools/verify.sh` 十五步：构建、测试、架构测试、AOT 发布与探针、EPSL 对账、bench 自检、名称扫描、内核登记、诊断门禁、公开 API 门禁、能力矩阵、文件规模、命名、架构不变量、跨平台构建（linux-arm64 发布，校验产物 PE Machine 为 ARM64；NFR-06）。
+`tools/verify.sh` 十六步：构建、测试、架构测试、AOT 发布与探针、EPSL 对账、bench 自检、名称扫描、内核登记、诊断门禁、公开 API 门禁、能力矩阵、文件规模、命名、架构不变量、跨平台构建（linux-arm64 发布，校验产物 PE Machine 为 ARM64；NFR-06）、文档符号存在性（`tools/doc-symbol-check.mjs`，文档里的本库类型名必须在源码中有定义）。
 
 架构不变量门禁（`tools/arch-invariants.mjs`）查四件事，补齐其它门禁之外的空缺：
 

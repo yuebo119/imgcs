@@ -262,6 +262,19 @@ else
     step_end FAIL
 fi
 
+# 17) 文档符号存在性（任务 O-11）：文档里的本库类型名必须在源码中有定义。
+# 拦「文档声称存在、代码里没有」的漂移（先例：PooledBuffer、ImageLimits）。fail-closed。
+step_start "文档符号存在性（doc-symbol-check）"
+node tools/doc-symbol-check.mjs --check >"$LOG_DIR/verify-doc-symbol-$STAMP.log" 2>&1
+DS_EXIT=$?
+if [ $DS_EXIT -eq 0 ]; then
+    grep -E "通过" "$LOG_DIR/verify-doc-symbol-$STAMP.log" | tail -1
+    step_end OK
+else
+    cat "$LOG_DIR/verify-doc-symbol-$STAMP.log"
+    step_end FAIL
+fi
+
 echo
 echo "================ 汇总 ================"
 for line in "${SUMMARY[@]}"; do echo "$line"; done
