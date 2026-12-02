@@ -1,6 +1,5 @@
 # 文件规模基线（ADR-022 决策 4）
 # 格式：路径<TAB>当前行数。只许收敛：改动后的行数不得超过此处记录。
-src/ImgCs.Codecs.Webp/Vp8/Vp8Decoder.cs	1815
 src/ImgCs.Codecs.Gif/GifCodec.cs	1382
 src/ImgCs.Codecs.Tiff/TiffDecoder.cs	767
 src/ImgCs.Codecs.Jpeg/JpegEncoder.cs	698
