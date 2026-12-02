@@ -2149,6 +2149,22 @@
    "baselineKey": "",
    "shareAtRound": "",
    "source": "2026-12-02 乙-1 数量级分析，架构 v3 论证稿 2.5"
+  },
+  {
+   "id": "BL-138",
+   "class": "falsified",
+   "module": "imaging",
+   "segment": "filter.grayscale / filter.brightness",
+   "technique": "generic-specialization",
+   "variant": "以 static abstract 布局接口加泛型特化（GenericFilters<Rgba32Layout>）替代手写编译期常量快路径，并与运行时 Layout 结构路径对照",
+   "verdict": "negative",
+   "reason": "1920x1080 三版交替 24 轮末 6 轮中位：Grayscale 手写 4.434 ms、泛型 5.402 ms、运行时布局 5.437 ms（B/A 1.218、C/A 1.226）；Brightness 12.888 / 14.334 / 14.215 ms（B/A 1.112、C/A 1.103）。泛型版与运行时布局版差异不足 1%，说明 JIT 未把 static abstract 常量传播到消除 x*bpp 乘法与 alpha 存在性分支的程度；三版产物逐字节一致（不匹配 0 字节）",
+   "revival": "AOT 口径重测（当前 BDN 与诊断器无法 AOT 发布）；或 JIT 对 static abstract 成员做常量传播后再测",
+   "type": "optimization",
+   "proofType": "ab-sandbox",
+   "baselineKey": "",
+   "shareAtRound": "",
+   "source": "2026-12-02 bench/ImgCs.Benchmarks/ImagingDualFormProbe.cs，--kernel imaging-dualform"
   }
  ]
 }

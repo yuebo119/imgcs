@@ -220,6 +220,14 @@ internal readonly struct CodecEntry
 | Icon | 5 | Parser / DibEntryDecoder / Encoder / AniParser / Types |
 | Exr | 6 | Parser / Decoder / Encoder / Compression / Codec / Types |
 
+### 11.1 Imaging 的双形态
+
+`ImgCs.Imaging` 的 12 项逐像素滤镜各有两份实现：`XxxRgba32` 是编译期常量偏移与 bpp 的快路径，`Xxx(..., layout)` 是按运行时布局取值的通用路径。入口按 `format == Rgba32` 分派一次。
+
+双形态保留，模板化已证伪：以 `static abstract` 布局接口加泛型特化替代手写快路径的实验（`--kernel imaging-dualform`）显示，泛型版与运行时布局版同速，两者都比手写快路径慢（Grayscale 1.218 与 1.226，Brightness 1.112 与 1.103）。三版产物逐字节一致，说明差异来自 JIT 未把泛型常量传播到消除乘法与分支，不是语义问题（BL-138）。
+
+复活条件：AOT 口径重测，或 JIT 对 `static abstract` 成员做常量传播。
+
 ## 12. 错误处理
 
 | 类别 | 语义 | 实现 |

@@ -1792,6 +1792,12 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "imaging-dualform", StringComparison.Ordinal))
+        {
+            // Imaging 双形态模板化可行性：手写快路径 vs 泛型特化 vs 通用运行时布局。
+            return ImagingDualFormProbe.Run();
+        }
+
         if (string.Equals(kernel, "png-dec", StringComparison.Ordinal))
         {
             // PNG dec 段归因（ADR-006 三条启动条件的取证入口）：解析与 CRC / inflate / 反滤波，
@@ -2169,6 +2175,7 @@ public static class Program
         Console.Error.WriteLine("  --matrix [宽 高] [--all-sizes] [--format <JPEG|PNG|GIF|WebP|BMP|TIFF|TGA|PBM|QOI>] [--from-streams] [--quick] [键名过滤]");
         Console.Error.WriteLine("  --matrix --corpus external [--format <格式>] [--quick]  （真实图观察口径，不进判定）");
         Console.Error.WriteLine("  --kernel png-dec");
+        Console.Error.WriteLine("  --kernel imaging-dualform");
         Console.Error.WriteLine("  --kernel parallel-eligibility");
         Console.Error.WriteLine("  --kernel zlib-overhead");
         Console.Error.WriteLine("  --kernel simd-width");
