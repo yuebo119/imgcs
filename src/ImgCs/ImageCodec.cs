@@ -72,10 +72,8 @@ public static partial class ImageCodec
         info = sourceInfo;
         if (options.PixelFormat == PixelFormat.Rgba32)
         {
-            var required = (long)destinationStride * (sourceInfo.Height - 1) + (long)sourceInfo.Width * 4;
-            if (destinationStride < sourceInfo.Width * 4 || destination.Length < required)
+            if (!DestinationGuard.Ensure(destination, destinationStride, sourceInfo.Width, sourceInfo.Height, out error))
             {
-                error = DecodeError.DestinationTooSmall;
                 return false;
             }
 
@@ -234,10 +232,8 @@ public static partial class ImageCodec
             return false;
         }
 
-        var required = (long)destinationStride * (info.Height - 1) + (long)info.Width * bpp;
-        if (destinationStride < info.Width * bpp || destination.Length < required)
+        if (!DestinationGuard.Ensure(destination, destinationStride, info.Width, info.Height, bpp, out error))
         {
-            error = DecodeError.DestinationTooSmall;
             return false;
         }
 

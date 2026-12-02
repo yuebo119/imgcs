@@ -76,10 +76,8 @@ public static partial class ImageCodec
                 return false;
             }
 
-            var required = (long)destinationStride * (info.Height - 1) + (long)info.Width * bpp;
-            if (destinationStride < info.Width * bpp || destination.Length < required)
+            if (!DestinationGuard.Ensure(destination, destinationStride, info.Width, info.Height, bpp, out error))
             {
-                error = DecodeError.DestinationTooSmall;
                 return false;
             }
 
