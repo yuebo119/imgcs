@@ -4,7 +4,7 @@
 - 取代：无
 - 部分修订：ADR-007（公开 API 契约）、ADR-009（架构 v2 的决策 2）
 - 延续：ADR-011（统一标准 API）、ADR-021（API 面收敛）
-- 详细设计：`docs/architecture-v3.md`
+- 详细设计：`docs/architecture.md`（合并版，v3 设计已并入）
 - 论证：`docs/architecture-v3-argument.md`（逐条评估七项决策，含自我反驳与决策门）
 
 ## 背景
@@ -132,7 +132,7 @@ ADR-009 已裁决，`docs/design/extreme-redesign-plan.md` 3.2 也给了论证�
 
 | 修正 | 位置 |
 |---|---|
-| 七项改造拆为"解决当前问题"与"只影响未来成本"两组 | 论证稿 1.3，实施顺序见 `architecture-v3.md` 第 9 节 |
+| 七项改造拆为"解决当前问题"与"只影响未来成本"两组 | 论证稿 1.3，实施顺序见 `docs/design/seven-duties-refactor-2026-12-02.md` |
 | 16 位从"直写"改为"先显式拒绝" | 决策 3 |
 | SharedSource 从"四候选取证"改为"单点实验" | 决策 5 |
 

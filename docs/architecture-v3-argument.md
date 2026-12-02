@@ -1,6 +1,6 @@
 # 架构 v3 论证
 
-> 状态：论证稿（2026-12-02）。对应 `docs/architecture-v3.md` 与 `docs/decisions/ADR-022-architecture-v3.md`。
+> 状态：论证稿（2026-12-02）。对应 `docs/architecture.md`（合并版）与 `docs/decisions/ADR-022-architecture-v3.md`。原 `architecture-v3.md` 的设计内容已并入 `architecture.md`，本文件保留为 ADR-022 的论证附件。
 > 本文件回答一个问题：v3 的每条决策凭什么成立，以及哪些结论的证据还不足以支撑行动。
 
 ## 0. 论证方法与结论
