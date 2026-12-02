@@ -1,6 +1,7 @@
-// JPEG 1/8 DCT 缩放解码（ADR-019）：只取每个 8×8 块的 DC 系数，
-// IDCT 退化为「DC/8 + 128」，输出尺寸为 ceil(width/8) × ceil(height/8)。
-// 只支持 4:4:4 与灰度：4:2:0 需要色度平面也是 1/8，而上采样按原始比例硬编码，留给后续。
+// JPEG 1/8 DCT 缩放解码（ADR-019 / ADR-020）：只取每个 8×8 块的反量化 DC，
+// IDCT 退化为「round(DC/8) + 128」。1/8 时每块恰好对应一个输出像素，
+// 因此亮度平面天然是 McuColumns×H × McuRows×V，色度按各自采样率缩小后最近邻上采样。
+// 这套逻辑对 4:4:4 / 4:2:2 / 4:2:0 / 灰度统一成立，不需要按采样率分派。
 using ImgCs.Codecs.Jpeg.Kernels;
 using ImgCs.Core;
 
@@ -8,11 +9,8 @@ namespace ImgCs.Codecs.Jpeg;
 
 internal static class JpegScaledDecoder
 {
-    /// <summary>该 frame 是否适合 1/8 缩放（4:4:4 或灰度）。</summary>
-    public static bool IsSupported(JpegFrame frame) =>
-        frame.ComponentCount is 1 or 3 &&
-        frame.MaxHorizontalSampling == 1 &&
-        frame.MaxVerticalSampling == 1;
+    /// <summary>该 frame 是否支持 1/8 缩放：只排除分量数异常（1 灰度或 3 彩色）。</summary>
+    public static bool IsSupported(JpegFrame frame) => frame.ComponentCount is 1 or 3;
 
     /// <summary>1/8 缩放后的输出尺寸。</summary>
     public static (int Width, int Height) GetScaledSize(JpegFrame frame) =>
@@ -53,14 +51,20 @@ internal static class JpegScaledDecoder
 
         var scaledWidth = (frame.Width + 7) / 8;
         var scaledHeight = (frame.Height + 7) / 8;
-        var blocksWide = frame.McuColumns;
         var components = frame.ComponentCount;
+        var maxH = frame.MaxHorizontalSampling;
+        var maxV = frame.MaxVerticalSampling;
 
-        // 每个 MCU 在 1/8 下就是一个像素，因此每分量只需一行 DC。
+        // 每分量平面尺寸 = MCU 数 × 该分量的采样率（1/8 时每块一个像素）。
+        var planeWidths = new int[components];
+        var planeHeights = new int[components];
         var dcPlanes = new byte[components][];
         for (var c = 0; c < components; c++)
         {
-            dcPlanes[c] = new byte[blocksWide * frame.McuRows];
+            var component = frame.Components[c];
+            planeWidths[c] = frame.McuColumns * component.HorizontalSampling;
+            planeHeights[c] = frame.McuRows * component.VerticalSampling;
+            dcPlanes[c] = new byte[planeWidths[c] * planeHeights[c]];
         }
 
         var dcPredictors = new int[components];
@@ -93,54 +97,103 @@ internal static class JpegScaledDecoder
                         return false;
                     }
 
-                    // AC 系数必须被消费（熵流连续），但结果不保留：只取反量化后的 DC。
-                    if (!JpegBaselineDecoder.DecodeBlockForScale(
-                            ref reader, dcTable, acTable, quant, coefficients, ref dcPredictors[c]))
-                    {
-                        error = DecodeError.InvalidData;
-                        return false;
-                    }
+                    var plane = dcPlanes[c];
+                    var planeWidth = planeWidths[c];
 
-                    dcPlanes[c][mcuRow * blocksWide + mcuX] = DcToPixel(coefficients[0]);
+                    // 与整图路径相同的 MCU 内顺序：分量 → 行 → 列。
+                    // 每块的 AC 系数必须被消费（熵流连续），但只保留反量化后的 DC。
+                    for (var by = 0; by < component.VerticalSampling; by++)
+                    {
+                        for (var bx = 0; bx < component.HorizontalSampling; bx++)
+                        {
+                            if (!JpegBaselineDecoder.DecodeBlockForScale(
+                                    ref reader, dcTable, acTable, quant, coefficients, ref dcPredictors[c]))
+                            {
+                                error = DecodeError.InvalidData;
+                                return false;
+                            }
+
+                            var planeX = mcuX * component.HorizontalSampling + bx;
+                            var planeY = mcuRow * component.VerticalSampling + by;
+                            plane[planeY * planeWidth + planeX] = DcToPixel(coefficients[0]);
+                        }
+                    }
                 }
 
                 mcuIndex++;
             }
         }
 
-        // 组装：把 DC 平面按行喂给既有色彩转换，避免另写一份 YCbCr 公式。
+        // 组装：按输出坐标从各分量平面做最近邻取样，再喂给既有色彩转换。
         var yRow = new byte[scaledWidth];
         var cbRow = new byte[scaledWidth];
         var crRow = new byte[scaledWidth];
+        var horizontalRatios = new int[components];
+        var verticalRatios = new int[components];
+        for (var c = 0; c < components; c++)
+        {
+            horizontalRatios[c] = maxH / frame.Components[c].HorizontalSampling;
+            verticalRatios[c] = maxV / frame.Components[c].VerticalSampling;
+        }
+
         for (var by = 0; by < scaledHeight; by++)
         {
-            var baseIndex = by * blocksWide;
+            var destinationRow = destination.Slice(by * stride, scaledWidth * 4);
+
             if (components == 1)
             {
-                for (var bx = 0; bx < scaledWidth; bx++) yRow[bx] = dcPlanes[0][baseIndex + bx];
-                var destinationRow = destination.Slice(by * stride, scaledWidth * 4);
-                ColorConvert.GrayToRgba(yRow.AsSpan(0, scaledWidth), destinationRow, scaledWidth);
-            }
-            else
-            {
+                var plane = dcPlanes[0];
+                var planeWidth = planeWidths[0];
+                var ratioH = horizontalRatios[0];
+                var ratioV = verticalRatios[0];
+                var planeY = by / ratioV;
+                if (planeY >= planeHeights[0]) planeY = planeHeights[0] - 1;
                 for (var bx = 0; bx < scaledWidth; bx++)
                 {
-                    yRow[bx] = dcPlanes[0][baseIndex + bx];
-                    cbRow[bx] = dcPlanes[1][baseIndex + bx];
-                    crRow[bx] = dcPlanes[2][baseIndex + bx];
+                    var planeX = bx / ratioH;
+                    if (planeX >= planeWidth) planeX = planeWidth - 1;
+                    yRow[bx] = plane[planeY * planeWidth + planeX];
                 }
 
-                var destinationRow = destination.Slice(by * stride, scaledWidth * 4);
-                ColorConvert.YCbCrToRgba(
-                    yRow.AsSpan(0, scaledWidth),
-                    cbRow.AsSpan(0, scaledWidth),
-                    crRow.AsSpan(0, scaledWidth),
-                    destinationRow,
-                    scaledWidth);
+                ColorConvert.GrayToRgba(yRow.AsSpan(0, scaledWidth), destinationRow, scaledWidth);
+                continue;
             }
+
+            FillChromaRow(dcPlanes[0], planeWidths[0], planeHeights[0], horizontalRatios[0], verticalRatios[0], by, yRow, scaledWidth);
+            FillChromaRow(dcPlanes[1], planeWidths[1], planeHeights[1], horizontalRatios[1], verticalRatios[1], by, cbRow, scaledWidth);
+            FillChromaRow(dcPlanes[2], planeWidths[2], planeHeights[2], horizontalRatios[2], verticalRatios[2], by, crRow, scaledWidth);
+
+            ColorConvert.YCbCrToRgba(
+                yRow.AsSpan(0, scaledWidth),
+                cbRow.AsSpan(0, scaledWidth),
+                crRow.AsSpan(0, scaledWidth),
+                destinationRow,
+                scaledWidth);
         }
 
         return true;
+    }
+
+    /// <summary>把某分量的 DC 平面按最近邻放大到一行输出宽度。</summary>
+    private static void FillChromaRow(
+        byte[] plane,
+        int planeWidth,
+        int planeHeight,
+        int horizontalRatio,
+        int verticalRatio,
+        int outputY,
+        byte[] row,
+        int width)
+    {
+        var planeY = outputY / verticalRatio;
+        if (planeY >= planeHeight) planeY = planeHeight - 1;
+        var baseIndex = planeY * planeWidth;
+        for (var x = 0; x < width; x++)
+        {
+            var planeX = x / horizontalRatio;
+            if (planeX >= planeWidth) planeX = planeWidth - 1;
+            row[x] = plane[baseIndex + planeX];
+        }
     }
 
     /// <summary>

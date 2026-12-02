@@ -92,14 +92,60 @@ public class JpegScaledDecodeTests
         }
     }
 
-    [Fact]
-    public void Scaled8_RejectsSubsampledChroma()
+    [Theory]
+    [InlineData(JpegSampling.Ycbcr420)]
+    [InlineData(JpegSampling.Ycbcr444)]
+    public void Scaled8_SupportsChromaSubsampling(JpegSampling sampling)
     {
-        // 4:2:0 需要色度平面也是 1/8，本轮不支持：必须显式报错而非静默退回原尺寸。
-        var jpeg = EncodeJpeg(64, 48, JpegSampling.Ycbcr420);
+        // 1/8 时每块退化为一个 DC 像素，因此任意采样率都成立：
+        // 色度平面按各自采样率缩小，再最近邻放大到亮度平面尺寸。
+        // 4:2:2 不在本用例内——本库编码器不产 4:2:2（JpegEncoder 显式拒绝），
+        // 无法用自产流验证；解码侧逻辑与 4:2:0 共用同一条按采样率分支的路径。
+        var jpeg = EncodeJpeg(64, 48, sampling);
         var scaled = new byte[8 * 6 * 4];
-        Assert.False(ImageCodec.TryDecodeInto(jpeg, scaled, 8 * 4, out _, out var error, new DecodeOptions { ScaleDenom = 8 }));
-        Assert.Equal(DecodeError.UnsupportedFeature, error);
+        Assert.True(ImageCodec.TryDecodeInto(jpeg, scaled, 8 * 4, out var info, out var error, new DecodeOptions { ScaleDenom = 8 }), $"{sampling}: {error}");
+        Assert.Equal(8, info.Width);
+        Assert.Equal(6, info.Height);
+
+        // 输出应为不透明的有效像素（非单一色块）。
+        var distinct = new HashSet<byte>();
+        for (var i = 0; i < 8 * 6; i++) distinct.Add(scaled[i * 4]);
+        Assert.True(distinct.Count > 1, $"{sampling}: 缩放结果应包含多于一种亮度值");
+    }
+
+    [Fact]
+    public void Scaled8_ChromaSubsampling_CloseToFullDecodeThenResize()
+    {
+        // 4:2:0 的 1/8 与全解后 resize 的平均误差应在与 4:4:4 同量级（色度分辨率更低，容许略大）。
+        const int width = 96;
+        const int height = 64;
+        var jpeg = EncodeJpeg(width, height, JpegSampling.Ycbcr420);
+
+        var scaledWidth = (width + 7) / 8;
+        var scaledHeight = (height + 7) / 8;
+        var scaled = new byte[scaledWidth * scaledHeight * 4];
+        Assert.True(ImageCodec.TryDecodeInto(jpeg, scaled, scaledWidth * 4, out _, out var e1, new DecodeOptions { ScaleDenom = 8 }), e1.ToString());
+
+        Assert.True(ImageCodec.TryDecode(jpeg, out var full, out var fullInfo, out var e2), e2.ToString());
+        var resized = new byte[scaledWidth * scaledHeight * 4];
+        Assert.True(ImageOps.Resize(
+            full, fullInfo.Width, fullInfo.Height, fullInfo.Width * 4,
+            resized, scaledWidth, scaledHeight, scaledWidth * 4,
+            ResizeOptions.Default, out var e3), e3.ToString());
+
+        long totalError = 0;
+        long samples = 0;
+        for (var i = 0; i < scaledWidth * scaledHeight; i++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                totalError += Math.Abs(scaled[i * 4 + c] - resized[i * 4 + c]);
+                samples++;
+            }
+        }
+
+        var meanError = (double)totalError / samples;
+        Assert.True(meanError < 12.0, $"4:2:0 平均绝对误差 {meanError:F2} 过大");
     }
 
     [Fact]
