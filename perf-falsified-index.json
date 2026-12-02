@@ -2133,6 +2133,22 @@
    "baselineKey": "",
    "shareAtRound": "",
    "source": "2026-12-01 D0-06，bench/results/simd-width-2026-12-01-release.json"
+  },
+  {
+   "id": "BL-137",
+   "class": "falsified",
+   "module": "core",
+   "segment": "png.decode.crc / jpeg.entropy",
+   "technique": "source-sharing",
+   "variant": "Crc32、EntropyBitReader、JpegHuffmanTable 以 Compile Include 源码链接进消费者程序集（SharedSource 机制）",
+   "verdict": "negative",
+   "reason": "Crc32 每次解码仅 1 到 4 次跨程序集调用（每 IDAT chunk 一次），单次约 3ns，相对 40ms 级解码占比低于 0.001%，数量级低于 2% 噪声门；EntropyBitReader 与 JpegHuffmanTable 的潜在收益约 10% 到 15%（每符号调用），但 BL-42 在 JIT 口径已实测迁回同程序集反而慢 1 到 2ms，其复活条件是 AOT 口径，当前 BDN 与诊断器无法 AOT 发布（state 未决 4），无法取得可信判定",
+   "revival": "AOT 基准工具链可用后，对 EntropyBitReader 做 AOT 口径重测；Crc32 只有在调用频次上升到每像素级时重新评估",
+   "type": "optimization",
+   "proofType": "order-of-magnitude",
+   "baselineKey": "",
+   "shareAtRound": "",
+   "source": "2026-12-02 乙-1 数量级分析，架构 v3 论证稿 2.5"
   }
  ]
 }
