@@ -13,6 +13,10 @@ namespace ImgCs.Core;
 /// </summary>
 internal static class Diagnostics
 {
-    /// <summary>段归因计时开关（默认 false，生产路径保持 false）。</summary>
+    /// <summary>
+    /// 段归因计时开关（默认 false，生产路径保持 false）。
+    /// 线程静态：诊断开关属于调用线程，测试并行与多线程基准互不污染。
+    /// </summary>
+    [ThreadStatic]
     internal static bool Timing;
 }
