@@ -42,12 +42,6 @@ internal static class TiffCodec
                 return false;
             }
 
-            if (request.Mode == DecodeMode.InfoOnly)
-            {
-                result = new DecodeResult(FloatInfo(in file), DecodeError.None, null, allocatedFloats);
-                return true;
-            }
-
             if (!TiffDecoder.TryDecodeFloat(file, request.Input, floatDestination, strideFloats, out var floatDecodeError))
             {
                 result = DecodeResult.Failure(floatDecodeError);

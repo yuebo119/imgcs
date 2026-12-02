@@ -20,7 +20,8 @@ internal static class ExrCodec
 
         if (request.Mode == DecodeMode.InfoOnly)
         {
-            if (!request.TryPrepareFloat(info, out _, out _, out _, out var infoError))
+            // 读头与输出域无关，用 byte 域的 Prepare 只做输入与尺寸上限校验。
+            if (!request.TryPrepare(info, out _, out _, out var infoError))
             {
                 result = DecodeResult.Failure(infoError);
                 return false;
