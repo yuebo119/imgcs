@@ -1,0 +1,122 @@
+// TIFF 多页（ADR-019）：页数读取与按页解码。既有单页入口不受影响。
+using ImgCs.Codecs.Tiff;
+using ImgCs.Core;
+
+namespace ImgCs;
+
+public static partial class ImageCodec
+{
+    /// <summary>
+    /// 读取 TIFF 的页数（ADR-019）。非 TIFF 返回 <see cref="DecodeError.UnsupportedFeature"/>。
+    /// </summary>
+    public static bool TryReadTiffPageCount(
+        ReadOnlySpan<byte> data,
+        out int pageCount,
+        out DecodeError error)
+    {
+        pageCount = 0;
+        error = DecodeError.None;
+
+        if (FormatDetector.Detect(data) != ImageFormat.Tiff)
+        {
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
+        if (!TiffParser.TryParsePage(data, 0, requireSinglePage: false, out _, out error)) return false;
+
+        // 从页 0 起沿 next IFD 链计数。逐页解析失败即以已数到的页数为准。
+        pageCount = 1;
+        while (pageCount < int.MaxValue)
+        {
+            if (!TiffParser.TryParsePage(data, pageCount, requireSinglePage: false, out _, out _)) break;
+            pageCount++;
+        }
+
+        return pageCount > 0;
+    }
+
+    /// <summary>
+    /// 解码 TIFF 的指定页（ADR-019）。页索引越界返回 <see cref="DecodeError.InvalidData"/>。
+    /// 单页入口 <see cref="TryDecode"/> 仍只解第 0 页且遇到多页返回不支持。
+    /// </summary>
+    public static bool TryDecodeTiffPage(
+        ReadOnlySpan<byte> data,
+        int pageIndex,
+        Span<byte> destination,
+        int destinationStride,
+        out ImageInfo info,
+        out DecodeError error,
+        in DecodeOptions options = default)
+    {
+        info = default;
+        error = DecodeError.None;
+
+        if (pageIndex < 0)
+        {
+            error = DecodeError.InvalidData;
+            return false;
+        }
+
+        if (FormatDetector.Detect(data) != ImageFormat.Tiff)
+        {
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
+        if (options.PixelFormat != PixelFormat.Rgba32 || options.ApplyOrientation)
+        {
+            // 多页入口只支持 RGBA8 直写；其它布局先解到独立缓冲再转换。
+            if (!TryDecodeTiffPageAllocated(data, pageIndex, out var pixels, out info, out error, options)) return false;
+            var bpp = GetBytesPerPixel(options.PixelFormat);
+            if (bpp == 0)
+            {
+                error = DecodeError.UnsupportedFeature;
+                return false;
+            }
+
+            var required = (long)destinationStride * (info.Height - 1) + (long)info.Width * bpp;
+            if (destinationStride < info.Width * bpp || destination.Length < required)
+            {
+                error = DecodeError.DestinationTooSmall;
+                return false;
+            }
+
+            return TryConvertInto(pixels, info, destination, destinationStride, options.PixelFormat, out error);
+        }
+
+        var request = new DecodeRequest(
+            data, new PixelDestination(destination, destinationStride), options, DecodeMode.DecodeInto);
+        if (!TiffCodec.TryDecodePage(in request, pageIndex, requireSinglePage: false, out var result))
+        {
+            error = result.Error;
+            return false;
+        }
+
+        info = result.Info;
+        return true;
+    }
+
+    private static bool TryDecodeTiffPageAllocated(
+        ReadOnlySpan<byte> data,
+        int pageIndex,
+        out byte[] pixels,
+        out ImageInfo info,
+        out DecodeError error,
+        in DecodeOptions options)
+    {
+        pixels = [];
+        info = default;
+        var request = new DecodeRequest(data, default, options, DecodeMode.DecodeAllocate);
+        if (!TiffCodec.TryDecodePage(in request, pageIndex, requireSinglePage: false, out var result) || result.AllocatedRgba is null)
+        {
+            error = result.Error;
+            return false;
+        }
+
+        pixels = result.AllocatedRgba;
+        info = result.Info;
+        error = DecodeError.None;
+        return true;
+    }
+}

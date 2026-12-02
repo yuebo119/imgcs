@@ -67,7 +67,19 @@ internal ref struct TiffPlan
 
 internal static class TiffParser
 {
-    public static bool TryParse(ReadOnlySpan<byte> data, out TiffPlan plan, out DecodeError error)
+    public static bool TryParse(ReadOnlySpan<byte> data, out TiffPlan plan, out DecodeError error) =>
+        TryParsePage(data, pageIndex: 0, requireSinglePage: true, out plan, out error);
+
+    /// <summary>
+    /// 解析指定页（ADR-019）。<paramref name="requireSinglePage"/> 为 true 时遇到多页直接拒绝，
+    /// 保持既有入口行为不变；多页入口传 false 并沿 next IFD 链走到 <paramref name="pageIndex"/>。
+    /// </summary>
+    public static bool TryParsePage(
+        ReadOnlySpan<byte> data,
+        int pageIndex,
+        bool requireSinglePage,
+        out TiffPlan plan,
+        out DecodeError error)
     {
         plan = default;
         error = DecodeError.None;
@@ -86,6 +98,28 @@ internal static class TiffParser
         var ifdOffset = ReadInt32(data, 4, little);
         if (ifdOffset <= 0 || (long)ifdOffset + 2 > data.Length) { error = DecodeError.Truncated; return false; }
 
+        // 沿 next IFD 链走到目标页。
+        for (var page = 0; page < pageIndex; page++)
+        {
+            if (ifdOffset <= 0 || (long)ifdOffset + 2 > data.Length) { error = DecodeError.Truncated; return false; }
+            var countAtPage = ReadUInt16(data, ifdOffset, little);
+            if (countAtPage == 0 || (long)ifdOffset + 2 + countAtPage * 12L + 4 > data.Length)
+            {
+                error = DecodeError.InvalidData;
+                return false;
+            }
+
+            var next = ReadInt32(data, ifdOffset + 2 + countAtPage * 12, little);
+            if (next <= 0 || (long)next + 2 > data.Length)
+            {
+                // 页索引越界（链已结束）。
+                error = DecodeError.InvalidData;
+                return false;
+            }
+
+            ifdOffset = next;
+        }
+
         var entryCount = ReadUInt16(data, ifdOffset, little);
         if (entryCount == 0 || (long)ifdOffset + 2 + entryCount * 12L + 4 > data.Length) { error = DecodeError.Truncated; return false; }
 
@@ -100,9 +134,9 @@ internal static class TiffParser
             tags[tag] = (offset, count, type);
         }
 
-        // 多页：next IFD 非零即多页，首版显式拒绝。
+        // 单页入口遇到多页直接拒绝，保持既有语义；多页入口允许。
         var nextIfd = ReadInt32(data, ifdOffset + 2 + entryCount * 12, little);
-        if (nextIfd != 0) { error = DecodeError.UnsupportedFeature; return false; }
+        if (requireSinglePage && nextIfd != 0) { error = DecodeError.UnsupportedFeature; return false; }
 
         if (!TryGetInt(data, tags, 256, little, out var width, out error)) return false;
         if (!TryGetInt(data, tags, 257, little, out var height, out error)) return false;

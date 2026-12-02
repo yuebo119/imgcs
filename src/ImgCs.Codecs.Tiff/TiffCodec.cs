@@ -10,9 +10,16 @@ namespace ImgCs.Codecs.Tiff;
 
 internal static class TiffCodec
 {
-    public static bool TryDecode(in DecodeRequest request, out DecodeResult result)
+    public static bool TryDecode(in DecodeRequest request, out DecodeResult result) =>
+        TryDecodePage(in request, pageIndex: 0, requireSinglePage: true, out result);
+
+    /// <summary>
+    /// 按页解码（ADR-019）。<paramref name="requireSinglePage"/> 为 true 时多页直接拒绝，
+    /// 保持既有入口行为不变；多页入口传 false。
+    /// </summary>
+    public static bool TryDecodePage(in DecodeRequest request, int pageIndex, bool requireSinglePage, out DecodeResult result)
     {
-        if (!TiffParser.TryParse(request.Input, out var file, out var error))
+        if (!TiffParser.TryParsePage(request.Input, pageIndex, requireSinglePage, out var file, out var error))
         {
             result = DecodeResult.Failure(error);
             return false;
