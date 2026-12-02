@@ -5,6 +5,7 @@ namespace ImgCs;
 /// </summary>
 public readonly struct ImageInfo : IEquatable<ImageInfo>
 {
+    /// <summary>构造头信息；默认 8 位、无 alpha、非隔行。</summary>
     public ImageInfo(ImageFormat format, int width, int height, byte bitsPerChannel = 8, bool hasAlpha = false, bool isInterlaced = false)
     {
         Format = format;
@@ -36,18 +37,24 @@ public readonly struct ImageInfo : IEquatable<ImageInfo>
     /// <summary>按 RGBA8 计的像素字节数：<c>Width × Height × 4</c>。</summary>
     public long RgbaByteCount => (long)Width * Height * 4;
 
+    /// <inheritdoc/>
     public bool Equals(ImageInfo other) =>
         Format == other.Format && Width == other.Width && Height == other.Height &&
         BitsPerChannel == other.BitsPerChannel && HasAlpha == other.HasAlpha && IsInterlaced == other.IsInterlaced;
 
+    /// <inheritdoc/>
     public override bool Equals(object? obj) => obj is ImageInfo other && Equals(other);
 
+    /// <inheritdoc/>
     public override int GetHashCode() => HashCode.Combine((byte)Format, Width, Height, BitsPerChannel, HasAlpha, IsInterlaced);
 
+    /// <summary>逐字段相等。</summary>
     public static bool operator ==(ImageInfo left, ImageInfo right) => left.Equals(right);
 
+    /// <summary>逐字段不等。</summary>
     public static bool operator !=(ImageInfo left, ImageInfo right) => !left.Equals(right);
 
+    /// <inheritdoc/>
     public override string ToString() =>
         $"{Format} {Width}x{Height} depth={BitsPerChannel} alpha={HasAlpha} interlaced={IsInterlaced}";
 }

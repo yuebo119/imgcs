@@ -5,6 +5,7 @@ namespace ImgCs;
 /// </summary>
 public enum DecodeError : byte
 {
+    /// <summary>成功，无错误。</summary>
     None = 0,
 
     /// <summary>前缀魔数不匹配任何已知格式。</summary>

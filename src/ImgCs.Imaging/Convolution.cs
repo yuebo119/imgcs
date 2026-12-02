@@ -52,7 +52,7 @@ internal static class Convolution
     }
 
     /// <summary>
-    /// 两趟可分离模糊。中间缓冲走池；<paramref name="scratchOut"/> 为 null 表示调用方不需要中间结果。
+    /// 两趟可分离模糊。水平趟写入池租借的中间缓冲，方法结束即归还，调用方只拿到最终结果。
     /// </summary>
     public static void Blur(
         ReadOnlySpan<byte> source,

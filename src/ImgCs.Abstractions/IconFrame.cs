@@ -6,6 +6,7 @@ namespace ImgCs;
 /// </summary>
 public readonly struct IconFrame
 {
+    /// <summary>构造单帧；热点只对 CUR 生效，默认左上角。</summary>
     public IconFrame(
         ReadOnlyMemory<byte> pixels,
         int width,

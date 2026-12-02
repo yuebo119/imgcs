@@ -9,6 +9,7 @@
     <PackageTags>image;imaging;resize;filter;codec;aot</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- 原语层是内部实现程序集，随本包投递；契约包作为包依赖。 -->
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludeInternalAssemblies</TargetsForTfmSpecificBuildOutput>
   </PropertyGroup>

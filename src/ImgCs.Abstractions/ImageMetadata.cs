@@ -58,14 +58,17 @@ public readonly struct ImageMetadata : IEquatable<ImageMetadata>
     /// <summary>三个块是否都为空。</summary>
     public bool IsEmpty => _iccProfile.IsEmpty && _exif.IsEmpty && _xmp.IsEmpty;
 
+    /// <inheritdoc/>
     public bool Equals(ImageMetadata other) =>
         _orientation == other._orientation &&
         _iccProfile.Span.SequenceEqual(other._iccProfile.Span) &&
         _exif.Span.SequenceEqual(other._exif.Span) &&
         _xmp.Span.SequenceEqual(other._xmp.Span);
 
+    /// <inheritdoc/>
     public override bool Equals(object? obj) => obj is ImageMetadata other && Equals(other);
 
+    /// <inheritdoc/>
     public override int GetHashCode()
     {
         var hash = new HashCode();
@@ -76,10 +79,13 @@ public readonly struct ImageMetadata : IEquatable<ImageMetadata>
         return hash.ToHashCode();
     }
 
+    /// <summary>逐块相等（含 Orientation）。</summary>
     public static bool operator ==(ImageMetadata left, ImageMetadata right) => left.Equals(right);
 
+    /// <summary>逐块不等（含 Orientation）。</summary>
     public static bool operator !=(ImageMetadata left, ImageMetadata right) => !left.Equals(right);
 
+    /// <inheritdoc/>
     public override string ToString() =>
         $"icc={_iccProfile.Length}B exif={_exif.Length}B xmp={_xmp.Length}B orientation={Orientation}";
 }

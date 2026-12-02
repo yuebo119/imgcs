@@ -9,6 +9,7 @@
     <PackageTags>image;codec;jpeg;png;gif;webp;tiff;bmp;qoi;tga;pbm;ico;exr;aot</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- 内部实现程序集（Core、Primitives 与 11 个 codec）随本包投递，不单独成包。 -->
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludeInternalAssemblies</TargetsForTfmSpecificBuildOutput>
   </PropertyGroup>

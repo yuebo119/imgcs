@@ -5,7 +5,7 @@ namespace ImgCs;
 /// <para>
 /// 每帧都是整画布大小（<see cref="Pixels"/> 长度 = 画布宽 × 高 × 4）。
 /// 帧数多的大动图内存开销是「帧数 × 画布」，因此
-/// <see cref="ImageCodec.TryEnumerateFrames"/> 收 <see cref="ICollection{T}"/>，
+/// <c>ImageCodec.TryEnumerateFrames</c> 收 <see cref="ICollection{T}"/>，
 /// 调用方可传自定义集合实现流式消费。
 /// </para>
 /// </summary>

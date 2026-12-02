@@ -3,6 +3,7 @@ namespace ImgCs;
 /// <summary>CUR 编码选项：热点坐标，默认左上角。</summary>
 public readonly struct CurEncodeOptions
 {
+    /// <summary>默认选项（等价于 <c>default</c>）：热点在左上角。</summary>
     public static CurEncodeOptions Default => default;
 
     /// <summary>热点 X 坐标，必须在 [0, width) 内。</summary>
@@ -17,6 +18,7 @@ public readonly struct JpegEncodeOptions
 {
     private readonly int? _quality;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：质量 85、4:2:0 采样。</summary>
     public static JpegEncodeOptions Default => default;
 
     /// <summary>有损格式的质量，1 至 100，默认 85。</summary>
@@ -49,6 +51,7 @@ public enum JpegSampling : byte
 /// <summary>PNG 编码选项。</summary>
 public readonly struct PngEncodeOptions
 {
+    /// <summary>默认选项（等价于 <c>default</c>）：色彩形态自动、标准压缩档、关闭有损调色板。</summary>
     public static PngEncodeOptions Default => default;
 
     /// <summary>输出色彩形态，默认按输入内容自动选择。</summary>
@@ -83,14 +86,19 @@ public enum PngColorType : byte
     /// <summary>按输入是否含 alpha、是否为灰度自动选择最小可逆形态。</summary>
     Auto = 0,
 
+    /// <summary>灰度 8 位（color type 0）。</summary>
     Grayscale = 1,
 
+    /// <summary>RGB 8 位（color type 2）。</summary>
     Rgb = 2,
 
+    /// <summary>索引色（color type 3），需配合 <see cref="PngEncodeOptions.PaletteColors"/>。</summary>
     Palette = 3,
 
+    /// <summary>灰度 + alpha（color type 4）。</summary>
     GrayAlpha = 4,
 
+    /// <summary>RGBA 8 位（color type 6）。</summary>
     Rgba = 5,
 }
 
@@ -99,6 +107,7 @@ public readonly struct GifEncodeOptions
 {
     private readonly bool? _transparency;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：保留透明。</summary>
     public static GifEncodeOptions Default => default;
 
     /// <summary>是否在产物中保留 alpha 透明（单透明索引）。默认保留。</summary>
@@ -112,6 +121,7 @@ public readonly struct GifEncodeOptions
 /// <summary>BMP 编码选项。</summary>
 public readonly struct BmpEncodeOptions
 {
+    /// <summary>默认选项（等价于 <c>default</c>）：按输入内容自动选 24 或 32 位。</summary>
     public static BmpEncodeOptions Default => default;
 
     /// <summary>强制 32 位输出（BGRA）。默认按输入是否含透明像素自动选择 24 或 32 位。</summary>
@@ -123,6 +133,7 @@ public readonly struct TiffEncodeOptions
 {
     private readonly int? _tileWidth;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：不压缩、条带布局、平铺边长 256。</summary>
     public static TiffEncodeOptions Default => default;
 
     /// <summary>压缩方式，默认不压缩。</summary>
@@ -142,6 +153,7 @@ public readonly struct TiffEncodeOptions
 /// <summary>TIFF 浮点编码选项（条带，SampleFormat=IEEEFP、32 位）。</summary>
 public readonly struct TiffFloatEncodeOptions
 {
+    /// <summary>默认选项（等价于 <c>default</c>）：不压缩。</summary>
     public static TiffFloatEncodeOptions Default => default;
 
     /// <summary>压缩方式，默认不压缩；仅支持 None 与 Deflate。</summary>
@@ -151,10 +163,13 @@ public readonly struct TiffFloatEncodeOptions
 /// <summary>TIFF 编码压缩方式。</summary>
 public enum TiffCompression : byte
 {
+    /// <summary>不压缩（tag 259 = 1）。</summary>
     None = 0,
 
+    /// <summary>Deflate（tag 259 = 8 / 32946）。</summary>
     Deflate = 1,
 
+    /// <summary>LZW（tag 259 = 5）。</summary>
     Lzw = 2,
 }
 
@@ -163,6 +178,7 @@ public readonly struct WebpLossyEncodeOptions
 {
     private readonly int? _quality;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：质量 75。</summary>
     public static WebpLossyEncodeOptions Default => default;
 
     /// <summary>质量 0 至 100，默认 75。</summary>
@@ -179,6 +195,7 @@ public readonly struct ExrEncodeOptions
     private readonly ExrPixelType? _pixelType;
     private readonly ExrCompression? _compression;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：HALF 通道、ZIPS 压缩。</summary>
     public static ExrEncodeOptions Default => default;
 
     /// <summary>通道像素类型，默认 HALF。</summary>
@@ -199,20 +216,26 @@ public readonly struct ExrEncodeOptions
 /// <summary>EXR 通道像素类型。</summary>
 public enum ExrPixelType : byte
 {
+    /// <summary>16 位半精度浮点（HALF）。</summary>
     Half = 0,
 
+    /// <summary>32 位单精度浮点（FLOAT）。</summary>
     Float = 1,
 }
 
 /// <summary>EXR 扫描线块压缩方式。</summary>
 public enum ExrCompression : byte
 {
+    /// <summary>不压缩。</summary>
     None = 0,
 
+    /// <summary>RLE。</summary>
     Rle = 1,
 
+    /// <summary>ZIPS：每扫描线一块，Deflate。</summary>
     Zips = 2,
 
+    /// <summary>ZIP：16 条扫描线一块，Deflate。</summary>
     Zip = 3,
 }
 
@@ -221,6 +244,7 @@ public readonly struct TgaEncodeOptions
 {
     private readonly bool? _useRle;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：开启 RLE。</summary>
     public static TgaEncodeOptions Default => default;
 
     /// <summary>是否使用 RLE（类型 10），默认开启；关闭时写类型 2。</summary>
@@ -234,6 +258,7 @@ public readonly struct TgaEncodeOptions
 /// <summary>Netpbm 编码选项（P5 灰度 / P6 RGB 二进制）。</summary>
 public readonly struct PbmEncodeOptions
 {
+    /// <summary>默认选项（等价于 <c>default</c>）：二进制 P5/P6。</summary>
     public static PbmEncodeOptions Default => default;
 
     /// <summary>是否写 ASCII 形态（P2/P3）。默认二进制（P5/P6）。</summary>

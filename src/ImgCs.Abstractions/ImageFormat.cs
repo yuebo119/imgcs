@@ -8,20 +8,28 @@ public enum ImageFormat : byte
     /// <summary>无法识别的输入。</summary>
     Unknown = 0,
 
+    /// <summary>JPEG（基线顺序、标准 Huffman 表）。</summary>
     Jpeg = 1,
 
+    /// <summary>PNG（非隔行与 Adam7、8 位与 16 位、可选有损调色板）。</summary>
     Png = 2,
 
+    /// <summary>GIF（87a/89a，静态与多帧）。</summary>
     Gif = 3,
 
+    /// <summary>BMP（24/32 位与 8 位调色板）。</summary>
     Bmp = 4,
 
+    /// <summary>TIFF（条带与平铺、多页、Deflate/LZW、浮点）。</summary>
     Tiff = 5,
 
+    /// <summary>WebP（有损 VP8、无损 VP8L、无损 alpha）。</summary>
     Webp = 6,
 
+    /// <summary>QOI（Quite OK Image）。</summary>
     Qoi = 7,
 
+    /// <summary>TGA（未压缩与 RLE）。</summary>
     Tga = 8,
 
     /// <summary>Netpbm 家族：P1 至 P6（位图、灰度、RGB）。</summary>

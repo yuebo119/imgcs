@@ -14,6 +14,7 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
     private readonly bool _applyOrientation;
     private readonly int _scaleDenom;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：项目硬上限、Rgba32 输出、不转正、原尺寸。</summary>
     public static DecodeOptions Default => default;
 
     /// <summary>输出像素布局，默认 <see cref="ImgCs.PixelFormat.Rgba32"/>（零拷贝直写）。</summary>
@@ -91,12 +92,15 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
     /// <summary>输入长度是否不超过本实例的字节上限。</summary>
     public bool IsInputLengthValid(int length) => length >= 0 && length <= MaxInputBytes;
 
+    /// <inheritdoc/>
     public bool Equals(DecodeOptions other) =>
         _maxEdge == other._maxEdge && _maxPixels == other._maxPixels && _maxInputBytes == other._maxInputBytes &&
         _pixelFormat == other._pixelFormat && _applyOrientation == other._applyOrientation &&
         ScaleDenom == other.ScaleDenom;
 
+    /// <inheritdoc/>
     public override bool Equals(object? obj) => obj is DecodeOptions other && Equals(other);
 
+    /// <inheritdoc/>
     public override int GetHashCode() => HashCode.Combine(_maxEdge, _maxPixels, _maxInputBytes, (byte)_pixelFormat, _applyOrientation, ScaleDenom);
 }

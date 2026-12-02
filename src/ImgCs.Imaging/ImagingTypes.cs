@@ -3,6 +3,7 @@ namespace ImgCs.Imaging;
 /// <summary>可恢复失败原因。参数非法、目标不足与超限一律返回 false 并写本枚举。</summary>
 public enum ProcessingError : byte
 {
+    /// <summary>成功，无错误。</summary>
     None = 0,
 
     /// <summary>宽高、步长、裁剪矩形或旋转角度非法。</summary>
@@ -40,6 +41,7 @@ public enum ResamplerKind : byte
 /// <summary>亮度调整，百分比 -100 至 100，正值变亮。</summary>
 public readonly struct BrightnessOptions
 {
+    /// <summary>默认选项（等价于 <c>default</c>）：不改变亮度。</summary>
     public static BrightnessOptions Default => default;
 
     /// <summary>改变量百分比，范围 -100 至 100。</summary>
@@ -49,6 +51,7 @@ public readonly struct BrightnessOptions
 /// <summary>对比度调整，百分比 -100 至 100，正值增强对比。</summary>
 public readonly struct ContrastOptions
 {
+    /// <summary>默认选项（等价于 <c>default</c>）：不改变对比度。</summary>
     public static ContrastOptions Default => default;
 
     /// <summary>改变量百分比，范围 -100 至 100。</summary>
@@ -58,6 +61,7 @@ public readonly struct ContrastOptions
 /// <summary>饱和度调整，百分比 -100 至 100，负值趋向灰度。</summary>
 public readonly struct SaturationOptions
 {
+    /// <summary>默认选项（等价于 <c>default</c>）：不改变饱和度。</summary>
     public static SaturationOptions Default => default;
 
     /// <summary>改变量百分比，范围 -100 至 100。</summary>
@@ -69,6 +73,7 @@ public readonly struct GammaOptions
 {
     private readonly double? _gamma;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：gamma = 1，不做校正。</summary>
     public static GammaOptions Default => default;
 
     /// <summary>Gamma 值，范围 0.1 至 10，默认 1（不变）。</summary>
@@ -82,6 +87,7 @@ public readonly struct GammaOptions
 /// <summary>色相旋转，单位度，范围 -180 至 180，默认 0（不变）。</summary>
 public readonly struct HueOptions
 {
+    /// <summary>默认选项（等价于 <c>default</c>）：不旋转色相。</summary>
     public static HueOptions Default => default;
 
     /// <summary>旋转角度，正值向长波方向（红→黄→绿）。</summary>
@@ -91,6 +97,7 @@ public readonly struct HueOptions
 /// <summary>三通道独立增益，各 -100 至 100，默认 0（不变）。</summary>
 public readonly struct ColorBalanceOptions
 {
+    /// <summary>默认选项（等价于 <c>default</c>）：三通道增益均为 0。</summary>
     public static ColorBalanceOptions Default => default;
 
     /// <summary>红通道增益百分比。</summary>
@@ -108,6 +115,7 @@ public readonly struct ColorizeOptions
 {
     private readonly double? _saturation;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：色相 0、饱和度 1。</summary>
     public static ColorizeOptions Default => default;
 
     /// <summary>目标色相，单位度。</summary>
@@ -126,6 +134,7 @@ public readonly struct OpacityOptions
 {
     private readonly int? _percent;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：不透明度 100。</summary>
     public static OpacityOptions Default => default;
 
     /// <summary>目标不透明度百分比，0 全透明，100 保持原值。</summary>
@@ -142,6 +151,7 @@ public readonly struct SigmoidOptions
     private readonly double? _contrast;
     private readonly double? _midpoint;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：陡度 5、拐点 0.5。</summary>
     public static SigmoidOptions Default => default;
 
     /// <summary>曲线陡度，范围 0.1 至 20，默认 5。</summary>
@@ -164,6 +174,7 @@ public readonly struct GaussianBlurOptions
 {
     private readonly double? _sigma;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：sigma 1.5。</summary>
     public static GaussianBlurOptions Default => default;
 
     /// <summary>高斯标准差，范围 0.1 至 50，默认 1.5。</summary>
@@ -181,6 +192,7 @@ public readonly struct UnsharpMaskOptions
     private readonly int? _amount;
     private readonly int? _threshold;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：sigma 1.5、强度 100、阈值 0。</summary>
     public static UnsharpMaskOptions Default => default;
 
     /// <summary>模糊半径的标准差，范围 0.1 至 50，默认 1.5。</summary>
@@ -210,6 +222,7 @@ public readonly struct PixelateOptions
 {
     private readonly int? _blockSize;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：块边长 8。</summary>
     public static PixelateOptions Default => default;
 
     /// <summary>块边长（像素），范围 1 至 256，默认 8。</summary>
@@ -241,6 +254,7 @@ public readonly struct OverlayOptions
 {
     private readonly int? _opacity;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：Normal、不透明度 100。</summary>
     public static OverlayOptions Default => default;
 
     /// <summary>混合模式，默认 Normal。</summary>
@@ -269,6 +283,7 @@ public readonly struct MaskOptions
 {
     private readonly int? _opacity;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：Alpha 来源、强度 100。</summary>
     public static MaskOptions Default => default;
 
     /// <summary>遮罩取值来源，默认 Alpha。</summary>
@@ -306,6 +321,7 @@ public readonly struct ResizeOptions
 {
     private readonly ResamplerKind? _resampler;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：Lanczos3。</summary>
     public static ResizeOptions Default => default;
 
     /// <summary>重采样器，默认 Lanczos3。</summary>
@@ -319,6 +335,7 @@ public readonly struct ResizeOptions
 /// <summary>旋转与翻转选项。</summary>
 public readonly struct TransformOptions
 {
+    /// <summary>默认选项（等价于 <c>default</c>）：不旋转、不翻转。</summary>
     public static TransformOptions Default => default;
 
     /// <summary>顺时针旋转角度，只接受 0、90、180、270。</summary>
@@ -337,6 +354,7 @@ public readonly struct RotateOptions
     private readonly double? _angle;
     private readonly ResamplerKind? _resampler;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：0 度、Bilinear。</summary>
     public static RotateOptions Default => default;
 
     /// <summary>顺时针角度，单位度，范围 -360 至 360（含端点），默认 0。</summary>
@@ -364,26 +382,33 @@ public readonly struct AffineOptions
     private readonly double? _m22;
     private readonly ResamplerKind? _resampler;
 
+    /// <summary>默认选项（等价于 <c>default</c>）：恒等矩阵、无平移、Bilinear。</summary>
     public static AffineOptions Default => default;
 
+    /// <summary>矩阵元素 M11，默认 1。</summary>
     public double M11
     {
         get => _m11 ?? 1.0;
         init => _m11 = value;
     }
 
+    /// <summary>矩阵元素 M12（x 对 y 的贡献），默认 0。</summary>
     public double M12 { get; init; }
 
+    /// <summary>矩阵元素 M21（y 对 x 的贡献），默认 0。</summary>
     public double M21 { get; init; }
 
+    /// <summary>矩阵元素 M22，默认 1。</summary>
     public double M22
     {
         get => _m22 ?? 1.0;
         init => _m22 = value;
     }
 
+    /// <summary>X 方向平移，默认 0。</summary>
     public double OffsetX { get; init; }
 
+    /// <summary>Y 方向平移，默认 0。</summary>
     public double OffsetY { get; init; }
 
     /// <summary>采样器，支持 Nearest 与 Bilinear，默认 Bilinear。</summary>
@@ -397,13 +422,18 @@ public readonly struct AffineOptions
 /// <summary>Pad 背景色，默认完全透明。</summary>
 public readonly struct PadOptions
 {
+    /// <summary>默认选项（等价于 <c>default</c>）：完全透明背景。</summary>
     public static PadOptions Default => default;
 
+    /// <summary>红色分量，默认 0。</summary>
     public byte Red { get; init; }
 
+    /// <summary>绿色分量，默认 0。</summary>
     public byte Green { get; init; }
 
+    /// <summary>蓝色分量，默认 0。</summary>
     public byte Blue { get; init; }
 
+    /// <summary>alpha 分量，默认 0（透明）。</summary>
     public byte Alpha { get; init; }
 }

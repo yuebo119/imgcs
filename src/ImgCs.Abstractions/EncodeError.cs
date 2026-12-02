@@ -5,6 +5,7 @@ namespace ImgCs;
 /// </summary>
 public enum EncodeError : byte
 {
+    /// <summary>成功，无错误。</summary>
     None = 0,
 
     /// <summary>输入参数组合不在该格式支持的能力内。</summary>
