@@ -11,6 +11,8 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
     private readonly long _maxPixels;
     private readonly long _maxInputBytes;
     private readonly PixelFormat _pixelFormat;
+    private readonly int _scaleDenom;
+    private readonly bool _applyOrientation;
 
     public static DecodeOptions Default => default;
 
@@ -19,6 +21,32 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
     {
         get => _pixelFormat;
         init => _pixelFormat = value;
+    }
+
+    /// <summary>
+    /// DCT 缩放分母（ADR-018）：1（默认，原尺寸）、2、4、8。仅 JPEG 生效，其它格式忽略。
+    /// 取 8 时输出为 <c>ceil(width/8) × ceil(height/8)</c>，解码只算 DC 系数，
+    /// 是缩略图场景的快路径。
+    /// </summary>
+    public int ScaleDenom
+    {
+        get => _scaleDenom == 0 ? 1 : _scaleDenom;
+        init
+        {
+            if (value is not (1 or 2 or 4 or 8)) throw new ArgumentOutOfRangeException(nameof(value));
+            _scaleDenom = value;
+        }
+    }
+
+    /// <summary>
+    /// 是否按 EXIF Orientation 自动转正（ADR-018）。默认 <c>false</c>：解码输出与源像素顺序一致。
+    /// 置 <c>true</c> 时对 Orientation 2..8 做对应变换，输出尺寸在 5..8 时宽高互换。
+    /// 当前只对 JPEG 与 TIFF 生效（这两个格式的 Orientation 语义最常用）。
+    /// </summary>
+    public bool ApplyOrientation
+    {
+        get => _applyOrientation;
+        init => _applyOrientation = value;
     }
 
     /// <summary>单边最大像素数，范围 1 至 <see cref="HardMaxEdge"/>。</summary>
@@ -65,9 +93,10 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
 
     public bool Equals(DecodeOptions other) =>
         _maxEdge == other._maxEdge && _maxPixels == other._maxPixels && _maxInputBytes == other._maxInputBytes &&
-        _pixelFormat == other._pixelFormat;
+        _pixelFormat == other._pixelFormat && ScaleDenom == other.ScaleDenom &&
+        _applyOrientation == other._applyOrientation;
 
     public override bool Equals(object? obj) => obj is DecodeOptions other && Equals(other);
 
-    public override int GetHashCode() => HashCode.Combine(_maxEdge, _maxPixels, _maxInputBytes, (byte)_pixelFormat);
+    public override int GetHashCode() => HashCode.Combine(_maxEdge, _maxPixels, _maxInputBytes, (byte)_pixelFormat, ScaleDenom, _applyOrientation);
 }

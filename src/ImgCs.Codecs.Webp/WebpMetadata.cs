@@ -1,0 +1,79 @@
+// WebP 元数据块提取（ADR-018）：ICCP / EXIF / XMP 块。
+// 独立于 WebpContainer 的解析流程；只做块定位与切片，不参与解码热路径。
+using ImgCs.Primitives.Metadata;
+
+namespace ImgCs.Codecs.Webp;
+
+internal static class WebpMetadata
+{
+    private static ReadOnlySpan<byte> Iccp => "ICCP"u8;
+
+    private static ReadOnlySpan<byte> Exif => "EXIF"u8;
+
+    private static ReadOnlySpan<byte> Xmp => "XMP "u8;
+
+    public static bool TryRead(ReadOnlyMemory<byte> data, out ImageMetadata metadata, out DecodeError error)
+    {
+        metadata = ImageMetadata.Empty;
+        error = DecodeError.None;
+        var span = data.Span;
+        if (span.Length < 12) return true;
+        if (!span[..4].SequenceEqual("RIFF"u8) || !span.Slice(8, 4).SequenceEqual("WEBP"u8)) return true;
+
+        var riffSize = ReadUInt32(span, 4);
+        var end = (long)riffSize + 8;
+        if (end > span.Length || end < 12) end = span.Length;
+
+        ReadOnlyMemory<byte> icc = default;
+        ReadOnlyMemory<byte> exif = default;
+        ReadOnlyMemory<byte> xmp = default;
+        var orientation = 1;
+
+        var position = 12L;
+        while (position + 8 <= end)
+        {
+            var fourCc = span.Slice((int)position, 4);
+            var chunkSize = ReadUInt32(span, (int)position + 4);
+            var payloadStart = position + 8;
+            if (payloadStart + chunkSize > end) break;
+
+            if (chunkSize > 0 && chunkSize <= int.MaxValue)
+            {
+                var length = (int)chunkSize;
+                var start = (int)payloadStart;
+                if (fourCc.SequenceEqual(Iccp))
+                {
+                    icc = data.Slice(start, length);
+                }
+                else if (fourCc.SequenceEqual(Exif))
+                {
+                    // WebP 的 EXIF 块通常带 "Exif\0\0" 前缀，也可能不带；按需剥掉。
+                    var payload = span.Slice(start, length);
+                    if (payload.Length > 6 && payload[..6].SequenceEqual("Exif\0\0"u8))
+                    {
+                        exif = data.Slice(start + 6, length - 6);
+                        orientation = ExifReader.ReadOrientation(payload[6..]);
+                    }
+                    else
+                    {
+                        exif = data.Slice(start, length);
+                        orientation = ExifReader.ReadOrientation(payload);
+                    }
+                }
+                else if (fourCc.SequenceEqual(Xmp))
+                {
+                    xmp = data.Slice(start, length);
+                }
+            }
+
+            // RIFF 块按偶数字节对齐
+            position = payloadStart + chunkSize + (chunkSize & 1);
+        }
+
+        metadata = new ImageMetadata(icc, exif, xmp, orientation);
+        return true;
+    }
+
+    private static uint ReadUInt32(ReadOnlySpan<byte> data, int offset) =>
+        (uint)(data[offset] | (data[offset + 1] << 8) | (data[offset + 2] << 16) | (data[offset + 3] << 24));
+}

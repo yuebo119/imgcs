@@ -1,0 +1,364 @@
+// 元数据读取与 EXIF Orientation 转正（ADR-018）。
+// 样本手工构造：块级字节可控，不依赖对照实现是否写元数据。
+using ImgCs.TestKit;
+using Xunit;
+
+namespace ImgCs.Tests;
+
+[Trait("Category", "Metadata")]
+public class MetadataTests
+{
+    /// <summary>构造最小 TIFF 结构，只含一个 Orientation 条目。</summary>
+    private static byte[] BuildExifTiff(int orientation, bool littleEndian = true)
+    {
+        var buffer = new byte[26]; // 8 头 + 2 条目数 + 12 条目 + 4 next-IFD
+        if (littleEndian)
+        {
+            buffer[0] = (byte)'I';
+            buffer[1] = (byte)'I';
+            buffer[2] = 0x2A;
+            buffer[3] = 0x00;
+            buffer[4] = 0x08; // IFD0 偏移
+            buffer[8] = 0x01; // 条目数
+            buffer[10] = 0x12; // tag 274
+            buffer[11] = 0x01;
+            buffer[12] = 0x03; // SHORT
+            buffer[14] = 0x01; // count 1
+            buffer[18] = (byte)orientation;
+        }
+        else
+        {
+            buffer[0] = (byte)'M';
+            buffer[1] = (byte)'M';
+            buffer[2] = 0x00;
+            buffer[3] = 0x2A;
+            buffer[7] = 0x08;
+            buffer[9] = 0x01;
+            buffer[10] = 0x01;
+            buffer[11] = 0x12;
+            buffer[12] = 0x00;
+            buffer[13] = 0x03;
+            buffer[17] = 0x01;
+            buffer[18] = (byte)orientation;
+        }
+
+        return buffer;
+    }
+
+    /// <summary>把块追加进 PNG：在 IEND 之前插入。</summary>
+    private static byte[] InsertPngChunk(byte[] png, string type, byte[] payload)
+    {
+        var iend = FindIend(png);
+        var chunk = BuildChunk(type, payload);
+        var result = new byte[png.Length + chunk.Length];
+        png.AsSpan(0, iend).CopyTo(result);
+        chunk.CopyTo(result.AsSpan(iend));
+        png.AsSpan(iend).CopyTo(result.AsSpan(iend + chunk.Length));
+        return result;
+    }
+
+    private static int FindIend(byte[] png)
+    {
+        for (var i = 8; i + 8 <= png.Length;)
+        {
+            var length = (png[i] << 24) | (png[i + 1] << 16) | (png[i + 2] << 8) | png[i + 3];
+            if (png[i + 4] == 'I' && png[i + 5] == 'E' && png[i + 6] == 'N' && png[i + 7] == 'D') return i;
+            i += 12 + length;
+        }
+
+        throw new InvalidOperationException("PNG 缺少 IEND");
+    }
+
+    private static byte[] BuildChunk(string type, byte[] payload)
+    {
+        var chunk = new byte[12 + payload.Length];
+        var length = payload.Length;
+        chunk[0] = (byte)(length >> 24);
+        chunk[1] = (byte)(length >> 16);
+        chunk[2] = (byte)(length >> 8);
+        chunk[3] = (byte)length;
+        for (var i = 0; i < 4; i++) chunk[4 + i] = (byte)type[i];
+        payload.CopyTo(chunk.AsSpan(8));
+
+        var crc = Crc32ForChunk(chunk.AsSpan(4, 4 + payload.Length));
+        chunk[8 + payload.Length] = (byte)(crc >> 24);
+        chunk[9 + payload.Length] = (byte)(crc >> 16);
+        chunk[10 + payload.Length] = (byte)(crc >> 8);
+        chunk[11 + payload.Length] = (byte)crc;
+        return chunk;
+    }
+
+    private static uint Crc32ForChunk(ReadOnlySpan<byte> data)
+    {
+        var crc = 0xFFFFFFFFu;
+        foreach (var b in data)
+        {
+            crc ^= b;
+            for (var k = 0; k < 8; k++)
+            {
+                crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+            }
+        }
+
+        return crc ^ 0xFFFFFFFFu;
+    }
+
+    /// <summary>用最小 zlib 头 + stored block 压缩（测试只关心能否解出原字节）。</summary>
+    private static byte[] StoredZlib(byte[] raw)
+    {
+        // zlib 头 0x78 0x01，随后一个或多个 stored block，末尾 adler32
+        var blocks = (raw.Length + 65534) / 65535;
+        if (blocks == 0) blocks = 1;
+        var output = new List<byte>(raw.Length + blocks * 5 + 6) { 0x78, 0x01 };
+        var offset = 0;
+        for (var i = 0; i < blocks; i++)
+        {
+            var size = Math.Min(65535, raw.Length - offset);
+            var final = i == blocks - 1;
+            output.Add((byte)(final ? 1 : 0));
+            output.Add((byte)(size & 0xFF));
+            output.Add((byte)(size >> 8));
+            output.Add((byte)(~size & 0xFF));
+            output.Add((byte)((~size >> 8) & 0xFF));
+            for (var k = 0; k < size; k++) output.Add(raw[offset + k]);
+            offset += size;
+        }
+
+        uint a = 1, b = 0;
+        foreach (var v in raw)
+        {
+            a = (a + v) % 65521;
+            b = (b + a) % 65521;
+        }
+
+        var adler = (b << 16) | a;
+        output.Add((byte)(adler >> 24));
+        output.Add((byte)(adler >> 16));
+        output.Add((byte)(adler >> 8));
+        output.Add((byte)adler);
+        return output.ToArray();
+    }
+
+    [Fact]
+    public void Png_ReadsExifOrientation()
+    {
+        var png = PngFixtures.Encode(8, 8);
+        var withExif = InsertPngChunk(png, "eXIf", BuildExifTiff(6));
+
+        Assert.True(ImgCs.ImageCodec.TryReadMetadata(withExif, out var metadata, out var error), error.ToString());
+        Assert.Equal(6, metadata.Orientation);
+        Assert.True(metadata.HasExif);
+        Assert.False(metadata.HasIccProfile);
+    }
+
+    [Fact]
+    public void Png_ReadsIccProfile()
+    {
+        var png = PngFixtures.Encode(8, 8);
+        var profile = new byte[] { 0x00, 0x00, 0x02, 0x0C, (byte)'A', (byte)'D', (byte)'B', (byte)'E' };
+        var payload = new List<byte>();
+        payload.AddRange("test-profile"u8.ToArray());
+        payload.Add(0); // 名称终止符
+        payload.Add(0); // zlib 压缩方法
+        payload.AddRange(StoredZlib(profile));
+
+        var withIcc = InsertPngChunk(png, "iCCP", payload.ToArray());
+        Assert.True(ImgCs.ImageCodec.TryReadMetadata(withIcc, out var metadata, out var error), error.ToString());
+        Assert.True(metadata.HasIccProfile);
+        Assert.Equal(profile, metadata.IccProfile.ToArray());
+    }
+
+    [Fact]
+    public void Png_ReadsXmpFromItxt()
+    {
+        var png = PngFixtures.Encode(8, 8);
+        var xml = "<x:xmpmeta/>"u8.ToArray();
+        var payload = new List<byte>();
+        payload.AddRange("XML:com.adobe.xmp"u8.ToArray());
+        payload.Add(0); // keyword 终止符
+        payload.Add(0); // 未压缩
+        payload.Add(0); // 压缩方法
+        payload.Add(0); // 空语言标签
+        payload.Add(0); // 空翻译关键字
+        payload.AddRange(xml);
+
+        var withXmp = InsertPngChunk(png, "iTXt", payload.ToArray());
+        Assert.True(ImgCs.ImageCodec.TryReadMetadata(withXmp, out var metadata, out var error), error.ToString());
+        Assert.True(metadata.HasXmp);
+        Assert.Equal(xml, metadata.Xmp.ToArray());
+    }
+
+    [Fact]
+    public void Png_WithoutMetadata_ReturnsEmptySnapshot()
+    {
+        var png = PngFixtures.Encode(8, 8);
+        Assert.True(ImgCs.ImageCodec.TryReadMetadata(png, out var metadata, out var error));
+        Assert.Equal(ImgCs.DecodeError.None, error);
+        Assert.True(metadata.IsEmpty);
+        Assert.Equal(1, metadata.Orientation);
+    }
+
+    [Fact]
+    public void UnsupportedFormat_ReturnsEmptyNotFailure()
+    {
+        // BMP 不在元数据覆盖范围内：空快照且不是错误。
+        var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, 8, 8, 1);
+        var bmp = new byte[ImgCs.ImageCodec.GetMaxEncodedSize(8, 8, ImgCs.ImageFormat.Bmp)];
+        Assert.True(ImgCs.ImageCodec.TryEncodeBmp(rgba, 8, 8, 32, ImgCs.BmpEncodeOptions.Default, bmp, out var written, out _));
+        Assert.True(ImgCs.ImageCodec.TryReadMetadata(bmp.AsMemory(0, written), out var metadata, out var error));
+        Assert.Equal(ImgCs.DecodeError.None, error);
+        Assert.True(metadata.IsEmpty);
+    }
+
+    [Fact]
+    public void Jpeg_ReadsExifOrientation()
+    {
+        var jpeg = BuildJpegWithExif(8, 8, 8);
+        Assert.True(ImgCs.ImageCodec.TryReadMetadata(jpeg, out var metadata, out var error), error.ToString());
+        Assert.Equal(8, metadata.Orientation);
+        Assert.True(metadata.HasExif);
+    }
+
+    /// <summary>在 SOI 之后插入 APP1（Exif）段。</summary>
+    private static byte[] BuildJpegWithExif(int width, int height, int orientation)
+    {
+        var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 7);
+        var jpeg = new byte[ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Jpeg)];
+        Assert.True(ImgCs.ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4, ImgCs.JpegEncodeOptions.Default, jpeg, out var written, out _));
+
+        var tiff = BuildExifTiff(orientation);
+        var app1Payload = new byte[6 + tiff.Length];
+        "Exif\0\0"u8.CopyTo(app1Payload);
+        tiff.CopyTo(app1Payload.AsSpan(6));
+
+        var segmentLength = app1Payload.Length + 2;
+        var app1 = new byte[4 + app1Payload.Length];
+        app1[0] = 0xFF;
+        app1[1] = 0xE1;
+        app1[2] = (byte)(segmentLength >> 8);
+        app1[3] = (byte)segmentLength;
+        app1Payload.CopyTo(app1.AsSpan(4));
+
+        var result = new byte[written + app1.Length];
+        result[0] = jpeg[0];
+        result[1] = jpeg[1];
+        app1.CopyTo(result.AsSpan(2));
+        jpeg.AsSpan(2, written - 2).CopyTo(result.AsSpan(2 + app1.Length));
+        return result;
+    }
+
+    [Fact]
+    public void ApplyOrientation_RotatesClockwise90()
+    {
+        // 4×2 的源，Orientation=6（顺时针 90°）后应为 2×4，且像素位置按定义重排。
+        var jpeg = BuildJpegWithExif(4, 2, 6);
+
+        Assert.True(ImgCs.ImageCodec.TryDecode(jpeg, out var plain, out var plainInfo, out var e1), e1.ToString());
+        Assert.Equal(4, plainInfo.Width);
+        Assert.Equal(2, plainInfo.Height);
+
+        var options = new ImgCs.DecodeOptions { ApplyOrientation = true };
+        Assert.True(ImgCs.ImageCodec.TryDecode(jpeg, out var rotated, out var rotatedInfo, out var e2, options), e2.ToString());
+        Assert.Equal(2, rotatedInfo.Width);
+        Assert.Equal(4, rotatedInfo.Height);
+
+        // Orientation 6 的逆映射：目标 (x,y) ← 源 (y, H-1-x)，源 H=2。
+        var plainStride = plainInfo.Width * 4;
+        var rotatedStride = rotatedInfo.Width * 4;
+        for (var y = 0; y < rotatedInfo.Height; y++)
+        {
+            for (var x = 0; x < rotatedInfo.Width; x++)
+            {
+                var sourceX = y;
+                var sourceY = plainInfo.Height - 1 - x;
+                var expected = plain.AsSpan(sourceY * plainStride + sourceX * 4, 4);
+                var actual = rotated.AsSpan(y * rotatedStride + x * 4, 4);
+                Assert.True(expected.SequenceEqual(actual), $"像素 ({x},{y}) 不匹配");
+            }
+        }
+    }
+
+    [Fact]
+    public void ApplyOrientation_IdentityForOrientation1()
+    {
+        var jpeg = BuildJpegWithExif(4, 2, 1);
+        Assert.True(ImgCs.ImageCodec.TryDecode(jpeg, out var plain, out var plainInfo, out _));
+        var options = new ImgCs.DecodeOptions { ApplyOrientation = true };
+        Assert.True(ImgCs.ImageCodec.TryDecode(jpeg, out var withOrientation, out var withInfo, out _));
+        Assert.Equal(plainInfo.Width, withInfo.Width);
+        Assert.Equal(plainInfo.Height, withInfo.Height);
+        Assert.Equal(plain, withOrientation);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(7)]
+    public void OrientationTransform_IsSelfInverse(int orientation)
+    {
+        // 对合变换（apply∘apply = identity）：2 水平镜像、3 旋转 180°、4 垂直镜像、
+        // 5 转置、7 反转置。6 与 8 是 90° 旋转，两次复合为 180°，不在本用例内。
+        var width = 5;
+        var height = 3;
+        var source = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 11);
+        var swaps = orientation is 5 or 6 or 7 or 8;
+        var midWidth = swaps ? height : width;
+        var midHeight = swaps ? width : height;
+
+        var once = new byte[midWidth * midHeight * 4];
+        ImgCs.Primitives.Pixels.OrientationTransform.Apply(source, width * 4, once, midWidth * 4, width, height, 4, orientation);
+
+        var twice = new byte[width * height * 4];
+        ImgCs.Primitives.Pixels.OrientationTransform.Apply(once, midWidth * 4, twice, width * 4, midWidth, midHeight, 4, orientation);
+
+        Assert.Equal(source, twice);
+    }
+
+    [Theory]
+    [InlineData(6)] // 顺时针 90°，两次为 180°
+    [InlineData(8)] // 逆时针 90°，两次为 180°
+    public void OrientationTransform_Rotate90TwiceEqualsRotate180(int orientation)
+    {
+        var width = 5;
+        var height = 3;
+        var source = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 13);
+
+        var rotate90 = new byte[height * width * 4];
+        ImgCs.Primitives.Pixels.OrientationTransform.Apply(source, width * 4, rotate90, height * 4, width, height, 4, orientation);
+
+        var rotate180 = new byte[width * height * 4];
+        ImgCs.Primitives.Pixels.OrientationTransform.Apply(rotate90, height * 4, rotate180, width * 4, height, width, 4, orientation);
+
+        var direct180 = new byte[width * height * 4];
+        ImgCs.Primitives.Pixels.OrientationTransform.Apply(source, width * 4, direct180, width * 4, width, height, 4, 3);
+
+        Assert.Equal(direct180, rotate180);
+    }
+
+    [Fact]
+    public void CorruptExif_DoesNotFailDecode()
+    {
+        var png = PngFixtures.Encode(8, 8);
+        var withBadExif = InsertPngChunk(png, "eXIf", [0x01, 0x02, 0x03]);
+
+        Assert.True(ImgCs.ImageCodec.TryReadMetadata(withBadExif, out var metadata, out var error), error.ToString());
+        Assert.Equal(1, metadata.Orientation); // 损坏时退回正常方向
+
+        // 解码本身不受影响。
+        Assert.True(ImgCs.ImageCodec.TryDecode(withBadExif, out _, out var info, out _));
+        Assert.Equal(8, info.Width);
+    }
+
+    [Fact]
+    public void ImageInfo_ContractUnchanged()
+    {
+        // ADR-018：元数据不进 ImageInfo。字段集固定为 6 个。
+        var properties = typeof(ImgCs.ImageInfo).GetProperties();
+        var names = properties.Select(p => p.Name).OrderBy(n => n).ToArray();
+        Assert.Equal(
+            new[] { "BitsPerChannel", "Format", "HasAlpha", "Height", "IsInterlaced", "RgbaByteCount", "Width" },
+            names);
+    }
+}

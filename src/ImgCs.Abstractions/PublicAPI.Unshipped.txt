@@ -182,3 +182,25 @@ ImgCs.PixelRegion.PixelRegion(int x, int y, int width, int height) -> void
 ImgCs.PixelRegion.Width.get -> int
 ImgCs.PixelRegion.X.get -> int
 ImgCs.PixelRegion.Y.get -> int
+ImgCs.ImageMetadata
+ImgCs.ImageMetadata.ImageMetadata() -> void
+ImgCs.ImageMetadata.ImageMetadata(System.ReadOnlyMemory<byte> iccProfile, System.ReadOnlyMemory<byte> exif, System.ReadOnlyMemory<byte> xmp, int orientation) -> void
+static ImgCs.ImageMetadata.Empty.get -> ImgCs.ImageMetadata
+ImgCs.ImageMetadata.HasIccProfile.get -> bool
+ImgCs.ImageMetadata.HasExif.get -> bool
+ImgCs.ImageMetadata.HasXmp.get -> bool
+ImgCs.ImageMetadata.IccProfile.get -> System.ReadOnlyMemory<byte>
+ImgCs.ImageMetadata.Exif.get -> System.ReadOnlyMemory<byte>
+ImgCs.ImageMetadata.Xmp.get -> System.ReadOnlyMemory<byte>
+ImgCs.ImageMetadata.Orientation.get -> int
+ImgCs.ImageMetadata.IsEmpty.get -> bool
+ImgCs.ImageMetadata.Equals(ImgCs.ImageMetadata other) -> bool
+override ImgCs.ImageMetadata.Equals(object? obj) -> bool
+override ImgCs.ImageMetadata.GetHashCode() -> int
+static ImgCs.ImageMetadata.operator !=(ImgCs.ImageMetadata left, ImgCs.ImageMetadata right) -> bool
+static ImgCs.ImageMetadata.operator ==(ImgCs.ImageMetadata left, ImgCs.ImageMetadata right) -> bool
+override ImgCs.ImageMetadata.ToString() -> string!
+ImgCs.DecodeOptions.ScaleDenom.get -> int
+ImgCs.DecodeOptions.ScaleDenom.init -> void
+ImgCs.DecodeOptions.ApplyOrientation.get -> bool
+ImgCs.DecodeOptions.ApplyOrientation.init -> void

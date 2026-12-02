@@ -28,3 +28,4 @@ static ImgCs.ImageCodec.TryEncodeTiff(System.ReadOnlySpan<byte> rgba, int width,
 static ImgCs.ImageCodec.TryEncodeWebp(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
 static ImgCs.ImageCodec.TryEncodeWebpLossy(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in ImgCs.WebpLossyEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
 static ImgCs.ImageCodec.TryReadInfo(System.ReadOnlySpan<byte> data, out ImgCs.ImageInfo info, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool
+static ImgCs.ImageCodec.TryReadMetadata(System.ReadOnlyMemory<byte> data, out ImgCs.ImageMetadata metadata, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool

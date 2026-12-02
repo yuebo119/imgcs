@@ -1,0 +1,94 @@
+namespace ImgCs.Primitives.Pixels;
+
+/// <summary>
+/// EXIF Orientation 像素变换（ADR-018）。按 EXIF 2.32 §4.6.4.1.4 的 8 种取值重排像素。
+/// <para>
+/// 语义（源图坐标 (x,y)，宽 W 高 H）：
+/// 1 正常；2 水平镜像；3 旋转 180°；4 垂直镜像；
+/// 5 转置（沿主对角线）；6 顺时针 90°；7 反转置（沿副对角线）；8 逆时针 90°。
+/// </para>
+/// <para>
+/// 5..8 输出宽高互换。输入输出可以是同一块缓冲（原地），由调用方保证尺寸够。
+/// </para>
+/// </summary>
+internal static class OrientationTransform
+{
+    /// <summary>该 Orientation 下输出尺寸是否宽高互换。</summary>
+    public static bool SwapsAxes(int orientation) => orientation is 5 or 6 or 7 or 8;
+
+    /// <summary>
+    /// 把 <paramref name="source"/> 按 <paramref name="orientation"/> 重排到 <paramref name="destination"/>。
+    /// 两者像素布局与 bpp 相同；源尺寸 W×H，目标尺寸按 <see cref="SwapsAxes"/> 决定。
+    /// </summary>
+    public static void Apply(
+        ReadOnlySpan<byte> source,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        int width,
+        int height,
+        int bytesPerPixel,
+        int orientation)
+    {
+        if (orientation is < 2 or > 8) return;
+
+        var swaps = SwapsAxes(orientation);
+        var destinationWidth = swaps ? height : width;
+        var destinationHeight = swaps ? width : height;
+
+        for (var y = 0; y < destinationHeight; y++)
+        {
+            var destinationRow = destination.Slice(y * destinationStride, destinationWidth * bytesPerPixel);
+            for (var x = 0; x < destinationWidth; x++)
+            {
+                Map(orientation, x, y, width, height, out var sourceX, out var sourceY);
+                var sourceOffset = sourceY * sourceStride + sourceX * bytesPerPixel;
+                var destinationOffset = x * bytesPerPixel;
+                source.Slice(sourceOffset, bytesPerPixel).CopyTo(destinationRow.Slice(destinationOffset, bytesPerPixel));
+            }
+        }
+    }
+
+    /// <summary>
+    /// 目标坐标 → 源坐标。EXIF 定义的是「源如何摆正」，因此这里是其逆映射：
+    /// 例如 Orientation=6 表示「源需顺时针转 90° 才正」，故目标 (x,y) 取自源 (y, H-1-x) 的转置关系。
+    /// </summary>
+    private static void Map(int orientation, int x, int y, int width, int height, out int sourceX, out int sourceY)
+    {
+        switch (orientation)
+        {
+            case 2: // 水平镜像
+                sourceX = width - 1 - x;
+                sourceY = y;
+                break;
+            case 3: // 旋转 180°
+                sourceX = width - 1 - x;
+                sourceY = height - 1 - y;
+                break;
+            case 4: // 垂直镜像
+                sourceX = x;
+                sourceY = height - 1 - y;
+                break;
+            case 5: // 转置
+                sourceX = y;
+                sourceY = x;
+                break;
+            case 6: // 顺时针 90°
+                sourceX = y;
+                sourceY = height - 1 - x;
+                break;
+            case 7: // 反转置
+                sourceX = width - 1 - y;
+                sourceY = height - 1 - x;
+                break;
+            case 8: // 逆时针 90°
+                sourceX = width - 1 - y;
+                sourceY = x;
+                break;
+            default:
+                sourceX = x;
+                sourceY = y;
+                break;
+        }
+    }
+}

@@ -1,10 +1,10 @@
 using ImgCs.Codecs.Exr;
 using ImgCs.Codecs.Jpeg;
 using ImgCs.Codecs.Png;
+using ImgCs.Codecs.Qoi;
 using ImgCs.Core;
 using ImgCs.Core.Pixels;
 using ImgCs.Primitives.Pixels;
-using ImgCs.Codecs.Qoi;
 using ImgCs.Codecs.Pbm;
 using ImgCs.Codecs.Bmp;
 using ImgCs.Codecs.Tga;
@@ -34,7 +34,7 @@ public static partial class ImageCodec
     /// <summary>按解码安全上限解码到调用方缓冲；目标不足返回 DestinationTooSmall（FR-D-02）。</summary>
     public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, in DecodeOptions options = default)
     {
-        if (options.PixelFormat == PixelFormat.Rgba32)
+        if (options.PixelFormat == PixelFormat.Rgba32 && !options.ApplyOrientation)
         {
             if (!TryDecodeCore(data, destination, destinationStride, DecodeMode.DecodeInto, options, out var result)) return Fail(result, out info, out error);
             info = result.Info;
@@ -42,10 +42,68 @@ public static partial class ImageCodec
             return true;
         }
 
-        // 非 Rgba32 布局：先解到 RGBA8，再转换到目标布局（多一次中转，见 ADR-016）。
+        // 需要中转的情形（非 Rgba32 布局，或需按 EXIF Orientation 重排，见 ADR-016 / ADR-018）：
+        // 先解到 RGBA8 独立缓冲，再做布局转换与/或方向变换。
         if (!TryDecodeCore(data, default, 0, DecodeMode.DecodeAllocate, options, out var allocResult)) return Fail(allocResult, out info, out error);
-        info = allocResult.Info;
-        return TryConvertInto(allocResult.AllocatedRgba!, info, destination, destinationStride, options.PixelFormat, out error);
+        var allocated = allocResult.AllocatedRgba!;
+        var sourceInfo = allocResult.Info;
+
+        if (options.ApplyOrientation)
+        {
+            TryApplyOrientation(ref allocated, ref sourceInfo, data);
+        }
+
+        info = sourceInfo;
+        if (options.PixelFormat == PixelFormat.Rgba32)
+        {
+            var required = (long)destinationStride * (sourceInfo.Height - 1) + (long)sourceInfo.Width * 4;
+            if (destinationStride < sourceInfo.Width * 4 || destination.Length < required)
+            {
+                error = DecodeError.DestinationTooSmall;
+                return false;
+            }
+
+            var sourceStride = sourceInfo.Width * 4;
+            for (var row = 0; row < sourceInfo.Height; row++)
+            {
+                allocated.AsSpan(row * sourceStride, sourceStride)
+                    .CopyTo(destination.Slice(row * destinationStride, sourceStride));
+            }
+
+            error = DecodeError.None;
+            return true;
+        }
+
+        return TryConvertInto(allocated, sourceInfo, destination, destinationStride, options.PixelFormat, out error);
+    }
+
+    /// <summary>
+    /// 按 EXIF Orientation 重排整幅 RGBA8 像素，并同步宽高（5..8 互换）。
+    /// 只对 JPEG 与 TIFF 生效；其余格式 Orientation 恒为 1，直接返回。
+    /// 元数据损坏或方向为 1 时不做任何事——方向错误比解码失败代价小。
+    /// </summary>
+    private static void TryApplyOrientation(ref byte[] pixels, ref ImageInfo info, ReadOnlySpan<byte> data)
+    {
+        var orientation = info.Format switch
+        {
+            ImageFormat.Jpeg => JpegMetadata.ReadOrientation(data),
+            ImageFormat.Tiff => TiffMetadata.ReadOrientation(data),
+            _ => 1,
+        };
+
+        if (orientation is < 2 or > 8) return;
+
+        var swaps = OrientationTransform.SwapsAxes(orientation);
+        var width = info.Width;
+        var height = info.Height;
+        var destinationWidth = swaps ? height : width;
+        var destinationHeight = swaps ? width : height;
+
+        var rotated = new byte[(long)destinationWidth * destinationHeight * 4];
+        OrientationTransform.Apply(pixels, width * 4, rotated, destinationWidth * 4, width, height, 4, orientation);
+
+        pixels = rotated;
+        info = new ImageInfo(info.Format, destinationWidth, destinationHeight, info.BitsPerChannel, info.HasAlpha, info.IsInterlaced);
     }
 
     /// <summary>解码为新建缓冲；默认 RGBA8，<see cref="DecodeOptions.PixelFormat"/> 指定其它布局时按该布局分配。</summary>
@@ -60,6 +118,11 @@ public static partial class ImageCodec
         {
             error = DecodeError.UnsupportedFeature;
             return false;
+        }
+
+        if (options.ApplyOrientation)
+        {
+            TryApplyOrientation(ref source, ref info, data);
         }
 
         if (options.PixelFormat == PixelFormat.Rgba32)
