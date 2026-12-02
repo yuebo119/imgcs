@@ -33,7 +33,7 @@ internal static class LzwDecoder
     /// <summary>诊断：LZW 段子拆分累计（ms）：位读取 / 链回溯 / 写出 / 字典与分支。</summary>
     internal static (double BitsMs, double WalkMs, double WriteMs, double DictMs) LastLzwSplit;
 
-    public static bool TryDecode(ReadOnlySpan<byte> data, int minCodeSize, byte[] output, int outputLength, out DecodeError error)
+    public static bool TryDecode(ReadOnlySpan<byte> data, int minCodeSize, Span<byte> output, int outputLength, out DecodeError error)
     {
         long startTicks = ProfileLzw ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         var result = TryDecodeCore(data, minCodeSize, output, outputLength, out error);
@@ -44,7 +44,7 @@ internal static class LzwDecoder
     /// <summary>诊断：把计时戳差转成 ms（仅 <see cref="ProfileSplit"/> 为 true 时调用）。</summary>
     private static double SplitTick(long start) => (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
-    private static bool TryDecodeCore(ReadOnlySpan<byte> data, int minCodeSize, byte[] output, int outputLength, out DecodeError error)
+    private static bool TryDecodeCore(ReadOnlySpan<byte> data, int minCodeSize, Span<byte> output, int outputLength, out DecodeError error)
     {
         error = DecodeError.None;
         var clearCode = 1 << minCodeSize;
@@ -68,7 +68,7 @@ internal static class LzwDecoder
         var written = 0;
 
         // 输出与字典表的逐字节访问改 ref 直读写（每段一次剩余空间判断，替代每字节边界检查）
-        ref var outRef = ref MemoryMarshal.GetReference(output.AsSpan());
+        ref var outRef = ref MemoryMarshal.GetReference(output);
         ref var packedRef = ref MemoryMarshal.GetReference(packed.AsSpan());
         ref var lengthsRef = ref MemoryMarshal.GetReference(lengths.AsSpan());
 

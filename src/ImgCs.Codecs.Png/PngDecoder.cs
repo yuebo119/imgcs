@@ -117,124 +117,118 @@ internal static class PngDecoder
             return false;
         }
 
-        byte[]? raw = null;
+        using var rawBuffer = new PooledBuffer((int)rawSize);
+        var raw = rawBuffer.View;
+
+        var inflateWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
+
+        int produced;
+        // 零拷贝：inflate 直接消费输入里各 IDAT 块的切片，不再先拼接到 contiguous 缓冲
+        // （原路径每个字节多读一次、多写一次；8.3 MB 的白噪流一趟约 16 MB 内存流量）
+        if (!TryInflateMultipart(data, file.IdatStart, file.IdatEnd, raw, out produced, out error)) return false;
+
+        inflateWatch?.Stop();
+        if (produced < rawSize)
+        {
+            error = DecodeError.Truncated;
+            return false;
+        }
+
+        var offset = 0;
+        var maxRowBytes = 0;
+        foreach (var pass in passes)
+        {
+            var passWidth = PassSize(file.Width, pass.X0, pass.XStep);
+            if (passWidth == 0) continue;
+            maxRowBytes = Math.Max(maxRowBytes, (passWidth * bitsPerPixel + 7) / 8);
+        }
+
+        using var zeroRowBuffer = new PooledBuffer(Math.Max(1, maxRowBytes));
+        var zeroRow = zeroRowBuffer.View;
+        if (timing)
+        {
+            Array.Clear(FilterHistogram, 0, FilterHistogram.Length);
+            LastExpandMs = 0;
+            Array.Clear(LastPassUnfilterMs, 0, LastPassUnfilterMs.Length);
+        }
+
+        var unfilterWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
         try
         {
-            raw = BufferPool.Rent((int)rawSize);
-            var inflateWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
-
-            int produced;
-            // 零拷贝：inflate 直接消费输入里各 IDAT 块的切片，不再先拼接到 contiguous 缓冲
-            // （原路径每个字节多读一次、多写一次；8.3 MB 的白噪流一趟约 16 MB 内存流量）
-            if (!TryInflateMultipart(data, file.IdatStart, file.IdatEnd, raw, (int)rawSize, out produced, out error)) return false;
-
-            inflateWatch?.Stop();
-            if (produced < rawSize)
-            {
-                error = DecodeError.Truncated;
-                return false;
-            }
-
-            var offset = 0;
-            var maxRowBytes = 0;
+            var passIndex = 0;
             foreach (var pass in passes)
             {
                 var passWidth = PassSize(file.Width, pass.X0, pass.XStep);
-                if (passWidth == 0) continue;
-                maxRowBytes = Math.Max(maxRowBytes, (passWidth * bitsPerPixel + 7) / 8);
-            }
+                var passHeight = PassSize(file.Height, pass.Y0, pass.YStep);
+                if (passWidth == 0 || passHeight == 0) { passIndex++; continue; }
+                var passWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
 
-            var zeroRow = BufferPool.Rent(Math.Max(1, maxRowBytes));
-            if (timing)
-            {
-                Array.Clear(FilterHistogram, 0, FilterHistogram.Length);
-                LastExpandMs = 0;
-                Array.Clear(LastPassUnfilterMs, 0, LastPassUnfilterMs.Length);
-            }
+                var rowBytes = (passWidth * bitsPerPixel + 7) / 8;
+                zeroRow[..rowBytes].Clear();
+                var previous = zeroRow[..rowBytes];
 
-            var unfilterWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
-            try
-            {
-                var passIndex = 0;
-                foreach (var pass in passes)
+                // 8 位 RGBA 且非水平交错：反滤波直接写入目标行，省掉整行拷贝与展开。
+                // 区域模式下禁用该路径——它把反滤波与写出合并，无法跳过窗口外的行；
+                // 区域模式改为「反滤波到 raw、只对窗口内的行做展开与写出」。
+                var fullImage = rowStart <= 0 && rowEnd >= file.Height;
+                var directToDestination = bitsPerPixel == 32 && pass.XStep == 1 && pass.X0 == 0 &&
+                                          stride >= file.Width * 4 && fullImage;
+                var previousDirect = Span<byte>.Empty;
+
+                for (var row = 0; row < passHeight; row++)
                 {
-                    var passWidth = PassSize(file.Width, pass.X0, pass.XStep);
-                    var passHeight = PassSize(file.Height, pass.Y0, pass.YStep);
-                    if (passWidth == 0 || passHeight == 0) { passIndex++; continue; }
-                    var passWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
-
-                    var rowBytes = (passWidth * bitsPerPixel + 7) / 8;
-                    Array.Clear(zeroRow, 0, rowBytes);
-                    var previous = zeroRow.AsSpan(0, rowBytes);
-
-                    // 8 位 RGBA 且非水平交错：反滤波直接写入目标行，省掉整行拷贝与展开。
-                    // 区域模式下禁用该路径——它把反滤波与写出合并，无法跳过窗口外的行；
-                    // 区域模式改为「反滤波到 raw、只对窗口内的行做展开与写出」。
-                    var fullImage = rowStart <= 0 && rowEnd >= file.Height;
-                    var directToDestination = bitsPerPixel == 32 && pass.XStep == 1 && pass.X0 == 0 &&
-                                              stride >= file.Width * 4 && fullImage;
-                    var previousDirect = Span<byte>.Empty;
-
-                    for (var row = 0; row < passHeight; row++)
+                    var filter = raw[offset++];
+                    if (filter > 4)
                     {
-                        var filter = raw[offset++];
-                        if (filter > 4)
-                        {
-                            error = DecodeError.InvalidData;
-                            return false;
-                        }
-
-                        if (timing) FilterHistogram[filter]++;
-
-                        // 就地反滤波：解压后的原始行不再被后续读取，上一行仍在 raw 中可直接作为前一行
-                        var current = raw.AsSpan(offset, rowBytes);
-                        offset += rowBytes;
-
-                        if (directToDestination)
-                        {
-                            var target = destination.Slice((pass.Y0 + row * pass.YStep) * stride, passWidth * 4);
-                            var previousRow = row == 0 ? zeroRow.AsSpan(0, rowBytes) : previousDirect;
-                            // Vector256 入口对类型 2（Up）走向量化（沙盒 2.31×），其余类型内部退回标量
-                            Unfilter.Vector256(filter, bytesPerPixel, current, previousRow, target);
-
-                            previousDirect = target;
-                        }
-                        else
-                        {
-                            Unfilter.Vector256(filter, bytesPerPixel, current, previous, current);
-                            var sourceY = pass.Y0 + row * pass.YStep;
-                            if (sourceY >= rowStart && sourceY < rowEnd)
-                            {
-                                var expandWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
-                                // 区域模式下目标第 0 行对应源图第 rowStart 行。
-                                var targetRow = fullImage ? sourceY : sourceY - rowStart;
-                                ExpandRow(file, current, passWidth, pass.X0, pass.XStep, targetRow, destination, stride, bitsPerPixel);
-                                expandWatch?.Stop();
-                                if (timing) LastExpandMs += expandWatch!.Elapsed.TotalMilliseconds;
-                            }
-
-                            previous = current;
-                        }
+                        error = DecodeError.InvalidData;
+                        return false;
                     }
 
-                    passWatch?.Stop();
-                    if (timing) LastPassUnfilterMs[passIndex] = passWatch!.Elapsed.TotalMilliseconds;
-                    passIndex++;
-                }
-            }
-            finally
-            {
-                unfilterWatch?.Stop();
-                BufferPool.Return(zeroRow);
-            }
+                    if (timing) FilterHistogram[filter]++;
 
-            if (timing) LastPhaseMs = (0, inflateWatch!.Elapsed.TotalMilliseconds, unfilterWatch!.Elapsed.TotalMilliseconds);
-            return true;
+                    // 就地反滤波：解压后的原始行不再被后续读取，上一行仍在 raw 中可直接作为前一行
+                    var current = raw.Slice(offset, rowBytes);
+                    offset += rowBytes;
+
+                    if (directToDestination)
+                    {
+                        var target = destination.Slice((pass.Y0 + row * pass.YStep) * stride, passWidth * 4);
+                        var previousRow = row == 0 ? zeroRow[..rowBytes] : previousDirect;
+                        // Vector256 入口对类型 2（Up）走向量化（沙盒 2.31×），其余类型内部退回标量
+                        Unfilter.Vector256(filter, bytesPerPixel, current, previousRow, target);
+
+                        previousDirect = target;
+                    }
+                    else
+                    {
+                        Unfilter.Vector256(filter, bytesPerPixel, current, previous, current);
+                        var sourceY = pass.Y0 + row * pass.YStep;
+                        if (sourceY >= rowStart && sourceY < rowEnd)
+                        {
+                            var expandWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
+                            // 区域模式下目标第 0 行对应源图第 rowStart 行。
+                            var targetRow = fullImage ? sourceY : sourceY - rowStart;
+                            ExpandRow(file, current, passWidth, pass.X0, pass.XStep, targetRow, destination, stride, bitsPerPixel);
+                            expandWatch?.Stop();
+                            if (timing) LastExpandMs += expandWatch!.Elapsed.TotalMilliseconds;
+                        }
+
+                        previous = current;
+                    }
+                }
+
+                passWatch?.Stop();
+                if (timing) LastPassUnfilterMs[passIndex] = passWatch!.Elapsed.TotalMilliseconds;
+                passIndex++;
+            }
         }
         finally
         {
-            if (raw is not null) BufferPool.Return(raw);
+            unfilterWatch?.Stop();
         }
+
+        if (timing) LastPhaseMs = (0, inflateWatch!.Elapsed.TotalMilliseconds, unfilterWatch!.Elapsed.TotalMilliseconds);
+        return true;
     }
 
     /// <summary>
@@ -246,8 +240,7 @@ internal static class PngDecoder
         ReadOnlySpan<byte> data,
         int idatStart,
         int idatEnd,
-        byte[] destination,
-        int destinationLength,
+        Span<byte> destination,
         out int produced,
         out DecodeError error)
     {
@@ -257,7 +250,7 @@ internal static class PngDecoder
         try
         {
             using var decoder = new System.IO.Compression.ZLibDecoder();
-            var output = destination.AsSpan(0, destinationLength);
+            var output = destination;
             var total = 0;
             var cursor = idatStart - 8;
             while (cursor < idatEnd)

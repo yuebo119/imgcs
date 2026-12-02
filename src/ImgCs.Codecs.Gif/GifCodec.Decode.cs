@@ -84,9 +84,10 @@ internal static partial class GifCodec
 
             // 索引平面池化：GIF 的 LZW 需要整帧索引才能按交错行序散射，
             // 但缓冲本身可复用（ADR-003 检查方式第 1 条：分配不得随尺寸增长）。
-            // 池化块的 Length 大于 width×height，而 LZW 以「写满输出」作为完整性判据，
-            // 因此必须显式传实际像素数，不能依赖 output.Length。
-            var indices = BufferPool.Rent(width * height);
+            // 池化块的容量大于 width×height，而 LZW 以「写满输出」作为完整性判据，
+            // 因此必须显式传实际像素数，不能依赖视图长度。
+            using var indicesOwner = new PooledBuffer(width * height);
+            var indices = indicesOwner.View;
             try
             {
                 if (!LzwDecoder.TryDecode(lzwData.AsSpan(0, lzwLength), minCodeSize, indices, width * height, out error)) return false;
@@ -135,7 +136,6 @@ internal static partial class GifCodec
             }
             finally
             {
-                BufferPool.Return(indices);
                 BufferPool.Return(lzwData);
             }
 
