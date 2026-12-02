@@ -745,6 +745,96 @@ public static class ImageOps
         return true;
     }
 
+    /// <summary>像素化：块内取平均后填满整块，blockSize 为 1 时恒等。</summary>
+    public static bool Pixelate(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        PixelFormat format,
+        in PixelateOptions options,
+        out ProcessingError error)
+    {
+        if (options.BlockSize is < 1 or > 256)
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        Compositing.Pixelate(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.BlockSize, layout);
+        return true;
+    }
+
+    /// <summary>
+    /// 图层混合：<paramref name="overlay"/> 为上层，须与 source 同尺寸同布局。
+    /// 四种模式 Normal/Multiply/Screen/Overlay，不透明度 0 至 100。
+    /// </summary>
+    public static bool Overlay(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        ReadOnlySpan<byte> overlay,
+        int overlayStride,
+        Span<byte> destination,
+        int destinationStride,
+        PixelFormat format,
+        in OverlayOptions options,
+        out ProcessingError error)
+    {
+        if (options.Opacity is < 0 or > 100 || options.Mode > BlendMode.Overlay)
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!Ensure(overlay, sourceWidth, sourceHeight, overlayStride, layout.BytesPerPixel, out error)) return false;
+
+        Compositing.Blend(source, sourceStride, overlay, overlayStride, destination, destinationStride, sourceWidth, sourceHeight, options.Mode, options.Opacity, layout);
+        return true;
+    }
+
+    /// <summary>
+    /// 遮罩：<paramref name="mask"/> 须与 source 同尺寸同布局，按 alpha 或亮度决定两层的混合比例。
+    /// 遮罩全白保留 source，全黑保留遮罩层内容。
+    /// </summary>
+    public static bool Mask(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        ReadOnlySpan<byte> mask,
+        int maskStride,
+        Span<byte> destination,
+        int destinationStride,
+        PixelFormat format,
+        in MaskOptions options,
+        out ProcessingError error)
+    {
+        if (options.Opacity is < 0 or > 100 || options.Source > MaskSource.Luminance)
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!Ensure(mask, sourceWidth, sourceHeight, maskStride, layout.BytesPerPixel, out error)) return false;
+
+        // alpha 遮罩在无 alpha 存储位的布局上无意义。
+        if (options.Source == MaskSource.Alpha && !layout.HasAlpha)
+        {
+            error = ProcessingError.UnsupportedFeature;
+            return false;
+        }
+
+        Compositing.ApplyMask(source, sourceStride, mask, maskStride, destination, destinationStride, sourceWidth, sourceHeight, options.Source, options.Opacity, layout);
+        return true;
+    }
+
     /// <summary>计算任意角度旋转后的输出尺寸（源矩形旋转后的外接框）。</summary>
     public static bool GetRotateSize(int sourceWidth, int sourceHeight, in RotateOptions options, out int destinationWidth, out int destinationHeight, out ProcessingError error)
         => Rotator.TryGetSize(sourceWidth, sourceHeight, options.AngleDegrees, out destinationWidth, out destinationHeight, out error);

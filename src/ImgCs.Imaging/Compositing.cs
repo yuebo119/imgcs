@@ -1,0 +1,188 @@
+using ImgCs.Primitives.Pixels;
+
+namespace ImgCs.Imaging;
+
+/// <summary>
+/// 组合类滤镜（ADR-017 档三）：像素化与双图层混合。
+/// 混合公式按通道做归一化整数运算；alpha 按 source-over 合成，避免半透明叠加时出现硬边。
+/// </summary>
+internal static class Compositing
+{
+    /// <summary>像素化：块内取平均后填满整块。blockSize 为 1 时逐像素复制，即恒等。</summary>
+    public static void Pixelate(
+        ReadOnlySpan<byte> source,
+        int stride,
+        Span<byte> destination,
+        int destinationStride,
+        int width,
+        int height,
+        int blockSize,
+        in PixelFormatInfo.Layout layout)
+    {
+        var bpp = layout.BytesPerPixel;
+        Span<long> sums = stackalloc long[4];
+        Span<byte> average = stackalloc byte[4];
+        for (var blockY = 0; blockY < height; blockY += blockSize)
+        {
+            var blockEndY = Math.Min(blockY + blockSize, height);
+            for (var blockX = 0; blockX < width; blockX += blockSize)
+            {
+                var blockEndX = Math.Min(blockX + blockSize, width);
+                var count = (blockEndY - blockY) * (blockEndX - blockX);
+
+                // 块内求和（long 防止大块溢出）。
+                sums.Clear();
+                for (var y = blockY; y < blockEndY; y++)
+                {
+                    var row = source.Slice(y * stride, width * bpp);
+                    for (var x = blockX; x < blockEndX; x++)
+                    {
+                        var p = x * bpp;
+                        for (var c = 0; c < bpp && c < 4; c++) sums[c] += row[p + c];
+                    }
+                }
+
+                for (var c = 0; c < 4; c++)
+                {
+                    average[c] = c < bpp ? (byte)((sums[c] + count / 2) / count) : (byte)0;
+                }
+
+                // 平均色回填整块。
+                for (var y = blockY; y < blockEndY; y++)
+                {
+                    var target = destination.Slice(y * destinationStride, width * bpp);
+                    for (var x = blockX; x < blockEndX; x++)
+                    {
+                        var p = x * bpp;
+                        for (var c = 0; c < bpp; c++) target[p + c] = average[c];
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// 图层混合：overlay 为上层，source 为下层。<paramref name="mode"/> 决定 RGB 混合公式，
+    /// <paramref name="opacityPercent"/> 与上层 alpha 共同决定混合权重。
+    /// </summary>
+    public static void Blend(
+        ReadOnlySpan<byte> source,
+        int stride,
+        ReadOnlySpan<byte> overlay,
+        int overlayStride,
+        Span<byte> destination,
+        int destinationStride,
+        int width,
+        int height,
+        BlendMode mode,
+        int opacityPercent,
+        in PixelFormatInfo.Layout layout)
+    {
+        var bpp = layout.BytesPerPixel;
+        var r0 = layout.RedOffset;
+        var g0 = layout.GreenOffset;
+        var b0 = layout.BlueOffset;
+        var a0 = layout.AlphaOffset;
+        for (var y = 0; y < height; y++)
+        {
+            var baseRow = source.Slice(y * stride, width * bpp);
+            var topRow = overlay.Slice(y * overlayStride, width * bpp);
+            var target = destination.Slice(y * destinationStride, width * bpp);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * bpp;
+
+                // 上层权重 = 上层 alpha × 不透明度。无 alpha 布局视为全不透明。
+                var topAlpha = a0 >= 0 ? topRow[p + a0] : 255;
+                var weight = topAlpha * opacityPercent / 100;
+
+                target[p + r0] = BlendChannel(baseRow[p + r0], topRow[p + r0], mode, weight);
+                target[p + g0] = BlendChannel(baseRow[p + g0], topRow[p + g0], mode, weight);
+                target[p + b0] = BlendChannel(baseRow[p + b0], topRow[p + b0], mode, weight);
+                if (a0 >= 0)
+                {
+                    var baseAlpha = baseRow[p + a0];
+                    target[p + a0] = (byte)(baseAlpha + (topAlpha - baseAlpha) * weight / 255);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// 按遮罩混合：遮罩值决定遮罩层（mask 图自身内容）的权重。
+    /// 遮罩全白 ⇒ 输出遮罩层内容；全黑 ⇒ 输出 source。这与「遮罩白处可见、黑处透明」的通行语义一致。
+    /// </summary>
+    public static void ApplyMask(
+        ReadOnlySpan<byte> source,
+        int stride,
+        ReadOnlySpan<byte> mask,
+        int maskStride,
+        Span<byte> destination,
+        int destinationStride,
+        int width,
+        int height,
+        MaskSource maskSource,
+        int opacityPercent,
+        in PixelFormatInfo.Layout layout)
+    {
+        var bpp = layout.BytesPerPixel;
+        var r0 = layout.RedOffset;
+        var g0 = layout.GreenOffset;
+        var b0 = layout.BlueOffset;
+        var a0 = layout.AlphaOffset;
+        var maskLayout = layout;
+        var maskAlphaOffset = maskLayout.AlphaOffset;
+        var maskRedOffset = maskLayout.RedOffset;
+        var maskGreenOffset = maskLayout.GreenOffset;
+        var maskBlueOffset = maskLayout.BlueOffset;
+        for (var y = 0; y < height; y++)
+        {
+            var baseRow = source.Slice(y * stride, width * bpp);
+            var maskRow = mask.Slice(y * maskStride, width * bpp);
+            var target = destination.Slice(y * destinationStride, width * bpp);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * bpp;
+                var maskValue = maskSource == MaskSource.Alpha
+                    ? (maskAlphaOffset >= 0 ? maskRow[p + maskAlphaOffset] : (byte)255)
+                    : Luma(maskRow[p + maskRedOffset], maskRow[p + maskGreenOffset], maskRow[p + maskBlueOffset]);
+                var weight = maskValue * opacityPercent / 100;
+
+                // weight 表示遮罩层的权重：白 ⇒ 取遮罩层，黑 ⇒ 取 source。
+                target[p + r0] = Mix(baseRow[p + r0], maskRow[p + r0], weight);
+                target[p + g0] = Mix(baseRow[p + g0], maskRow[p + g0], weight);
+                target[p + b0] = Mix(baseRow[p + b0], maskRow[p + b0], weight);
+                if (a0 >= 0)
+                {
+                    var baseAlpha = baseRow[p + a0];
+                    var maskAlpha = maskAlphaOffset >= 0 ? maskRow[p + maskAlphaOffset] : (byte)255;
+                    target[p + a0] = Mix(baseAlpha, maskAlpha, weight);
+                }
+            }
+        }
+    }
+
+    private static byte BlendChannel(byte baseValue, byte topValue, BlendMode mode, int weight)
+    {
+        int blended = mode switch
+        {
+            BlendMode.Multiply => baseValue * topValue / 255,
+            BlendMode.Screen => 255 - (255 - baseValue) * (255 - topValue) / 255,
+            BlendMode.Overlay => baseValue < 128
+                ? 2 * baseValue * topValue / 255
+                : 255 - 2 * (255 - baseValue) * (255 - topValue) / 255,
+            _ => topValue,
+        };
+
+        return Mix(baseValue, (byte)Math.Clamp(blended, 0, 255), weight);
+    }
+
+    /// <summary>按 weight（0..255）线性混合：weight=0 取 a，weight=255 取 b。</summary>
+    private static byte Mix(byte a, byte b, int weight)
+    {
+        var value = a + (b - a) * weight / 255;
+        return value <= 0 ? (byte)0 : value >= 255 ? (byte)255 : (byte)value;
+    }
+
+    private static byte Luma(byte r, byte g, byte b) => (byte)((299 * r + 587 * g + 114 * b + 500) / 1000);
+}

@@ -172,3 +172,33 @@ ImgCs.Imaging.UnsharpMaskOptions.Threshold.init -> void
 ImgCs.Imaging.UnsharpMaskOptions.UnsharpMaskOptions() -> void
 static ImgCs.Imaging.ImageOps.GaussianBlur(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, ImgCs.PixelFormat format, in ImgCs.Imaging.GaussianBlurOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
 static ImgCs.Imaging.ImageOps.UnsharpMask(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, ImgCs.PixelFormat format, in ImgCs.Imaging.UnsharpMaskOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
+ImgCs.Imaging.PixelateOptions
+static ImgCs.Imaging.PixelateOptions.Default.get -> ImgCs.Imaging.PixelateOptions
+ImgCs.Imaging.PixelateOptions.BlockSize.get -> int
+ImgCs.Imaging.PixelateOptions.BlockSize.init -> void
+ImgCs.Imaging.PixelateOptions.PixelateOptions() -> void
+ImgCs.Imaging.BlendMode
+ImgCs.Imaging.BlendMode.Multiply = 1 -> ImgCs.Imaging.BlendMode
+ImgCs.Imaging.BlendMode.Normal = 0 -> ImgCs.Imaging.BlendMode
+ImgCs.Imaging.BlendMode.Overlay = 3 -> ImgCs.Imaging.BlendMode
+ImgCs.Imaging.BlendMode.Screen = 2 -> ImgCs.Imaging.BlendMode
+ImgCs.Imaging.OverlayOptions
+static ImgCs.Imaging.OverlayOptions.Default.get -> ImgCs.Imaging.OverlayOptions
+ImgCs.Imaging.OverlayOptions.Mode.get -> ImgCs.Imaging.BlendMode
+ImgCs.Imaging.OverlayOptions.Mode.init -> void
+ImgCs.Imaging.OverlayOptions.Opacity.get -> int
+ImgCs.Imaging.OverlayOptions.Opacity.init -> void
+ImgCs.Imaging.OverlayOptions.OverlayOptions() -> void
+ImgCs.Imaging.MaskSource
+ImgCs.Imaging.MaskSource.Alpha = 0 -> ImgCs.Imaging.MaskSource
+ImgCs.Imaging.MaskSource.Luminance = 1 -> ImgCs.Imaging.MaskSource
+ImgCs.Imaging.MaskOptions
+static ImgCs.Imaging.MaskOptions.Default.get -> ImgCs.Imaging.MaskOptions
+ImgCs.Imaging.MaskOptions.MaskOptions() -> void
+ImgCs.Imaging.MaskOptions.Opacity.get -> int
+ImgCs.Imaging.MaskOptions.Opacity.init -> void
+ImgCs.Imaging.MaskOptions.Source.get -> ImgCs.Imaging.MaskSource
+ImgCs.Imaging.MaskOptions.Source.init -> void
+static ImgCs.Imaging.ImageOps.Pixelate(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, ImgCs.PixelFormat format, in ImgCs.Imaging.PixelateOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.Overlay(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.ReadOnlySpan<byte> overlay, int overlayStride, System.Span<byte> destination, int destinationStride, ImgCs.PixelFormat format, in ImgCs.Imaging.OverlayOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.Mask(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.ReadOnlySpan<byte> mask, int maskStride, System.Span<byte> destination, int destinationStride, ImgCs.PixelFormat format, in ImgCs.Imaging.MaskOptions options, out ImgCs.Imaging.ProcessingError error) -> bool

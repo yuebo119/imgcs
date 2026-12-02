@@ -205,6 +205,83 @@ public readonly struct UnsharpMaskOptions
     }
 }
 
+/// <summary>像素化：块边长 1 至 256，1 为恒等。</summary>
+public readonly struct PixelateOptions
+{
+    private readonly int? _blockSize;
+
+    public static PixelateOptions Default => default;
+
+    /// <summary>块边长（像素），范围 1 至 256，默认 8。</summary>
+    public int BlockSize
+    {
+        get => _blockSize ?? 8;
+        init => _blockSize = value;
+    }
+}
+
+/// <summary>混合模式。</summary>
+public enum BlendMode : byte
+{
+    /// <summary>直接覆盖（上层按不透明度参与）。</summary>
+    Normal = 0,
+
+    /// <summary>正片叠底：结果偏暗。</summary>
+    Multiply = 1,
+
+    /// <summary>滤色：结果偏亮。</summary>
+    Screen = 2,
+
+    /// <summary>叠加：暗部正片叠底、亮部滤色。</summary>
+    Overlay = 3,
+}
+
+/// <summary>图层混合：模式 + 不透明度。</summary>
+public readonly struct OverlayOptions
+{
+    private readonly int? _opacity;
+
+    public static OverlayOptions Default => default;
+
+    /// <summary>混合模式，默认 Normal。</summary>
+    public BlendMode Mode { get; init; }
+
+    /// <summary>上层不透明度百分比，范围 0 至 100，默认 100。</summary>
+    public int Opacity
+    {
+        get => _opacity ?? 100;
+        init => _opacity = value;
+    }
+}
+
+/// <summary>遮罩取值来源。</summary>
+public enum MaskSource : byte
+{
+    /// <summary>用遮罩图的 alpha 通道。</summary>
+    Alpha = 0,
+
+    /// <summary>用遮罩图的 BT.601 亮度。</summary>
+    Luminance = 1,
+}
+
+/// <summary>遮罩：按遮罩图的 alpha 或亮度混合两层。</summary>
+public readonly struct MaskOptions
+{
+    private readonly int? _opacity;
+
+    public static MaskOptions Default => default;
+
+    /// <summary>遮罩取值来源，默认 Alpha。</summary>
+    public MaskSource Source { get; init; }
+
+    /// <summary>遮罩强度百分比，范围 0 至 100，默认 100。</summary>
+    public int Opacity
+    {
+        get => _opacity ?? 100;
+        init => _opacity = value;
+    }
+}
+
 /// <summary>目标框语义。</summary>
 public enum ResizeMode : byte
 {

@@ -436,6 +436,17 @@ public static class Program
             return 1;
         }
 
+        // ADR-017 卷积与组合滤镜：模糊、锐化、像素化、图层混合、遮罩。
+        if (!ImageOps.GaussianBlur(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new GaussianBlurOptions { Sigma = 2.0 }, out error) ||
+            !ImageOps.UnsharpMask(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new UnsharpMaskOptions { Sigma = 1.5, Amount = 80, Threshold = 4 }, out error) ||
+            !ImageOps.Pixelate(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new PixelateOptions { BlockSize = 4 }, out error) ||
+            !ImageOps.Overlay(rgba, size, size, size * 4, bgra, size * 4, filtered, size * 4, PixelFormat.Rgba32, new OverlayOptions { Mode = BlendMode.Screen, Opacity = 70 }, out error) ||
+            !ImageOps.Mask(rgba, size, size, size * 4, bgra, size * 4, filtered, size * 4, PixelFormat.Rgba32, new MaskOptions { Source = MaskSource.Luminance, Opacity = 80 }, out error))
+        {
+            Console.Error.WriteLine($"Imaging 卷积/组合滤镜失败：{error}");
+            return 1;
+        }
+
         if (!ImageOps.GetRotateSize(size, size, new RotateOptions { AngleDegrees = 30 }, out var rotatedWidth, out var rotatedHeight, out error))
         {
             Console.Error.WriteLine($"Imaging 旋转尺寸失败：{error}");
