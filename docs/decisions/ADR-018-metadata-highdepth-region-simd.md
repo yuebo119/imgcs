@@ -115,22 +115,17 @@ public enum PixelFormat : byte
 
 **为什么 PNG 只做「半按需」**：反滤波有行间依赖（Up/Average/Paeth 依赖上一行），跳过中间行会导致后续行的反滤波结果错误。所以只能省「反滤波与写出」，不能省「inflate」。这与项目既有实测一致：PNG 反滤波是解码下限（`png-paeth-decode-floor` 记忆），而 inflate 在真实流里只占 0.58%。
 
-**4.2 JPEG DCT 缩放**：新增 `DecodeOptions.ScaleDenom`（取值 1/2/4/8，默认 1）。
+**4.2 JPEG DCT 缩放**：本条**不在本轮实施**，降级为待立项。
 
-```csharp
-public readonly struct DecodeOptions
-{
-    ...
-    /// <summary>DCT 缩放分母：1（原尺寸）、2、4、8。仅 JPEG 生效，其它格式忽略并返回原尺寸。</summary>
-    public int ScaleDenom { get; init; }
-}
-```
+原计划新增 `DecodeOptions.ScaleDenom`（1/2/4/8），1/8 只算 DC 系数。实施评估后放弃本轮落地，理由：
 
-实现要点：1/8 缩放只需每个 8×8 块的 DC 系数（IDCT 退化为「DC × 1/8 + 128」），跳过 AC 系数反量化与完整 IDCT；1/2 与 1/4 用 4×4 与 2×2 的缩减 IDCT。
+1. 缩放 IDCT 会改变分量平面尺寸，而上采样（`Upsample.Horizontal2`）、色彩转换（`ColorConvert.YCbCrToRgba`）与行写出（`JpegRowWriter`）三处都按原始 `frame.Width/Height` 硬编码坐标，需要同步改造整条尺寸链。
+2. 1/2 与 1/4 需要 4×4 与 2×2 的缩减 IDCT 核族，不能复用现有 8×8 蝶形；1/8 的 DC-only 退化虽简单，但单独只做 1/8 会让 API 语义不完整（用户传 2 会失败）。
+3. 项目的 `png-paeth-decode-floor` 与 `jpeg-fdct-loading-win` 记忆已确立「JPEG 解码下限由熵解码与 IDCT 共同决定」；缩放能省 IDCT，但熵解码仍须全解，收益上限低于直觉。
 
-**为什么只做 2 的幂**：T.81 只约束 8×8 IDCT 精度，缩放 IDCT 的通用 M/8 形态（libjpeg v8+ 支持 3/8、5/8 等）需要额外的 N×N 变换核族，工作量与收益不成比例。缩略图场景（`thumbnail`）只需要 1/8 与 1/4。
+替代路径：缩略图场景当前用 `TryDecode` + `ImageOps.Resize`，功能正确，只是多一次全解。若后续确有高频缩略图需求，按本条立项时一并做完整四档与尺寸链改造。
 
-**输出尺寸语义**：`ScaleDenom = 8` 时输出 `ceil(width/8) × ceil(height/8)`。调用方用 `TryReadInfo` 拿原尺寸，自行计算缩放后尺寸，或读解码返回的 `ImageInfo`（已含缩放后尺寸）。
+`DecodeOptions.ScaleDenom` **不落地**：曾实现该属性后又删除。理由是一个「声明了但不生效」的选项会让调用方以为传 2 会得到半尺寸图，实际拿到原尺寸——这是静默错误。宁可 API 面没有，也不留空壳。原计划的 ADR 文本保留在上面的决策记录里，供后续立项时直接引用。
 
 ## 影响
 

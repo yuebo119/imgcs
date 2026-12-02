@@ -142,10 +142,13 @@ public static partial class ImageCodec
         return false;
     }
 
-    private static bool TryDecodeCore(ReadOnlySpan<byte> data, Span<byte> destination, int stride, DecodeMode mode, in DecodeOptions options, out DecodeResult result)
+    private static bool TryDecodeCore(ReadOnlySpan<byte> data, Span<byte> destination, int stride, DecodeMode mode, in DecodeOptions options, out DecodeResult result) =>
+        TryDecodeCore(data, destination, stride, mode, options, out result, 0, int.MaxValue);
+
+    private static bool TryDecodeCore(ReadOnlySpan<byte> data, Span<byte> destination, int stride, DecodeMode mode, in DecodeOptions options, out DecodeResult result, int rowStart, int rowEnd)
     {
         var format = FormatDetector.Detect(data);
-        var request = new DecodeRequest(data, new PixelDestination(destination, stride), options, mode);
+        var request = new DecodeRequest(data, new PixelDestination(destination, stride), options, mode, rowStart, rowEnd);
         switch (format)
         {
             case ImageFormat.Jpeg:

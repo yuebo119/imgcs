@@ -38,7 +38,9 @@ internal static partial class PngCodec
             return true;
         }
 
-        var decoded = PngDecoder.TryDecode(file, request.Input, destination.Pixels, destination.Stride, out error);
+        var decoded = PngDecoder.TryDecodeRows(
+            file, request.Input, destination.Pixels, destination.Stride,
+            request.RowStart, request.RowEnd, out error);
         if (timing)
         {
             var phases = PngDecoder.LastPhaseMs;
@@ -67,7 +69,25 @@ internal static class PngDecoder
         (0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2),
     ];
 
-    public static bool TryDecode(PngPlan file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error)
+    public static bool TryDecode(PngPlan file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error) =>
+        TryDecodeRows(file, data, destination, stride, 0, int.MaxValue, out error);
+
+    /// <summary>
+    /// 带行窗口的解码（ADR-018 区域解码）。只写 <paramref name="rowStart"/>..<paramref name="rowEnd"/> 的行，
+    /// 目标缓冲第 0 行对应源图第 <paramref name="rowStart"/> 行。
+    /// <para>
+    /// 反滤波有行间依赖（Up/Average/Paeth 依赖上一行），因此 rowStart 之前的行仍须反滤波，
+    /// 但可以跳过展开与写出——这才是省下的部分。inflate 无法跳行，必须整份解出。
+    /// </para>
+    /// </summary>
+    public static bool TryDecodeRows(
+        PngPlan file,
+        ReadOnlySpan<byte> data,
+        Span<byte> destination,
+        int stride,
+        int rowStart,
+        int rowEnd,
+        out DecodeError error)
     {
         error = DecodeError.None;
         var timing = Diagnostics.Timing;
@@ -147,8 +167,12 @@ internal static class PngDecoder
                     Array.Clear(zeroRow, 0, rowBytes);
                     var previous = zeroRow.AsSpan(0, rowBytes);
 
-                    // 8 位 RGBA 且非水平交错：反滤波直接写入目标行，省掉整行拷贝与展开
-                    var directToDestination = bitsPerPixel == 32 && pass.XStep == 1 && pass.X0 == 0 && stride >= file.Width * 4;
+                    // 8 位 RGBA 且非水平交错：反滤波直接写入目标行，省掉整行拷贝与展开。
+                    // 区域模式下禁用该路径——它把反滤波与写出合并，无法跳过窗口外的行；
+                    // 区域模式改为「反滤波到 raw、只对窗口内的行做展开与写出」。
+                    var fullImage = rowStart <= 0 && rowEnd >= file.Height;
+                    var directToDestination = bitsPerPixel == 32 && pass.XStep == 1 && pass.X0 == 0 &&
+                                              stride >= file.Width * 4 && fullImage;
                     var previousDirect = Span<byte>.Empty;
 
                     for (var row = 0; row < passHeight; row++)
@@ -178,10 +202,17 @@ internal static class PngDecoder
                         else
                         {
                             Unfilter.Vector256(filter, bytesPerPixel, current, previous, current);
-                            var expandWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
-                            ExpandRow(file, current, passWidth, pass.X0, pass.XStep, pass.Y0 + row * pass.YStep, destination, stride, bitsPerPixel);
-                            expandWatch?.Stop();
-                            if (timing) LastExpandMs += expandWatch!.Elapsed.TotalMilliseconds;
+                            var sourceY = pass.Y0 + row * pass.YStep;
+                            if (sourceY >= rowStart && sourceY < rowEnd)
+                            {
+                                var expandWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
+                                // 区域模式下目标第 0 行对应源图第 rowStart 行。
+                                var targetRow = fullImage ? sourceY : sourceY - rowStart;
+                                ExpandRow(file, current, passWidth, pass.X0, pass.XStep, targetRow, destination, stride, bitsPerPixel);
+                                expandWatch?.Stop();
+                                if (timing) LastExpandMs += expandWatch!.Elapsed.TotalMilliseconds;
+                            }
+
                             previous = current;
                         }
                     }

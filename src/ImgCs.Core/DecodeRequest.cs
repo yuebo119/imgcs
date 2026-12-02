@@ -42,13 +42,33 @@ internal readonly ref struct DecodeRequest
     public readonly DecodeOptions Options;
     public readonly DecodeMode Mode;
 
-    public DecodeRequest(ReadOnlySpan<byte> input, PixelDestination destination, DecodeOptions options, DecodeMode mode)
+    /// <summary>
+    /// 目标行区间（ADR-018 区域解码）：只写 <c>[RowStart, RowEnd)</c> 的行，其余行跳过。
+    /// 默认 <c>0..int.MaxValue</c> 表示整图。反滤波等有行间依赖的阶段仍须处理到 RowEnd，
+    /// 但可以跳过 RowStart 之前的展开与写出。
+    /// </summary>
+    public readonly int RowStart;
+
+    public readonly int RowEnd;
+
+    public DecodeRequest(ReadOnlySpan<byte> input, PixelDestination destination, DecodeOptions options, DecodeMode mode, int rowStart = 0, int rowEnd = int.MaxValue)
     {
         Input = input;
         Destination = destination;
         Options = options;
         Mode = mode;
+        RowStart = rowStart;
+        RowEnd = rowEnd;
     }
+
+    /// <summary>整图解码（行窗口为全域）。</summary>
+    public bool IsFullImage => RowStart <= 0 && RowEnd == int.MaxValue;
+
+    /// <summary>
+    /// 把行窗口收窄到整图（供不支持行窗口的格式使用）。调用方在确认格式不支持
+    /// 按需行解码后调用，避免越界写。
+    /// </summary>
+    public DecodeRequest WithFullRows() => new(Input, Destination, Options, Mode);
 
     public bool TryPrepare(ImageInfo info, out PixelDestination destination, out byte[]? allocatedRgba, out DecodeError error)
     {
@@ -79,7 +99,15 @@ internal readonly ref struct DecodeRequest
             destination = new PixelDestination(allocatedRgba, info.Width * 4);
         }
 
-        if (!DestinationGuard.Ensure(destination.Pixels, destination.Stride, info.Width, info.Height, out error)) return false;
+        // 行窗口模式下目标缓冲只容纳窗口内的行，容量校验按窗口高度而非整图高度。
+        var requiredRows = IsFullImage ? info.Height : Math.Min(info.Height, RowEnd) - Math.Max(0, RowStart);
+        if (requiredRows <= 0)
+        {
+            error = DecodeError.InvalidData;
+            return false;
+        }
+
+        if (!DestinationGuard.Ensure(destination.Pixels, destination.Stride, info.Width, requiredRows, out error)) return false;
         return true;
     }
 }

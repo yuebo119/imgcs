@@ -203,7 +203,5 @@ override ImgCs.ImageMetadata.GetHashCode() -> int
 static ImgCs.ImageMetadata.operator !=(ImgCs.ImageMetadata left, ImgCs.ImageMetadata right) -> bool
 static ImgCs.ImageMetadata.operator ==(ImgCs.ImageMetadata left, ImgCs.ImageMetadata right) -> bool
 override ImgCs.ImageMetadata.ToString() -> string!
-ImgCs.DecodeOptions.ScaleDenom.get -> int
-ImgCs.DecodeOptions.ScaleDenom.init -> void
 ImgCs.DecodeOptions.ApplyOrientation.get -> bool
 ImgCs.DecodeOptions.ApplyOrientation.init -> void
