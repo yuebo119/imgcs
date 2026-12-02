@@ -1,6 +1,7 @@
 ﻿// Netpbm 编解码（P1 至 P6）：位图、灰度、RGB；ASCII 与二进制；16 位按 FR-D-08 归一化。
 using ImgCs.Core;
 using ImgCs.Core.Pixels;
+using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Codecs.Pbm;
 
@@ -119,12 +120,9 @@ internal static class PbmCodec
         // 调用方缓冲达到上界时直写目标：ASCII 上界 12 B/px 在 1920x1080 达 24.9 MB，超过池最高档（16 MB），
         // 池租借会退化为每次直分配并多一次整产物拷贝。
         var direct = destination.Length >= bound;
-        var rented = direct ? null : ImgCs.Primitives.Memory.BufferPool.Rent(bound);
-        var buffer = direct ? destination : rented.AsSpan();
-        var returned = false;
-        try
-        {
-            var position = 0;
+        using var rented = direct ? default : new PooledBuffer(bound);
+        var buffer = direct ? destination : rented.View;
+        var position = 0;
             if (options.Ascii)
             {
                 var magic = gray ? "P2"u8 : "P3"u8;
@@ -195,24 +193,14 @@ internal static class PbmCodec
                 {
                     bytesWritten = position;
                     error = EncodeError.BufferTooSmall;
-                    // 归还交给 finally 的兜底分支：这里若直接归还，finally 会再还一次，
-                    // 同一数组进 ArrayPool 两次，随后被两个并发租借者同时持有（别名破坏）。
                     return false;
                 }
 
                 buffer[..position].CopyTo(destination);
-                ImgCs.Primitives.Memory.BufferPool.Return(rented!);
-                returned = true;
             }
 
             bytesWritten = position;
             return true;
-        }
-        finally
-        {
-            // 只在异常路径兜底归还：正常路径已置 returned，避免同一数组归还两次
-            if (!returned && rented is not null) ImgCs.Primitives.Memory.BufferPool.Return(rented);
-        }
     }
 
     private static int WriteAscii(Span<byte> destination, string text)

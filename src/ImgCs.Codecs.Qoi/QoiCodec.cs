@@ -1,5 +1,6 @@
 ﻿// QOI 编解码（qoi 规范：14 字节头 + 操作码流 + 8 字节结束标记）。
 using ImgCs.Core;
+using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Codecs.Qoi;
 
@@ -147,10 +148,10 @@ internal static class QoiCodec
         var channels = ImgCs.Core.Pixels.PixelOps.IsOpaque(rgba, sourceStride, width, height) ? 3 : 4;
 
         // 调用方缓冲达到上界时直写目标，省掉整产物一次拷贝（PhotoLike 判定语料写出边际占 41%，--kernel qoi-write-ab）。
-        // 上界不足时退回池租借，末尾按原语义回填所需大小并报 BufferTooSmall。
+        // 上界不足时退回池租借（PooledBuffer 在作用域结束时归还），末尾按原语义回填所需大小并报 BufferTooSmall。
         var direct = destination.Length >= bound;
-        var rented = direct ? null : ImgCs.Primitives.Memory.BufferPool.Rent(bound);
-        Span<byte> buffer = direct ? destination : rented;
+        using var rented = direct ? default : new PooledBuffer(bound);
+        Span<byte> buffer = direct ? destination : rented.View;
         var position = 0;
         buffer[position++] = (byte)'q';
         buffer[position++] = (byte)'o';
@@ -260,12 +261,10 @@ internal static class QoiCodec
             {
                 bytesWritten = position;
                 error = EncodeError.BufferTooSmall;
-                ImgCs.Primitives.Memory.BufferPool.Return(rented!);
                 return false;
             }
 
             buffer.Slice(0, position).CopyTo(destination);
-            ImgCs.Primitives.Memory.BufferPool.Return(rented!);
         }
 
         bytesWritten = position;
