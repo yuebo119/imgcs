@@ -103,7 +103,7 @@ public static bool Invert(
 
 | 风险 | 应对 |
 |---|---|
-| 多布局让热循环变慢 | 布局在循环外解析为 `readonly struct`，循环内只做乘法与偏移查表；若 bench 显示 RGBA8 路径退化 >5%，改为「RGBA8 专用快路径 + 通用慢路径」双形态 |
+| 多布局让热循环变慢 | **已实测并处置**：通用布局路径让 RGBA8 慢 15% 以上（Grayscale 4.59→5.55 ms、Invert 3.08→3.58、Gamma 2.24→2.52，三批稳定复现），触发本条双形态条款。把 `Layout` 属性改字段后无改善，真实原因是逐像素的 `if (alphaOffset >= 0)` 分支与 `x * bpp` 运行时乘法。处置：每个滤镜两套实现，`XxxRgba32` 为偏移与 bpp 均为编译期常量的快路径，`XxxLayout` 为通用路径，`ImageOps` 入口按 `format == Rgba32` 分派一次。结果 RGBA8 回到并优于基线（快 0–6%），非默认布局走通用路径 |
 | 拆层破坏既有构建 | 逐文件 `git mv` 保留历史；每步跑 build + 架构测试 + 全量测试 |
 | 门面 `GetBytesPerPixel` 行为变化 | 改为纯转发，`DecodePixelFormatTests` 全过即证明等价 |
 
