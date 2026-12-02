@@ -14,6 +14,21 @@
 | 验收方式 | 无损格式逐字节对拍；有损格式按重建精度判据；性能同轮多实现对比 |
 | 当前状态 | 以 `.ai/state.md` 的 status 与未决清单为准；任务与裁决状态见 `docs/task-plan.md` |
 
+## 安装
+
+三个包，内部实现程序集随入口包投递，不单独成包：
+
+| 包 | 内容 |
+|---|---|
+| `ImgCs` | 编解码入口 `ImageCodec` + Core、Primitives 与 11 个 codec 程序集；依赖 `ImgCs.Abstractions` |
+| `ImgCs.Abstractions` | 公开契约：`ImageFormat`、`DecodeOptions`/`EncodeOptions`、错误码、能力表 |
+| `ImgCs.Imaging` | 图像处理层 `ImageOps` + Primitives；依赖 `ImgCs.Abstractions` |
+
+```bash
+dotnet add package ImgCs
+dotnet add package ImgCs.Imaging   # 需要重采样、滤镜、几何变换时
+```
+
 ## 文档阅读顺序
 
 | # | 文档 | 回答什么 |

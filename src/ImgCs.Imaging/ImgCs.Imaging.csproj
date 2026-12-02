@@ -3,11 +3,24 @@
   <PropertyGroup>
     <AssemblyName>ImgCs.Imaging</AssemblyName>
     <RootNamespace>ImgCs.Imaging</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <PackageId>ImgCs.Imaging</PackageId>
+    <Description>ImgCs 的图像处理层：像素布局、重采样、滤镜、几何变换与量化。</Description>
+    <PackageTags>image;imaging;resize;filter;codec;aot</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- 原语层是内部实现程序集，随本包投递；契约包作为包依赖。 -->
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludeInternalAssemblies</TargetsForTfmSpecificBuildOutput>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- ADR-017：只依赖原语层与公共契约，不引用 Core，消费者不必连带引入编解码代码。 -->
-    <ProjectReference Include="..\ImgCs.Primitives\ImgCs.Primitives.csproj" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- ADR-017：只依赖原语层与公共契约，不引用 Core，消费者不必连带引入编解码代码。
+         原语层随本包投递，不作为包依赖（PrivateAssets=all）。 -->
+    <ProjectReference Include="..\ImgCs.Primitives\ImgCs.Primitives.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\ImgCs.Abstractions\ImgCs.Abstractions.csproj" />
   </ItemGroup>
 

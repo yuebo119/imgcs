@@ -3,6 +3,16 @@
   <PropertyGroup>
     <AssemblyName>ImgCs.Abstractions</AssemblyName>
     <RootNamespace>ImgCs</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <PackageId>ImgCs.Abstractions</PackageId>
+    <Description>ImgCs 的公开契约：格式枚举、请求/结果结构、错误码与能力表。</Description>
+    <PackageTags>image;codec;abstractions;aot</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
 
 </Project>

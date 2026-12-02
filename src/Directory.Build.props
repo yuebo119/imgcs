@@ -13,6 +13,8 @@
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
     <EnablePublicApiAnalyzers>true</EnablePublicApiAnalyzers>
+    <!-- 包面只暴露三个入口程序集：内部实现程序集随 ImgCs 或 ImgCs.Imaging 打包，不单独成包。 -->
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
@@ -26,5 +28,23 @@
     <AdditionalFiles Include="PublicAPI.Shipped.txt" Condition="Exists('PublicAPI.Shipped.txt')" />
     <AdditionalFiles Include="PublicAPI.Unshipped.txt" Condition="Exists('PublicAPI.Unshipped.txt')" />
   </ItemGroup>
+
+  <!--
+    打包：入口包把内部实现程序集一起投递（它们不单独成包）。
+    ImgCs.Abstractions 是公开契约包，作为包依赖投递，不在入口包内重复放同一程序集。
+    只在显式把本 target 加进 TargetsForTfmSpecificBuildOutput 的项目上生效。
+    配套约束：被投递的内部 ProjectReference 必须标 PrivateAssets="all"，否则 nuspec 会把它们
+    声明成包依赖，消费者 restore 时找不到对应包。
+  -->
+  <Target Name="IncludeInternalAssemblies" DependsOnTargets="ResolveReferences">
+    <ItemGroup>
+      <_PackagedInternalAssembly Include="@(ReferenceCopyLocalPaths->WithMetadataValue('ReferenceSourceTarget','ProjectReference'))" />
+      <_PackagedInternalAssembly Remove="@(_PackagedInternalAssembly)" Condition="'%(Filename)' == 'ImgCs.Abstractions'" />
+      <BuildOutputInPackage Include="@(_PackagedInternalAssembly)">
+        <FinalOutputPath>%(FullPath)</FinalOutputPath>
+        <TargetPath>%(Filename)%(Extension)</TargetPath>
+      </BuildOutputInPackage>
+    </ItemGroup>
+  </Target>
 
 </Project>

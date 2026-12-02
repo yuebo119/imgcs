@@ -3,23 +3,36 @@
   <PropertyGroup>
     <AssemblyName>ImgCs</AssemblyName>
     <RootNamespace>ImgCs</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <PackageId>ImgCs</PackageId>
+    <Description>纯托管 C# 图像编解码库：13 种格式、NativeAOT 优先、零分配 span 入口。</Description>
+    <PackageTags>image;codec;jpeg;png;gif;webp;tiff;bmp;qoi;tga;pbm;ico;exr;aot</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- 内部实现程序集（Core、Primitives 与 11 个 codec）随本包投递，不单独成包。 -->
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludeInternalAssemblies</TargetsForTfmSpecificBuildOutput>
   </PropertyGroup>
 
   <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\ImgCs.Abstractions\ImgCs.Abstractions.csproj" />
-    <ProjectReference Include="..\ImgCs.Primitives\ImgCs.Primitives.csproj" />
-    <ProjectReference Include="..\ImgCs.Core\ImgCs.Core.csproj" />
-    <ProjectReference Include="..\ImgCs.Codecs.Jpeg\ImgCs.Codecs.Jpeg.csproj" />
-    <ProjectReference Include="..\ImgCs.Codecs.Png\ImgCs.Codecs.Png.csproj" />
-    <ProjectReference Include="..\ImgCs.Codecs.Gif\ImgCs.Codecs.Gif.csproj" />
-    <ProjectReference Include="..\ImgCs.Codecs.Bmp\ImgCs.Codecs.Bmp.csproj" />
-    <ProjectReference Include="..\ImgCs.Codecs.Tiff\ImgCs.Codecs.Tiff.csproj" />
-    <ProjectReference Include="..\ImgCs.Codecs.Webp\ImgCs.Codecs.Webp.csproj" />
-    <ProjectReference Include="..\ImgCs.Codecs.Qoi\ImgCs.Codecs.Qoi.csproj" />
-    <ProjectReference Include="..\ImgCs.Codecs.Tga\ImgCs.Codecs.Tga.csproj" />
-    <ProjectReference Include="..\ImgCs.Codecs.Pbm\ImgCs.Codecs.Pbm.csproj" />
-    <ProjectReference Include="..\ImgCs.Codecs.Icon\ImgCs.Codecs.Icon.csproj" />
-    <ProjectReference Include="..\ImgCs.Codecs.Exr\ImgCs.Codecs.Exr.csproj" />
+    <!-- 内部实现程序集随本包投递，不作为包依赖（PrivateAssets=all），见 src/Directory.Build.props。 -->
+    <ProjectReference Include="..\ImgCs.Primitives\ImgCs.Primitives.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\ImgCs.Core\ImgCs.Core.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\ImgCs.Codecs.Jpeg\ImgCs.Codecs.Jpeg.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\ImgCs.Codecs.Png\ImgCs.Codecs.Png.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\ImgCs.Codecs.Gif\ImgCs.Codecs.Gif.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\ImgCs.Codecs.Bmp\ImgCs.Codecs.Bmp.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\ImgCs.Codecs.Tiff\ImgCs.Codecs.Tiff.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\ImgCs.Codecs.Webp\ImgCs.Codecs.Webp.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\ImgCs.Codecs.Qoi\ImgCs.Codecs.Qoi.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\ImgCs.Codecs.Tga\ImgCs.Codecs.Tga.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\ImgCs.Codecs.Pbm\ImgCs.Codecs.Pbm.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\ImgCs.Codecs.Icon\ImgCs.Codecs.Icon.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\ImgCs.Codecs.Exr\ImgCs.Codecs.Exr.csproj" PrivateAssets="all" />
   </ItemGroup>
 
 </Project>
