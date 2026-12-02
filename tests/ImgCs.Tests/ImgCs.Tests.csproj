@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\src\ImgCs.Codecs.Gif\ImgCs.Codecs.Gif.csproj" />
     <ProjectReference Include="..\..\src\ImgCs.Codecs.Png\ImgCs.Codecs.Png.csproj" />
     <ProjectReference Include="..\..\src\ImgCs.Codecs.Tiff\ImgCs.Codecs.Tiff.csproj" />
+    <ProjectReference Include="..\..\src\ImgCs.Codecs.Jpeg\ImgCs.Codecs.Jpeg.csproj" />
   </ItemGroup>
 
   <!-- 外部语料（GB82/GB82-SC，CC0）随测试输出分发：对拍测试从 testdata/png/<来源>/ 读取（登记 docs/corpus-registry.md） -->

@@ -37,11 +37,16 @@ internal sealed class ComponentPlane : IDisposable
 
     public byte[] Slot(int mcuRow) => (mcuRow & 1) == 0 ? Slot0 : Slot1;
 
+    /// <summary>幂等：重复调用只归还一次，避免同一数组两次进池。</summary>
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         BufferPool.Return(Slot0);
         BufferPool.Return(Slot1);
         BufferPool.Return(SavedLastRow);
         ArrayPool<int>.Shared.Return(Coefficients);
     }
+
+    private bool _disposed;
 }
