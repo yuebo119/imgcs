@@ -1,0 +1,47 @@
+using System.Buffers;
+using ImgCs.Primitives.Memory;
+
+namespace ImgCs.Codecs.Jpeg;
+
+/// <summary>单个分量的条带缓冲：两个槽位（当前/上一 MCU 行）与上一条带的末行（垂直滤波上光晕）。</summary>
+internal sealed class ComponentPlane : IDisposable
+{
+    public ComponentPlane(JpegComponent component, int blocksWide, int stripHeight)
+    {
+        Component = component;
+        BlocksWide = blocksWide;
+        StripStride = blocksWide * 8;
+        StripHeight = stripHeight;
+        Slot0 = BufferPool.Rent(StripStride * StripHeight);
+        Slot1 = BufferPool.Rent(StripStride * StripHeight);
+        SavedLastRow = BufferPool.Rent(StripStride);
+        Coefficients = ArrayPool<int>.Shared.Rent(blocksWide * stripHeight * 8);
+    }
+
+    public JpegComponent Component { get; }
+
+    public int BlocksWide { get; }
+
+    public int StripStride { get; }
+
+    /// <summary>条带覆盖的像素行数：该分量的垂直采样率 × 8。</summary>
+    public int StripHeight { get; }
+
+    public byte[] Slot0 { get; }
+
+    public byte[] Slot1 { get; }
+
+    public byte[] SavedLastRow { get; }
+
+    public int[] Coefficients { get; }
+
+    public byte[] Slot(int mcuRow) => (mcuRow & 1) == 0 ? Slot0 : Slot1;
+
+    public void Dispose()
+    {
+        BufferPool.Return(Slot0);
+        BufferPool.Return(Slot1);
+        BufferPool.Return(SavedLastRow);
+        ArrayPool<int>.Shared.Return(Coefficients);
+    }
+}
