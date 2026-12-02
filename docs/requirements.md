@@ -38,8 +38,8 @@
 | FR-D-13 | EXIF Orientation 转正：`DecodeOptions.ApplyOrientation` 置 true 时按 8 种 EXIF 值重排像素，5..8 宽高互换；默认 false（ADR-018） | 各 Orientation 与手工构造的期望映射逐像素一致；对合变换两次复合回原图；6/8 两次复合等于 180° |
 | FR-D-14 | 流式入口：`TryDecodeStream` / `TryEncodeStream` 从 `Stream` 读写，内部先读满再走既有 span 路径（ADR-019）。不保证零分配，零分配承诺只对 span 入口成立 | 与 span 路径逐字节一致；不可 seek 流可用；`MaxInputBytes` 超限返回 DimensionTooLarge；空流与截断返回 Truncated |
 | FR-D-15 | 动画帧枚举：`TryEnumerateFrames` 支持 GIF（4 种 disposal）、动画 WebP（ANMF blend/dispose）、APNG（dispose/blend）；每帧输出已合成到画布的 RGBA8；静态图返回单帧（ADR-019） | 三格式各自的 disposal 逐值验证；帧数与尺寸正确；非动画格式单帧；调用方可传自定义集合做流式消费 |
-| FR-D-16 | JPEG 1/8 DCT 缩放：`DecodeOptions.ScaleDenom = 8` 时只取每个 8×8 块的 DC，输出 ceil(w/8)×ceil(h/8)；只支持 4:4:4 与灰度，其它采样返回 UnsupportedFeature（ADR-019） | 缩放后尺寸正确（含 8×8 边界）；与全解后 resize 的平均绝对误差 <8；4:2:0 显式拒绝；非法取值抛 ArgumentOutOfRangeException |
-| FR-D-17 | TIFF 多页：`TryReadTiffPageCount` 读页数，`TryDecodeTiffPage` 按页解码；既有 `TryDecode` 仍只解第 0 页且遇多页返回 UnsupportedFeature（ADR-019） | 多页计数正确；逐页像素正确；页索引越界返回 InvalidData；单页第 0 页与既有入口逐字节一致 |
+| FR-D-16 | JPEG DCT 缩放：`DecodeOptions.ScaleDenom` 取 2/4/8 时输出 `ceil(w/N)×ceil(h/N)`；2 与 4 走 N×N 缩减 IDCT（Q14 定点），8 只取每块 DC；支持任意色度采样率（ADR-019/020） | 三档尺寸正确（含 ceil 边界）；缩减 IDCT 的 DC-only 输出恒为 DC/8；与全解后 resize 的相关系数 >0.85；4:2:0 与 4:4:4 均可缩放；非法取值抛 ArgumentOutOfRangeException |
+| FR-D-17 | TIFF 多页与 BigTIFF：`TryReadTiffPageCount` 读页数，`TryDecodeTiffPage` 按页解码；经典 TIFF 与 BigTIFF（魔数 43）均可解码（ADR-019/020） | 多页计数正确；逐页像素正确；BigTIFF 大端与小端均可解且与经典 TIFF 逐字节一致；页索引越界返回 InvalidData；既有单页入口仍拒绝多页 |
 
 ### 2.2 编码
 
@@ -188,5 +188,5 @@
 | EXIF/XMP 字段级解析 | 只透传原始块，并读 Orientation 一个字段（FR-D-12/13）；不建通用标签框架 |
 | 多线程并行 | 单线程口径，避免与性能对比的可比性冲突 |
 | GPU 加速 | 纯托管约束下无收益路径 |
-| JPEG 1/2 与 1/4 缩放 | 1/8 已支持（FR-D-16）；1/2 与 1/4 需要 4×4 与 2×2 的缩减 IDCT 族，是独立算法族（ADR-019） |
-| TIFF BigTIFF | 64 位偏移是独立容器形态，需双轨解析器（ADR-019） |
+| BigTIFF 编码 | 解码已支持（FR-D-17）；编码侧无对应需求，且会扩大每个写出路径的类型面（ADR-020） |
+| JPEG 算术编码熵流 | T.81 的 SOF9；实现复杂度高且与 C-08 的并行解码限制相邻（ADR-020） |

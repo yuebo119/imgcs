@@ -32,6 +32,7 @@
 | M12 | Imaging 通用化：Primitives 层、多布局滤镜、滤镜扩到 17 项 | ADR-017 三项逐项落地；架构测试加 Primitives 边界断言；`bash tools/verify.sh` 十步全绿 | `docs/decisions/ADR-017-imaging-generalization.md` |
 | M13 | 能力面补齐：元数据、16 位输出、Imaging SIMD、PNG 区域解码 | ADR-018 四项逐项落地（JPEG DCT 缩放降级为待立项）；新 API 进 AOT 探针；`bash tools/verify.sh` 十步全绿 | `docs/decisions/ADR-018-metadata-highdepth-region-simd.md` |
 | M14 | 能力面补齐第二批：流式 I/O、动画帧枚举、JPEG 1/8 缩放、TIFF 多页 | ADR-019 四项逐项落地；新 API 进 AOT 探针；`bash tools/verify.sh` 十步全绿 | `docs/decisions/ADR-019-streaming-animation-scaledecode-multipage.md` |
+| M15 | 缩放与容器补全：JPEG 四档缩放、4:2:0、BigTIFF | ADR-020 三项逐项落地；新 API 进 AOT 探针；`bash tools/verify.sh` 十步全绿 | `docs/decisions/ADR-020-jpeg-scale-and-bigtiff.md` |
 
 M1 出口是 M2 的前置（用 JPEG 验证数据流与内核形态）；M3 与 M4 的编码开发可并行，但基准测量必须同机同批串行，不得跨批比较。
 
@@ -279,6 +280,7 @@ T-M0-13 在轨道 C 里先做，因为 T-M0-05 依赖统一的容差。
 | D-15 | Imaging 通用化与滤镜扩集 | 新建 Primitives 层；滤镜支持 5 种像素布局；滤镜集 7→17 项（含卷积与合成）；旧 RGBA8 签名直接替换 | 通用性是「其他项目也能用」的直接要求：拆层去掉编解码体积负担，多布局让解码输出可直接喂滤镜。不做旧重载是为避免 API 面翻倍；几何操作维持 RGBA8-only，因其重采样内核按 4 通道硬编码，通用化收益低于成本。叠字/元数据/EXIF 自动转正维持不做 | ADR-017、M12 |
 | D-16 | 能力面补齐四项 | 元数据走独立 `TryReadMetadata`（不扩 ImageInfo）；16 位扩展 `PixelFormat` 枚举（supersede D-14 的「16 位维持不做」）；Imaging 卷积与重采样向量化；PNG 整宽区域走按需行窗口。JPEG DCT 缩放降级为待立项，`ScaleDenom` 不落地 | 元数据不扩 ImageInfo 是因后者是纯标量快照，塞 ReadOnlyMemory 会改变其语义（与 ADR-016 §2、ADR-010 DG-05 一致）；16 位扩展枚举而非新增独立入口，是因独立入口会让调用方在两套 API 间判断，而 PixelFormat 已能表达布局意图；DCT 缩放放弃本轮是因缩放 IDCT 会改变分量平面尺寸，上采样/色彩转换/行写出三处按原始尺寸硬编码坐标，需同步改造整条尺寸链，风险高于收益 | ADR-018、M13 |
 | D-17 | 能力面补齐第二批四项 | 流式 I/O 走「读满再走 span 路径」，不保证零分配；动画帧枚举收 `ICollection` 且每帧输出已合成画布；JPEG 缩放只做 1/8 且限 4:4:4 与灰度；TIFF 多页走独立入口，既有单页入口仍拒绝多页 | 四个取舍的共同依据是「风险要能被代码结构隔离」：新增入口不动既有 API 与默认路径。流式不做真流式是因九个格式解析器全按整份可见设计，改造等于重写；动画收 ICollection 是因每帧整画布，100 帧 1080p 约 830 MB，需让调用方能流式消费；1/8 单档是因 1/2 与 1/4 需缩减 IDCT 族；多页独立入口是为避免既有调用方静默拿到第一页（D-16 的 DCT 缩放同理：声明一档就只做这一档） | ADR-019、M14 |
+| D-18 | 缩放补全与 BigTIFF | JPEG 缩放扩到 2/4/8 三档（加 1 原尺寸共四档）；1/8 支持 4:2:0；BigTIFF 解码支持。动画编码与 BigTIFF 编码维持不做 | 4:2:0 是 ADR-019 的错误判定：1/8 时每块退化为一像素，按采样率分配平面即可，原实现每 MCU 每分量只读一块是缺陷。1/2 与 1/4 复用同一尺寸链只需补 N×N IDCT，归一化须与 N 无关（DC-only 恒为 DC/8，首次误用 √(2/N) 致相关性 0.499）。BigTIFF 用 TiffLayout 参数化，改动不触及像素路径。动画编码需帧差与时间轴模型，独立大工程，性价比明显低于前三项 | ADR-020、M15 |
 
 裁决后仅剩一项待定：D-10 的许可选择，项目完成后由项目负责人确定（法律决策，不由实施者代定）。其余项已可执行。执行中若出现与裁决冲突的证据，按 `AGENTS.md` 的停止条件显式报告，不静默改判。
 

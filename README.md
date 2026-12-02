@@ -277,20 +277,22 @@ if (ImageCodec.TryEnumerateFrames(data, frames, out var canvasInfo, out var erro
 
 ## 缩略图快速解码
 
-JPEG 可以只解 1/8 尺寸，跳过大部分 IDCT：
+JPEG 可以只解 1/2、1/4 或 1/8 尺寸，跳过大部分 IDCT：
 
 ```csharp
-var preview = new byte[(width + 7) / 8 * ((height + 7) / 8) * 4];
-if (ImageCodec.TryDecodeInto(jpeg, preview, (width + 7) / 8 * 4, out var info, out var error,
-        new DecodeOptions { ScaleDenom = 8 }))
+var w = (width + 3) / 4;   // 1/4 缩放
+var h = (height + 3) / 4;
+var preview = new byte[w * h * 4];
+if (ImageCodec.TryDecodeInto(jpeg, preview, w * 4, out var info, out var error,
+        new DecodeOptions { ScaleDenom = 4 }))
 {
     // info.Width/Height 已是缩放后尺寸。
 }
 ```
 
-`ScaleDenom` 只接受 1 与 8；只支持 4:4:4 与灰度，4:2:0 与 4:2:2 返回 `UnsupportedFeature`。需要更小尺寸时在此基础上再用 `ImageOps.Resize`。
+`ScaleDenom` 接受 1（默认）、2、4、8：2 与 4 走 N×N 缩减 IDCT（只保留低频系数），8 只取每块的 DC。支持灰度、4:4:4、4:2:0 与 4:2:2；缩放后每像素语义上是「原 8×8 尺度的平均值」，因此极小尺寸也不会整体偏移。需要非整数倍时在此基础上再用 `ImageOps.Resize`。
 
-## TIFF 多页
+## TIFF 多页与 BigTIFF
 
 ```csharp
 if (ImageCodec.TryReadTiffPageCount(data, out var pageCount, out var error))
@@ -303,7 +305,7 @@ if (ImageCodec.TryReadTiffPageCount(data, out var pageCount, out var error))
 }
 ```
 
-既有 `TryDecode` 仍只解第 0 页，遇多页返回 `UnsupportedFeature`；多页需走 `TryDecodeTiffPage`。BigTIFF 不支持。
+既有 `TryDecode` 仍只解第 0 页，遇多页返回 `UnsupportedFeature`；多页需走 `TryDecodeTiffPage`。BigTIFF（魔数 43）的解码与经典 TIFF 共用同一入口，大端与小端均支持；BigTIFF **编码**不支持。
 
 ## 当前进展
 

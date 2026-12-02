@@ -441,9 +441,40 @@ public static class Program
             return 1;
         }
 
+        // 1/2 与 1/4 缩放（ADR-020：N×N 缩减 IDCT）。
+        foreach (var denom in new[] { 2, 4 })
+        {
+            var w = (width + denom - 1) / denom;
+            var h = (height + denom - 1) / denom;
+            var buffer = new byte[w * h * 4];
+            if (!ImageCodec.TryDecodeInto(jpeg.AsSpan(0, jpegWritten), buffer, w * 4, out var denomInfo, out var denomError,
+                    new DecodeOptions { ScaleDenom = denom }) ||
+                denomInfo.Width != w || denomInfo.Height != h)
+            {
+                Console.Error.WriteLine($"JPEG 1/{denom} 缩放失败：{denomError}");
+                return 1;
+            }
+        }
+
+        // 4:2:0 的 1/8 缩放（ADR-020：最常见的 JPEG 采样）。
+        var jpeg420 = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Jpeg)];
+        if (!ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4,
+                new JpegEncodeOptions { Sampling = JpegSampling.Ycbcr420 }, jpeg420, out var jpeg420Written, out var jpeg420Error))
+        {
+            Console.Error.WriteLine($"JPEG 4:2:0 编码失败：{jpeg420Error}");
+            return 1;
+        }
+
+        var scaled420 = new byte[scaledWidth * scaledHeight * 4];
+        if (!ImageCodec.TryDecodeInto(jpeg420.AsSpan(0, jpeg420Written), scaled420, scaledWidth * 4, out _, out var error420,
+                new DecodeOptions { ScaleDenom = 8 }))
+        {
+            Console.Error.WriteLine($"JPEG 4:2:0 的 1/8 缩放失败：{error420}");
+            return 1;
+        }
+
         // TIFF 多页：单页 TIFF 页数应为 1。
-        var tiff = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tiff)];
-        if (!ImageCodec.TryEncodeTiff(rgba, width, height, width * 4, TiffEncodeOptions.Default, tiff, out var tiffWritten, out var tiffEncodeError))
+        var tiff = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tiff)];        if (!ImageCodec.TryEncodeTiff(rgba, width, height, width * 4, TiffEncodeOptions.Default, tiff, out var tiffWritten, out var tiffEncodeError))
         {
             Console.Error.WriteLine($"TIFF 编码失败：{tiffEncodeError}");
             return 1;
