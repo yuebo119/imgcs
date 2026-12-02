@@ -60,6 +60,9 @@ tmp/
 # ab-verify 的基线与当前两侧工作树（git worktree 检出，可再生）
 .ab-verify/
 
+# 架构图产物（arch-diagram 生成的 HTML/PNG/spec.json，可再生；文字结论在 docs/architecture*.md）
+architecture/
+
 # ===== 浏览器自动化产物 =====
 .playwright-mcp/
 
