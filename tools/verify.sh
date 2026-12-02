@@ -235,6 +235,33 @@ fi
 # AOT 产物的功能验证由第 4 步的探针工程承担：它已覆盖 9 格式（JPEG/PNG/GIF/BMP/TIFF/TGA/QOI/PBM/WebP）
 # 的编码、解码、尺寸校验与无损往返一致性。
 
+# 16) 跨平台构建（NFR-06）：产品代码必须能发布到 linux-arm64，且产物 PE Machine 为 ARM64。
+# 关闭 PublishAot 只验证托管发布形态：跨 OS 的 AOT 原生编译不受支持（error: Cross-OS native compilation
+# is not supported），ARM64 原生运行仍需对应硬件，见 docs/performance-plan.md 的验证边界。
+step_start "跨平台构建（linux-arm64）"
+ARM_LOG="$LOG_DIR/verify-arm64-$STAMP.log"
+dotnet publish src/ImgCs/ImgCs.csproj -r linux-arm64 -c Release -p:PublishAot=false >"$ARM_LOG" 2>&1
+ARM_EXIT=$?
+ARM_DLL="src/ImgCs/bin/Release/net11.0/linux-arm64/publish/ImgCs.dll"
+if [ $ARM_EXIT -eq 0 ] && [ -f "$ARM_DLL" ]; then
+    ARM_MACHINE=$(node -e "
+const fs=require('fs');
+const b=fs.readFileSync(process.argv[1]);
+const lfanew=b.readUInt32LE(0x3c);
+process.stdout.write('0x'+b.readUInt16LE(lfanew+4).toString(16));
+" "$ARM_DLL")
+    if [ "$ARM_MACHINE" = "0xaa64" ]; then
+        echo "产物 PE Machine=$ARM_MACHINE（ARM64）"
+        step_end OK
+    else
+        echo "产物 PE Machine=$ARM_MACHINE，期望 0xaa64（ARM64）：PlatformTarget 可能回归"
+        step_end FAIL
+    fi
+else
+    tail -20 "$ARM_LOG"
+    step_end FAIL
+fi
+
 echo
 echo "================ 汇总 ================"
 for line in "${SUMMARY[@]}"; do echo "$line"; done
