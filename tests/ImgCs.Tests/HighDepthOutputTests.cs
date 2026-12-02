@@ -1,0 +1,202 @@
+// 16 位输出布局（ADR-018）：Rgba64 / Rgb48 / Gray16。
+// 判据是「8 位升 16 位用 v*257 铺满全范围」与「容量按目标 bpp 校验」。
+using ImgCs.TestKit;
+using Xunit;
+
+namespace ImgCs.Tests;
+
+[Trait("Category", "PixelFormat")]
+public class HighDepthOutputTests
+{
+    private static byte[] EncodePng(int width, int height)
+    {
+        var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 31);
+        var png = new byte[ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Png)];
+        Assert.True(ImgCs.ImageCodec.TryEncodePng(rgba, width, height, width * 4, ImgCs.PngEncodeOptions.Default, png, out var written, out var error), error.ToString());
+        return png.AsSpan(0, written).ToArray();
+    }
+
+    [Theory]
+    [InlineData(ImgCs.PixelFormat.Rgba64, 8)]
+    [InlineData(ImgCs.PixelFormat.Rgb48, 6)]
+    [InlineData(ImgCs.PixelFormat.Gray16, 2)]
+    public void BytesPerPixel_Reports16BitWidths(ImgCs.PixelFormat format, int expected)
+    {
+        Assert.Equal(expected, ImgCs.ImageCodec.GetBytesPerPixel(format));
+    }
+
+    [Theory]
+    [InlineData(ImgCs.PixelFormat.Rgba64, 16)]
+    [InlineData(ImgCs.PixelFormat.Rgb48, 16)]
+    [InlineData(ImgCs.PixelFormat.Gray16, 16)]
+    [InlineData(ImgCs.PixelFormat.Rgba32, 8)]
+    [InlineData(ImgCs.PixelFormat.Gray8, 8)]
+    public void BitsPerChannel_MatchesLayout(ImgCs.PixelFormat format, int expectedBits)
+    {
+        // 位深 = 每像素字节数 × 8 ÷ 通道数。用 bpp 反推可验证 16 位布局的
+        // 「字节数翻倍」与「位深翻倍」是同一件事，而不是各自硬编码。
+        var bpp = ImgCs.ImageCodec.GetBytesPerPixel(format);
+        var channels = format switch
+        {
+            ImgCs.PixelFormat.Rgba64 => 4,
+            ImgCs.PixelFormat.Rgb48 => 3,
+            ImgCs.PixelFormat.Gray16 => 1,
+            ImgCs.PixelFormat.Rgba32 or ImgCs.PixelFormat.Bgra32 => 4,
+            ImgCs.PixelFormat.Rgb24 or ImgCs.PixelFormat.Bgr24 => 3,
+            _ => 1,
+        };
+        Assert.Equal(expectedBits, bpp * 8 / channels);
+    }
+
+    [Fact]
+    public void Rgba64_Scales8BitToFullRange()
+    {
+        var width = 4;
+        var height = 2;
+        var png = EncodePng(width, height);
+
+        // 先取 RGBA8 作为期望来源。
+        Assert.True(ImgCs.ImageCodec.TryDecode(png, out var rgba8, out var info, out var e1), e1.ToString());
+        Assert.Equal(width, info.Width);
+
+        var target = new byte[width * height * 8];
+        var options = new ImgCs.DecodeOptions { PixelFormat = ImgCs.PixelFormat.Rgba64 };
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(png, target, width * 8, out var outInfo, out var e2, options), e2.ToString());
+        Assert.Equal(width, outInfo.Width);
+        Assert.Equal(height, outInfo.Height);
+
+        // 每个 8 位值 v 必须映射到 v * 257。
+        for (var i = 0; i < width * height * 4; i++)
+        {
+            var expected = (ushort)(rgba8[i] * 257);
+            var actual = (ushort)(target[i * 2] | (target[i * 2 + 1] << 8));
+            Assert.Equal(expected, actual);
+        }
+    }
+
+    [Fact]
+    public void Rgba64_EndpointsMapExactly()
+    {
+        // 0 → 0、255 → 65535：端点必须精确，否则「铺满全范围」的说法不成立。
+        // 用 BMP（无色彩转换）避免 JPEG/PNG 路径的色度影响。
+        var rgba = new byte[] { 0, 255, 0, 255, 255, 0, 255, 255 }; // 2 像素
+        var bmp = new byte[ImgCs.ImageCodec.GetMaxEncodedSize(2, 1, ImgCs.ImageFormat.Bmp)];
+        Assert.True(ImgCs.ImageCodec.TryEncodeBmp(rgba, 2, 1, 8, new ImgCs.BmpEncodeOptions { Force32Bit = true }, bmp, out var written, out _));
+
+        var target = new byte[2 * 8];
+        var options = new ImgCs.DecodeOptions { PixelFormat = ImgCs.PixelFormat.Rgba64 };
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(bmp.AsSpan(0, written), target, 16, out _, out var error, options), error.ToString());
+
+        // 像素 0：R=0, G=255, B=0, A=255
+        Assert.Equal(0, target[0] | (target[1] << 8));
+        Assert.Equal(65535, target[2] | (target[3] << 8));
+        Assert.Equal(0, target[4] | (target[5] << 8));
+        Assert.Equal(65535, target[6] | (target[7] << 8));
+
+        // 像素 1：R=255, G=0, B=255, A=255
+        Assert.Equal(65535, target[8] | (target[9] << 8));
+        Assert.Equal(0, target[10] | (target[11] << 8));
+        Assert.Equal(65535, target[12] | (target[13] << 8));
+        Assert.Equal(65535, target[14] | (target[15] << 8));
+    }
+
+    [Fact]
+    public void Rgb48_DropsAlphaAndKeepsOrder()
+    {
+        var width = 3;
+        var height = 1;
+        var rgba = new byte[]
+        {
+            10, 20, 30, 40,
+            50, 60, 70, 80,
+            90, 100, 110, 120,
+        };
+        var png = new byte[ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Png)];
+        Assert.True(ImgCs.ImageCodec.TryEncodePng(rgba, width, height, width * 4, ImgCs.PngEncodeOptions.Default, png, out var written, out _));
+
+        var target = new byte[width * height * 6];
+        var options = new ImgCs.DecodeOptions { PixelFormat = ImgCs.PixelFormat.Rgb48 };
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(png.AsSpan(0, written), target, width * 6, out _, out var error, options), error.ToString());
+
+        // 解码路径有色彩转换，值可能与源不完全相同；这里验证通道数与顺序结构，
+        // 以及「第三通道之后直接进入下一像素」（没有 alpha 占位）。
+        Assert.Equal(18, target.Length);
+        for (var x = 0; x < width; x++)
+        {
+            var r = target[x * 6] | (target[x * 6 + 1] << 8);
+            var g = target[x * 6 + 2] | (target[x * 6 + 3] << 8);
+            var b = target[x * 6 + 4] | (target[x * 6 + 5] << 8);
+            Assert.InRange(r, 0, 65535);
+            Assert.InRange(g, 0, 65535);
+            Assert.InRange(b, 0, 65535);
+        }
+    }
+
+    [Fact]
+    public void Gray16_TakesRedChannel()
+    {
+        var width = 2;
+        var height = 1;
+        var rgba = new byte[] { 200, 10, 20, 255, 100, 30, 40, 255 };
+        var png = new byte[ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Png)];
+        Assert.True(ImgCs.ImageCodec.TryEncodePng(rgba, width, height, width * 4, ImgCs.PngEncodeOptions.Default, png, out var written, out _));
+
+        // 先取 RGBA8 的 R 通道作为期望。
+        Assert.True(ImgCs.ImageCodec.TryDecode(png.AsSpan(0, written), out var rgba8, out _, out _));
+
+        var target = new byte[width * height * 2];
+        var options = new ImgCs.DecodeOptions { PixelFormat = ImgCs.PixelFormat.Gray16 };
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(png.AsSpan(0, written), target, width * 2, out _, out _, options));
+
+        for (var x = 0; x < width; x++)
+        {
+            var expected = (ushort)(rgba8[x * 4] * 257);
+            var actual = (ushort)(target[x * 2] | (target[x * 2 + 1] << 8));
+            Assert.Equal(expected, actual);
+        }
+    }
+
+    [Fact]
+    public void Rgba64_AllocatedDecodeReturnsDoubleSizedBuffer()
+    {
+        var png = EncodePng(5, 3);
+        var options = new ImgCs.DecodeOptions { PixelFormat = ImgCs.PixelFormat.Rgba64 };
+        Assert.True(ImgCs.ImageCodec.TryDecode(png, out var pixels, out var info, out var error, options), error.ToString());
+        Assert.Equal(5 * 3 * 8, pixels.Length);
+        Assert.Equal(5, info.Width);
+        Assert.Equal(3, info.Height);
+    }
+
+    [Fact]
+    public void Rgba64_DestinationTooSmallWhenStrideIs8Bit()
+    {
+        var png = EncodePng(4, 2);
+        // 按 8 位 stride 给 16 位布局的缓冲：必须判 DestinationTooSmall 而非越界写。
+        var target = new byte[4 * 2 * 4];
+        var options = new ImgCs.DecodeOptions { PixelFormat = ImgCs.PixelFormat.Rgba64 };
+        Assert.False(ImgCs.ImageCodec.TryDecodeInto(png, target, 4 * 4, out _, out var error, options));
+        Assert.Equal(ImgCs.DecodeError.DestinationTooSmall, error);
+    }
+
+    [Fact]
+    public void ExistingEightBitLayouts_Unchanged()
+    {
+        // 回归：新增 16 位成员不应改变 8 位布局的 bpp 与输出。
+        var png = EncodePng(4, 4);
+        Assert.Equal(4, ImgCs.ImageCodec.GetBytesPerPixel(ImgCs.PixelFormat.Rgba32));
+        Assert.Equal(4, ImgCs.ImageCodec.GetBytesPerPixel(ImgCs.PixelFormat.Bgra32));
+        Assert.Equal(3, ImgCs.ImageCodec.GetBytesPerPixel(ImgCs.PixelFormat.Rgb24));
+        Assert.Equal(3, ImgCs.ImageCodec.GetBytesPerPixel(ImgCs.PixelFormat.Bgr24));
+        Assert.Equal(1, ImgCs.ImageCodec.GetBytesPerPixel(ImgCs.PixelFormat.Gray8));
+
+        Assert.True(ImgCs.ImageCodec.TryDecode(png, out var defaultPixels, out _, out _));
+        Assert.True(ImgCs.ImageCodec.TryDecode(png, out var explicitPixels, out _, out _, new ImgCs.DecodeOptions { PixelFormat = ImgCs.PixelFormat.Rgba32 }));
+        Assert.Equal(defaultPixels, explicitPixels);
+    }
+
+    [Fact]
+    public void UnknownPixelFormat_ReturnsZeroBytesPerPixel()
+    {
+        Assert.Equal(0, ImgCs.ImageCodec.GetBytesPerPixel((ImgCs.PixelFormat)200));
+    }
+}

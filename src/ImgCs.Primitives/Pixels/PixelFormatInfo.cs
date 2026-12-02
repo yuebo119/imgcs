@@ -12,8 +12,23 @@ internal static class PixelFormatInfo
         PixelFormat.Rgba32 or PixelFormat.Bgra32 => 4,
         PixelFormat.Rgb24 or PixelFormat.Bgr24 => 3,
         PixelFormat.Gray8 => 1,
+        PixelFormat.Rgba64 => 8,
+        PixelFormat.Rgb48 => 6,
+        PixelFormat.Gray16 => 2,
         _ => 0,
     };
+
+    /// <summary>是否为 16 位布局（ADR-018）。16 位布局的通道元素宽度是 2 字节。</summary>
+    public static bool Is16Bit(PixelFormat format) =>
+        format is PixelFormat.Rgba64 or PixelFormat.Rgb48 or PixelFormat.Gray16;
+
+    /// <summary>每通道位深：8 或 16；未定义的枚举值返回 0。</summary>
+    public static int BitsPerChannel(PixelFormat format)
+    {
+        var bpp = BytesPerPixel(format);
+        if (bpp == 0) return 0;
+        return Is16Bit(format) ? 16 : 8;
+    }
 
     /// <summary>
     /// 通道字节偏移。灰度布局三通道都指向 0（读取任意通道等价）；

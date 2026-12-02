@@ -173,6 +173,9 @@ ImgCs.PixelFormat.Bgra32 = 1 -> ImgCs.PixelFormat
 ImgCs.PixelFormat.Gray8 = 4 -> ImgCs.PixelFormat
 ImgCs.PixelFormat.Rgb24 = 2 -> ImgCs.PixelFormat
 ImgCs.PixelFormat.Rgba32 = 0 -> ImgCs.PixelFormat
+ImgCs.PixelFormat.Rgba64 = 5 -> ImgCs.PixelFormat
+ImgCs.PixelFormat.Rgb48 = 6 -> ImgCs.PixelFormat
+ImgCs.PixelFormat.Gray16 = 7 -> ImgCs.PixelFormat
 ImgCs.DecodeOptions.PixelFormat.get -> ImgCs.PixelFormat
 ImgCs.DecodeOptions.PixelFormat.init -> void
 ImgCs.PixelRegion

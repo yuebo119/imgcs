@@ -231,6 +231,15 @@ public static partial class ImageCodec
             case PixelFormat.Gray8:
                 PixelOps.RgbaToGray(source, sourceStride, destination, destinationStride, info.Width, info.Height);
                 break;
+            case PixelFormat.Rgba64:
+                PixelOps.RgbaToRgba64(source, sourceStride, destination, destinationStride, info.Width, info.Height);
+                break;
+            case PixelFormat.Rgb48:
+                PixelOps.RgbaToRgb48(source, sourceStride, destination, destinationStride, info.Width, info.Height);
+                break;
+            case PixelFormat.Gray16:
+                PixelOps.RgbaToGray16(source, sourceStride, destination, destinationStride, info.Width, info.Height);
+                break;
         }
 
         error = DecodeError.None;

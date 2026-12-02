@@ -581,4 +581,57 @@ internal static class PixelOps
 
     public static void Expand1BitToRgbaVector256(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height) =>
         Expand1BitToRgbaVector128(source, sourceStride, destination, destinationStride, width, height);
+
+    // ── 16 位输出布局（ADR-018） ──────────────────────────────────────────────
+    // 8 位升 16 位用 v * 257（等价 v * 65535 / 255），把 0..255 精确铺满 0..65535；
+    // 反向的 16 位降 8 位沿用 (v + 128) / 257（FR-D-08），两个方向互逆。
+
+    /// <summary>RGBA8 升位为 RGBA64（每通道 16 位无符号，小端）。</summary>
+    public static void RgbaToRgba64(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * 4);
+            var target = destination.Slice(y * destinationStride, width * 8);
+            ref var dstRef = ref MemoryMarshal.GetReference(target);
+            for (var x = 0; x < width * 4; x++)
+            {
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, x * 2), (ushort)(row[x] * 257));
+            }
+        }
+    }
+
+    /// <summary>RGBA8 升位为 RGB48（每通道 16 位无符号，小端，丢弃 alpha）。</summary>
+    public static void RgbaToRgb48(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * 4);
+            var target = destination.Slice(y * destinationStride, width * 6);
+            ref var dstRef = ref MemoryMarshal.GetReference(target);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * 4;
+                var q = x * 6;
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, q), (ushort)(row[p] * 257));
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, q + 2), (ushort)(row[p + 1] * 257));
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, q + 4), (ushort)(row[p + 2] * 257));
+            }
+        }
+    }
+
+    /// <summary>RGBA8 取 R 通道升位为 16 位灰度（小端）。</summary>
+    public static void RgbaToGray16(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * 4);
+            var target = destination.Slice(y * destinationStride, width * 2);
+            ref var dstRef = ref MemoryMarshal.GetReference(target);
+            for (var x = 0; x < width; x++)
+            {
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, x * 2), (ushort)(row[x * 4] * 257));
+            }
+        }
+    }
 }
