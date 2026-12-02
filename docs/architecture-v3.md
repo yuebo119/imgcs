@@ -651,12 +651,14 @@ ImageCodec.TryEncodeJpeg(ReadOnlySpan<byte> rgba, int w, int h, int srcStride, i
 
 ### 6.4 各 Codec 的拆分
 
+执行状态见 `docs/design/seven-duties-refactor-2026-12-02.md` 第 2 节。类型边界拆分已完成（零风险），主类 partial 分片待逐区实施。
+
 | 项目 | 现状 | 目标文件 | 触发条件 |
 |---|---|---|---|
 | Png | Parser/Decoder/Encoder/FrameReader/Metadata/Kernels 六文件 | 保持；新增 `PngDepth16.cs` 承载 16 位直写 | Depth16 能力落地 |
-| Jpeg | 13 文件，最长 1155 | `JpegProgressiveDecoder` 拆为 `ProgScanParser` / `ProgCoefficientStore` / `ProgRefine` / `ProgReconstruct` | 下次触碰 progressive |
-| Gif | 2 文件，最长 1381 | `GifParser` / `GifLzw` / `GifDecoder` / `GifEncoder` / `GifQuantizer` / `GifFrameReader` | GIF 编码进入优化轮 |
-| Webp | 12 文件，最长 2116 | `Vp8/Vp8Parser` / `Vp8Bool` / `Vp8Coeff` / `Vp8Reconstruct` / `Vp8LoopFilter`；`Vp8lParser` / `Vp8lHuffman` / `Vp8lTransform` / `Vp8lDecode` | VP8 或 VP8L 进入优化轮 |
+| Jpeg | 16 文件；入口、ZigZag、ComponentPlane、BitWriter 已按类型拆出；最长 1156（progressive） | `JpegProgressiveDecoder` 按扫描、系数、精修、重建四区 partial 分片 | 下次触碰 progressive |
+| Gif | 2 文件，最长 1382 | `GifParser` / `GifLzw` / `GifDecoder` / `GifEncoder` / `GifQuantizer` / `GifFrameReader` | GIF 编码进入优化轮 |
+| Webp | 14 文件；Vp8BoolDecoder、Vp8lBitReader、Vp8lHuffman 已拆出；最长 1936 | `Vp8Decoder` 按头与主流程、系数、重建三区；`Vp8lDecoder` 按变换、主循环、缓存三区；`Vp8lEncoder` 按预测匹配、前缀码、写位三区 | VP8 或 VP8L 进入优化轮 |
 | Tiff | 7 文件，最长 766 | `TiffDecoder` 拆为 `TiffStripDecoder` / `TiffTileDecoder` / `TiffFloatDecoder` | 下次触碰 TIFF |
 | Bmp/Tga/Pbm/Qoi | 单文件 379 到 593 | 保持单文件，超过 600 行时按 Parser/Decoder/Encoder 拆 | 规模触发 |
 | Icon | 5 文件 | 保持 | 不变 |

@@ -1,22 +1,20 @@
 # 文件规模基线（ADR-022 决策 4）
 # 格式：路径<TAB>当前行数。只许收敛：改动后的行数不得超过此处记录。
-src/ImgCs.Codecs.Webp/Vp8/Vp8Decoder.cs	2117
-src/ImgCs.Codecs.Webp/Vp8lDecoder.cs	1606
+src/ImgCs.Codecs.Webp/Vp8/Vp8Decoder.cs	1936
 src/ImgCs.Codecs.Gif/GifCodec.cs	1382
+src/ImgCs.Codecs.Webp/Vp8lDecoder.cs	1289
 src/ImgCs.Codecs.Webp/Vp8lEncoder.cs	1256
 src/ImgCs.Codecs.Jpeg/JpegProgressiveDecoder.cs	1156
-src/ImgCs.Imaging/ImageOps.cs	1087
-src/ImgCs.Codecs.Jpeg/JpegEncoder.cs	862
 src/ImgCs.Codecs.Tiff/TiffDecoder.cs	767
+src/ImgCs.Codecs.Jpeg/JpegEncoder.cs	698
 src/ImgCs.Codecs.Webp/Vp8/Vp8Encoder.cs	696
-src/ImgCs.Codecs.Jpeg/JpegDecoder.cs	684
 src/ImgCs.Core/Pixels/PixelOps.cs	638
-src/ImgCs.Imaging/Filters.cs	634
 src/ImgCs.Codecs.Jpeg/Kernels/Upsample.cs	630
 src/ImgCs.Codecs.Tga/TgaCodec.cs	594
 src/ImgCs.Codecs.Bmp/BmpCodec.cs	565
 src/ImgCs.Codecs.Jpeg/JpegParser.cs	548
-src/ImgCs.Codecs.Tiff/TiffCodec.cs	539
+src/ImgCs.Codecs.Tiff/TiffCodec.cs	533
+src/ImgCs.Codecs.Jpeg/JpegDecoder.cs	526
 src/ImgCs.Codecs.Pbm/PbmCodec.cs	526
 src/ImgCs.Codecs.Png/PngDecoder.cs	514
 src/ImgCs.Codecs.Png/PngEncoder.cs	428
