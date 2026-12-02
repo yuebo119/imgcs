@@ -4,7 +4,6 @@ using ImgCs.Codecs.Png;
 using ImgCs.Codecs.Qoi;
 using ImgCs.Core;
 using ImgCs.Core.Capabilities;
-using ImgCs.Core.Pixels;
 using ImgCs.Primitives.Pixels;
 using ImgCs.Codecs.Pbm;
 using ImgCs.Codecs.Bmp;
@@ -67,54 +66,11 @@ public static partial class ImageCodec
 
         if (options.ApplyOrientation)
         {
-            TryApplyOrientation(ref allocated, ref sourceInfo, data);
+            FacadePost.ApplyOrientation(ref allocated, ref sourceInfo, data);
         }
 
         info = sourceInfo;
-        if (options.PixelFormat == PixelFormat.Rgba32)
-        {
-            if (!DestinationGuard.Ensure(destination, destinationStride, sourceInfo.Width, sourceInfo.Height, out error))
-            {
-                return false;
-            }
-
-            var sourceStride = sourceInfo.Width * 4;
-            for (var row = 0; row < sourceInfo.Height; row++)
-            {
-                allocated.AsSpan(row * sourceStride, sourceStride)
-                    .CopyTo(destination.Slice(row * destinationStride, sourceStride));
-            }
-
-            error = DecodeError.None;
-            return true;
-        }
-
-        return TryConvertInto(allocated, sourceInfo, destination, destinationStride, options.PixelFormat, out error);
-    }
-
-    /// <summary>
-    /// 按 EXIF Orientation 重排整幅 RGBA8 像素，并同步宽高（5..8 互换）。
-    /// 只对 JPEG 生效；TIFF 的 Orientation 2..8 在解析阶段即被拒绝（format-scope 2.1），
-    /// 其余格式 Orientation 恒为 1。
-    /// 元数据损坏或方向为 1 时不做任何事——方向错误比解码失败代价小。
-    /// </summary>
-    private static void TryApplyOrientation(ref byte[] pixels, ref ImageInfo info, ReadOnlySpan<byte> data)
-    {
-        var orientation = info.Format == ImageFormat.Jpeg ? JpegMetadata.ReadOrientation(data) : 1;
-
-        if (orientation is < 2 or > 8) return;
-
-        var swaps = OrientationTransform.SwapsAxes(orientation);
-        var width = info.Width;
-        var height = info.Height;
-        var destinationWidth = swaps ? height : width;
-        var destinationHeight = swaps ? width : height;
-
-        var rotated = new byte[(long)destinationWidth * destinationHeight * 4];
-        OrientationTransform.Apply(pixels, width * 4, rotated, destinationWidth * 4, width, height, 4, orientation);
-
-        pixels = rotated;
-        info = new ImageInfo(info.Format, destinationWidth, destinationHeight, info.BitsPerChannel, info.HasAlpha, info.IsInterlaced);
+        return FacadePost.ConvertLayout(allocated, sourceInfo, destination, destinationStride, options.PixelFormat, out error);
     }
 
     /// <summary>解码为新建缓冲；默认 RGBA8，<see cref="DecodeOptions.PixelFormat"/> 指定其它布局时按该布局分配。</summary>
@@ -144,7 +100,7 @@ public static partial class ImageCodec
 
         if (options.ApplyOrientation)
         {
-            TryApplyOrientation(ref source, ref info, data);
+            FacadePost.ApplyOrientation(ref source, ref info, data);
         }
 
         if (options.PixelFormat == PixelFormat.Rgba32)
@@ -153,7 +109,7 @@ public static partial class ImageCodec
             return true;
         }
 
-        rgba = ConvertAllocate(source, info, options.PixelFormat);
+        rgba = FacadePost.ConvertAllocate(source, info, options.PixelFormat);
         return true;
     }
 
@@ -264,60 +220,6 @@ public static partial class ImageCodec
     /// 实现在原语层（ADR-017），与图像处理层共用同一份推导。
     /// </summary>
     public static int GetBytesPerPixel(PixelFormat format) => PixelFormatInfo.BytesPerPixel(format);
-
-    /// <summary>把 RGBA8 源转换到目标布局；容量按目标 bpp 校验（ADR-016）。</summary>
-    private static bool TryConvertInto(byte[] rgba, ImageInfo info, Span<byte> destination, int destinationStride, PixelFormat format, out DecodeError error)
-    {
-        var bpp = GetBytesPerPixel(format);
-        if (bpp == 0)
-        {
-            error = DecodeError.UnsupportedFeature;
-            return false;
-        }
-
-        if (!DestinationGuard.Ensure(destination, destinationStride, info.Width, info.Height, bpp, out error))
-        {
-            return false;
-        }
-
-        var source = rgba.AsSpan();
-        var sourceStride = info.Width * 4;
-        switch (format)
-        {
-            case PixelFormat.Bgra32:
-                PixelOps.RgbaToBgra(source, sourceStride, destination, destinationStride, info.Width, info.Height);
-                break;
-            case PixelFormat.Rgb24:
-                PixelOps.RgbaToRgb(source, sourceStride, destination, destinationStride, info.Width, info.Height);
-                break;
-            case PixelFormat.Bgr24:
-                PixelOps.RgbaToBgr(source, sourceStride, destination, destinationStride, info.Width, info.Height);
-                break;
-            case PixelFormat.Gray8:
-                PixelOps.RgbaToGray(source, sourceStride, destination, destinationStride, info.Width, info.Height);
-                break;
-            case PixelFormat.Rgba64:
-                PixelOps.RgbaToRgba64(source, sourceStride, destination, destinationStride, info.Width, info.Height);
-                break;
-            case PixelFormat.Rgb48:
-                PixelOps.RgbaToRgb48(source, sourceStride, destination, destinationStride, info.Width, info.Height);
-                break;
-            case PixelFormat.Gray16:
-                PixelOps.RgbaToGray16(source, sourceStride, destination, destinationStride, info.Width, info.Height);
-                break;
-        }
-
-        error = DecodeError.None;
-        return true;
-    }
-
-    private static byte[] ConvertAllocate(byte[] rgba, ImageInfo info, PixelFormat format)
-    {
-        var bpp = GetBytesPerPixel(format);
-        var target = new byte[(long)info.Width * info.Height * bpp];
-        TryConvertInto(rgba, info, target, info.Width * bpp, format, out _);
-        return target;
-    }
 
     /// <summary>编码所需的最大字节上界；格式未实现编码方向时返回 0。</summary>
     public static int GetMaxEncodedSize(int width, int height, ImageFormat format)

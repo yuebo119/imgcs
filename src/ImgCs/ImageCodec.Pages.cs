@@ -75,7 +75,7 @@ public static partial class ImageCodec
                 return false;
             }
 
-            return TryConvertInto(pixels, info, destination, destinationStride, options.PixelFormat, out error);
+            return FacadePost.ConvertLayout(pixels, info, destination, destinationStride, options.PixelFormat, out error);
         }
 
         var request = new DecodeRequest(

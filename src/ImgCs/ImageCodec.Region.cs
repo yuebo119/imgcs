@@ -78,14 +78,7 @@ public static partial class ImageCodec
         if (!TryDecode(data, out var full, out var fullInfo, out error, options)) return false;
         info = fullInfo;
 
-        var sourceStride = fullInfo.Width * bytesPerPixel;
-        var copyBytes = region.Width * bytesPerPixel;
-        for (var row = 0; row < region.Height; row++)
-        {
-            full.AsSpan((region.Y + row) * sourceStride + region.X * bytesPerPixel, copyBytes)
-                .CopyTo(destination.Slice(row * destinationStride, copyBytes));
-        }
-
+        FacadePost.CropRegion(full, fullInfo.Width * bytesPerPixel, region, bytesPerPixel, destination, destinationStride);
         error = DecodeError.None;
         return true;
     }

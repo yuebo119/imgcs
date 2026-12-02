@@ -1,0 +1,137 @@
+using ImgCs.Codecs.Jpeg;
+using ImgCs.Core;
+using ImgCs.Core.Pixels;
+using ImgCs.Primitives.Pixels;
+
+namespace ImgCs;
+
+/// <summary>
+/// 解码后处理（ADR-022 决策 2）：布局转换、EXIF 方向重排、区域裁剪。
+/// 只在门面实现一次，入口分部与格式项目内不得再现同类逻辑。
+/// </summary>
+internal static class FacadePost
+{
+    /// <summary>
+    /// 把 RGBA8 源转换到目标布局并写入目标缓冲。Rgba32 走整行拷贝，
+    /// 其它布局由 <see cref="PixelOps"/> 的对应转换承担。容量按目标 bpp 校验。
+    /// </summary>
+    public static bool ConvertLayout(
+        ReadOnlySpan<byte> rgba,
+        ImageInfo info,
+        Span<byte> destination,
+        int destinationStride,
+        PixelFormat format,
+        out DecodeError error)
+    {
+        var bpp = PixelFormatInfo.BytesPerPixel(format);
+        if (bpp == 0)
+        {
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
+        if (!DestinationGuard.Ensure(destination, destinationStride, info.Width, info.Height, bpp, out error))
+        {
+            return false;
+        }
+
+        var sourceStride = info.Width * 4;
+        if (format == PixelFormat.Rgba32)
+        {
+            CopyRows(rgba, sourceStride, destination, destinationStride, sourceStride, info.Height);
+            error = DecodeError.None;
+            return true;
+        }
+
+        switch (format)
+        {
+            case PixelFormat.Bgra32:
+                PixelOps.RgbaToBgra(rgba, sourceStride, destination, destinationStride, info.Width, info.Height);
+                break;
+            case PixelFormat.Rgb24:
+                PixelOps.RgbaToRgb(rgba, sourceStride, destination, destinationStride, info.Width, info.Height);
+                break;
+            case PixelFormat.Bgr24:
+                PixelOps.RgbaToBgr(rgba, sourceStride, destination, destinationStride, info.Width, info.Height);
+                break;
+            case PixelFormat.Gray8:
+                PixelOps.RgbaToGray(rgba, sourceStride, destination, destinationStride, info.Width, info.Height);
+                break;
+            case PixelFormat.Rgba64:
+                PixelOps.RgbaToRgba64(rgba, sourceStride, destination, destinationStride, info.Width, info.Height);
+                break;
+            case PixelFormat.Rgb48:
+                PixelOps.RgbaToRgb48(rgba, sourceStride, destination, destinationStride, info.Width, info.Height);
+                break;
+            case PixelFormat.Gray16:
+                PixelOps.RgbaToGray16(rgba, sourceStride, destination, destinationStride, info.Width, info.Height);
+                break;
+        }
+
+        error = DecodeError.None;
+        return true;
+    }
+
+    /// <summary>按目标布局新分配缓冲并转换。</summary>
+    public static byte[] ConvertAllocate(ReadOnlySpan<byte> rgba, ImageInfo info, PixelFormat format)
+    {
+        var bpp = PixelFormatInfo.BytesPerPixel(format);
+        var target = new byte[(long)info.Width * info.Height * bpp];
+        ConvertLayout(rgba, info, target, info.Width * bpp, format, out _);
+        return target;
+    }
+
+    /// <summary>
+    /// 按 EXIF Orientation 重排整幅 RGBA8 像素并同步宽高（5..8 互换）。
+    /// 只对 JPEG 生效；TIFF 的 Orientation 2..8 在解析阶段即被拒绝（format-scope 2.1），
+    /// 其余格式 Orientation 恒为 1。元数据损坏或方向为 1 时不做任何事。
+    /// </summary>
+    public static void ApplyOrientation(ref byte[] pixels, ref ImageInfo info, ReadOnlySpan<byte> data)
+    {
+        var orientation = info.Format == ImageFormat.Jpeg ? JpegMetadata.ReadOrientation(data) : 1;
+        if (orientation is < 2 or > 8) return;
+
+        var swaps = OrientationTransform.SwapsAxes(orientation);
+        var width = info.Width;
+        var height = info.Height;
+        var destinationWidth = swaps ? height : width;
+        var destinationHeight = swaps ? width : height;
+
+        var rotated = new byte[(long)destinationWidth * destinationHeight * 4];
+        OrientationTransform.Apply(pixels, width * 4, rotated, destinationWidth * 4, width, height, 4, orientation);
+
+        pixels = rotated;
+        info = new ImageInfo(info.Format, destinationWidth, destinationHeight, info.BitsPerChannel, info.HasAlpha, info.IsInterlaced);
+    }
+
+    /// <summary>把整图中的矩形区域按目标 stride 拷贝出去（区域解码的非快路径）。</summary>
+    public static void CropRegion(
+        ReadOnlySpan<byte> source,
+        int sourceStride,
+        in PixelRegion region,
+        int bytesPerPixel,
+        Span<byte> destination,
+        int destinationStride)
+    {
+        var copyBytes = region.Width * bytesPerPixel;
+        for (var row = 0; row < region.Height; row++)
+        {
+            source.Slice((region.Y + row) * sourceStride + region.X * bytesPerPixel, copyBytes)
+                .CopyTo(destination.Slice(row * destinationStride, copyBytes));
+        }
+    }
+
+    private static void CopyRows(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int rowBytes, int height)
+    {
+        if (sourceStride == destinationStride && source.Length >= (long)rowBytes * height)
+        {
+            source[..(rowBytes * height)].CopyTo(destination);
+            return;
+        }
+
+        for (var row = 0; row < height; row++)
+        {
+            source.Slice(row * sourceStride, rowBytes).CopyTo(destination.Slice(row * destinationStride, rowBytes));
+        }
+    }
+}
