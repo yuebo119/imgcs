@@ -1,0 +1,146 @@
+namespace ImgCs.Imaging;
+
+// 几何变换类选项（目标框语义、缩放、旋转翻转、任意角度旋转、仿射、Pad 背景色）。
+// 从 ImagingTypes.cs 拆出：原文件在补齐 XML 文档后超出 file-size 基线（只许收敛），
+// 按职责分片使各文件回到上限内（ADR-022 决策 4）。
+
+/// <summary>目标框语义。</summary>
+public enum ResizeMode : byte
+{
+    /// <summary>等比缩放到框内，余量透明填充。</summary>
+    Fit = 0,
+
+    /// <summary>等比缩放填满框，居中裁剪。</summary>
+    Fill = 1,
+
+    /// <summary>居中裁出目标比例的最大矩形，不缩放。</summary>
+    Crop = 2,
+
+    /// <summary>等比缩放到框内后透明填充（与 Fit 同义，保留独立命名便于调用方表达意图）。</summary>
+    Pad = 3,
+
+    /// <summary>不保持比例，直接拉伸到目标两维。</summary>
+    Stretch = 4,
+}
+
+/// <summary>缩放选项。</summary>
+public readonly struct ResizeOptions
+{
+    private readonly ResamplerKind? _resampler;
+
+    /// <summary>默认选项（等价于 <c>default</c>）：Lanczos3。</summary>
+    public static ResizeOptions Default => default;
+
+    /// <summary>重采样器，默认 Lanczos3。</summary>
+    public ResamplerKind Resampler
+    {
+        get => _resampler ?? ResamplerKind.Lanczos3;
+        init => _resampler = value;
+    }
+}
+
+/// <summary>旋转与翻转选项。</summary>
+public readonly struct TransformOptions
+{
+    /// <summary>默认选项（等价于 <c>default</c>）：不旋转、不翻转。</summary>
+    public static TransformOptions Default => default;
+
+    /// <summary>顺时针旋转角度，只接受 0、90、180、270。</summary>
+    public int RotateDegrees { get; init; }
+
+    /// <summary>水平翻转（左右镜像）。</summary>
+    public bool FlipHorizontal { get; init; }
+
+    /// <summary>垂直翻转（上下镜像）。</summary>
+    public bool FlipVertical { get; init; }
+}
+
+/// <summary>任意角度旋转选项（顺时针为正，输出画布为旋转后外接框）。</summary>
+public readonly struct RotateOptions
+{
+    private readonly double? _angle;
+    private readonly ResamplerKind? _resampler;
+
+    /// <summary>默认选项（等价于 <c>default</c>）：0 度、Bilinear。</summary>
+    public static RotateOptions Default => default;
+
+    /// <summary>顺时针角度，单位度，范围 -360 至 360（含端点），默认 0。</summary>
+    public double AngleDegrees
+    {
+        get => _angle ?? 0;
+        init => _angle = value;
+    }
+
+    /// <summary>采样器，支持 Nearest 与 Bilinear，默认 Bilinear。</summary>
+    public ResamplerKind Resampler
+    {
+        get => _resampler ?? ResamplerKind.Bilinear;
+        init => _resampler = value;
+    }
+}
+
+/// <summary>
+/// 仿射变换选项。前向映射 x' = M11*x + M12*y + OffsetX，y' = M21*x + M22*y + OffsetY；
+/// 输出画布为变换后外接框，框外透明。默认恒等。
+/// </summary>
+public readonly struct AffineOptions
+{
+    private readonly double? _m11;
+    private readonly double? _m22;
+    private readonly ResamplerKind? _resampler;
+
+    /// <summary>默认选项（等价于 <c>default</c>）：恒等矩阵、无平移、Bilinear。</summary>
+    public static AffineOptions Default => default;
+
+    /// <summary>矩阵元素 M11，默认 1。</summary>
+    public double M11
+    {
+        get => _m11 ?? 1.0;
+        init => _m11 = value;
+    }
+
+    /// <summary>矩阵元素 M12（x 对 y 的贡献），默认 0。</summary>
+    public double M12 { get; init; }
+
+    /// <summary>矩阵元素 M21（y 对 x 的贡献），默认 0。</summary>
+    public double M21 { get; init; }
+
+    /// <summary>矩阵元素 M22，默认 1。</summary>
+    public double M22
+    {
+        get => _m22 ?? 1.0;
+        init => _m22 = value;
+    }
+
+    /// <summary>X 方向平移，默认 0。</summary>
+    public double OffsetX { get; init; }
+
+    /// <summary>Y 方向平移，默认 0。</summary>
+    public double OffsetY { get; init; }
+
+    /// <summary>采样器，支持 Nearest 与 Bilinear，默认 Bilinear。</summary>
+    public ResamplerKind Resampler
+    {
+        get => _resampler ?? ResamplerKind.Bilinear;
+        init => _resampler = value;
+    }
+}
+
+/// <summary>Pad 背景色，默认完全透明。</summary>
+public readonly struct PadOptions
+{
+    /// <summary>默认选项（等价于 <c>default</c>）：完全透明背景。</summary>
+    public static PadOptions Default => default;
+
+    /// <summary>红色分量，默认 0。</summary>
+    public byte Red { get; init; }
+
+    /// <summary>绿色分量，默认 0。</summary>
+    public byte Green { get; init; }
+
+    /// <summary>蓝色分量，默认 0。</summary>
+    public byte Blue { get; init; }
+
+    /// <summary>alpha 分量，默认 0（透明）。</summary>
+    public byte Alpha { get; init; }
+}
