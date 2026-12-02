@@ -1,6 +1,6 @@
 // JPEG 色彩转换（T-M1-06）：BT.601 全范围 YCbCr → RGBA8 与灰度展开，全部整数实现（ADR-005）。
-// kernel: jpeg.upsample
-// falsified: BL-136
+// kernel: jpeg.colortransform
+// falsified: none
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;

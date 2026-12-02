@@ -32,7 +32,7 @@
 
 ## 2. 执行结果（2026-12-02）
 
-状态：`DONE` 已完成并验证，`TODO` 未执行（附原因与执行方法）。
+状态：`DONE` 已完成并验证，`PARTIAL` 部分完成，`TODO` 未执行（附原因与执行方法）。
 
 ### 2.1 测试目录按能力重组
 
@@ -62,8 +62,8 @@
 | J-01 | 拆入口类型 | `JpegCodec` 移入 `JpegCodec.cs`（92 行） | DONE |
 | J-02 | 拆辅助类型 | `ZigZag` 移入 `ZigZag.cs`（30 行），`ComponentPlane` 移入 `ComponentPlane.cs`（47 行） | DONE |
 | J-03 | 拆熵写类型 | `JpegBitWriter` 与 `HuffmanEncodeTable` 移入 `JpegBitWriter.cs`（169 行） | DONE |
-| J-04 | progressive 分片 | 未执行：1156 行需逐区读全文再分片，单独会话执行 | TODO |
-| J-05 | 采样内核拆分 | 未执行：630 行需先确认采样率形态边界，单独会话执行 | TODO |
+| J-04 | progressive 分片 | `JpegProgressiveDecoder` 拆为 5 个 partial：主流程 261、首扫 291、精修 302、回退 230、重建 104 | DONE |
+| J-05 | 采样内核拆分 | `Kernels/Upsample.cs` 630 行按类型边界拆为 `Upsample.cs` 223、`ColorConvert.cs` 260、`ColorConvert.Legacy.cs` 166 | DONE |
 
 `JpegDecoder.cs` 684 降至 526，`JpegEncoder.cs` 862 降至 698。
 
@@ -72,10 +72,10 @@
 | 编号 | 任务 | 结果 | 状态 |
 |---|---|---|---|
 | W-01 | 拆 VP8 布尔解码 | `Vp8BoolDecoder` 移入 `Vp8/Vp8BoolDecoder.cs`（178 行）；`Vp8Decoder.cs` 2117 降至 1936 | DONE |
-| W-02 | VP8 主类分片 | 未执行：1936 行需逐区读全文，单独会话执行 | TODO |
+| W-02 | VP8 主类分片 | 部分完成：诊断字段与开关已拆入 `Vp8Decoder.Diagnostics.cs`，1936 降至 1814。主流程、宏块头、系数、变换、IDCT、输出六区合计约 1700 行未拆，需专用会话 | PARTIAL |
 | W-03 | 拆 VP8L 辅助类型 | `Vp8lBitReader` 125 行与 `Vp8lHuffman` 196 行各自成文件；`Vp8lDecoder.cs` 1606 降至 1289 | DONE |
-| W-04 | VP8L 解码分片 | 未执行：1289 行需逐区读全文，单独会话执行 | TODO |
-| W-05 | VP8L 编码分片 | 未执行：1256 行需逐区读全文，单独会话执行 | TODO |
+| W-04 | VP8L 解码分片 | 拆为 6 个 partial：主文件 392、熵段 377、逆预测 294、变换 115、ALPH 79、颜色索引 67 | DONE |
+| W-05 | VP8L 编码分片 | 拆为 6 个 partial：主文件 247、主循环 398、预测 224、写出 155、码表 165、位写入 89 | DONE |
 
 ### 2.5 收尾
 
@@ -87,14 +87,14 @@
 
 ## 3. 未完成项的执行方法
 
-剩余五项（J-04、J-05、W-02、W-04、W-05）都需要读取 600 到 2000 行方法体才能确认职责区域边界，单次会话的上下文成本高。执行方法一致：
+W-02 剩余六个区域（主流程与宏块头、TryDecode、系数 token、变换、IDCT、输出）合计约 1700 行，都需要读取完整区域后才能搬运。执行方法：
 
-1. 用 `grep -n "public static\|private static\|internal static"` 列出方法边界。
-2. 按「头与主流程 / 系数或预测 / 重建或变换 / 写出」四区划分。
-3. 改类声明为 `partial`，把区域逐段搬到新文件，方法体不改。
-4. 每项单独提交，跑 `dotnet test` 与产物对拍。
+1. 用 `grep -n "static "` 与文件内的注释分区确认边界。
+2. 改类声明为 `partial`（已是），按区域逐段搬到新文件。
+3. 每搬一个区域跑一次 `dotnet build`，保证工作树任何时刻可编译。
+4. 全部搬完跑 `dotnet test` 与 WebP 有损解码的产物对拍。
 
-风险仍为零：partial 分片不改变类型元数据。
+风险仍为零：partial 分片不改变类型元数据。诊断字段分片已按此方法完成，可作范式。
 
 ## 4. 验收总则
 

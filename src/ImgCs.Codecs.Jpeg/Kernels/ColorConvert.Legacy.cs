@@ -1,4 +1,6 @@
 // JPEG 色彩转换的装载、舍入与回退路径：Vector128 版、灰度展开、共享辅助。
+// kernel: jpeg.colortransform.load
+// falsified: none
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
