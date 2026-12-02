@@ -2,7 +2,7 @@ using System.Text;
 using TinyEXR;
 using Xunit;
 
-namespace ImgCs.Tests.M9;
+namespace ImgCs.Tests;
 
 [Trait("Category", "Exr")]
 [Trait("Category", "exr")]

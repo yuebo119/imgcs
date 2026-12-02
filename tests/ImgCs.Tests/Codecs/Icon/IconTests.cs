@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using Xunit;
 
-namespace ImgCs.Tests.M6;
+namespace ImgCs.Tests;
 
 [Trait("Category", "Ico")]
 [Trait("Category", "ico")]

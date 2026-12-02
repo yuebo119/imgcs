@@ -2,7 +2,7 @@ using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
 
-namespace ImgCs.Tests.M8;
+namespace ImgCs.Tests;
 
 [Trait("Category", "CapabilityFill")]
 [Trait("Category", "capabilityfill")]

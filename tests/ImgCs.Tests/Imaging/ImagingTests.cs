@@ -1,7 +1,7 @@
 using ImgCs.Imaging;
 using Xunit;
 
-namespace ImgCs.Tests.M7;
+namespace ImgCs.Tests;
 
 [Trait("Category", "Imaging")]
 [Trait("Category", "imaging")]

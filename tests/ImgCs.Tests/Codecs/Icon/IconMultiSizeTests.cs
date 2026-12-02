@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using ImgCs.Imaging;
 using Xunit;
 
-namespace ImgCs.Tests.M6;
+namespace ImgCs.Tests;
 
 [Trait("Category", "Ico")]
 [Trait("Category", "ico")]
