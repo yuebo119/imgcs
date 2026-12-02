@@ -6,7 +6,12 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const checkOnly = process.argv.includes('--check');
-const apiFiles = ['src/ImgCs/PublicAPI.Unshipped.txt', 'src/ImgCs.Abstractions/PublicAPI.Unshipped.txt'];
+// Shipped 与 Unshipped 都要读：发布前把全部 API 迁到 Shipped（任务 O-26），
+// 之后新增 API 又落在 Unshipped。只读其中一个会在迁移后误报缺符号。
+const apiFiles = [
+    ['src/ImgCs/PublicAPI.Shipped.txt', 'src/ImgCs/PublicAPI.Unshipped.txt'],
+    ['src/ImgCs.Abstractions/PublicAPI.Shipped.txt', 'src/ImgCs.Abstractions/PublicAPI.Unshipped.txt'],
+];
 const required = [
   'static ImgCs.ImageCodec.DetectFormat(',
   'static ImgCs.ImageCodec.GetMaxEncodedSize(int width, int height, ImgCs.ImageFormat format) -> int',
@@ -80,8 +85,9 @@ function* walk(dir) {
 }
 
 const violations = [];
-const facadeApi = readFileSync(apiFiles[0], 'utf8');
-const abstractionsApi = readFileSync(apiFiles[1], 'utf8');
+const readApi = (files) => files.map((file) => readFileSync(file, 'utf8')).join('\n');
+const facadeApi = readApi(apiFiles[0]);
+const abstractionsApi = readApi(apiFiles[1]);
 for (const symbol of required) {
   if (!facadeApi.includes(symbol)) violations.push(`PublicAPI 缺少标准符号：${symbol}`);
 }
