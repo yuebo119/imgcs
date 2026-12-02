@@ -320,6 +320,50 @@ public class MetadataTests
         Assert.Equal(plain, withOrientation);
     }
 
+    [Fact]
+    public void ApplyOrientation_TryDecodeInto_IntermediateBufferIsPooled()
+    {
+        // O-20：Orientation 中转缓冲改为池租借（返回前归还），TryDecodeInto 不再为它分配整图 GC 缓冲。
+        const int width = 320;
+        const int height = 240;
+        var jpeg = BuildJpegWithExif(width, height, 6);
+        var options = new ImgCs.DecodeOptions { ApplyOrientation = true };
+        var destination = new byte[width * height * 4];
+        var destinationStride = height * 4; // 旋转 90° 后宽 = 源高
+
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(jpeg, destination, destinationStride, out _, out var warmError, options), warmError.ToString());
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(jpeg, destination, destinationStride, out var info, out var error, options), error.ToString());
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(height, info.Width);
+        Assert.Equal(width, info.Height);
+
+        // 池化前该路径分配「整图解码缓冲 + Orientation 中转缓冲」≈ 2×；池化后只剩前者。
+        var threshold = width * height * 4 * 3 / 2;
+        Assert.True(allocated < threshold,
+            $"分配 {allocated} B，超过整图 1.5 倍（{threshold} B），Orientation 中转缓冲未池化？");
+    }
+
+    [Fact]
+    public void ApplyOrientation_TryDecodeInto_MatchesTryDecode()
+    {
+        // O-20 产物判据：池化的 Into 路径与返回值路径逐字节一致。
+        const int width = 32;
+        const int height = 24;
+        var jpeg = BuildJpegWithExif(width, height, 6);
+        var options = new ImgCs.DecodeOptions { ApplyOrientation = true };
+
+        Assert.True(ImgCs.ImageCodec.TryDecode(jpeg, out var expected, out var expectedInfo, out var e1, options), e1.ToString());
+
+        var destination = new byte[width * height * 4];
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(jpeg, destination, height * 4, out var info, out var e2, options), e2.ToString());
+
+        Assert.Equal(expectedInfo, info);
+        Assert.Equal(expected, destination);
+    }
+
     [Theory]
     [InlineData(2)]
     [InlineData(3)]

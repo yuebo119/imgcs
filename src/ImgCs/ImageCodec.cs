@@ -75,12 +75,13 @@ public static partial class ImageCodec
             return false;
         }
 
+        info = sourceInfo;
         if (options.ApplyOrientation)
         {
-            FacadePost.ApplyOrientation(ref allocated, ref sourceInfo, data);
+            // 池化中间缓冲：结果直写调用方 destination，中间物即时归还（O-20）。
+            return FacadePost.ApplyOrientationInto(allocated, ref info, data, destination, destinationStride, options.PixelFormat, out error);
         }
 
-        info = sourceInfo;
         return FacadePost.ConvertLayout(allocated, sourceInfo, destination, destinationStride, options.PixelFormat, out error);
     }
 

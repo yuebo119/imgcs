@@ -1,6 +1,7 @@
 using ImgCs.Codecs.Jpeg;
 using ImgCs.Core;
 using ImgCs.Core.Pixels;
+using ImgCs.Primitives.Memory;
 using ImgCs.Primitives.Pixels;
 
 namespace ImgCs;
@@ -107,6 +108,36 @@ internal static class FacadePost
 
         pixels = rotated;
         info = new ImageInfo(info.Format, destinationWidth, destinationHeight, info.BitsPerChannel, info.HasAlpha, info.IsInterlaced);
+    }
+
+    /// <summary>
+    /// 按 Orientation 重排并直接转到目标布局。中间缓冲走池、返回前归还，不产生 GC 峰值分配。
+    /// 只用于 <c>TryDecodeInto</c>：输出写调用方缓冲，中间物无所有权外流。
+    /// <c>TryDecode</c> 的返回值路径仍用 <see cref="ApplyOrientation"/>（所有权交给调用方，不能归还池）。
+    /// </summary>
+    public static bool ApplyOrientationInto(
+        ReadOnlySpan<byte> pixels,
+        ref ImageInfo info,
+        ReadOnlySpan<byte> data,
+        Span<byte> destination,
+        int destinationStride,
+        PixelFormat format,
+        out DecodeError error)
+    {
+        var orientation = info.Format == ImageFormat.Jpeg ? JpegMetadata.ReadOrientation(data) : 1;
+        if (orientation is < 2 or > 8)
+        {
+            return ConvertLayout(pixels, info, destination, destinationStride, format, out error);
+        }
+
+        var swaps = OrientationTransform.SwapsAxes(orientation);
+        var destinationWidth = swaps ? info.Height : info.Width;
+        var destinationHeight = swaps ? info.Width : info.Height;
+
+        using var scratch = new PooledBuffer(destinationWidth * destinationHeight * 4);
+        OrientationTransform.Apply(pixels, info.Width * 4, scratch.View, destinationWidth * 4, info.Width, info.Height, 4, orientation);
+        info = new ImageInfo(info.Format, destinationWidth, destinationHeight, info.BitsPerChannel, info.HasAlpha, info.IsInterlaced);
+        return ConvertLayout(scratch.View, info, destination, destinationStride, format, out error);
     }
 
     /// <summary>把整图中的矩形区域按目标 stride 拷贝出去（区域解码的非快路径）。</summary>
