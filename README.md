@@ -63,6 +63,35 @@ if (ImageCodec.TryDecodeInto(data, destination, stride, out var info, out var er
 
 `DecodeOptions` 只能收紧项目硬上限，不能放宽。输入字节或尺寸超限返回 `DecodeError.DimensionTooLarge`；目标缓冲不足返回 `DestinationTooSmall`。`DecodeOptions.Default` 等价于 `default`。
 
+## 解码输出布局
+
+默认输出 RGBA8。需要其它布局时设 `DecodeOptions.PixelFormat`，可选 `Rgba32`（默认）、`Bgra32`、`Rgb24`、`Bgr24`、`Gray8`：
+
+```csharp
+var rgb24 = new byte[width * height * 3];
+if (ImageCodec.TryDecodeInto(data, rgb24, width * 3, out var info, out var error, new DecodeOptions { PixelFormat = PixelFormat.Rgb24 }))
+{
+    // rgb24 为紧凑 RGB 像素。
+}
+```
+
+Rgba32 走零拷贝直写；其它布局先解到 RGBA8 再经 SIMD 内核转换，因此多一次中间缓冲与一次转换拷贝。`stride` 按目标布局的每像素字节数计算。
+
+## 区域解码
+
+`TryDecodeRegion` 输出指定像素矩形，布局随 `DecodeOptions.PixelFormat`：
+
+```csharp
+var region = new PixelRegion(x: 16, y: 16, width: 64, height: 64);
+var pixels = new byte[region.Width * region.Height * 4];
+if (ImageCodec.TryDecodeRegion(data, region, pixels, region.Width * 4, out var info, out var error))
+{
+    // pixels 为该矩形内容。
+}
+```
+
+顺序格式（PNG 滤波、JPEG 熵）无法跳行，实现是整图解码后裁剪；越界返回 `InvalidData`。
+
 ## 编码入口
 
 编码按格式调用强类型入口，选项为 `readonly struct`：
@@ -113,7 +142,49 @@ if (ImageOps.Resize(rgba, width, height, width * 4, scaled, newWidth, newHeight,
 }
 ```
 
-采样器可选 `Nearest`、`Bilinear`、`Lanczos3`（默认）。处理层是独立程序集，不依赖编解码门面；细节见 [ADR-013](docs/decisions/ADR-013-imaging-layer.md)。
+采样器可选 `Nearest`、`Bilinear`、`Bicubic`、`Lanczos2`、`Lanczos3`（默认）。处理层是独立程序集，不依赖编解码门面；细节见 [ADR-013](docs/decisions/ADR-013-imaging-layer.md)。
+
+除缩放与裁剪外，`ImgCs.Imaging` 还提供：
+
+| 能力 | 入口 |
+|---|---|
+| 任意角度旋转（外接框输出、框外透明） | `ImageOps.GetRotateSize` / `ImageOps.Rotate` |
+| 仿射变换（六参数矩阵） | `ImageOps.GetAffineSize` / `ImageOps.Affine` |
+| 逐像素滤镜（灰度、反相、棕褐、亮度、对比度、饱和度、Gamma） | `ImageOps.Grayscale` / `Invert` / `Sepia` / `Brightness` / `Contrast` / `Saturation` / `Gamma` |
+| 颜色量化（Wu 正交二分，可选 Floyd-Steinberg 抖动） | `ImageOps.Quantize` |
+
+滤镜与量化都不改动 alpha 通道；旋转与仿射用逆映射采样，支持 `Nearest` 与 `Bilinear`。
+
+## PNG 有损调色板
+
+PNG 默认无损。需要更小体积时设 `PaletteColors`（2–256），编码器用 Wu 量化生成调色板并写索引色：
+
+```csharp
+var options = new PngEncodeOptions { PaletteColors = 64, Dither = true };
+var output = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png)];
+if (ImageCodec.TryEncodePng(rgba, width, height, width * 4, options, output, out var written, out var error))
+{
+    // output[..written] 为索引色 PNG，颜色数不超过 64。
+}
+```
+
+只对全不透明输入生效：含透明像素时自动落回无损形态并保留 alpha。`PaletteColors` 为 0（默认）或越界时行为与默认完全一致。
+
+## TIFF 平铺与浮点
+
+`TiffEncodeOptions` 增 `Tiling` 与 `TileWidth`（16–256，须为 16 的倍数）输出平铺布局；浮点 TIFF 走专用 float 入口，与 EXR 形态一致：
+
+```csharp
+var tiled = new TiffEncodeOptions { Tiling = true, TileWidth = 128, Compression = TiffCompression.Deflate };
+
+var product = new byte[ImageCodec.GetMaxEncodedSizeTiffFloat(width, height)];
+if (ImageCodec.TryEncodeTiffFloat(pixels, width, height, width * 4, TiffFloatEncodeOptions.Default, product, out var written, out var error))
+{
+    // product[..written] 为 SampleFormat=IEEEFP、32 位的 TIFF。
+}
+```
+
+通用 RGBA8 解码对浮点 TIFF 返回 `UnsupportedFeature`，不做 tone mapping。
 
 ## 当前进展
 

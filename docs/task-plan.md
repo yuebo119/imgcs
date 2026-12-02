@@ -28,6 +28,7 @@
 | M6 | 范围扩展：ICO/CUR/ANI 接入 + WebP 有损评估 | ICO/CUR 编解码 DoD 全过且 ADR-012 已接受；ANI 按 ADR-012 第 6 节范围；WebP 有损编码评估报告已出（不实现）；README/requirements/format-scope 计数同步 | `docs/decisions/ADR-012-ico-cur-ani.md`、`docs/format-scope.md` §3 |
 | M9 | EXR 浮点 HDR 编解码 | scanline RGBA half/float、NONE/RLE/ZIPS/ZIP 双向互操作；oracle 对拍；AOT 全过 | `docs/decisions/ADR-014-exr.md`、`docs/format-scope.md` §2.1/§2.2 |
 | M10 | WebP 有损编码可行性 spike（S1） | 最小关键帧 I16 编码器往返正确；三条判据 PSNR 差 ≤1.0 dB 与耗时 ≤3× 达、体积 ≤1.30× 未达（实测 1.47–2.02×）；维持 D-07 | `docs/decisions/ADR-015-webp-lossy-encode.md` |
+| M11 | 能力扩展：解码布局、滤镜/几何、TIFF 平铺与浮点、PNG 有损调色板 | ADR-016 四项逐项落地；新 API 进 AOT 探针；`bash tools/verify.sh` 十步全绿 | `docs/decisions/ADR-016-pixelformat-filters-tiff-ext.md` |
 
 M1 出口是 M2 的前置（用 JPEG 验证数据流与内核形态）；M3 与 M4 的编码开发可并行，但基准测量必须同机同批串行，不得跨批比较。
 
@@ -222,6 +223,21 @@ T-M0-13 在轨道 C 里先做，因为 T-M0-05 依赖统一的容差。
 | T-M10-S1-03 | 图像级编码器与容器 | T-M10-S1-02 | M | `WebpCodec.TryEncodeLossy`、`WebpLossyEncodeOptions`、门面 | RIFF/WEBP/`VP8 ` 容器；多尺寸与非 16 倍数往返正确 |
 | T-M10-S1-04 | 三条判据与测试 | T-M10-S1-03 | M | `tests/.../WebpLossyEncodeTests.cs`、`WebpLossyParityTests.cs` | 往返、确定性、质量阶梯、缓冲回填、对拍（PSNR 差、体积比、耗时比） |
 
+## 10.3 M11 任务（能力扩展，ADR-016）
+
+> 范围与边界见 `docs/decisions/ADR-016-pixelformat-filters-tiff-ext.md`。四项能力均为 opt-in，默认路径产物与行为不变；动画、ICC、EXIF 字段级解析、16 位/预乘布局、内嵌 JPEG 维持不做。
+
+| 编号 | 任务 | 依赖 | 规模 | 交付物 | 完成判据 |
+|---|---|---|---|---|---|
+| T-M11-01 | ADR-016 与文档索引 | 无 | S | `docs/decisions/ADR-016-*.md`、`decisions/README.md`、`architecture.md` §13 | 范围表、拒绝项、影响节已记录；两处索引已加行 |
+| T-M11-02 | 8 位解码布局 | T-M11-01 | M | `PixelFormat`、`DecodeOptions.PixelFormat`、`ImageCodec.TryDecode/TryDecodeInto` | 各布局与 RGBA 参考转换逐字节一致；容量按目标 bpp 校验；分配上界用例 |
+| T-M11-03 | 采样器扩充与滤镜最小集 | T-M11-01 | M | `ResamplerKind` 加 Bicubic/Lanczos2、`Filters.cs`、`ImageOps` 七滤镜 | 与双精度参考 PSNR ≥45 dB；未知采样器返回 `UnsupportedFeature`；alpha 不变 |
+| T-M11-04 | TIFF 平铺编码与浮点 | T-M11-01 | L | `TiffEncodeOptions.Tiling/TileWidth`、`TryDecodeTiffFloat`/`TryEncodeTiffFloat` | 平铺产物本库解码与条带逐字节一致；浮点往返逐值一致；非法 TileWidth 返回 `InvalidArgument` |
+| T-M11-05 | 任意角度旋转与仿射 | T-M11-03 | M | `RotateOptions`/`AffineOptions`、`ImageOps.Rotate/Affine/GetRotateSize/GetAffineSize` | 0° 恒等逐字节；90° 与 `Transform` 一致；奇异矩阵与不支持采样器返回错误 |
+| T-M11-06 | 区域解码 | T-M11-02 | M | `PixelRegion`、`ImageCodec.TryDecodeRegion` | 子区域与整图对应区逐字节一致；越界 `InvalidData`、容量不足 `DestinationTooSmall` |
+| T-M11-07 | 颜色量化与 PNG 有损调色板 | T-M11-03 | M | `WuQuantizer`（Core）、`ImageOps.Quantize`、`PngEncodeOptions.PaletteColors/Dither` | 颜色数不超上限；单色与远距两色精确；产物小于同参数无损且独立解码器可读回；透明输入回退无损 |
+| T-M11-08 | AOT 与文档同步 | T-M11-02~07 | S | AOT 探针、README、requirements、format-scope、architecture | AOT 0 警告；新 API 全在探针内；`bash tools/verify.sh` 十步全绿 |
+
 ## 11. 裁决记录
 
 裁决取向：性能路径优先。与性能路径竞争的范围项关闭或延后（D-07），基础设施项只保留能机械验证的最小集（D-02、D-03），测量项取更严格的一侧（D-01）。
@@ -241,6 +257,7 @@ T-M0-13 在轨道 C 里先做，因为 T-M0-05 依赖统一的容差。
 | D-11 | 追赶预算 | 保持 M1 落后 ≤15%、M2 ≤8%、M3 起 1.00× | 提前加码会推迟试点结论并放大 M1 风险；目标不是首次即达标（`performance-plan.md` 1.1 节） | M1、M2 出口 |
 | D-12 | 下一阶段方向 | 格式扩展·低成本线，ICO/CUR/ANI 优先 | 性能已到接受终态（31 键 5 键 >1 已裁决），剩余深挖多为算法层且已反复证伪、ROI 低；范围扩展进入新阶段，由 ADR-012 承载设计与能力矩阵变更 | ADR-012、M6 |
 | D-13 | WebP 有损编码 | 新立里程碑评估，不直接实现 | 是替代对照图像库的硬缺口，但 VP8 编码器为 XL 规模；先评估工作量、风险与对判定体系的影响再决定是否实现，评估由 T-M6-E1 承载；不推翻 D-07 的「首版不做」 | T-M6-E1 |
+| D-14 | DG-05 条件能力重开 | 重开四项：8 位解码布局、Imaging 最小滤镜集、TIFF 平铺编码与浮点、PNG 有损调色板 | 四项均为纯 API 扩展或已有内核复用，不改默认路径产物；动画/ICC/EXIF 字段级/16 位与预乘布局/内嵌 JPEG 维持不做（内嵌 JPEG 撞 C-11 禁止 Codecs 互引） | ADR-016、M11 |
 
 裁决后仅剩一项待定：D-10 的许可选择，项目完成后由项目负责人确定（法律决策，不由实施者代定）。其余项已可执行。执行中若出现与裁决冲突的证据，按 `AGENTS.md` 的停止条件显式报告，不静默改判。
 
