@@ -31,6 +31,10 @@ public static partial class ImageCodec
         return true;
     }
 
+    /// <summary>16 位布局请求：源位深超过 8 时判定为应拒绝（ADR-022 决策 3）。头部不可读时返回 false，交由后续路径报具体错误。</summary>
+    private static bool RejectsHighDepthSource(ReadOnlySpan<byte> data, in DecodeOptions options) =>
+        TryReadInfo(data, out var headerInfo, out _, options) && headerInfo.BitsPerChannel > 8;
+
     /// <summary>按解码安全上限解码到调用方缓冲；目标不足返回 DestinationTooSmall（FR-D-02）。</summary>
     public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, in DecodeOptions options = default)
     {
@@ -49,14 +53,21 @@ public static partial class ImageCodec
             return true;
         }
 
+        // 16 位源请求 16 位布局：先读头判定并拒绝，避免为注定失败的请求分配整图（ADR-022 决策 3）。
+        if (PixelFormatInfo.Is16Bit(options.PixelFormat) && RejectsHighDepthSource(data, options))
+        {
+            info = default;
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
         // 需要中转的情形（非 Rgba32 布局，或需按 EXIF Orientation 重排，见 ADR-016 / ADR-018）：
         // 先解到 RGBA8 独立缓冲，再做布局转换与/或方向变换。
         if (!TryDecodeCore(data, default, 0, DecodeMode.DecodeAllocate, options, out var allocResult)) return Fail(allocResult, out info, out error);
         var allocated = allocResult.AllocatedRgba!;
         var sourceInfo = allocResult.Info;
 
-        // 16 位源请求 16 位布局：当前链路经 RGBA8 中转会丢低 8 位。显式拒绝而不是静默降质
-        // （ADR-022 决策 3）。8 位源升位路径不受影响。
+        // 后置复检：预检与解码所见位深不一致时仍显式拒绝，不静默降质。
         if (PixelFormatInfo.Is16Bit(options.PixelFormat) && sourceInfo.BitsPerChannel > 8)
         {
             info = default;
@@ -84,12 +95,20 @@ public static partial class ImageCodec
             return false;
         }
 
+        // 16 位源请求 16 位布局：先读头判定并拒绝，避免整图分配（理由同 TryDecodeInto）。
+        if (PixelFormatInfo.Is16Bit(options.PixelFormat) && RejectsHighDepthSource(data, options))
+        {
+            info = default;
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
         if (!TryDecodeCore(data, default, 0, DecodeMode.DecodeAllocate, options, out var result)) return Fail(result, out info, out error);
         info = result.Info;
         error = result.Error;
         var source = result.AllocatedRgba!;
 
-        // 16 位源请求 16 位布局：显式拒绝，理由同 TryDecodeInto。
+        // 后置复检：预检与解码所见位深不一致时仍显式拒绝。
         if (PixelFormatInfo.Is16Bit(options.PixelFormat) && info.BitsPerChannel > 8)
         {
             rgba = [];

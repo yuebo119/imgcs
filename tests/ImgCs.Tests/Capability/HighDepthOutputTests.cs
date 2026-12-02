@@ -244,4 +244,26 @@ public class HighDepthOutputTests
         Assert.Equal(width, info.Width);
         Assert.Equal(height, info.Height);
     }
+
+    [Fact]
+    public void SixteenBitLayout_From16BitSource_RejectsBeforeWholeImageAllocation()
+    {
+        // 大图放大「先整图分配再拒绝」的浪费：256×256 的 RGBA8 中转缓冲是 262144 B。
+        // 预检走 TryReadInfo，只解析头，不分配整图。
+        const int width = 256;
+        const int height = 256;
+        var png = PngTestWriter.Build16BitRgba(width, height);
+        var options = new ImgCs.DecodeOptions { PixelFormat = ImgCs.PixelFormat.Rgba64 };
+
+        // 预热：排除 JIT 与静态表初始化。
+        Assert.False(ImgCs.ImageCodec.TryDecode(png, out _, out _, out _, options));
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.False(ImgCs.ImageCodec.TryDecode(png, out _, out _, out var error, options));
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(ImgCs.DecodeError.UnsupportedFeature, error);
+        Assert.True(allocated < width * height * 4 / 4,
+            $"分配 {allocated} B，应远小于整图中转缓冲 {width * height * 4} B（预检未生效？）");
+    }
 }
