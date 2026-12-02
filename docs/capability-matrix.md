@@ -3,21 +3,21 @@
 > 由 `node tools/capability-matrix.mjs --write` 从 `src/ImgCs.Core/Capabilities/CodecCapabilityTable.cs` 生成。
 > 请勿手改；能力变化改代码表后重新生成。`--check` 在 CI 与 `verify.sh` 中校验一致性。
 
-| 格式 | 解码能力 | 编码能力 | 源位深上限 |
-|---|---|---|---:|
-| Jpeg | Info, Rgba8, Metadata, Orientation, Scale | Rgba8 | 8 |
-| Png | Info, Rgba8, Window, Frames, Metadata | Rgba8 | 16 |
-| Gif | Info, Rgba8, Frames | Rgba8 | 8 |
-| Bmp | Info, Rgba8 | Rgba8 | 8 |
-| Tiff | Info, Rgba8, Pages, Float32, Metadata | Rgba8, Float32, Tiles | 16 |
-| Webp | Info, Rgba8, Frames, Metadata | Rgba8, Lossy | 8 |
-| Qoi | Info, Rgba8 | Rgba8 | 8 |
-| Tga | Info, Rgba8 | Rgba8 | 8 |
-| Pbm | Info, Rgba8 | Rgba8 | 16 |
-| Ico | Info, Rgba8 | Rgba8, Frames | 8 |
-| Cur | Info, Rgba8 | Rgba8, Frames | 8 |
-| Ani | Info, Rgba8 | None | 8 |
-| Exr | Info, Float32 | Float32 | 32 |
+| 格式 | 解码能力 | 编码能力 |
+|---|---|---|
+| Jpeg | Info, Rgba8, Metadata, Orientation, Scale | Rgba8 |
+| Png | Info, Rgba8, Window, Frames, Metadata | Rgba8 |
+| Gif | Info, Rgba8, Frames | Rgba8 |
+| Bmp | Info, Rgba8 | Rgba8 |
+| Tiff | Info, Rgba8, Pages, Float32, Metadata | Rgba8, Float32, Tiles |
+| Webp | Info, Rgba8, Frames, Metadata | Rgba8, Lossy |
+| Qoi | Info, Rgba8 | Rgba8 |
+| Tga | Info, Rgba8 | Rgba8 |
+| Pbm | Info, Rgba8 | Rgba8 |
+| Ico | Info, Rgba8 | Rgba8, Frames |
+| Cur | Info, Rgba8 | Rgba8, Frames |
+| Ani | Info, Rgba8 | None |
+| Exr | Info, Float32 | Float32 |
 
 ## 能力位含义
 

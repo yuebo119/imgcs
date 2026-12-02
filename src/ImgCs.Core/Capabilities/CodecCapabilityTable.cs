@@ -72,15 +72,11 @@ internal readonly struct CodecEntry
     public readonly DecodeCapability Decode;
     public readonly EncodeCapability Encode;
 
-    /// <summary>源数据每通道位深上限；浮点专用入口不计入。</summary>
-    public readonly byte MaxSourceBits;
-
-    public CodecEntry(ImageFormat format, DecodeCapability decode, EncodeCapability encode, byte maxSourceBits)
+    public CodecEntry(ImageFormat format, DecodeCapability decode, EncodeCapability encode)
     {
         Format = format;
         Decode = decode;
         Encode = encode;
-        MaxSourceBits = maxSourceBits;
     }
 }
 
@@ -98,36 +94,36 @@ internal static class CodecCapabilityTable
     /// </summary>
     private static readonly CodecEntry[] Table =
     [
-        new(ImageFormat.Unknown, DecodeCapability.None, EncodeCapability.None, 0),
+        new(ImageFormat.Unknown, DecodeCapability.None, EncodeCapability.None),
 
         // JPEG：方向与 DCT 缩放是唯一对该格式生效的形态选项。
-        new(ImageFormat.Jpeg, All8 | DecodeCapability.Metadata | DecodeCapability.Orientation | DecodeCapability.Scale, EncodeCapability.Rgba8, 8),
+        new(ImageFormat.Jpeg, All8 | DecodeCapability.Metadata | DecodeCapability.Orientation | DecodeCapability.Scale, EncodeCapability.Rgba8),
 
         // PNG：唯一有行窗口快路径的格式；APNG 帧枚举。
-        new(ImageFormat.Png, All8 | DecodeCapability.Window | DecodeCapability.Frames | DecodeCapability.Metadata, EncodeCapability.Rgba8, 16),
+        new(ImageFormat.Png, All8 | DecodeCapability.Window | DecodeCapability.Frames | DecodeCapability.Metadata, EncodeCapability.Rgba8),
 
-        new(ImageFormat.Gif, All8 | DecodeCapability.Frames, EncodeCapability.Rgba8, 8),
-        new(ImageFormat.Bmp, All8, EncodeCapability.Rgba8, 8),
+        new(ImageFormat.Gif, All8 | DecodeCapability.Frames, EncodeCapability.Rgba8),
+        new(ImageFormat.Bmp, All8, EncodeCapability.Rgba8),
 
         // TIFF：多页、浮点专用入口、平铺编码。
-        new(ImageFormat.Tiff, All8 | DecodeCapability.Pages | DecodeCapability.Float32 | DecodeCapability.Metadata, EncodeCapability.Rgba8 | EncodeCapability.Float32 | EncodeCapability.Tiles, 16),
+        new(ImageFormat.Tiff, All8 | DecodeCapability.Pages | DecodeCapability.Float32 | DecodeCapability.Metadata, EncodeCapability.Rgba8 | EncodeCapability.Float32 | EncodeCapability.Tiles),
 
         // WebP：动画帧枚举；有损编码入口单独存在（WebpLossyEncodeOptions）。
-        new(ImageFormat.Webp, All8 | DecodeCapability.Frames | DecodeCapability.Metadata, EncodeCapability.Rgba8 | EncodeCapability.Lossy, 8),
+        new(ImageFormat.Webp, All8 | DecodeCapability.Frames | DecodeCapability.Metadata, EncodeCapability.Rgba8 | EncodeCapability.Lossy),
 
-        new(ImageFormat.Qoi, All8, EncodeCapability.Rgba8, 8),
-        new(ImageFormat.Tga, All8, EncodeCapability.Rgba8, 8),
+        new(ImageFormat.Qoi, All8, EncodeCapability.Rgba8),
+        new(ImageFormat.Tga, All8, EncodeCapability.Rgba8),
 
         // PBM：P5/P6 的 16 位是每通道 16 位。
-        new(ImageFormat.Pbm, All8, EncodeCapability.Rgba8, 16),
+        new(ImageFormat.Pbm, All8, EncodeCapability.Rgba8),
 
         // ICO/CUR：多尺寸编码；ANI 只解不编。
-        new(ImageFormat.Ico, All8, EncodeCapability.Rgba8 | EncodeCapability.Frames, 8),
-        new(ImageFormat.Cur, All8, EncodeCapability.Rgba8 | EncodeCapability.Frames, 8),
-        new(ImageFormat.Ani, All8, EncodeCapability.None, 8),
+        new(ImageFormat.Ico, All8, EncodeCapability.Rgba8 | EncodeCapability.Frames),
+        new(ImageFormat.Cur, All8, EncodeCapability.Rgba8 | EncodeCapability.Frames),
+        new(ImageFormat.Ani, All8, EncodeCapability.None),
 
         // EXR：只有浮点入口；通用 RGBA8 路径不支持。
-        new(ImageFormat.Exr, DecodeCapability.Info | DecodeCapability.Float32, EncodeCapability.Float32, 32),
+        new(ImageFormat.Exr, DecodeCapability.Info | DecodeCapability.Float32, EncodeCapability.Float32),
     ];
 
     /// <summary>索引取条目；越界或格式错位返回 false。</summary>
@@ -152,9 +148,6 @@ internal static class CodecCapabilityTable
     public static bool SupportsEncode(ImageFormat format, EncodeCapability capability) =>
         TryGet(format, out var entry) && (entry.Encode & capability) == capability;
 
-    /// <summary>源位深上限；未收录格式返回 0。</summary>
-    public static byte MaxSourceBits(ImageFormat format) =>
-        TryGet(format, out var entry) ? entry.MaxSourceBits : (byte)0;
-
     /// <summary>全部条目，供工具生成文档矩阵与测试枚举。</summary>
-    public static ReadOnlySpan<CodecEntry> Entries => Table;}
+    public static ReadOnlySpan<CodecEntry> Entries => Table;
+}

@@ -21,16 +21,15 @@ const constantExpansion = {
 
 function parseEntries(text) {
   const entries = [];
-  const rowPattern = /new\(\s*ImageFormat\.(\w+)\s*,\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*(\d+)\s*\)/g;
+  const rowPattern = /new\(\s*ImageFormat\.(\w+)\s*,\s*([^,]+?)\s*,\s*([^,]+?)\s*\)/g;
   let match;
   while ((match = rowPattern.exec(text)) !== null) {
-    const [, format, decodeRaw, encodeRaw, bits] = match;
+    const [, format, decodeRaw, encodeRaw] = match;
     if (format === 'Unknown') continue;
     entries.push({
       format,
       decode: expand(decodeRaw, 'DecodeCapability'),
       encode: expand(encodeRaw, 'EncodeCapability'),
-      maxBits: Number(bits),
     });
   }
   return entries;
@@ -58,10 +57,10 @@ function render(entries) {
   lines.push('> 由 `node tools/capability-matrix.mjs --write` 从 `src/ImgCs.Core/Capabilities/CodecCapabilityTable.cs` 生成。');
   lines.push('> 请勿手改；能力变化改代码表后重新生成。`--check` 在 CI 与 `verify.sh` 中校验一致性。');
   lines.push('');
-  lines.push('| 格式 | 解码能力 | 编码能力 | 源位深上限 |');
-  lines.push('|---|---|---|---:|');
+  lines.push('| 格式 | 解码能力 | 编码能力 |');
+  lines.push('|---|---|---|');
   for (const entry of entries) {
-    lines.push(`| ${entry.format} | ${entry.decode.join(', ') || 'None'} | ${entry.encode.join(', ') || 'None'} | ${entry.maxBits} |`);
+    lines.push(`| ${entry.format} | ${entry.decode.join(', ') || 'None'} | ${entry.encode.join(', ') || 'None'} |`);
   }
   lines.push('');
   lines.push('## 能力位含义');
