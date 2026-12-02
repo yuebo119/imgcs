@@ -336,6 +336,68 @@ internal static class GifCodec
         return true;
     }
 
+    /// <summary>
+    /// 只读画布尺寸与全局调色板位置，供动画帧枚举（ADR-019）使用。
+    /// 不做首帧扫描——帧枚举自己会遍历全部块。
+    /// </summary>
+    internal static bool TryParseHeaderForFrames(
+        ReadOnlySpan<byte> data,
+        out int width,
+        out int height,
+        out int paletteOffset,
+        out int paletteLength,
+        out DecodeError error)
+    {
+        width = 0;
+        height = 0;
+        paletteOffset = 0;
+        paletteLength = 0;
+        error = DecodeError.None;
+
+        if (data.Length < 13)
+        {
+            error = DecodeError.Truncated;
+            return false;
+        }
+
+        if (!(data[..6].SequenceEqual("GIF87a"u8) || data[..6].SequenceEqual("GIF89a"u8)))
+        {
+            error = DecodeError.InvalidSignature;
+            return false;
+        }
+
+        width = data[6] | (data[7] << 8);
+        height = data[8] | (data[9] << 8);
+        if (width <= 0 || height <= 0)
+        {
+            error = DecodeError.InvalidData;
+            return false;
+        }
+
+        if (!DecodeOptions.Default.IsValid(width, height))
+        {
+            error = DecodeError.DimensionTooLarge;
+            return false;
+        }
+
+        var packed = data[10];
+        paletteOffset = 13;
+        if ((packed & 0x80) != 0)
+        {
+            var entries = 1 << ((packed & 0x07) + 1);
+            var bytes = entries * 3;
+            if (paletteOffset + bytes > data.Length)
+            {
+                error = DecodeError.Truncated;
+                return false;
+            }
+
+            paletteLength = bytes;
+        }
+
+        return true;
+    }
+
     private static bool Decode(ReadOnlySpan<byte> data, Header header, Span<byte> destination, int stride, out DecodeError error)
     {
         error = DecodeError.None;

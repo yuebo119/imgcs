@@ -1,0 +1,281 @@
+// WebP 动画帧枚举（ADR-019）：解析 ANMF 块，把每帧子图拼成独立 RIFF 后复用静态解码器。
+// 合成语义按 WebP 容器规范：blend（是否与画布混合）与 dispose（处置方式）两套标志。
+using ImgCs.Core;
+using ImgCs.Primitives.Memory;
+
+namespace ImgCs.Codecs.Webp;
+
+internal static class WebpFrameReader
+{
+    private static ReadOnlySpan<byte> Anf => "ANMF"u8;
+
+    private static ReadOnlySpan<byte> Ani => "ANIM"u8;
+
+    private static ReadOnlySpan<byte> Vp8x => "VP8X"u8;
+
+    public static bool TryEnumerate(
+        ReadOnlyMemory<byte> data,
+        ICollection<AnimationFrame> frames,
+        out ImageInfo canvasInfo,
+        out DecodeError error)
+    {
+        canvasInfo = default;
+        error = DecodeError.UnsupportedFeature;
+        var span = data.Span;
+
+        if (span.Length < 12 || !span[..4].SequenceEqual("RIFF"u8) || !span.Slice(8, 4).SequenceEqual("WEBP"u8))
+        {
+            error = DecodeError.InvalidSignature;
+            return false;
+        }
+
+        // 先找 VP8X 拿画布尺寸，并确认 ANIM 标志存在。
+        var canvasWidth = 0;
+        var canvasHeight = 0;
+        var hasAnimation = false;
+        var position = 12;
+        var riffEnd = Math.Min(span.Length, (long)ReadUInt32(span, 4) + 8);
+
+        while (position + 8 <= riffEnd)
+        {
+            var fourCc = span.Slice(position, 4);
+            var chunkSize = ReadUInt32(span, position + 4);
+            var payloadStart = position + 8;
+            if (payloadStart + (long)chunkSize > riffEnd) break;
+
+            if (fourCc.SequenceEqual(Vp8x) && chunkSize >= 10)
+            {
+                var flags = span[payloadStart];
+                hasAnimation = (flags & 0x02) != 0;
+                canvasWidth = (int)ReadUInt24(span, payloadStart + 4) + 1;
+                canvasHeight = (int)ReadUInt24(span, payloadStart + 7) + 1;
+            }
+            else if (fourCc.SequenceEqual(Ani))
+            {
+                hasAnimation = true;
+            }
+
+            position = (int)(payloadStart + chunkSize + (chunkSize & 1));
+        }
+
+        if (!hasAnimation || canvasWidth <= 0 || canvasHeight <= 0)
+        {
+            // 不是动画 WebP：让调用方退回单帧路径。
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
+        canvasInfo = new ImageInfo(ImageFormat.Webp, canvasWidth, canvasHeight, 8, hasAlpha: true, isInterlaced: false);
+
+        var canvas = new byte[canvasWidth * canvasHeight * 4];
+        var frameCount = 0;
+
+        position = 12;
+        while (position + 8 <= riffEnd)
+        {
+            var fourCc = span.Slice(position, 4);
+            var chunkSize = ReadUInt32(span, position + 4);
+            var payloadStart = position + 8;
+            if (payloadStart + (long)chunkSize > riffEnd) break;
+
+            if (fourCc.SequenceEqual(Anf) && chunkSize >= 16)
+            {
+                if (!TryReadAnmf(
+                        data, canvas, canvasWidth, canvasHeight,
+                        payloadStart, (int)chunkSize, frames, ref frameCount, out error))
+                {
+                    return false;
+                }
+            }
+
+            position = (int)(payloadStart + chunkSize + (chunkSize & 1));
+        }
+
+        if (frameCount == 0)
+        {
+            error = DecodeError.InvalidData;
+            return false;
+        }
+
+        error = DecodeError.None;
+        return true;
+    }
+
+    /// <summary>
+    /// ANMF 载荷（20 字节头 + 子块）：
+    /// X(3) Y(3) W-1(3) H-1(3) duration(3) flags(1)，随后是 ALPH / VP8 / VP8L 子块。
+    /// X/Y 以 2 像素为单位。
+    /// </summary>
+    private static bool TryReadAnmf(
+        ReadOnlyMemory<byte> data,
+        byte[] canvas,
+        int canvasWidth,
+        int canvasHeight,
+        int payloadStart,
+        int payloadLength,
+        ICollection<AnimationFrame> frames,
+        ref int frameCount,
+        out DecodeError error)
+    {
+        error = DecodeError.None;
+        var span = data.Span;
+
+        var left = (int)ReadUInt24(span, payloadStart) * 2;
+        var top = (int)ReadUInt24(span, payloadStart + 3) * 2;
+        var frameWidth = (int)ReadUInt24(span, payloadStart + 6) + 1;
+        var frameHeight = (int)ReadUInt24(span, payloadStart + 9) + 1;
+        var durationMs = (int)ReadUInt24(span, payloadStart + 12);
+        var flags = span[payloadStart + 15];
+        var blend = (flags & 0x02) == 0;      // 0 表示与画布混合
+        var disposeToBackground = (flags & 0x01) != 0;
+
+        if (frameWidth <= 0 || frameHeight <= 0) { error = DecodeError.InvalidData; return false; }
+
+        // 把该帧的 ALPH / VP8 / VP8L 子块重新包成一个最小 RIFF，交给静态解码器。
+        if (!TryBuildFrameRiff(span, payloadStart + 16, payloadStart + payloadLength, out var riff, out error)) return false;
+
+        try
+        {
+            var request = new DecodeRequest(riff.AsSpan(0, riff.Length), default, DecodeOptions.Default, DecodeMode.DecodeAllocate);
+            if (!WebpCodec.TryDecode(in request, out var result) || result.AllocatedRgba is null)
+            {
+                error = result.Error == DecodeError.None ? DecodeError.InvalidData : result.Error;
+                return false;
+            }
+
+            var subPixels = result.AllocatedRgba;
+
+            // 把子图贴到画布：blend 为真时按 alpha 混合，否则直接覆盖。
+            for (var y = 0; y < frameHeight; y++)
+            {
+                var canvasY = top + y;
+                if (canvasY < 0 || canvasY >= canvasHeight) continue;
+                var canvasRow = canvas.AsSpan(canvasY * canvasWidth * 4, canvasWidth * 4);
+                for (var x = 0; x < frameWidth; x++)
+                {
+                    var canvasX = left + x;
+                    if (canvasX < 0 || canvasX >= canvasWidth) continue;
+
+                    var sourceOffset = (y * frameWidth + x) * 4;
+                    var targetOffset = canvasX * 4;
+                    var alpha = subPixels[sourceOffset + 3];
+
+                    if (!blend || alpha == 255)
+                    {
+                        canvasRow[targetOffset] = subPixels[sourceOffset];
+                        canvasRow[targetOffset + 1] = subPixels[sourceOffset + 1];
+                        canvasRow[targetOffset + 2] = subPixels[sourceOffset + 2];
+                        canvasRow[targetOffset + 3] = alpha;
+                    }
+                    else if (alpha > 0)
+                    {
+                        for (var c = 0; c < 4; c++)
+                        {
+                            var source = subPixels[sourceOffset + c];
+                            var target = canvasRow[targetOffset + c];
+                            canvasRow[targetOffset + c] = (byte)(target + (source - target) * alpha / 255);
+                        }
+                    }
+                }
+            }
+
+            frames.Add(new AnimationFrame(canvas.AsMemory().ToArray(), durationMs, left, top, frameWidth, frameHeight));
+            frameCount++;
+        }
+        finally
+        {
+            BufferPool.Return(riff);
+        }
+
+        if (disposeToBackground)
+        {
+            // WebP 的 dispose-to-background 是「该帧区域恢复为透明」。
+            for (var y = 0; y < frameHeight; y++)
+            {
+                var canvasY = top + y;
+                if (canvasY < 0 || canvasY >= canvasHeight) continue;
+                var x0 = Math.Max(0, left);
+                var x1 = Math.Min(canvasWidth, left + frameWidth);
+                if (x1 <= x0) continue;
+                canvas.AsSpan(canvasY * canvasWidth * 4 + x0 * 4, (x1 - x0) * 4).Clear();
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>把子块区间重新包成 RIFF/WEBP 容器，供静态解码器使用。</summary>
+    private static bool TryBuildFrameRiff(
+        ReadOnlySpan<byte> span,
+        int start,
+        int end,
+        out byte[] riff,
+        out DecodeError error)
+    {
+        riff = [];
+        error = DecodeError.None;
+
+        // 先算子块总长。
+        var bodyLength = 0;
+        var scan = start;
+        var hasImage = false;
+        while (scan + 8 <= end)
+        {
+            var fourCc = span.Slice(scan, 4);
+            var size = (int)ReadUInt32(span, scan + 4);
+            var padded = size + (size & 1);
+            if (scan + 8 + padded > end) break;
+            if (fourCc.SequenceEqual("VP8 "u8) || fourCc.SequenceEqual("VP8L"u8)) hasImage = true;
+            bodyLength += 8 + padded;
+            scan += 8 + padded;
+        }
+
+        if (!hasImage || bodyLength == 0)
+        {
+            error = DecodeError.InvalidData;
+            return false;
+        }
+
+        var total = 12 + bodyLength;
+        var buffer = BufferPool.Rent(total);
+        buffer[0] = (byte)'R';
+        buffer[1] = (byte)'I';
+        buffer[2] = (byte)'F';
+        buffer[3] = (byte)'F';
+        WriteUInt32(buffer, 4, (uint)(total - 8));
+        buffer[8] = (byte)'W';
+        buffer[9] = (byte)'E';
+        buffer[10] = (byte)'B';
+        buffer[11] = (byte)'P';
+
+        var offset = 12;
+        scan = start;
+        while (scan + 8 <= end)
+        {
+            var size = (int)ReadUInt32(span, scan + 4);
+            var padded = size + (size & 1);
+            if (scan + 8 + padded > end) break;
+            span.Slice(scan, 8 + size).CopyTo(buffer.AsSpan(offset));
+            if ((size & 1) != 0) buffer[offset + 8 + size] = 0;
+            offset += 8 + padded;
+            scan += 8 + padded;
+        }
+
+        riff = buffer;
+        return true;
+    }
+
+    private static uint ReadUInt32(ReadOnlySpan<byte> data, int offset) =>
+        (uint)(data[offset] | (data[offset + 1] << 8) | (data[offset + 2] << 16) | (data[offset + 3] << 24));
+
+    private static uint ReadUInt24(ReadOnlySpan<byte> data, int offset) =>
+        (uint)(data[offset] | (data[offset + 1] << 8) | (data[offset + 2] << 16));
+
+    private static void WriteUInt32(byte[] buffer, int offset, uint value)
+    {
+        buffer[offset] = (byte)value;
+        buffer[offset + 1] = (byte)(value >> 8);
+        buffer[offset + 2] = (byte)(value >> 16);
+        buffer[offset + 3] = (byte)(value >> 24);
+    }
+}
