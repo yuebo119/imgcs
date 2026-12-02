@@ -295,10 +295,11 @@ V1 的覆盖边界：只用本库编码器产流，验证自洽；外部流与�
 
 | 规则 | 载体 |
 |---|---|
-| 计时器只在开启时创建：`Diagnostics.Timing ? Stopwatch.StartNew() : null` | `tools/diagnostic-guard.mjs`（`verify.sh` 第 9 步，fail-closed） |
+| 计时器只在开启时创建：`Diagnostics.Timing ? Stopwatch.StartNew() : null`，或用 `PhaseTrace ? GetTimestamp() : 0` 加取时函数 | `tools/diagnostic-guard.mjs`（`verify.sh` 第 9 步，fail-closed） |
 | 诊断字段只在 `PhaseTrace`/`Timing` 为真时写入 | 同上 |
 | 段归因命令执行前统一置 `Diagnostics.Timing = true` | bench 的 `--kernel` 入口 |
-| 例外：`GifCodec` 的 `phaseWatch` 无条件计时 | diagnostic-guard 白名单 |
+
+原先 `GifCodec` 的 `phaseWatch` 是无条件计时的白名单例外，2026-12-02 随量化代码拆入 `Quantizer.cs` 时改为 `PhaseTrace` 门控，例外已消除。
 
 诊断状态当前仍是静态字段（按职责拆到各格式的独立分片，例如 `Vp8Decoder.Diagnostics.cs`）。改为 ref struct 传递会让所有 codec 方法签名多一个参数，且门禁已能机械拦截无门控用法，代价大于收益。
 
