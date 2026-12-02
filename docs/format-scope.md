@@ -38,7 +38,7 @@
 | ANI | RIFF/ACON，内嵌 ICO 首帧 | 8 | 只解首帧 | 支持首帧；动画时间轴不做 |
 | EXR | 浮点 RGBA（HALF/FLOAT/UINT） | 16/32 | scanline、单部件；NONE/RLE/ZIPS/ZIP | 全支持（tiled/deep/multipart/PIZ/B44/DWA 显式拒绝） |
 
-位深列标注「按 `PixelFormat` 输出 8 位或 16 位」表示内部按原位深解码；输出位深由 `DecodeOptions.PixelFormat` 决定——8 位布局按 `docs/requirements.md` FR-D-08 降位，16 位布局（Rgba64/Rgb48/Gray16）保留到 16 位，8 位源按 `v * 257` 升位（ADR-018）。有损格式的重建精度判据见 `docs/requirements.md` 2.4。
+位深列标注「按 `PixelFormat` 输出 8 位或 16 位」表示内部按原位深解码；输出位深由 `DecodeOptions.PixelFormat` 决定。8 位布局按 `docs/requirements.md` FR-D-08 降位；16 位布局（Rgba64/Rgb48/Gray16）只接受 8 位源并按 `v * 257` 升位，源位深大于 8 时返回 `UnsupportedFeature`，不做有损中转（ADR-022）。有损格式的重建精度判据见 `docs/requirements.md` 2.4。
 
 ### 2.2 编码
 

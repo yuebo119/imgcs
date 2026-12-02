@@ -55,6 +55,15 @@ public static partial class ImageCodec
         var allocated = allocResult.AllocatedRgba!;
         var sourceInfo = allocResult.Info;
 
+        // 16 位源请求 16 位布局：当前链路经 RGBA8 中转会丢低 8 位。显式拒绝而不是静默降质
+        // （ADR-022 决策 3）。8 位源升位路径不受影响。
+        if (PixelFormatInfo.Is16Bit(options.PixelFormat) && sourceInfo.BitsPerChannel > 8)
+        {
+            info = default;
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
         if (options.ApplyOrientation)
         {
             TryApplyOrientation(ref allocated, ref sourceInfo, data);
@@ -124,6 +133,15 @@ public static partial class ImageCodec
         info = result.Info;
         error = result.Error;
         var source = result.AllocatedRgba!;
+
+        // 16 位源请求 16 位布局：显式拒绝，理由同 TryDecodeInto。
+        if (PixelFormatInfo.Is16Bit(options.PixelFormat) && info.BitsPerChannel > 8)
+        {
+            rgba = [];
+            info = default;
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
 
         if (options.ApplyOrientation)
         {

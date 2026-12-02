@@ -199,4 +199,49 @@ public class HighDepthOutputTests
     {
         Assert.Equal(0, ImgCs.ImageCodec.GetBytesPerPixel((ImgCs.PixelFormat)200));
     }
+
+    // 16 位源请求 16 位布局：当前链路经 RGBA8 中转会丢低 8 位，因此显式拒绝
+    // （ADR-022 决策 3）。8 位输出不受影响，见下一条用例。
+    [Theory]
+    [InlineData(ImgCs.PixelFormat.Rgba64)]
+    [InlineData(ImgCs.PixelFormat.Rgb48)]
+    [InlineData(ImgCs.PixelFormat.Gray16)]
+    public void SixteenBitLayout_From16BitSource_ReturnsUnsupported(ImgCs.PixelFormat format)
+    {
+        var width = 3;
+        var height = 2;
+        var png = PngTestWriter.Build16BitRgba(width, height);
+
+        var bpp = ImgCs.ImageCodec.GetBytesPerPixel(format);
+        var target = new byte[width * bpp * height];
+        var options = new ImgCs.DecodeOptions { PixelFormat = format };
+
+        Assert.False(ImgCs.ImageCodec.TryDecodeInto(png, target, width * bpp, out _, out var error, options));
+        Assert.Equal(ImgCs.DecodeError.UnsupportedFeature, error);
+    }
+
+    [Fact]
+    public void AllocatedSixteenBitDecode_From16BitSource_ReturnsUnsupported()
+    {
+        var png = PngTestWriter.Build16BitRgba(3, 2);
+        var options = new ImgCs.DecodeOptions { PixelFormat = ImgCs.PixelFormat.Rgba64 };
+
+        Assert.False(ImgCs.ImageCodec.TryDecode(png, out var pixels, out _, out var error, options));
+        Assert.Equal(ImgCs.DecodeError.UnsupportedFeature, error);
+        Assert.Empty(pixels);
+    }
+
+    [Fact]
+    public void EightBitOutput_From16BitSource_StillDecodes()
+    {
+        var width = 3;
+        var height = 2;
+        var png = PngTestWriter.Build16BitRgba(width, height);
+
+        var target = new byte[width * 4 * height];
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(png, target, width * 4, out var info, out var error), error.ToString());
+        Assert.Equal(16, info.BitsPerChannel);
+        Assert.Equal(width, info.Width);
+        Assert.Equal(height, info.Height);
+    }
 }
