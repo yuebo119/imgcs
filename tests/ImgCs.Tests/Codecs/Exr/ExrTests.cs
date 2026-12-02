@@ -149,11 +149,11 @@ public class ExrTests
         Assert.True(bound > 0);
 
         var product = new byte[bound];
-        Assert.True(ImageCodec.TryEncodeFloat(source, Width, Height, Width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zip }, product, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeFloatExr(source, Width, Height, Width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zip }, product, out var written, out var error), error.ToString());
         Assert.InRange(written, 1, bound);
 
         var tooSmall = new byte[written - 1];
-        Assert.False(ImageCodec.TryEncodeFloat(source, Width, Height, Width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zip }, tooSmall, out var required, out var smallError));
+        Assert.False(ImageCodec.TryEncodeFloatExr(source, Width, Height, Width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zip }, tooSmall, out var required, out var smallError));
         Assert.Equal(EncodeError.BufferTooSmall, smallError);
         Assert.True(required >= written);
     }
@@ -176,7 +176,7 @@ public class ExrTests
     {
         var bound = ImageCodec.GetMaxEncodedSize(Width, Height, ImageFormat.Exr);
         var product = new byte[bound];
-        Assert.True(ImageCodec.TryEncodeFloat(
+        Assert.True(ImageCodec.TryEncodeFloatExr(
             source, Width, Height, Width * 4,
             new ExrEncodeOptions { PixelType = pixelType, Compression = compression },
             product, out var written, out var error), error.ToString());

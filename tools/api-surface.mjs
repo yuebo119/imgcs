@@ -16,7 +16,8 @@ const required = [
   'static ImgCs.ImageCodec.TryDecode(',
   'static ImgCs.ImageCodec.TryDecodeFloat(',
   'static ImgCs.ImageCodec.TryDecodeFloatInto(',
-  'static ImgCs.ImageCodec.TryEncodeFloat(',
+  'static ImgCs.ImageCodec.TryEncodeFloatTiff(',
+  'static ImgCs.ImageCodec.TryEncodeFloatExr(',
   'static ImgCs.ImageCodec.TryDecodeStream(',
   ...['Jpeg', 'Png', 'Gif', 'Bmp', 'Tiff', 'Tga', 'Pbm', 'Qoi', 'Webp'].map((format) => `static ImgCs.ImageCodec.TryEncode${format}(`),
 ];

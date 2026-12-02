@@ -52,7 +52,7 @@ internal enum EncodeCapability : ushort
     /// <summary>从 RGBA8 编码。</summary>
     Rgba8 = 1 << 0,
 
-    /// <summary>从 RGBA float 编码（TryEncodeFloat）。</summary>
+    /// <summary>从 RGBA float 编码（TryEncodeFloatTiff / TryEncodeFloatExr）。</summary>
     Float32 = 1 << 1,
 
     /// <summary>多尺寸图标编码（IconFrame 序列）。</summary>

@@ -60,7 +60,7 @@ public static partial class ImageCodec
     }
 
     /// <summary>编码 RGBA float 为 TIFF（RGB float 条带，可选 Deflate）；stride 以 float 计。</summary>
-    public static bool TryEncodeFloat(
+    public static bool TryEncodeFloatTiff(
         ReadOnlySpan<float> rgba,
         int width,
         int height,
@@ -72,7 +72,7 @@ public static partial class ImageCodec
         => TiffCodec.TryEncodeFloat(rgba, width, height, sourceStride, options, destination, out bytesWritten, out error);
 
     /// <summary>编码 RGBA float 为 EXR；stride 以 float 计。</summary>
-    public static bool TryEncodeFloat(
+    public static bool TryEncodeFloatExr(
         ReadOnlySpan<float> rgba,
         int width,
         int height,

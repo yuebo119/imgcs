@@ -277,7 +277,7 @@ public static class Program
         for (var i = 0; i < floats.Length; i++) floats[i] = (i % 17) / 16.0f;
         var floatBound = ImageCodec.GetMaxEncodedSizeFloat(size, size, ImageFormat.Tiff);
         var floatEncoded = new byte[floatBound];
-        if (!ImageCodec.TryEncodeFloat(floats, size, size, size * 4, TiffFloatEncodeOptions.Default, floatEncoded, out var floatWritten, out var floatEncodeError))
+        if (!ImageCodec.TryEncodeFloatTiff(floats, size, size, size * 4, TiffFloatEncodeOptions.Default, floatEncoded, out var floatWritten, out var floatEncodeError))
         {
             Console.Error.WriteLine($"TIFF 浮点编码失败：{floatEncodeError}");
             return 1;
@@ -498,7 +498,7 @@ public static class Program
 
         var bound = ImageCodec.GetMaxEncodedSizeFloat(width, height, ImageFormat.Exr);
         var product = new byte[bound];
-        if (!ImageCodec.TryEncodeFloat(source, width, height, width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zips }, product, out var written, out var encodeError))
+        if (!ImageCodec.TryEncodeFloatExr(source, width, height, width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zips }, product, out var written, out var encodeError))
         {
             Console.Error.WriteLine($"EXR 编码失败：{encodeError}");
             return 1;
