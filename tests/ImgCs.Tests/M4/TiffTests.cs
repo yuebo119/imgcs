@@ -117,11 +117,13 @@ public class TiffTests
     }
 
     [Fact]
-    public void BigTiffMagic_IsRejected()
+    public void BigTiffMagic_WithShortHeader_IsTruncated()
     {
+        // ADR-020 起 BigTIFF 受支持；只给 8 字节头（BigTIFF 头需 16 字节）应报 Truncated，
+        // 不再是 UnsupportedFeature。
         var header = new byte[] { 0x49, 0x49, 0x2B, 0x00, 0x08, 0x00, 0x00, 0x00 };
         Assert.False(ImageCodec.TryDecodeInto(header, new byte[16], 16, out _, out var error, DecodeOptions.Default));
-        Assert.Equal(DecodeError.UnsupportedFeature, error);
+        Assert.Equal(DecodeError.Truncated, error);
     }
 
     [Fact]
