@@ -64,9 +64,10 @@ public static partial class ImageCodec
             return false;
         }
 
-        if (options.PixelFormat != PixelFormat.Rgba32 || options.ApplyOrientation)
+        if (options.PixelFormat != PixelFormat.Rgba32)
         {
             // 多页入口只支持 RGBA8 直写；其它布局先解到独立缓冲再转换。
+            // TIFF 的 Orientation 2..8 在解析阶段即被拒绝（format-scope 2.1），ApplyOrientation 对本入口无作用。
             if (!TryDecodeTiffPageAllocated(data, pageIndex, out var pixels, out info, out error, options)) return false;
             var bpp = GetBytesPerPixel(options.PixelFormat);
             if (bpp == 0)

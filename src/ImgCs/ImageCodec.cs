@@ -34,6 +34,13 @@ public static partial class ImageCodec
     /// <summary>按解码安全上限解码到调用方缓冲；目标不足返回 DestinationTooSmall（FR-D-02）。</summary>
     public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, in DecodeOptions options = default)
     {
+        if (GetBytesPerPixel(options.PixelFormat) == 0)
+        {
+            info = default;
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
         if (options.PixelFormat == PixelFormat.Rgba32 && !options.ApplyOrientation)
         {
             if (!TryDecodeCore(data, destination, destinationStride, DecodeMode.DecodeInto, options, out var result)) return Fail(result, out info, out error);
@@ -79,17 +86,13 @@ public static partial class ImageCodec
 
     /// <summary>
     /// 按 EXIF Orientation 重排整幅 RGBA8 像素，并同步宽高（5..8 互换）。
-    /// 只对 JPEG 与 TIFF 生效；其余格式 Orientation 恒为 1，直接返回。
+    /// 只对 JPEG 生效；TIFF 的 Orientation 2..8 在解析阶段即被拒绝（format-scope 2.1），
+    /// 其余格式 Orientation 恒为 1。
     /// 元数据损坏或方向为 1 时不做任何事——方向错误比解码失败代价小。
     /// </summary>
     private static void TryApplyOrientation(ref byte[] pixels, ref ImageInfo info, ReadOnlySpan<byte> data)
     {
-        var orientation = info.Format switch
-        {
-            ImageFormat.Jpeg => JpegMetadata.ReadOrientation(data),
-            ImageFormat.Tiff => TiffMetadata.ReadOrientation(data),
-            _ => 1,
-        };
+        var orientation = info.Format == ImageFormat.Jpeg ? JpegMetadata.ReadOrientation(data) : 1;
 
         if (orientation is < 2 or > 8) return;
 
@@ -110,15 +113,17 @@ public static partial class ImageCodec
     public static bool TryDecode(ReadOnlySpan<byte> data, out byte[] rgba, out ImageInfo info, out DecodeError error, in DecodeOptions options = default)
     {
         rgba = [];
+        if (GetBytesPerPixel(options.PixelFormat) == 0)
+        {
+            info = default;
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
         if (!TryDecodeCore(data, default, 0, DecodeMode.DecodeAllocate, options, out var result)) return Fail(result, out info, out error);
         info = result.Info;
         error = result.Error;
         var source = result.AllocatedRgba!;
-        if (GetBytesPerPixel(options.PixelFormat) == 0)
-        {
-            error = DecodeError.UnsupportedFeature;
-            return false;
-        }
 
         if (options.ApplyOrientation)
         {

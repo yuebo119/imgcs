@@ -26,7 +26,7 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
     /// <summary>
     /// 是否按 EXIF Orientation 自动转正（ADR-018）。默认 <c>false</c>：解码输出与源像素顺序一致。
     /// 置 <c>true</c> 时对 Orientation 2..8 做对应变换，输出尺寸在 5..8 时宽高互换。
-    /// 当前只对 JPEG 与 TIFF 生效（这两个格式的 Orientation 语义最常用）。
+    /// 只对 JPEG 生效；TIFF 的 Orientation 2..8 在解析阶段即被拒绝（format-scope 2.1），其余格式恒为 1。
     /// </summary>
     public bool ApplyOrientation
     {

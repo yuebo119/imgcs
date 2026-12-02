@@ -279,6 +279,36 @@ public class MetadataTests
     }
 
     [Fact]
+    public void ApplyOrientation_RegionUsesOutputCoordinates()
+    {
+        // Orientation=6 把 4×2 转成 2×4；region 坐标按转正后的图解释。
+        var jpeg = BuildJpegWithExif(4, 2, 6);
+        var options = new ImgCs.DecodeOptions { ApplyOrientation = true };
+
+        Assert.True(ImgCs.ImageCodec.TryDecode(jpeg, out var full, out var fullInfo, out var e1, options), e1.ToString());
+        Assert.Equal(2, fullInfo.Width);
+        Assert.Equal(4, fullInfo.Height);
+
+        var whole = new byte[full.Length];
+        Assert.True(
+            ImgCs.ImageCodec.TryDecodeRegion(jpeg, new ImgCs.PixelRegion(0, 0, 2, 4), whole, 2 * 4, out var wholeInfo, out var e2, options),
+            e2.ToString());
+        Assert.Equal(fullInfo, wholeInfo);
+        Assert.Equal(full, whole);
+
+        var region = new ImgCs.PixelRegion(0, 1, 2, 2);
+        var destination = new byte[region.Width * region.Height * 4];
+        Assert.True(
+            ImgCs.ImageCodec.TryDecodeRegion(jpeg, region, destination, region.Width * 4, out _, out var e3, options),
+            e3.ToString());
+        Assert.Equal(full.AsSpan(region.Y * fullInfo.Width * 4, destination.Length).ToArray(), destination);
+
+        // 输出坐标系里的越界（height 5 > 4）必须失败。
+        Assert.False(ImgCs.ImageCodec.TryDecodeRegion(jpeg, new ImgCs.PixelRegion(0, 0, 2, 5), new byte[2 * 5 * 4], 2 * 4, out _, out var e4, options));
+        Assert.Equal(ImgCs.DecodeError.InvalidData, e4);
+    }
+
+    [Fact]
     public void ApplyOrientation_IdentityForOrientation1()
     {
         var jpeg = BuildJpegWithExif(4, 2, 1);

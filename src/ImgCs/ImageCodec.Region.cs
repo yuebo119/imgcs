@@ -1,4 +1,6 @@
+using ImgCs.Codecs.Jpeg;
 using ImgCs.Core;
+using ImgCs.Primitives.Pixels;
 
 namespace ImgCs;
 
@@ -42,10 +44,11 @@ public static partial class ImageCodec
             return false;
         }
 
-        // 先读头信息，用于边界校验与格式判定。
+        // 先读头信息；region 坐标按输出坐标系解释（ApplyOrientation 生效时宽高可能互换）。
         if (!TryReadInfo(data, out var sourceInfo, out error, options)) return false;
-        if ((long)region.X + region.Width > sourceInfo.Width ||
-            (long)region.Y + region.Height > sourceInfo.Height)
+        var outputInfo = ResolveOutputInfo(data, sourceInfo, options);
+        if ((long)region.X + region.Width > outputInfo.Width ||
+            (long)region.Y + region.Height > outputInfo.Height)
         {
             error = DecodeError.InvalidData;
             return false;
@@ -67,7 +70,7 @@ public static partial class ImageCodec
                 return false;
             }
 
-            info = sourceInfo;
+            info = outputInfo;
             error = DecodeError.None;
             return true;
         }
@@ -86,5 +89,25 @@ public static partial class ImageCodec
 
         error = DecodeError.None;
         return true;
+    }
+
+    /// <summary>
+    /// 输出坐标系下的头信息。ApplyOrientation 只对 JPEG 生效（TIFF 的 Orientation 2..8 在解析阶段
+    /// 即被拒绝），Orientation 5..8 时宽高互换。region 坐标按该坐标系解释。
+    /// </summary>
+    private static ImageInfo ResolveOutputInfo(ReadOnlySpan<byte> data, ImageInfo sourceInfo, in DecodeOptions options)
+    {
+        if (!options.ApplyOrientation || sourceInfo.Format != ImageFormat.Jpeg) return sourceInfo;
+
+        var orientation = JpegMetadata.ReadOrientation(data);
+        if (orientation is < 2 or > 8 || !OrientationTransform.SwapsAxes(orientation)) return sourceInfo;
+
+        return new ImageInfo(
+            sourceInfo.Format,
+            sourceInfo.Height,
+            sourceInfo.Width,
+            sourceInfo.BitsPerChannel,
+            sourceInfo.HasAlpha,
+            sourceInfo.IsInterlaced);
     }
 }

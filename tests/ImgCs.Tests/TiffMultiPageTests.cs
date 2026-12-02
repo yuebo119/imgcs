@@ -160,4 +160,28 @@ public class TiffMultiPageTests
         Assert.False(ImageCodec.TryDecodeTiffPage(tiff, 0, destination, width * 4, out _, out var error));
         Assert.Equal(DecodeError.DestinationTooSmall, error);
     }
+
+    [Fact]
+    public void ApplyOrientation_StillWritesPixels()
+    {
+        // 回归：TIFF 的 Orientation 恒为 1，ApplyOrientation=true 对多页入口应是 no-op，
+        // 但目标缓冲必须照常写入（曾因走分配后转换分支返回 true 却一个字节都没写）。
+        const int width = 3;
+        const int height = 2;
+        var tiff = MultiPageTiffWriter.Write([(BuildRgb(width, height, 7, 8, 9), width, height)]);
+        var destination = new byte[width * height * 4];
+        var options = new DecodeOptions { ApplyOrientation = true };
+
+        Assert.True(ImageCodec.TryDecodeTiffPage(tiff, 0, destination, width * 4, out var info, out var error, options), error.ToString());
+        Assert.Equal(width, info.Width);
+        Assert.Equal(height, info.Height);
+
+        for (var i = 0; i < width * height; i++)
+        {
+            Assert.Equal(7, destination[i * 4]);
+            Assert.Equal(8, destination[i * 4 + 1]);
+            Assert.Equal(9, destination[i * 4 + 2]);
+            Assert.Equal(255, destination[i * 4 + 3]);
+        }
+    }
 }
