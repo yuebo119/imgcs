@@ -55,6 +55,12 @@ public static partial class ImageCodec
         info = result.Info;
         error = result.Error;
         var source = result.AllocatedRgba!;
+        if (BytesPerPixel(options.PixelFormat) == 0)
+        {
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
         if (options.PixelFormat == PixelFormat.Rgba32)
         {
             rgba = source;

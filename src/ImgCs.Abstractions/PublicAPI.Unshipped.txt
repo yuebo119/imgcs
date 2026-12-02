@@ -171,3 +171,10 @@ ImgCs.PixelFormat.Rgb24 = 2 -> ImgCs.PixelFormat
 ImgCs.PixelFormat.Rgba32 = 0 -> ImgCs.PixelFormat
 ImgCs.DecodeOptions.PixelFormat.get -> ImgCs.PixelFormat
 ImgCs.DecodeOptions.PixelFormat.init -> void
+ImgCs.PixelRegion
+ImgCs.PixelRegion.Height.get -> int
+ImgCs.PixelRegion.PixelRegion() -> void
+ImgCs.PixelRegion.PixelRegion(int x, int y, int width, int height) -> void
+ImgCs.PixelRegion.Width.get -> int
+ImgCs.PixelRegion.X.get -> int
+ImgCs.PixelRegion.Y.get -> int

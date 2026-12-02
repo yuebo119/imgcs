@@ -33,6 +33,7 @@
 | FR-D-08 | 高位深输入（16 位 PNG/TIFF/PBM）输出到 RGBA8 时按四舍五入归一化：`(v * 255 + 32767) / 65535`，等价于 `(v + 128) / 257` | 16 位阶梯用例（0、1、128、32767、65535 与随机采样）逐值核对 |
 | FR-D-09 | 输出像素布局可配置：`DecodeOptions.PixelFormat` 支持 Rgba32（默认）、Bgra32、Rgb24、Bgr24、Gray8；非 Rgba32 允许一次中间 RGBA 转换（ADR-016） | 各布局与 RGBA 参考转换逐字节一致；集式入口长度按目标 bpp；stride/容量按目标 bpp 校验 |
 | FR-D-10 | 浮点 TIFF（SampleFormat=IEEEFP、32 位）走专用 `TryDecodeTiffFloat`；通用 RGBA8 路径返回 UnsupportedFeature | 浮点往返 float 逐值一致；`TryReadInfo` 报 BitsPerChannel=32；通用解码显式不支持 |
+| FR-D-11 | 区域解码：`TryDecodeRegion` 输出指定像素矩形，布局随 `DecodeOptions.PixelFormat`；当前为整图解码后裁剪（顺序格式无法跳行，逐格式优化留待后续） | 子区域与整图对应区逐字节一致；越界返回 InvalidData；容量不足返回 DestinationTooSmall |
 
 ### 2.2 编码
 

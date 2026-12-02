@@ -319,6 +319,14 @@ public static class Program
             return 1;
         }
 
+        var region = new PixelRegion(2, 2, 8, 8);
+        var regionPixels = new byte[region.Width * region.Height * 4];
+        if (!ImageCodec.TryDecodeRegion(encoded.AsSpan(0, written), region, regionPixels, region.Width * 4, out _, out var regionError, DecodeOptions.Default))
+        {
+            Console.Error.WriteLine($"区域解码失败：{regionError}");
+            return 1;
+        }
+
         return 0;
     }
 
