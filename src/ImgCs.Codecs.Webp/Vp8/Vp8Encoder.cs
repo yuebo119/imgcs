@@ -23,7 +23,7 @@ internal static class Vp8Encoder
         out EncodeError error)
     {
         written = 0;
-        if (width <= 0 || height <= 0 || stride < width * 4 || width > 16383 || height > 16383)
+        if (width <= 0 || height <= 0 || stride < width * 4 || width > 16383 || height > 16383 || quality is < 0 or > 100)
         {
             error = EncodeError.InvalidArgument;
             return false;
@@ -266,11 +266,8 @@ internal static class Vp8Encoder
         }
     }
 
-    private static int QualityToQuantizer(int quality)
-    {
-        var clamped = Math.Clamp(quality, 0, 100);
-        return Math.Clamp(127 - clamped * 123 / 100, 4, 127);
-    }
+    // 调用方（WebpLossyEncodeOptions.Quality）已在 init 校验 0..100，入口校验兜住直接调用。
+    private static int QualityToQuantizer(int quality) => Math.Clamp(127 - quality * 123 / 100, 4, 127);
 
     private static int[] ConfigureDequant(int quantizer)
     {

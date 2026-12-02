@@ -239,6 +239,11 @@ internal readonly struct CodecEntry
 
 禁止：吞异常返回默认值；用异常表达正常控制流。
 
+编码选项的非法值按二分处理：
+
+- **结构性非法**（取值域错误）：在选项 `init` 抛 `ArgumentOutOfRangeException`，不进入编码器。当前覆盖 `PngEncodeOptions.PaletteColors`（0 或 2 至 256）与 `WebpLossyEncodeOptions.Quality`（0 至 100）。
+- **例外**（既有契约，由编码入口返回错误码）：`JpegEncodeOptions.Quality` 与 `TiffEncodeOptions.TileWidth` 在编码器中返回 `EncodeError.InvalidArgument`。新增选项一律走 `init` 校验。
+
 ## 13. 扩展点：新增一个格式
 
 1. `docs/format-scope.md` 矩阵补行。

@@ -85,15 +85,8 @@ public class PngLossyPaletteTests
     [Theory]
     [InlineData(1)]
     [InlineData(257)]
-    public void PaletteColorsOutOfRange_BehavesAsDisabled(int paletteColors)
-    {
-        const int width = 16;
-        const int height = 16;
-        var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 103);
-        var baseline = EncodePng(rgba, width, height, PngEncodeOptions.Default);
-        var withOutOfRange = EncodePng(rgba, width, height, new PngEncodeOptions { PaletteColors = paletteColors });
-        Assert.Equal(baseline, withOutOfRange);
-    }
+    public void PaletteColorsOutOfRange_ThrowsOnInit(int paletteColors)
+        => Assert.Throws<ArgumentOutOfRangeException>(() => new PngEncodeOptions { PaletteColors = paletteColors });
 
     private static byte[] EncodePng(byte[] rgba, int width, int height, PngEncodeOptions options)
     {

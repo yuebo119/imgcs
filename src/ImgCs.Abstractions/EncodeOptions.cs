@@ -51,6 +51,8 @@ public enum JpegSampling : byte
 /// <summary>PNG 编码选项。</summary>
 public readonly struct PngEncodeOptions
 {
+    private readonly int _paletteColors;
+
     /// <summary>默认选项（等价于 <c>default</c>）：色彩形态自动、标准压缩档、关闭有损调色板。</summary>
     public static PngEncodeOptions Default => default;
 
@@ -62,9 +64,18 @@ public readonly struct PngEncodeOptions
 
     /// <summary>
     /// 有损调色板颜色数，0 表示关闭（默认）。2 至 256 时用 Wu 量化生成调色板并输出索引色，
-    /// 仅支持全不透明输入（ADR-016）。
+    /// 仅支持全不透明输入（ADR-016）。超出 {0, 2..256} 在 init 抛 <see cref="ArgumentOutOfRangeException"/>。
     /// </summary>
-    public int PaletteColors { get; init; }
+    public int PaletteColors
+    {
+        get => _paletteColors;
+        init
+        {
+            if (value != 0 && value is < 2 or > 256)
+                throw new ArgumentOutOfRangeException(nameof(value), "PaletteColors 只支持 0（关闭）或 2 至 256");
+            _paletteColors = value;
+        }
+    }
 
     /// <summary>有损调色板是否启用 Floyd-Steinberg 抖动，默认关闭。</summary>
     public bool Dither { get; init; }
@@ -181,11 +192,16 @@ public readonly struct WebpLossyEncodeOptions
     /// <summary>默认选项（等价于 <c>default</c>）：质量 75。</summary>
     public static WebpLossyEncodeOptions Default => default;
 
-    /// <summary>质量 0 至 100，默认 75。</summary>
+    /// <summary>质量 0 至 100，默认 75。超出范围在 init 抛 <see cref="ArgumentOutOfRangeException"/>。</summary>
     public int Quality
     {
         get => _quality ?? 75;
-        init => _quality = value;
+        init
+        {
+            if (value is < 0 or > 100)
+                throw new ArgumentOutOfRangeException(nameof(value), "Quality 范围 0 至 100");
+            _quality = value;
+        }
     }
 }
 
