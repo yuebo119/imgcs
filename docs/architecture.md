@@ -42,7 +42,7 @@ src/
 
 `ImgCs.Core` 是平台无关的共享原语层。一个类型留在 Core 还是迁回格式项目，按语义判断，不按引用计数判断——引用计数会把通用原语误迁，等第二个消费者出现再迁回，规则本身制造抖动。
 
-| Core 类型 | 行数 | 引用面 | 语义归属 |
+| Core 类型 | 行数（2026-12-02 快照） | 引用面 | 语义归属 |
 |---|---:|---|---|
 | `PixelOps` | 638 | 8 个 Codec 文件 | 跨格式共用，合法 |
 | `ZlibCompressor` | 132 | Png、Tiff | 跨格式共用，合法 |
@@ -205,20 +205,20 @@ internal readonly struct CodecEntry
 | `XxxPlan.cs` | 复杂容器计划（栈上，引用输入切片） | 复杂容器 |
 | `Kernels/` | 一算法一文件，文件头 `kernel:` 与 `falsified:` | 有热内核的格式 |
 
-单文件超过 400 行须在 `tools/file-size-baseline.txt` 登记，只许收敛。当前 16 个文件在基线内，最大为 `GifCodec.cs`（1382）。
+单文件超过 400 行须在 `tools/file-size-baseline.txt` 登记，只许收敛。当前超限清单与逐文件行数由 `node tools/file-size-check.mjs` 输出，不在本文重复，避免文档与代码漂移。
 
 各格式的现状：
 
-| 项目 | 文件数 | 说明 |
-|---|---:|---|
-| Png | 7 | Parser / Decoder / Encoder / FrameReader / Metadata / Kernels |
-| Jpeg | 16 | 入口、ZigZag、ComponentPlane、BitWriter 按类型拆出；progressive 按五区 partial 分片；Kernels 含 Upsample 与 ColorConvert 两组 |
-| Webp | 15 | Vp8BoolDecoder、Vp8lBitReader、Vp8lHuffman 独立；Vp8Decoder 拆 8 个 partial；Vp8lDecoder 拆 6 个；Vp8lEncoder 拆 6 个 |
-| Tiff | 7 | Parser / Decoder / Codec / Metadata / LzwEncoder / Layout |
-| Gif | 2 | 已知职责混合，拆分触发条件是 GIF 编码进入优化轮（ADR-009 决策 4） |
-| Bmp / Tga / Pbm / Qoi | 1 | 单文件 526 至 594 行，规模未超阈值 |
-| Icon | 5 | Parser / DibEntryDecoder / Encoder / AniParser / Types |
-| Exr | 6 | Parser / Decoder / Encoder / Compression / Codec / Types |
+| 项目 | 拆分状态 | 说明 |
+|---|---|---|
+| Png | 七职责齐全 | Parser / Decoder / Encoder / FrameReader / Metadata / Kernels |
+| Jpeg | 类型边界加 partial 分片 | 入口、ZigZag、ComponentPlane、BitWriter 按类型拆出；progressive 按五区 partial 分片；Kernels 含 Upsample 与 ColorConvert 两组 |
+| Webp | 类型边界加 partial 分片 | Vp8BoolDecoder、Vp8lBitReader、Vp8lHuffman 独立；Vp8Decoder 八分片；Vp8lDecoder 与 Vp8lEncoder 各六分片 |
+| Tiff | 七职责 | Parser / Decoder / Codec / Metadata / LzwEncoder / Layout |
+| Gif | 单文件混合 | 已知职责混合，拆分触发条件是 GIF 编码进入优化轮（ADR-009 决策 4） |
+| Bmp / Tga / Pbm / Qoi | 单文件 | 规模未触发拆分 |
+| Icon | 五文件 | Parser / DibEntryDecoder / Encoder / AniParser / Types |
+| Exr | 六文件 | Parser / Decoder / Encoder / Compression / Codec / Types |
 
 ### 11.1 Imaging 的双形态
 
