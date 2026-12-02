@@ -142,7 +142,7 @@ if (ImageOps.Resize(rgba, width, height, width * 4, scaled, newWidth, newHeight,
 }
 ```
 
-采样器可选 `Nearest`、`Bilinear`、`Bicubic`、`Lanczos2`、`Lanczos3`（默认）。处理层是独立程序集，不依赖编解码门面；细节见 [ADR-013](docs/decisions/ADR-013-imaging-layer.md)。
+采样器可选 `Nearest`、`Bilinear`、`Bicubic`、`Lanczos2`、`Lanczos3`（默认）。处理层是独立程序集，只依赖 `ImgCs.Primitives` 与 `ImgCs.Abstractions`，不引用编解码代码；细节见 [ADR-013](docs/decisions/ADR-013-imaging-layer.md) 与 [ADR-017](docs/decisions/ADR-017-imaging-generalization.md)。
 
 除缩放与裁剪外，`ImgCs.Imaging` 还提供：
 
@@ -150,10 +150,37 @@ if (ImageOps.Resize(rgba, width, height, width * 4, scaled, newWidth, newHeight,
 |---|---|
 | 任意角度旋转（外接框输出、框外透明） | `ImageOps.GetRotateSize` / `ImageOps.Rotate` |
 | 仿射变换（六参数矩阵） | `ImageOps.GetAffineSize` / `ImageOps.Affine` |
-| 逐像素滤镜（灰度、反相、棕褐、亮度、对比度、饱和度、Gamma） | `ImageOps.Grayscale` / `Invert` / `Sepia` / `Brightness` / `Contrast` / `Saturation` / `Gamma` |
 | 颜色量化（Wu 正交二分，可选 Floyd-Steinberg 抖动） | `ImageOps.Quantize` |
 
-滤镜与量化都不改动 alpha 通道；旋转与仿射用逆映射采样，支持 `Nearest` 与 `Bilinear`。
+### 滤镜（17 项，支持 5 种像素布局）
+
+滤镜接受 `PixelFormat` 参数（`Rgba32`/`Bgra32`/`Rgb24`/`Bgr24`/`Gray8`），与解码输出布局是同一个枚举，解码后可直接喂滤镜：
+
+```csharp
+// 解码到 BGRA32，再直接做灰度化，无需中间转换。
+ImageCodec.TryDecodeInto(data, bgra, width * 4, out var info, out var decodeError, new DecodeOptions { PixelFormat = PixelFormat.Bgra32 });
+ImageOps.Grayscale(bgra, width, height, width * 4, output, width * 4, PixelFormat.Bgra32, out var error);
+```
+
+| 分组 | 滤镜 | 主要参数 |
+|---|---|---|
+| 逐像素 | `Grayscale` `Invert` `Sepia` | — |
+| 逐像素 | `Brightness` `Contrast` `Saturation` | 百分比 −100..100 |
+| 逐像素 | `Gamma` | 0.1..10 |
+| 色彩变换 | `Hue` | 角度 −180..180 |
+| 色彩变换 | `ColorBalance` | 三通道各 −100..100 |
+| 色彩变换 | `Colorize` | 色相 + 饱和度 |
+| 色彩变换 | `Opacity` | 0..100 |
+| 色彩变换 | `Sigmoid` | 陡度 0.1..20 + 拐点 0..1 |
+| 卷积 | `GaussianBlur` | σ 0.1..50 |
+| 卷积 | `UnsharpMask` | σ + 强度 0..500 + 阈值 0..255 |
+| 组合 | `Pixelate` | 块边长 1..256 |
+| 组合 | `Overlay` | 4 种混合模式 + 不透明度 |
+| 组合 | `Mask` | alpha 或亮度遮罩 + 不透明度 |
+
+布局能力边界：3 通道布局（`Rgb24`/`Bgr24`）没有 alpha 存储位，`Opacity` 返回 `UnsupportedFeature`；`Gray8` 上没有色彩概念，`Hue`/`Saturation`/`Sepia`/`Colorize`/`ColorBalance` 返回 `UnsupportedFeature`。`Overlay` 与 `Mask` 要求第二张图与源同尺寸同布局，尺寸不一致返回 `InvalidArgument`，不做隐式缩放。
+
+几何操作（`Resize`/`Crop`/`Pad`/`Transform`/`Rotate`/`Affine`/`Thumbnail`）仍只接受 RGBA8。
 
 ## PNG 有损调色板
 

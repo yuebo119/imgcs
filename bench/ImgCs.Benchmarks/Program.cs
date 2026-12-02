@@ -336,6 +336,33 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "imaging-filters", StringComparison.Ordinal))
+        {
+            // 17 项滤镜观察（ADR-017）：1920×1080 单次耗时，不进判定。
+            // 参数 `--kernel imaging-filters <名称>` 只测一项；省略则跑全部。
+            var kinds = Enum.GetValues<ImagingFilterKernel.FilterKind>();
+            if (!string.IsNullOrEmpty(extraPath))
+            {
+                var match = kinds.Where(k => string.Equals(k.ToString(), extraPath, StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (match.Length == 0)
+                {
+                    Console.Error.WriteLine($"未知滤镜名：{extraPath}。可选：{string.Join(", ", kinds)}");
+                    return 2;
+                }
+
+                kinds = match;
+            }
+
+            foreach (var filterKind in kinds)
+            {
+                var probe = new ImagingFilterKernel(1920, 1080, filterKind);
+                var milliseconds = CaseRunner.MeasureKernel(probe, warmup: 2, iterations: 7);
+                Console.WriteLine($"{probe.KernelName} 1920x1080 {milliseconds:F3} ms");
+            }
+
+            return 0;
+        }
+
         if (string.Equals(kernel, "mem-ab", StringComparison.Ordinal) && streamPath is not null)
         {
             // 同进程交替 A/B：A 复用池（修复后行为）、B 每轮清空池（模拟旧的「每轮新分配」）。
