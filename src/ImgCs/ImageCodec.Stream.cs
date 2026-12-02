@@ -34,9 +34,11 @@ public static partial class ImageCodec
             return false;
         }
 
-        if (!TryReadAll(source, options, out var buffer, out var length, out error)) return false;
+        // 失败路径（截断、超限、流异常）同样会带出已租借的数组，统一由 finally 归还。
+        var buffer = Array.Empty<byte>();
         try
         {
+            if (!TryReadAll(source, options, out buffer, out var length, out error)) return false;
             return TryDecode(buffer.AsSpan(0, length), out pixels, out info, out error, options);
         }
         finally
