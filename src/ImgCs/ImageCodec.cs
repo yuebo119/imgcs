@@ -55,7 +55,7 @@ public static partial class ImageCodec
         info = result.Info;
         error = result.Error;
         var source = result.AllocatedRgba!;
-        if (BytesPerPixel(options.PixelFormat) == 0)
+        if (GetBytesPerPixel(options.PixelFormat) == 0)
         {
             error = DecodeError.UnsupportedFeature;
             return false;
@@ -127,7 +127,11 @@ public static partial class ImageCodec
         }
     }
 
-    private static int BytesPerPixel(PixelFormat format) => format switch
+    /// <summary>
+    /// 像素布局的每像素字节数，用于按目标布局计算 stride 与容量（FR-D-09）。
+    /// 未定义的枚举值返回 0，调用方据此判失败；位深为返回值乘 8。
+    /// </summary>
+    public static int GetBytesPerPixel(PixelFormat format) => format switch
     {
         PixelFormat.Rgba32 or PixelFormat.Bgra32 => 4,
         PixelFormat.Rgb24 or PixelFormat.Bgr24 => 3,
@@ -138,7 +142,7 @@ public static partial class ImageCodec
     /// <summary>把 RGBA8 源转换到目标布局；容量按目标 bpp 校验（ADR-016）。</summary>
     private static bool TryConvertInto(byte[] rgba, ImageInfo info, Span<byte> destination, int destinationStride, PixelFormat format, out DecodeError error)
     {
-        var bpp = BytesPerPixel(format);
+        var bpp = GetBytesPerPixel(format);
         if (bpp == 0)
         {
             error = DecodeError.UnsupportedFeature;
@@ -176,7 +180,7 @@ public static partial class ImageCodec
 
     private static byte[] ConvertAllocate(byte[] rgba, ImageInfo info, PixelFormat format)
     {
-        var bpp = BytesPerPixel(format);
+        var bpp = GetBytesPerPixel(format);
         var target = new byte[(long)info.Width * info.Height * bpp];
         TryConvertInto(rgba, info, target, info.Width * bpp, format, out _);
         return target;

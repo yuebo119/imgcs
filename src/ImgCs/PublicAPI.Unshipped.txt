@@ -1,6 +1,7 @@
 #nullable enable
 ImgCs.ImageCodec
 static ImgCs.ImageCodec.DetectFormat(System.ReadOnlySpan<byte> data) -> ImgCs.ImageFormat
+static ImgCs.ImageCodec.GetBytesPerPixel(ImgCs.PixelFormat format) -> int
 static ImgCs.ImageCodec.GetMaxEncodedSize(int width, int height, ImgCs.ImageFormat format) -> int
 static ImgCs.ImageCodec.GetMaxEncodedSize(System.ReadOnlySpan<ImgCs.IconFrame> frames, ImgCs.ImageFormat format) -> int
 static ImgCs.ImageCodec.TryDecode(System.ReadOnlySpan<byte> data, out byte[]! rgba, out ImgCs.ImageInfo info, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool

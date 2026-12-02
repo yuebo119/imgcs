@@ -21,6 +21,24 @@ public class DecodePixelFormatTests
     [InlineData(PixelFormat.Rgb24, 3)]
     [InlineData(PixelFormat.Bgr24, 3)]
     [InlineData(PixelFormat.Gray8, 1)]
+    public void GetBytesPerPixel_MatchesLayoutWidth(PixelFormat format, int expected)
+    {
+        Assert.Equal(expected, ImageCodec.GetBytesPerPixel(format));
+    }
+
+    [Fact]
+    public void GetBytesPerPixel_UndefinedValue_ReturnsZero()
+    {
+        // 未定义枚举值返回 0，调用方据此判失败；0 不是合法每像素字节数。
+        Assert.Equal(0, ImageCodec.GetBytesPerPixel((PixelFormat)99));
+    }
+
+    [Theory]
+    [InlineData(PixelFormat.Rgba32, 4)]
+    [InlineData(PixelFormat.Bgra32, 4)]
+    [InlineData(PixelFormat.Rgb24, 3)]
+    [InlineData(PixelFormat.Bgr24, 3)]
+    [InlineData(PixelFormat.Gray8, 1)]
     public void DecodeInto_MatchesReferenceConversion(PixelFormat format, int bpp)
     {
         const int width = 37;

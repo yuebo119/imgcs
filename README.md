@@ -75,7 +75,7 @@ if (ImageCodec.TryDecodeInto(data, rgb24, width * 3, out var info, out var error
 }
 ```
 
-Rgba32 走零拷贝直写；其它布局先解到 RGBA8 再经 SIMD 内核转换，因此多一次中间缓冲与一次转换拷贝。`stride` 按目标布局的每像素字节数计算。
+Rgba32 走零拷贝直写；其它布局先解到 RGBA8 再经 SIMD 内核转换，因此多一次中间缓冲与一次转换拷贝。`stride` 按目标布局的每像素字节数计算，用 `ImageCodec.GetBytesPerPixel(PixelFormat)` 取值（位深为该值乘 8，未定义的枚举值返回 0）。
 
 ## 区域解码
 

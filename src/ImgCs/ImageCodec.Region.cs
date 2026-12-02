@@ -27,7 +27,7 @@ public static partial class ImageCodec
             return false;
         }
 
-        var bytesPerPixel = BytesPerPixel(options.PixelFormat);
+        var bytesPerPixel = GetBytesPerPixel(options.PixelFormat);
         var required = (long)destinationStride * (region.Height - 1) + (long)region.Width * bytesPerPixel;
         if (destinationStride < region.Width * bytesPerPixel || destination.Length < required)
         {
