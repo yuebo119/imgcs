@@ -32,11 +32,11 @@
 | FR-D-07 | 模糊测试：每格式至少一个种子语料目录，变异输入连续运行不得崩溃、不得超时、不得无界分配 | 每格式连续运行 30 分钟无崩溃与超时，覆盖路径数入台账 |
 | FR-D-08 | 高位深输入（16 位 PNG/TIFF/PBM）输出到 RGBA8 时按四舍五入归一化：`(v * 255 + 32767) / 65535`，等价于 `(v + 128) / 257` | 16 位阶梯用例（0、1、128、32767、65535 与随机采样）逐值核对 |
 | FR-D-09 | 输出像素布局可配置：`DecodeOptions.PixelFormat` 支持 Rgba32（默认）、Bgra32、Rgb24、Bgr24、Gray8 五种 8 位布局，以及 Rgba64、Rgb48、Gray16 三种 16 位布局；非 Rgba32 允许一次中间 RGBA 转换（ADR-016 / ADR-018） | 各布局与 RGBA 参考转换逐字节一致；集式入口长度按目标 bpp；stride/容量按目标 bpp 校验；16 位布局下 8 位源按 `v * 257` 升位，端点 0/255 精确映射到 0/65535 |
-| FR-D-10 | 浮点 TIFF（SampleFormat=IEEEFP、32 位）走专用 `TryDecodeTiffFloat`；通用 RGBA8 路径返回 UnsupportedFeature | 浮点往返 float 逐值一致；`TryReadInfo` 报 BitsPerChannel=32；通用解码显式不支持 |
+| FR-D-10 | 浮点 TIFF（SampleFormat=IEEEFP、32 位）与 EXR 共用专用入口 `TryDecodeFloat` / `TryDecodeFloatInto`；通用 RGBA8 路径返回 UnsupportedFeature | 浮点往返 float 逐值一致；`TryReadInfo` 报 BitsPerChannel=32；通用解码显式不支持 |
 | FR-D-11 | 区域解码：`TryDecodeRegion` 输出指定像素矩形，布局随 `DecodeOptions.PixelFormat`。策略按格式分级（ADR-018）：PNG 整宽 + 8 位 RGBA 走按需行窗口（反滤波仍到窗口末行，窗口外跳过展开与写出）；其余情形为整图解码后裁剪 | 子区域与整图对应区逐字节一致（含 Adam7 交错与五语料）；越界返回 InvalidData；容量不足返回 DestinationTooSmall；行窗口模式下目标只按窗口高度分配 |
 | FR-D-12 | 元数据读取：`TryReadMetadata` 返回 ICC / EXIF / XMP 原始块与 EXIF Orientation 标量，覆盖 PNG、JPEG、TIFF、WebP；其它格式返回空快照且不报错（ADR-018） | 四格式各至少一个块提取用例；Orientation 1..8 全值可读；损坏块不影响解码；`ImageInfo` 字段集不变 |
-| FR-D-13 | EXIF Orientation 转正：`DecodeOptions.ApplyOrientation` 置 true 时按 8 种 EXIF 值重排像素，5..8 宽高互换；默认 false（ADR-018） | 各 Orientation 与手工构造的期望映射逐像素一致；对合变换两次复合回原图；6/8 两次复合等于 180° |
-| FR-D-14 | 流式入口：`TryDecodeStream` / `TryEncodeStream` 从 `Stream` 读写，内部先读满再走既有 span 路径（ADR-019）。不保证零分配，零分配承诺只对 span 入口成立 | 与 span 路径逐字节一致；不可 seek 流可用；`MaxInputBytes` 超限返回 DimensionTooLarge；空流与截断返回 Truncated |
+| FR-D-13 | EXIF Orientation 转正：`DecodeOptions.ApplyOrientation` 置 true 时按 8 种 EXIF 值重排像素，5..8 宽高互换；默认 false（ADR-018）。只对 JPEG 生效，TIFF 的 Orientation 2..8 在解析阶段即被拒绝 | 各 Orientation 与手工构造的期望映射逐像素一致；对合变换两次复合回原图；6/8 两次复合等于 180° |
+| FR-D-14 | 流式解码入口：`TryDecodeStream` 从 `Stream` 读取，内部先读满再走既有 span 路径（ADR-019/021）。不保证零分配，零分配承诺只对 span 入口成立；编码侧不提供 Stream 入口，调用方用 `GetMaxEncodedSize` + 强类型 span 入口 + `Stream.Write` | 与 span 路径逐字节一致；不可 seek 流可用；`MaxInputBytes` 超限返回 DimensionTooLarge；空流与截断返回 Truncated |
 | FR-D-15 | 动画帧枚举：`TryEnumerateFrames` 支持 GIF（4 种 disposal）、动画 WebP（ANMF blend/dispose）、APNG（dispose/blend）；每帧输出已合成到画布的 RGBA8；静态图返回单帧（ADR-019） | 三格式各自的 disposal 逐值验证；帧数与尺寸正确；非动画格式单帧；调用方可传自定义集合做流式消费 |
 | FR-D-16 | JPEG DCT 缩放：`DecodeOptions.ScaleDenom` 取 2/4/8 时输出 `ceil(w/N)×ceil(h/N)`；2 与 4 走 N×N 缩减 IDCT（Q14 定点），8 只取每块 DC；支持任意色度采样率（ADR-019/020） | 三档尺寸正确（含 ceil 边界）；缩减 IDCT 的 DC-only 输出恒为 DC/8；与全解后 resize 的相关系数 >0.85；4:2:0 与 4:4:4 均可缩放；非法取值抛 ArgumentOutOfRangeException |
 | FR-D-17 | TIFF 多页与 BigTIFF：`TryReadTiffPageCount` 读页数，`TryDecodeTiffPage` 按页解码；经典 TIFF 与 BigTIFF（魔数 43）均可解码（ADR-019/020） | 多页计数正确；逐页像素正确；BigTIFF 大端与小端均可解且与经典 TIFF 逐字节一致；页索引越界返回 InvalidData；既有单页入口仍拒绝多页 |
@@ -49,7 +49,7 @@
 | FR-E-02 | 质量参数对 JPEG 生效；WebP 有损编码首版不做（D-07）；保留 ADR-015 的 I16-only 最小关键帧 spike 作为可行性验证与回归资产 | 质量阶梯用例，检查文件大小单调性 |
 | FR-E-03 | 无损格式的产物可由本库与至少一个独立实现双向解码 | 往返用例 |
 | FR-E-04 | 编码输出可写入调用方缓冲，容量不足时返回所需大小 | 两段式调用用例 |
-| FR-E-05 | TIFF 支持平铺编码（8 位 RGB，TileWidth 16–256 的 16 倍数）与浮点编码（`TryEncodeTiffFloat`，RGB float 条带，None/Deflate） | 平铺产物本库解码与条带逐字节一致；浮点往返 float 逐值一致；非法 TileWidth 返回 InvalidArgument |
+| FR-E-05 | TIFF 支持平铺编码（8 位 RGB，TileWidth 16–256 的 16 倍数）与浮点编码（`TryEncodeFloat`，RGB float 条带，None/Deflate） | 平铺产物本库解码与条带逐字节一致；浮点往返 float 逐值一致；非法 TileWidth 返回 InvalidArgument |
 | FR-E-06 | PNG 支持有损调色板（`PngEncodeOptions.PaletteColors` 2–256，可选 `Dither`）：Wu 量化后写索引色，仅对全不透明输入生效，含透明像素时回退到无损形态 | 产物体积小于同参数无损产物且可被独立解码器读回；解码颜色数不超上限；透明输入保留 alpha；确定性 |
 
 ### 2.3 公共 API

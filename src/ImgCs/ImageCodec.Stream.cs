@@ -1,5 +1,6 @@
-// 流式 I/O 入口（ADR-019）：先读满整份输入到池缓冲，再走既有 span 路径。
+// 流式解码入口（ADR-019 / ADR-021）：先读满整份输入到池缓冲，再走既有 span 路径。
 // 不做真流式解码——九个格式的解析器全部按「整份可见」设计，改造等于重写全部解析器。
+// 编码侧不提供 Stream 入口：调用方用 GetMaxEncodedSize + 强类型 span 入口 + Stream.Write。
 using ImgCs.Primitives.Memory;
 
 namespace ImgCs;
@@ -41,80 +42,6 @@ public static partial class ImageCodec
         finally
         {
             if (buffer.Length > 0) BufferPool.Return(buffer);
-        }
-    }
-
-    /// <summary>
-    /// 解码后写入流（ADR-019）。先按格式算编码上界再一次性写入，
-    /// 与 span 入口共用同一条容量计算路径。选项取各格式默认值；
-    /// 需要非默认选项时用对应的强类型 span 入口再自行写流。
-    /// </summary>
-    public static bool TryEncodeStream(
-        ReadOnlySpan<byte> rgba,
-        int width,
-        int height,
-        int sourceStride,
-        ImageFormat format,
-        Stream destination,
-        out int bytesWritten,
-        out EncodeError error)
-    {
-        bytesWritten = 0;
-        if (destination is null)
-        {
-            error = EncodeError.InvalidArgument;
-            return false;
-        }
-
-        var bound = GetMaxEncodedSize(width, height, format);
-        if (bound <= 0)
-        {
-            error = EncodeError.UnsupportedFeature;
-            return false;
-        }
-
-        var product = new byte[bound];
-        if (!TryEncodeWithDefaults(rgba, width, height, sourceStride, format, product, out bytesWritten, out error)) return false;
-
-        destination.Write(product, 0, bytesWritten);
-        return true;
-    }
-
-    /// <summary>按格式分派到强类型 span 入口，选项取默认值。</summary>
-    private static bool TryEncodeWithDefaults(
-        ReadOnlySpan<byte> rgba,
-        int width,
-        int height,
-        int sourceStride,
-        ImageFormat format,
-        Span<byte> destination,
-        out int bytesWritten,
-        out EncodeError error)
-    {
-        switch (format)
-        {
-            case ImageFormat.Png:
-                return TryEncodePng(rgba, width, height, sourceStride, PngEncodeOptions.Default, destination, out bytesWritten, out error);
-            case ImageFormat.Jpeg:
-                return TryEncodeJpeg(rgba, width, height, sourceStride, JpegEncodeOptions.Default, destination, out bytesWritten, out error);
-            case ImageFormat.Gif:
-                return TryEncodeGif(rgba, width, height, sourceStride, GifEncodeOptions.Default, destination, out bytesWritten, out error);
-            case ImageFormat.Bmp:
-                return TryEncodeBmp(rgba, width, height, sourceStride, BmpEncodeOptions.Default, destination, out bytesWritten, out error);
-            case ImageFormat.Tiff:
-                return TryEncodeTiff(rgba, width, height, sourceStride, TiffEncodeOptions.Default, destination, out bytesWritten, out error);
-            case ImageFormat.Tga:
-                return TryEncodeTga(rgba, width, height, sourceStride, TgaEncodeOptions.Default, destination, out bytesWritten, out error);
-            case ImageFormat.Pbm:
-                return TryEncodePbm(rgba, width, height, sourceStride, PbmEncodeOptions.Default, destination, out bytesWritten, out error);
-            case ImageFormat.Qoi:
-                return TryEncodeQoi(rgba, width, height, sourceStride, destination, out bytesWritten, out error);
-            case ImageFormat.Webp:
-                return TryEncodeWebp(rgba, width, height, sourceStride, destination, out bytesWritten, out error);
-            default:
-                error = EncodeError.UnsupportedFeature;
-                bytesWritten = 0;
-                return false;
         }
     }
 

@@ -4,10 +4,14 @@
 
 > 破坏性变更：解码旧重载、Stream 入口、能力查询与默认选项工厂已移除；编码改为格式专用入口，选项由类改为 `readonly struct`，未使用的 `EncodeError.UnsupportedFormat` 已移除。
 
+> 破坏性变更（ADR-021）：浮点入口统一为 `TryDecodeFloat` / `TryDecodeFloatInto` / `TryEncodeFloat` / `GetMaxEncodedSizeFloat`；`TryEncodeStream` 已删除，编码侧改用 `GetMaxEncodedSize` 加强类型 span 入口再写流；`DecodeOptions.ApplyOrientation` 只对 JPEG 生效；`TryDecodeRegion` 的 region 坐标按输出坐标系解释。
+
 ### 新功能
 
 - 编码支持按格式调用强类型入口。
 - 解码可统一限制输入字节与图像尺寸。
+- EXR 与浮点 TIFF 共用 Float 后缀入口，按数据魔数解码、按选项类型编码。
+- `TryDecodeStream` 从流解码，支持不可 seek 流与输入字节上限。
 
 ### 优化
 

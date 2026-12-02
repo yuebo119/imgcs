@@ -10,9 +10,14 @@ const apiFiles = ['src/ImgCs/PublicAPI.Unshipped.txt', 'src/ImgCs.Abstractions/P
 const required = [
   'static ImgCs.ImageCodec.DetectFormat(',
   'static ImgCs.ImageCodec.GetMaxEncodedSize(int width, int height, ImgCs.ImageFormat format) -> int',
+  'static ImgCs.ImageCodec.GetMaxEncodedSizeFloat(int width, int height, ImgCs.ImageFormat format) -> int',
   'static ImgCs.ImageCodec.TryReadInfo(',
   'static ImgCs.ImageCodec.TryDecodeInto(',
   'static ImgCs.ImageCodec.TryDecode(',
+  'static ImgCs.ImageCodec.TryDecodeFloat(',
+  'static ImgCs.ImageCodec.TryDecodeFloatInto(',
+  'static ImgCs.ImageCodec.TryEncodeFloat(',
+  'static ImgCs.ImageCodec.TryDecodeStream(',
   ...['Jpeg', 'Png', 'Gif', 'Bmp', 'Tiff', 'Tga', 'Pbm', 'Qoi', 'Webp'].map((format) => `static ImgCs.ImageCodec.TryEncode${format}(`),
 ];
 const forbidden = [
@@ -31,11 +36,19 @@ const forbidden = [
   'DeflateLevel',
   '.Effort',
   'static ImgCs.ImageCodec.TryEncode(',
+  // ADR-021：浮点入口统一为 Float 后缀，Stream 编码入口删除。
+  'static ImgCs.ImageCodec.TryDecodeExr(',
+  'static ImgCs.ImageCodec.TryDecodeExrInto(',
+  'static ImgCs.ImageCodec.TryEncodeExr(',
+  'static ImgCs.ImageCodec.TryDecodeTiffFloat(',
+  'static ImgCs.ImageCodec.TryEncodeTiffFloat(',
+  'static ImgCs.ImageCodec.GetMaxEncodedSizeTiffFloat(',
+  'static ImgCs.ImageCodec.TryEncodeStream(',
 ];
 
 // 2026-12-02：System.IO.Stream 曾由 ADR-007 决策二列为放弃项，故此前在 forbidden 中。
-// ADR-019 重新引入流式入口（TryDecodeStream / TryEncodeStream），禁令随之解除；
-// 但只允许这两个具名入口，既有 span 入口不得改成收 Stream。
+// ADR-019 重新引入解码侧流式入口（TryDecodeStream），禁令随之解除；
+// ADR-021 删除编码侧 TryEncodeStream。既有的 span 入口不得改成收 Stream。
 const forbiddenStreamOnSpanEntries = [
   'static ImgCs.ImageCodec.TryDecode(System.IO.Stream',
   'static ImgCs.ImageCodec.TryDecodeInto(System.IO.Stream',

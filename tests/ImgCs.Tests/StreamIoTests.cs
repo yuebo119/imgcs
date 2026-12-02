@@ -1,4 +1,4 @@
-// 流式 I/O 入口（ADR-019）：与 span 路径逐字节一致，且明示「不保证零分配」。
+// 流式解码入口（ADR-019 / ADR-021）：与 span 路径逐字节一致，且明示「不保证零分配」。
 using ImgCs.TestKit;
 using Xunit;
 
@@ -107,46 +107,6 @@ public class StreamIoTests
         Assert.True(allocated > 0, "流式入口应当有分配，若为零说明测量方式有误");
     }
 
-    [Theory]
-    [InlineData(ImageFormat.Png)]
-    [InlineData(ImageFormat.Bmp)]
-    [InlineData(ImageFormat.Tga)]
-    [InlineData(ImageFormat.Qoi)]
-    public void EncodeStream_MatchesSpanPath(ImageFormat format)
-    {
-        const int width = 20;
-        const int height = 12;
-        var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 66);
-
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, format);
-        var expected = new byte[bound];
-        Assert.True(TryEncodeSpan(rgba, width, height, format, expected, out var expectedWritten, out var e1), e1.ToString());
-
-        using var stream = new MemoryStream();
-        Assert.True(ImageCodec.TryEncodeStream(rgba, width, height, width * 4, format, stream, out var actualWritten, out var e2), e2.ToString());
-
-        Assert.Equal(expectedWritten, actualWritten);
-        Assert.Equal(expected.AsSpan(0, expectedWritten).ToArray(), stream.ToArray());
-    }
-
-    private static bool TryEncodeSpan(byte[] rgba, int width, int height, ImageFormat format, byte[] destination, out int written, out EncodeError error) =>
-        format switch
-        {
-            ImageFormat.Png => ImageCodec.TryEncodePng(rgba, width, height, width * 4, PngEncodeOptions.Default, destination, out written, out error),
-            ImageFormat.Bmp => ImageCodec.TryEncodeBmp(rgba, width, height, width * 4, BmpEncodeOptions.Default, destination, out written, out error),
-            ImageFormat.Tga => ImageCodec.TryEncodeTga(rgba, width, height, width * 4, TgaEncodeOptions.Default, destination, out written, out error),
-            _ => ImageCodec.TryEncodeQoi(rgba, width, height, width * 4, destination, out written, out error),
-        };
-
-    [Fact]
-    public void EncodeStream_UnsupportedFormat_ReturnsUnsupportedFeature()
-    {
-        var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, 8, 8, 67);
-        using var stream = new MemoryStream();
-        Assert.False(ImageCodec.TryEncodeStream(rgba, 8, 8, 32, ImageFormat.Ani, stream, out _, out var error));
-        Assert.Equal(EncodeError.UnsupportedFeature, error);
-    }
-
     [Fact]
     public void StreamRoundTrip_PreservesPixels()
     {
@@ -154,10 +114,9 @@ public class StreamIoTests
         const int height = 14;
         var rgba = TestCorpus.Build(TestCorpusProfile.UiLowEntropy, width, height, 68);
 
-        using var encoded = new MemoryStream();
-        Assert.True(ImageCodec.TryEncodeStream(rgba, width, height, width * 4, ImageFormat.Png, encoded, out _, out var encodeError), encodeError.ToString());
+        var png = EncodePng(rgba, width, height);
+        using var encoded = new MemoryStream(png);
 
-        encoded.Position = 0;
         Assert.True(ImageCodec.TryDecodeStream(encoded, out var decoded, out var info, out var decodeError), decodeError.ToString());
 
         Assert.Equal(width, info.Width);

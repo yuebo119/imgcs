@@ -113,11 +113,11 @@ public class FacadeContractTests
             source[i] = bytes[i] / 255f;
         }
 
-        var bound = ImageCodec.GetMaxEncodedSize(Width, Height, ImageFormat.Exr);
+        var bound = ImageCodec.GetMaxEncodedSizeFloat(Width, Height, ImageFormat.Exr);
         Assert.True(bound > 0);
         var product = new byte[bound];
         Assert.True(
-            ImageCodec.TryEncodeExr(source, Width, Height, Width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zips }, product, out var written, out var encodeError),
+            ImageCodec.TryEncodeFloat(source, Width, Height, Width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zips }, product, out var written, out var encodeError),
             $"{ImageFormat.Exr} 编码失败：{encodeError}");
         var encoded = product.AsSpan(0, written).ToArray();
 
@@ -127,7 +127,7 @@ public class FacadeContractTests
         Assert.Equal(Width, info.Width);
         Assert.Equal(Height, info.Height);
 
-        Assert.True(ImageCodec.TryDecodeExr(encoded, out var decoded, out _, out var decodeError, DecodeOptions.Default), $"{ImageFormat.Exr} 解码失败：{decodeError}");
+        Assert.True(ImageCodec.TryDecodeFloat(encoded, out var decoded, out _, out var decodeError, DecodeOptions.Default), $"{ImageFormat.Exr} 解码失败：{decodeError}");
         Assert.Equal(source, decoded);
     }
 

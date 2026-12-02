@@ -140,6 +140,8 @@
 
 ## 6. API 设计（增量兼容）
 
+> **已被 ADR-011 取代（2026-12-01）**：本节描述的 `DecodeLimits`、`DecodeContext`、旧签名保留与增量重载策略不再有效。现行 API 只保留带 `in DecodeOptions options = default` 的标准签名，兼容层与兼容测试已删除。本节保留为历史方案记录。
+
 ### 6.1 第一阶段公开 API
 
 ```csharp

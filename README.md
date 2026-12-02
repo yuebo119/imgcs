@@ -140,24 +140,25 @@ JPEG、PNG、GIF、BMP、TIFF、TGA、PBM 各自接收对应选项；QOI 与 Web
 
 WebP 有损编码提供 spike 级最小关键帧编码器：`TryEncodeWebpLossy(rgba, w, h, stride, new WebpLossyEncodeOptions { Quality = 75 }, dest, out written, out error)`。I16-only、无 B_PRED/环路滤波/RD 优化，质量与速度接近对照编码器但体积偏大（约 1.5–2×）；仅作可行性验证，产品级有损编码按 D-07 不做（见 `docs/decisions/ADR-015-webp-lossy-encode.md`）。
 
-## EXR 浮点入口
+## 浮点入口（EXR 与 TIFF）
 
-EXR 是浮点 HDR 格式，使用专用 float API（stride 以 float 计）：
+EXR 与浮点 TIFF 共用一套 float API（stride 以 float 计），按数据魔数分派：
 
 ```csharp
-var product = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Exr)];
-if (ImageCodec.TryEncodeExr(pixels, width, height, width * 4, ExrEncodeOptions.Default, product, out var written, out var error))
+var product = new byte[ImageCodec.GetMaxEncodedSizeFloat(width, height, ImageFormat.Exr)];
+if (ImageCodec.TryEncodeFloat(pixels, width, height, width * 4, ExrEncodeOptions.Default, product, out var written, out var error))
 {
     // product[..written] 是 EXR 产物。
 }
 
-if (ImageCodec.TryDecodeExr(product.AsSpan(0, written), out float[] rgba, out var info, out error))
+if (ImageCodec.TryDecodeFloat(product.AsSpan(0, written), out float[] rgba, out var info, out error))
 {
     // rgba 为 RGBA float。
 }
 ```
 
-通用 `TryDecode` / `TryDecodeInto` 对 EXR 返回 `UnsupportedFeature`，不做 tone mapping。
+编码时目标格式由选项类型决定（`ExrEncodeOptions` 写 EXR，`TiffFloatEncodeOptions` 写 TIFF）。
+通用 `TryDecode` / `TryDecodeInto` 对 EXR 与浮点 TIFF 返回 `UnsupportedFeature`，不做 tone mapping。
 
 ## 图像处理
 
@@ -235,8 +236,8 @@ if (ImageCodec.TryEncodePng(rgba, width, height, width * 4, options, output, out
 ```csharp
 var tiled = new TiffEncodeOptions { Tiling = true, TileWidth = 128, Compression = TiffCompression.Deflate };
 
-var product = new byte[ImageCodec.GetMaxEncodedSizeTiffFloat(width, height)];
-if (ImageCodec.TryEncodeTiffFloat(pixels, width, height, width * 4, TiffFloatEncodeOptions.Default, product, out var written, out var error))
+var product = new byte[ImageCodec.GetMaxEncodedSizeFloat(width, height, ImageFormat.Tiff)];
+if (ImageCodec.TryEncodeFloat(pixels, width, height, width * 4, TiffFloatEncodeOptions.Default, product, out var written, out var error))
 {
     // product[..written] 为 SampleFormat=IEEEFP、32 位的 TIFF。
 }
@@ -244,9 +245,9 @@ if (ImageCodec.TryEncodeTiffFloat(pixels, width, height, width * 4, TiffFloatEnc
 
 通用 RGBA8 解码对浮点 TIFF 返回 `UnsupportedFeature`，不做 tone mapping。
 
-## 流式 I/O
+## 流式解码
 
-`TryDecodeStream` / `TryEncodeStream` 从 `Stream` 读写：
+`TryDecodeStream` 从 `Stream` 读取并解码：
 
 ```csharp
 using var input = File.OpenRead("photo.jpg");
@@ -256,7 +257,7 @@ if (ImageCodec.TryDecodeStream(input, out var pixels, out var info, out var erro
 }
 ```
 
-实现是「先读满整份输入，再走既有 span 路径」，因此**不保证零分配**：零分配承诺（NFR-02 的 <1KB 判据）只对 span 入口成立。输入长度受 `DecodeOptions.MaxInputBytes` 约束，超限返回 `DimensionTooLarge`。编码侧选项取各格式默认值；需要非默认选项时用对应的强类型 span 入口再自行写流。
+实现是「先读满整份输入，再走既有 span 路径」，因此**不保证零分配**：零分配承诺（NFR-02 的 <1KB 判据）只对 span 入口成立。输入长度受 `DecodeOptions.MaxInputBytes` 约束，超限返回 `DimensionTooLarge`。编码侧不提供 Stream 入口：用 `GetMaxEncodedSize` 算上界后调强类型 span 入口，再把结果写入流。
 
 ## 动画
 

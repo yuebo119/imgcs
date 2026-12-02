@@ -33,6 +33,8 @@
 ### 3. 浮点 TIFF
 
 - 与 EXR 一致，走专用 float 入口（`TryDecodeTiffFloat`/`TryEncodeTiffFloat`，stride 与数据以 float 计），保留 HDR 值。
+
+> 两个 TIFF 浮点入口已由 ADR-021（2026-12-02）统一为 `TryDecodeFloat` / `TryEncodeFloat` / `GetMaxEncodedSizeFloat`。历史依据保留，不再作为实施要求。
 - 通用 RGBA8 `TryDecode`/`TryDecodeInto` 对浮点 TIFF 返回 `UnsupportedFeature`，不做 tone mapping。
 - 解析新增 `SampleFormat(339)`；`BitsPerSample` 允许 8/16/32，32 且 SampleFormat=3（IEEEFP）走浮点分支。
 

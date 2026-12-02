@@ -47,6 +47,8 @@ public static bool TryEncodeStream(
 - `Stream` 不可 seek 时按顺序读到 EOF；可 seek 时按 `Length` 预分配。
 - 编码侧 `TryEncodeStream` 先算上界再写，与 span 入口同一条容量计算路径。
 
+> **后续修订（ADR-021，2026-12-02）**：`TryEncodeStream` 已删除。它只接受默认选项、内部 `new byte[bound]`，且对 ICO/CUR/EXR 与 `GetMaxEncodedSize` 自相矛盾。编码侧改用 `GetMaxEncodedSize` + 强类型 span 入口 + `Stream.Write`。`TryDecodeStream` 保留。
+
 ### 二、动画帧枚举：`TryEnumerateFrames`
 
 ```csharp

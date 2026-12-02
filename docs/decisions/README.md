@@ -26,6 +26,7 @@
 | ADR-018 | 元数据透传（ICC/EXIF/XMP + Orientation）、16 位输出布局、Imaging 层 SIMD 化、按需区域解码与 JPEG DCT 缩放 | `ADR-018-metadata-highdepth-region-simd.md` |
 | ADR-019 | 流式 I/O 入口、动画帧枚举（GIF/WebP/APNG）、JPEG 1/8 DCT 缩放、TIFF 多页 | `ADR-019-streaming-animation-scaledecode-multipage.md` |
 | ADR-020 | JPEG 缩放补全（4:2:0 与 1/2、1/4 档，缩减 IDCT）、BigTIFF 解码 | `ADR-020-jpeg-scale-and-bigtiff.md` |
+| ADR-021 | API 面收敛：浮点入口统一为 Float 后缀、删除 `TryEncodeStream`、方向语义只对 JPEG、区域坐标按输出坐标系 | `ADR-021-api-surface-consolidation.md` |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限（架构第 3 节例外登记） | `ADR-JPEG-PROG.md` |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略（逐行绝对值和最小，单遍） | `ADR-PNG-FILTER.md` |
 | ADR-GIF-QUANT | GIF 编码的 256 色中位切分量化（5-5-5 缓存映射） | `ADR-GIF-QUANT.md` |

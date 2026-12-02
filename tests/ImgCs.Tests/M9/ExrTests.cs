@@ -21,7 +21,7 @@ public class ExrTests
         var source = BuildSource();
         var encoded = Encode(source, ExrPixelType.Half, compression);
 
-        Assert.True(ImageCodec.TryDecodeExr(encoded, out var decoded, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeFloat(encoded, out var decoded, out var info, out var error), error.ToString());
         Assert.Equal(ImageFormat.Exr, info.Format);
         Assert.Equal(Width, info.Width);
         Assert.Equal(Height, info.Height);
@@ -44,7 +44,7 @@ public class ExrTests
         var source = BuildSource();
         var encoded = Encode(source, ExrPixelType.Float, compression);
 
-        Assert.True(ImageCodec.TryDecodeExr(encoded, out var decoded, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeFloat(encoded, out var decoded, out var info, out var error), error.ToString());
         Assert.Equal(32, info.BitsPerChannel);
         Assert.Equal(source, decoded);
     }
@@ -73,7 +73,7 @@ public class ExrTests
         var save = Exr.SaveEXRToMemory(source, Width, Height, 4, false, out var encoded);
         Assert.Equal(ExrResult.Success, save);
 
-        Assert.True(ImageCodec.TryDecodeExr(encoded, out var decoded, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryDecodeFloat(encoded, out var decoded, out var info, out var error), error.ToString());
         Assert.Equal(ImageFormat.Exr, info.Format);
         Assert.Equal(Width, info.Width);
         Assert.Equal(Height, info.Height);
@@ -105,7 +105,7 @@ public class ExrTests
         var encoded = Encode(BuildSource(), ExrPixelType.Float, ExrCompression.Zip);
         foreach (var cut in new[] { 8, encoded.Length / 2, encoded.Length - 1 })
         {
-            Assert.False(ImageCodec.TryDecodeExr(encoded.AsSpan(0, cut), out _, out _, out var error));
+            Assert.False(ImageCodec.TryDecodeFloat(encoded.AsSpan(0, cut), out _, out _, out var error));
             Assert.NotEqual(DecodeError.None, error);
         }
     }
@@ -115,7 +115,7 @@ public class ExrTests
     {
         var encoded = Encode(BuildSource(), ExrPixelType.Half, ExrCompression.Zips);
         encoded[5] |= 0x02; // version flag 0x200
-        Assert.False(ImageCodec.TryDecodeExr(encoded, out _, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeFloat(encoded, out _, out _, out var error));
         Assert.Equal(DecodeError.UnsupportedFeature, error);
     }
 
@@ -128,7 +128,7 @@ public class ExrTests
         Assert.True(index > 0);
         var valueOffset = index + marker.Length + 4;
         encoded[valueOffset] = 4;
-        Assert.False(ImageCodec.TryDecodeExr(encoded, out _, out _, out var error));
+        Assert.False(ImageCodec.TryDecodeFloat(encoded, out _, out _, out var error));
         Assert.Equal(DecodeError.UnsupportedFeature, error);
     }
 
@@ -149,20 +149,34 @@ public class ExrTests
         Assert.True(bound > 0);
 
         var product = new byte[bound];
-        Assert.True(ImageCodec.TryEncodeExr(source, Width, Height, Width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zip }, product, out var written, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEncodeFloat(source, Width, Height, Width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zip }, product, out var written, out var error), error.ToString());
         Assert.InRange(written, 1, bound);
 
         var tooSmall = new byte[written - 1];
-        Assert.False(ImageCodec.TryEncodeExr(source, Width, Height, Width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zip }, tooSmall, out var required, out var smallError));
+        Assert.False(ImageCodec.TryEncodeFloat(source, Width, Height, Width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zip }, tooSmall, out var required, out var smallError));
         Assert.Equal(EncodeError.BufferTooSmall, smallError);
         Assert.True(required >= written);
+    }
+
+    [Fact]
+    public void DecodeFloatInto_MatchesAllocated()
+    {
+        var source = BuildSource();
+        var encoded = Encode(source, ExrPixelType.Float, ExrCompression.Zip);
+
+        Assert.True(ImageCodec.TryDecodeFloat(encoded, out var expected, out var expectedInfo, out var e1), e1.ToString());
+
+        var destination = new float[Width * Height * 4];
+        Assert.True(ImageCodec.TryDecodeFloatInto(encoded, destination, Width * 4, out var info, out var e2), e2.ToString());
+        Assert.Equal(expectedInfo, info);
+        Assert.Equal(expected, destination);
     }
 
     private static byte[] Encode(float[] source, ExrPixelType pixelType, ExrCompression compression)
     {
         var bound = ImageCodec.GetMaxEncodedSize(Width, Height, ImageFormat.Exr);
         var product = new byte[bound];
-        Assert.True(ImageCodec.TryEncodeExr(
+        Assert.True(ImageCodec.TryEncodeFloat(
             source, Width, Height, Width * 4,
             new ExrEncodeOptions { PixelType = pixelType, Compression = compression },
             product, out var written, out var error), error.ToString());

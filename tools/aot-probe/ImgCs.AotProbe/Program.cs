@@ -275,15 +275,15 @@ public static class Program
 
         var floats = new float[size * size * 4];
         for (var i = 0; i < floats.Length; i++) floats[i] = (i % 17) / 16.0f;
-        var floatBound = ImageCodec.GetMaxEncodedSizeTiffFloat(size, size);
+        var floatBound = ImageCodec.GetMaxEncodedSizeFloat(size, size, ImageFormat.Tiff);
         var floatEncoded = new byte[floatBound];
-        if (!ImageCodec.TryEncodeTiffFloat(floats, size, size, size * 4, TiffFloatEncodeOptions.Default, floatEncoded, out var floatWritten, out var floatEncodeError))
+        if (!ImageCodec.TryEncodeFloat(floats, size, size, size * 4, TiffFloatEncodeOptions.Default, floatEncoded, out var floatWritten, out var floatEncodeError))
         {
             Console.Error.WriteLine($"TIFF 浮点编码失败：{floatEncodeError}");
             return 1;
         }
 
-        if (!ImageCodec.TryDecodeTiffFloat(floatEncoded.AsSpan(0, floatWritten), out _, out _, out var floatDecodeError, DecodeOptions.Default))
+        if (!ImageCodec.TryDecodeFloat(floatEncoded.AsSpan(0, floatWritten), out _, out _, out var floatDecodeError, DecodeOptions.Default))
         {
             Console.Error.WriteLine($"TIFF 浮点解码失败：{floatDecodeError}");
             return 1;
@@ -392,16 +392,6 @@ public static class Program
             }
         }
 
-        using (var output = new MemoryStream())
-        {
-            if (!ImageCodec.TryEncodeStream(rgba, size, size, size * 4, ImageFormat.Png, output, out var streamWritten, out var encodeStreamError) ||
-                streamWritten <= 0)
-            {
-                Console.Error.WriteLine($"流式编码失败：{encodeStreamError}");
-                return 1;
-            }
-        }
-
         // 动画帧枚举（ADR-019）：静态 PNG 应返回单帧。
         var frames = new List<AnimationFrame>();
         if (!ImageCodec.TryEnumerateFrames(encoded.AsMemory(0, written), frames, out _, out var framesError) ||
@@ -506,15 +496,15 @@ public static class Program
             source[i] = (i % 16) * 0.25f;
         }
 
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Exr);
+        var bound = ImageCodec.GetMaxEncodedSizeFloat(width, height, ImageFormat.Exr);
         var product = new byte[bound];
-        if (!ImageCodec.TryEncodeExr(source, width, height, width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zips }, product, out var written, out var encodeError))
+        if (!ImageCodec.TryEncodeFloat(source, width, height, width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zips }, product, out var written, out var encodeError))
         {
             Console.Error.WriteLine($"EXR 编码失败：{encodeError}");
             return 1;
         }
 
-        if (!ImageCodec.TryDecodeExr(product.AsSpan(0, written), out var decoded, out var info, out var decodeError))
+        if (!ImageCodec.TryDecodeFloat(product.AsSpan(0, written), out var decoded, out var info, out var decodeError))
         {
             Console.Error.WriteLine($"EXR 解码失败：{decodeError}");
             return 1;

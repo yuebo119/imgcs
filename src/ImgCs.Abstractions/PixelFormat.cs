@@ -1,6 +1,6 @@
 namespace ImgCs;
 
-/// <summary>解码输出像素布局。默认 <see cref="Rgba32"/>，其行为与旧版本一致（零拷贝直写）。</summary>
+/// <summary>解码输出像素布局。默认 <see cref="Rgba32"/>，解码器直接写入该布局，零拷贝。</summary>
 public enum PixelFormat : byte
 {
     /// <summary>每像素 4 字节，R、G、B、A 顺序。默认。</summary>

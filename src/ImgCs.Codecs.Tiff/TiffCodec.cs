@@ -1,5 +1,5 @@
 // TIFF 编解码（Adobe TIFF 6.0）：条带与平铺、无压缩/LZW/Deflate/PackBits、Predictor 1/2、灰度/RGB/调色板/Alpha。
-// Orientation 2 至 8、BigTIFF、多页显式拒绝（format-scope 2.1）。
+// BigTIFF 与多页由 ADR-019/020 接入；Orientation 2 至 8 仍显式拒绝（format-scope 2.1）。
 using System.Buffers;
 using System.Buffers.Binary;
 using ImgCs.Core;
@@ -73,7 +73,61 @@ internal static class TiffCodec
     {
         rgba = [];
         info = default;
-        if (!TiffParser.TryParse(data, out var file, out error)) return false;
+        if (!TryParseFloatPlan(data, options, out var file, out error)) return false;
+
+        var count = (long)file.Width * file.Height * 4;
+        if (count > int.MaxValue)
+        {
+            error = DecodeError.DimensionTooLarge;
+            return false;
+        }
+
+        var pixels = new float[(int)count];
+        if (!TiffDecoder.TryDecodeFloat(file, data, pixels, file.Width * 4, out error))
+        {
+            rgba = [];
+            return false;
+        }
+
+        rgba = pixels;
+        info = FloatInfo(in file);
+        return true;
+    }
+
+    /// <summary>浮点 TIFF 解码到调用方缓冲；<paramref name="strideFloats"/> 以 float 计。</summary>
+    public static bool TryDecodeFloatInto(
+        ReadOnlySpan<byte> data,
+        Span<float> destination,
+        int strideFloats,
+        out ImageInfo info,
+        out DecodeError error,
+        in DecodeOptions options)
+    {
+        info = default;
+        if (!TryParseFloatPlan(data, options, out var file, out error)) return false;
+
+        if (strideFloats < file.Width * 4 ||
+            destination.Length < (long)strideFloats * (file.Height - 1) + (long)file.Width * 4)
+        {
+            error = DecodeError.DestinationTooSmall;
+            return false;
+        }
+
+        if (!TiffDecoder.TryDecodeFloat(file, data, destination, strideFloats, out error)) return false;
+
+        info = FloatInfo(in file);
+        return true;
+    }
+
+    private static bool TryParseFloatPlan(
+        ReadOnlySpan<byte> data,
+        in DecodeOptions options,
+        out TiffPlan file,
+        out DecodeError error)
+    {
+        file = default;
+        if (!TiffParser.TryParse(data, out file, out error)) return false;
+
         if (!file.IsFloat)
         {
             error = DecodeError.UnsupportedFeature;
@@ -86,23 +140,11 @@ internal static class TiffCodec
             return false;
         }
 
-        var count = (long)file.Width * file.Height * 4;
-        if (count > int.MaxValue)
-        {
-            error = DecodeError.DimensionTooLarge;
-            return false;
-        }
-
-        rgba = new float[(int)count];
-        if (!TiffDecoder.TryDecodeFloat(file, data, rgba, file.Width * 4, out error))
-        {
-            rgba = [];
-            return false;
-        }
-
-        info = new ImageInfo(ImageFormat.Tiff, file.Width, file.Height, 32, file.HasAlpha, isInterlaced: false);
         return true;
     }
+
+    private static ImageInfo FloatInfo(in TiffPlan file) =>
+        new(ImageFormat.Tiff, file.Width, file.Height, 32, file.HasAlpha, isInterlaced: false);
 
     /// <summary>浮点 TIFF 编码：RGB float 条带，可选 Deflate。</summary>
     public static bool TryEncodeFloat(

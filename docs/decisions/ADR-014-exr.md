@@ -26,6 +26,8 @@
 - `ImageInfo.BitsPerChannel`：全 HALF 报 16，含 FLOAT/UINT 报 32；`HasAlpha` 表示 A 通道存在。
 - `ExrEncodeOptions`：`PixelType` 默认 Half；`Compression` 默认 Zips。
 
+> 上述三个 EXR 专用入口已由 ADR-021（2026-12-02）统一为 `TryDecodeFloat` / `TryDecodeFloatInto` / `TryEncodeFloat`，与 TIFF 浮点共用一套命名。解码按魔数分派，编码按选项类型分派。历史依据保留，不再作为实施要求。
+
 ### 3. 块格式
 
 - 块内像素为**扫描线优先**：每行内按通道列表顺序、每个通道按 x 排列。

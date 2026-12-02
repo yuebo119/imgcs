@@ -64,12 +64,6 @@ internal readonly ref struct DecodeRequest
     /// <summary>整图解码（行窗口为全域）。</summary>
     public bool IsFullImage => RowStart <= 0 && RowEnd == int.MaxValue;
 
-    /// <summary>
-    /// 把行窗口收窄到整图（供不支持行窗口的格式使用）。调用方在确认格式不支持
-    /// 按需行解码后调用，避免越界写。
-    /// </summary>
-    public DecodeRequest WithFullRows() => new(Input, Destination, Options, Mode);
-
     public bool TryPrepare(ImageInfo info, out PixelDestination destination, out byte[]? allocatedRgba, out DecodeError error)
     {
         destination = Destination;
