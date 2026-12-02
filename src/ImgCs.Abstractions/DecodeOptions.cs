@@ -12,6 +12,7 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
     private readonly long _maxInputBytes;
     private readonly PixelFormat _pixelFormat;
     private readonly bool _applyOrientation;
+    private readonly int _scaleDenom;
 
     public static DecodeOptions Default => default;
 
@@ -31,6 +32,21 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
     {
         get => _applyOrientation;
         init => _applyOrientation = value;
+    }
+
+    /// <summary>
+    /// DCT 缩放分母（ADR-019）：取值 1（默认，原尺寸）或 8。只对 JPEG 的 4:4:4 与灰度生效，
+    /// 其它格式或采样布局返回 <see cref="DecodeError.UnsupportedFeature"/> 而不静默退回原尺寸。
+    /// 取 8 时输出尺寸为 <c>ceil(width/8) × ceil(height/8)</c>，解码只取每个 8×8 块的 DC 系数。
+    /// </summary>
+    public int ScaleDenom
+    {
+        get => _scaleDenom == 0 ? 1 : _scaleDenom;
+        init
+        {
+            if (value is not (1 or 8)) throw new ArgumentOutOfRangeException(nameof(value), "ScaleDenom 只支持 1 或 8");
+            _scaleDenom = value;
+        }
     }
 
     /// <summary>单边最大像素数，范围 1 至 <see cref="HardMaxEdge"/>。</summary>
@@ -77,9 +93,10 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
 
     public bool Equals(DecodeOptions other) =>
         _maxEdge == other._maxEdge && _maxPixels == other._maxPixels && _maxInputBytes == other._maxInputBytes &&
-        _pixelFormat == other._pixelFormat && _applyOrientation == other._applyOrientation;
+        _pixelFormat == other._pixelFormat && _applyOrientation == other._applyOrientation &&
+        ScaleDenom == other.ScaleDenom;
 
     public override bool Equals(object? obj) => obj is DecodeOptions other && Equals(other);
 
-    public override int GetHashCode() => HashCode.Combine(_maxEdge, _maxPixels, _maxInputBytes, (byte)_pixelFormat, _applyOrientation);
+    public override int GetHashCode() => HashCode.Combine(_maxEdge, _maxPixels, _maxInputBytes, (byte)_pixelFormat, _applyOrientation, ScaleDenom);
 }

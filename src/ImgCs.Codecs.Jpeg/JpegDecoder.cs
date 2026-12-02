@@ -23,6 +23,36 @@ internal static class JpegCodec
         parseWatch?.Stop();
 
         var frame = file.Frame;
+
+        // 1/8 DCT 缩放（ADR-019）：只取 DC 系数，输出尺寸为 ceil(w/8)×ceil(h/8)。
+        if (request.Options.ScaleDenom == 8)
+        {
+            if (!JpegScaledDecoder.IsSupported(frame))
+            {
+                result = DecodeResult.Failure(DecodeError.UnsupportedFeature);
+                return false;
+            }
+
+            var (scaledWidth, scaledHeight) = JpegScaledDecoder.GetScaledSize(frame);
+            var scaledInfo = new ImageInfo(ImageFormat.Jpeg, scaledWidth, scaledHeight, bitsPerChannel: 8, hasAlpha: false, isInterlaced: frame.Progressive);
+            if (!request.TryPrepare(scaledInfo, out var scaledDestination, out var scaledAllocated, out error))
+            {
+                result = DecodeResult.Failure(error);
+                return false;
+            }
+
+            if (request.Mode == DecodeMode.InfoOnly)
+            {
+                result = new DecodeResult(scaledInfo, DecodeError.None, scaledAllocated);
+                return true;
+            }
+
+            var scaledDecoded = JpegScaledDecoder.TryDecode(
+                file, request.Input, scaledDestination.Pixels, scaledDestination.Stride, out error);
+            result = scaledDecoded ? new DecodeResult(scaledInfo, DecodeError.None, scaledAllocated) : DecodeResult.Failure(error);
+            return scaledDecoded;
+        }
+
         var info = new ImageInfo(ImageFormat.Jpeg, frame.Width, frame.Height, bitsPerChannel: 8, hasAlpha: false, isInterlaced: frame.Progressive);
         if (!request.TryPrepare(info, out var destination, out var allocatedRgba, out error))
         {
@@ -339,6 +369,27 @@ internal static class JpegBaselineDecoder
 
         return true;
     }
+
+    /// <summary>
+    /// 供 1/8 缩放解码使用的块解码（ADR-019）：与 <see cref="DecodeBlock"/> 同一熵解码逻辑，
+    /// 只是暴露为 internal 并复用调用方的系数缓冲。AC 系数必须被完整消费以维持熵流同步。
+    /// </summary>
+    internal static bool DecodeBlockForScale(
+        ref EntropyBitReader reader,
+        JpegHuffmanTable dcTable,
+        JpegHuffmanTable acTable,
+        JpegQuantTable quant,
+        Span<int> coefficients,
+        ref int dcPredictor) =>
+        DecodeBlock(ref reader, dcTable, acTable, quant, coefficients, ref dcPredictor);
+
+    /// <summary>供 1/8 缩放解码使用的重启处理（ADR-019）。</summary>
+    internal static bool RestartForScale(
+        ref EntropyBitReader reader,
+        ref ReadOnlySpan<byte> entropy,
+        int[] dcPredictors,
+        out DecodeError error) =>
+        Restart(ref reader, ref entropy, dcPredictors, out error);
 
     private static bool DecodeBlock(
         ref EntropyBitReader reader,

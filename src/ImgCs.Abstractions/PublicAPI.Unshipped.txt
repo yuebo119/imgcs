@@ -205,6 +205,8 @@ static ImgCs.ImageMetadata.operator ==(ImgCs.ImageMetadata left, ImgCs.ImageMeta
 override ImgCs.ImageMetadata.ToString() -> string!
 ImgCs.DecodeOptions.ApplyOrientation.get -> bool
 ImgCs.DecodeOptions.ApplyOrientation.init -> void
+ImgCs.DecodeOptions.ScaleDenom.get -> int
+ImgCs.DecodeOptions.ScaleDenom.init -> void
 ImgCs.AnimationFrame
 ImgCs.AnimationFrame.AnimationFrame() -> void
 ImgCs.AnimationFrame.AnimationFrame(System.ReadOnlyMemory<byte> pixels, int delayMilliseconds, int left, int top, int width, int height) -> void
