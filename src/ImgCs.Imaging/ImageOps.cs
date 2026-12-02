@@ -404,7 +404,15 @@ public static class ImageOps
         out ProcessingError error)
     {
         if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
-        Filters.Grayscale(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, layout);
+        if (format == PixelFormat.Rgba32)
+        {
+            Filters.GrayscaleRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight);
+        }
+        else
+        {
+            Filters.Grayscale(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, layout);
+        }
+
         return true;
     }
 
@@ -420,7 +428,15 @@ public static class ImageOps
         out ProcessingError error)
     {
         if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
-        Filters.Invert(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, layout);
+        if (format == PixelFormat.Rgba32)
+        {
+            Filters.InvertRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight);
+        }
+        else
+        {
+            Filters.Invert(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, layout);
+        }
+
         return true;
     }
 
@@ -442,7 +458,15 @@ public static class ImageOps
             return false;
         }
 
-        Filters.Sepia(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, layout);
+        if (format == PixelFormat.Rgba32)
+        {
+            Filters.SepiaRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight);
+        }
+        else
+        {
+            Filters.Sepia(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, layout);
+        }
+
         return true;
     }
 
@@ -465,7 +489,15 @@ public static class ImageOps
         }
 
         if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
-        Filters.Brightness(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent, layout);
+        if (format == PixelFormat.Rgba32)
+        {
+            Filters.BrightnessRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent);
+        }
+        else
+        {
+            Filters.Brightness(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent, layout);
+        }
+
         return true;
     }
 
@@ -488,7 +520,15 @@ public static class ImageOps
         }
 
         if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
-        Filters.Contrast(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent, layout);
+        if (format == PixelFormat.Rgba32)
+        {
+            Filters.ContrastRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent);
+        }
+        else
+        {
+            Filters.Contrast(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent, layout);
+        }
+
         return true;
     }
 
@@ -517,7 +557,15 @@ public static class ImageOps
             return false;
         }
 
-        Filters.Saturation(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent, layout);
+        if (format == PixelFormat.Rgba32)
+        {
+            Filters.SaturationRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent);
+        }
+        else
+        {
+            Filters.Saturation(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent, layout);
+        }
+
         return true;
     }
 
@@ -541,7 +589,15 @@ public static class ImageOps
         }
 
         if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
-        Filters.Gamma(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, gamma, layout);
+        if (format == PixelFormat.Rgba32)
+        {
+            Filters.GammaRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, gamma);
+        }
+        else
+        {
+            Filters.Gamma(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, gamma, layout);
+        }
+
         return true;
     }
 
@@ -571,7 +627,15 @@ public static class ImageOps
             return false;
         }
 
-        Filters.Hue(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, degrees, layout);
+        if (format == PixelFormat.Rgba32)
+        {
+            Filters.HueRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, degrees);
+        }
+        else
+        {
+            Filters.Hue(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, degrees, layout);
+        }
+
         return true;
     }
 
@@ -600,7 +664,15 @@ public static class ImageOps
             return false;
         }
 
-        Filters.ColorBalance(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Red, options.Green, options.Blue, layout);
+        if (format == PixelFormat.Rgba32)
+        {
+            Filters.ColorBalanceRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Red, options.Green, options.Blue);
+        }
+        else
+        {
+            Filters.ColorBalance(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Red, options.Green, options.Blue, layout);
+        }
+
         return true;
     }
 
@@ -632,7 +704,15 @@ public static class ImageOps
             return false;
         }
 
-        Filters.Colorize(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, hue, saturation, layout);
+        if (format == PixelFormat.Rgba32)
+        {
+            Filters.ColorizeRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, hue, saturation);
+        }
+        else
+        {
+            Filters.Colorize(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, hue, saturation, layout);
+        }
+
         return true;
     }
 
@@ -661,7 +741,15 @@ public static class ImageOps
             return false;
         }
 
-        Filters.Opacity(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent, layout);
+        if (format == PixelFormat.Rgba32)
+        {
+            Filters.OpacityRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent);
+        }
+        else
+        {
+            Filters.Opacity(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent, layout);
+        }
+
         return true;
     }
 
@@ -687,7 +775,15 @@ public static class ImageOps
         }
 
         if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
-        Filters.Sigmoid(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, contrast, midpoint, layout);
+        if (format == PixelFormat.Rgba32)
+        {
+            Filters.SigmoidRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, contrast, midpoint);
+        }
+        else
+        {
+            Filters.Sigmoid(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, contrast, midpoint, layout);
+        }
+
         return true;
     }
 
