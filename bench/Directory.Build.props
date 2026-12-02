@@ -1,0 +1,11 @@
+<Project>
+
+  <Import Project="..\Directory.Build.props" />
+
+  <!-- 基准工程固定 x64：测量结果只对当前硬件形态负责，AnyCPU 会让 JIT 形态随宿主漂移。
+       产品代码（src/）保持 AnyCPU，见 NFR-06。 -->
+  <PropertyGroup>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+
+</Project>

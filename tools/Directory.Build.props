@@ -2,10 +2,12 @@
 
   <Import Project="..\Directory.Build.props" />
 
-  <!-- 工具工程是可执行程序，不做 AOT 发布承诺（AOT 只对 src/ 产品代码承诺）。 -->
+  <!-- 工具工程是可执行程序，不做 AOT 发布承诺（AOT 只对 src/ 产品代码承诺）。
+       固定 x64：语料生成与变异工具按本机形态运行，不参与跨平台交付。 -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
+    <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
 
 </Project>
