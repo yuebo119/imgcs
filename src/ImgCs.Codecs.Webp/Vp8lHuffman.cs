@@ -1,0 +1,196 @@
+namespace ImgCs.Codecs.Webp;
+
+/// <summary>
+/// 规范前缀码：按码长与符号序构造；单叶子树不消费位。
+/// 码长 ≤ 8 的符号走 8 位快表（表按 LSB 原始值索引，运行时无需反转位序），
+/// 码长 9–15 从第 9 位继续逐位，段尾不足 8 位时退回完整逐位路径。
+/// </summary>
+internal sealed class Vp8lHuffman
+{
+    private const uint FastMiss = 0;
+
+    private readonly int[] _counts = new int[16];
+    private readonly int[] _firstCode = new int[16];
+    private readonly int[] _firstSymbol = new int[16];
+    private readonly int[] _symbols;
+    private readonly bool _single;
+    private readonly int _singleSymbol;
+
+    /// <summary>快表项 = symbol | (length &lt;&lt; 16)；0 表示码长 &gt; 8 或非法。</summary>
+    private readonly uint[] _fast = new uint[256];
+
+    private Vp8lHuffman(int[] symbols, int[] counts, int singleSymbol)
+    {
+        _symbols = symbols;
+        Array.Copy(counts, _counts, 16);
+        _single = singleSymbol >= 0;
+        _singleSymbol = singleSymbol;
+
+        var code = 0;
+        var index = 0;
+        for (var length = 1; length <= 15; length++)
+        {
+            _firstCode[length] = code;
+            _firstSymbol[length] = index;
+            code += counts[length];
+            index += counts[length];
+            code <<= 1;
+        }
+
+        if (_single) return;
+
+        for (var raw = 0; raw < 256; raw++)
+        {
+            var (symbol, length) = DecodeUpTo8(Reverse8(raw));
+            if (length is > 0 and <= 8)
+            {
+                _fast[raw] = (uint)symbol | ((uint)length << 16);
+            }
+        }
+    }
+
+    public static Vp8lHuffman? Build(ReadOnlySpan<byte> codeLengths)
+    {
+        var stamp = Vp8lDecoder.ProfileMetaSplit ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
+        var counts = new int[16];
+        var nonzero = 0;
+        var singleSymbol = -1;
+        for (var i = 0; i < codeLengths.Length; i++)
+        {
+            var length = codeLengths[i];
+            if (length == 0) continue;
+            if (length > 15) return null;
+            counts[length]++;
+            nonzero++;
+            singleSymbol = i;
+        }
+
+        if (nonzero == 0) return null;
+        var symbols = new int[nonzero];
+        var index = 0;
+        for (var length = 1; length <= 15; length++)
+        {
+            for (var symbol = 0; symbol < codeLengths.Length; symbol++)
+            {
+                if (codeLengths[symbol] == length) symbols[index++] = symbol;
+            }
+        }
+
+        var table = new Vp8lHuffman(symbols, counts, nonzero == 1 ? singleSymbol : -1);
+        if (Vp8lDecoder.ProfileMetaSplit)
+        {
+            Vp8lDecoder.MetaBuildMs += Vp8lDecoder.EntropyTick(stamp);
+            Vp8lDecoder.MetaBuildCalls++;
+        }
+        return table;
+    }
+
+    /// <summary>把 LSB 序的 8 位反转为 MSB 序：码字按 MSB 布局比较 firstCode。</summary>
+    private static int Reverse8(int value)
+    {
+        value = ((value & 0xF0) >> 4) | ((value & 0x0F) << 4);
+        value = ((value & 0xCC) >> 2) | ((value & 0x33) << 2);
+        value = ((value & 0xAA) >> 1) | ((value & 0x55) << 1);
+        return value;
+    }
+
+    /// <summary>按 MSB 序解释 8 位 look，返回命中的符号与码长；未命中返回 (0, 0)。</summary>
+    private (int Symbol, int Length) DecodeUpTo8(int look)
+    {
+        var code = 0;
+        for (var length = 1; length <= 8; length++)
+        {
+            var bit = (look >> (8 - length)) & 1;
+            code = (code << 1) | bit;
+            var limit = _firstCode[length] + _counts[length];
+            if (code < limit)
+            {
+                var index = _firstSymbol[length] + code - _firstCode[length];
+                return (index < _symbols.Length ? _symbols[index] : 0, length);
+            }
+        }
+
+        return (0, 0);
+    }
+
+    /// <summary>
+    /// 解码一个符号。超快路径（single 直返 / 8 位快表命中）保持最小体量强制内联，
+    /// 其余（码长 &gt; 8 逐位续解 / 段尾不足 8 位 / 补位）拆到 <see cref="DecodeSlow"/>。
+    /// 拆分依据（2026-11-29 JitDisasm）：拆分前主循环 DecodeImage 汇编里五个 Decode
+    /// 调用点全部是真实 call（方法体含慢路径循环与 PhaseTrace 检查超出内联预算）；
+    /// 诊断统计（HuffmanMissCount）随慢路径下沉，命中率改由总符号数减 miss 推导。
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public int Decode(ref Vp8lBitReader bits)
+    {
+        if (_single) return _singleSymbol;
+
+        if (bits.HasBits(8))
+        {
+            var entry = _fast[bits.PeekLsb8() & 0xFF];
+            if (entry != FastMiss)
+            {
+                bits.Consume((int)(entry >> 16));
+                return (int)(entry & 0xFFFF);
+            }
+
+            return DecodeLong(ref bits, bits.PeekLsb8());
+        }
+
+        return DecodeTail(ref bits);
+    }
+
+    /// <summary>长码路径：缓冲已有 ≥8 位且 8 位快表未命中（码长 &gt; 8），从第 9 位续解。不内联。</summary>
+    private int DecodeLong(ref Vp8lBitReader bits, int raw)
+    {
+        if (Vp8lDecoder.PhaseTrace) Vp8lDecoder.HuffmanMissCount++;
+
+        bits.Consume(8);
+        var longCode = Reverse8(raw & 0xFF);
+        for (var length = 9; length <= 15; length++)
+        {
+            var nextBit = bits.ReadBit();
+            longCode = (longCode << 1) | nextBit;
+            var limit = _firstCode[length] + _counts[length];
+            if (longCode < limit)
+            {
+                var index = _firstSymbol[length] + longCode - _firstCode[length];
+                return index < _symbols.Length ? _symbols[index] : 0;
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>段尾路径：缓冲不足 8 位，先尝试补位（补足后仍走快表与长码），补不了才逐位解。不内联。</summary>
+    private int DecodeTail(ref Vp8lBitReader bits)
+    {
+        if (bits.TryPeekBits(8, out var raw))
+        {
+            var entry = _fast[raw & 0xFF];
+            if (entry != FastMiss)
+            {
+                bits.Consume((int)(entry >> 16));
+                return (int)(entry & 0xFFFF);
+            }
+
+            return DecodeLong(ref bits, raw);
+        }
+
+        // 段尾不足 8 位：完整逐位路径。
+        var code = 0;
+        for (var length = 1; length <= 15; length++)
+        {
+            if (!bits.TryReadBit(out var bit)) return 0;
+            code = (code << 1) | bit;
+            var limit = _firstCode[length] + _counts[length];
+            if (code < limit)
+            {
+                var index = _firstSymbol[length] + code - _firstCode[length];
+                return index < _symbols.Length ? _symbols[index] : 0;
+            }
+        }
+
+        return 0;
+    }
+}
