@@ -72,12 +72,17 @@ internal static class FacadePost
         return true;
     }
 
-    /// <summary>按目标布局新分配缓冲并转换。</summary>
+    /// <summary>按目标布局新分配缓冲并转换。目标按精确尺寸分配，转换失败只可能是布局不受支持。</summary>
     public static byte[] ConvertAllocate(ReadOnlySpan<byte> rgba, ImageInfo info, PixelFormat format)
     {
         var bpp = PixelFormatInfo.BytesPerPixel(format);
         var target = new byte[(long)info.Width * info.Height * bpp];
-        ConvertLayout(rgba, info, target, info.Width * bpp, format, out _);
+        if (!ConvertLayout(rgba, info, target, info.Width * bpp, format, out var error))
+        {
+            // 缓冲由本方法按精确尺寸分配；失败只可能是布局不受支持，属调用方不变量破坏（§12）。
+            throw new InvalidOperationException($"ConvertAllocate 收到不受支持的布局 {format}（{error}）。");
+        }
+
         return target;
     }
 

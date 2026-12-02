@@ -11,6 +11,10 @@ public static partial class ImageCodec
     /// 读取页数（ADR-019）。不声明 <see cref="DecodeCapability.Pages"/> 的格式返回
     /// <see cref="DecodeError.UnsupportedFeature"/>。
     /// </summary>
+    /// <remarks>
+    /// 不收 <see cref="DecodeOptions"/>：本方法只沿 IFD 链计数，不分配像素缓冲，
+    /// 尺寸/像素上限、输出布局与转正开关都不影响结果。
+    /// </remarks>
     public static bool TryReadPageCount(
         ReadOnlySpan<byte> data,
         out int pageCount,

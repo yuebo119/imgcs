@@ -25,18 +25,20 @@ internal static class FormatDetector
         return ImageFormat.Unknown;
     }
 
-    private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-    private static readonly byte[] ExrMagic = [0x76, 0x2F, 0x31, 0x01];
-    private static readonly byte[] Gif87a = "GIF87a"u8.ToArray();
-    private static readonly byte[] Gif89a = "GIF89a"u8.ToArray();
-    private static readonly byte[] RiffMagic = "RIFF"u8.ToArray();
-    private static readonly byte[] WebpMagic = "WEBP"u8.ToArray();
-    private static readonly byte[] AniMagic = "ACON"u8.ToArray();
-    private static readonly byte[] QoiMagic = "qoif"u8.ToArray();
-    private static readonly byte[] TiffLittleEndian = [0x49, 0x49, 0x2A, 0x00];
-    private static readonly byte[] TiffBigEndian = [0x4D, 0x4D, 0x00, 0x2A];
-    private static readonly byte[] BigTiffLittleEndian = [0x49, 0x49, 0x2B, 0x00];
-    private static readonly byte[] BigTiffBigEndian = [0x4D, 0x4D, 0x00, 0x2B];
+    // 魔数用静态属性而不是 static readonly byte[]：ReadOnlySpan 的 collection expression
+    // 与 u8 字面量编译为静态数据，无数组对象、无分配。
+    private static ReadOnlySpan<byte> PngSignature => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    private static ReadOnlySpan<byte> ExrMagic => [0x76, 0x2F, 0x31, 0x01];
+    private static ReadOnlySpan<byte> Gif87a => "GIF87a"u8;
+    private static ReadOnlySpan<byte> Gif89a => "GIF89a"u8;
+    private static ReadOnlySpan<byte> RiffMagic => "RIFF"u8;
+    private static ReadOnlySpan<byte> WebpMagic => "WEBP"u8;
+    private static ReadOnlySpan<byte> AniMagic => "ACON"u8;
+    private static ReadOnlySpan<byte> QoiMagic => "qoif"u8;
+    private static ReadOnlySpan<byte> TiffLittleEndian => [0x49, 0x49, 0x2A, 0x00];
+    private static ReadOnlySpan<byte> TiffBigEndian => [0x4D, 0x4D, 0x00, 0x2A];
+    private static ReadOnlySpan<byte> BigTiffLittleEndian => [0x49, 0x49, 0x2B, 0x00];
+    private static ReadOnlySpan<byte> BigTiffBigEndian => [0x4D, 0x4D, 0x00, 0x2B];
 
     /// <summary>
     /// ICO/CUR：保留字 0 + 类型 1/2 + 条目数非零。必须早于 TGA 启发式判定，
