@@ -275,6 +275,18 @@ else
     step_end FAIL
 fi
 
+# 18) 包面（任务 O-23）：dotnet pack 只能产出三个入口包，多一个或少一个都红。fail-closed。
+step_start "包面（pack-check）"
+node tools/pack-check.mjs --check >"$LOG_DIR/verify-pack-check-$STAMP.log" 2>&1
+PC_EXIT=$?
+if [ $PC_EXIT -eq 0 ]; then
+    grep -E "包面通过" "$LOG_DIR/verify-pack-check-$STAMP.log" | tail -1
+    step_end OK
+else
+    cat "$LOG_DIR/verify-pack-check-$STAMP.log"
+    step_end FAIL
+fi
+
 echo
 echo "================ 汇总 ================"
 for line in "${SUMMARY[@]}"; do echo "$line"; done
