@@ -56,22 +56,16 @@ internal static class ExrDecoder
                 return false;
             }
 
-            var rawBuffer = BufferPool.Rent(rawSize, out var raw);
-            try
+            using var rawOwner = new PooledBuffer(rawSize);
+            var raw = rawOwner.View;
+            if (!DecompressBlock(payload, raw, rawSize, header.Compression, dataSize, out error))
             {
-                if (!DecompressBlock(payload, raw, rawSize, header.Compression, dataSize, out error))
-                {
-                    return false;
-                }
-
-                if (!ScatterBlock(header, raw, rowOffset, rows, destination, stride, out error))
-                {
-                    return false;
-                }
+                return false;
             }
-            finally
+
+            if (!ScatterBlock(header, raw, rowOffset, rows, destination, stride, out error))
             {
-                BufferPool.Return(rawBuffer);
+                return false;
             }
         }
 
@@ -144,18 +138,11 @@ internal static class ExrDecoder
             return false;
         }
 
-        var temporaryBuffer = BufferPool.Rent(rawSize);
-        try
+        using var temporaryOwner = new PooledBuffer(rawSize);
+        if (!ExrBlockCodec.TryZipInverseInPlace(raw, temporaryOwner.View))
         {
-            if (!ExrBlockCodec.TryZipInverseInPlace(raw, temporaryBuffer))
-            {
-                error = DecodeError.InvalidData;
-                return false;
-            }
-        }
-        finally
-        {
-            BufferPool.Return(temporaryBuffer);
+            error = DecodeError.InvalidData;
+            return false;
         }
 
         error = DecodeError.None;

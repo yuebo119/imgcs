@@ -50,8 +50,14 @@ internal static class ExrEncoder
             var y = block * blockHeight;
             var rows = Math.Min(blockHeight, height - y);
             var rawSize = width * rows * 4 * (pixelType == ExrPixelType.Half ? 2 : 4);
-            var rawBuffer = BufferPool.Rent(rawSize, out var raw);
-            byte[]? compressedBuffer = null;
+            using var rawOwner = new PooledBuffer(rawSize);
+            var raw = rawOwner.View;
+            // RLE 分支的压缩缓冲走 Span 目标；Deflate 分支的 ExrBlockCodec.Deflate 走
+            // MemoryStream（需数组），那一支单独保留池化 byte[]，并覆盖到 blockBytes 拷贝之后。
+            using var rleOwner = compression == ExrCompression.Rle ? new PooledBuffer(rawSize * 2 + 1) : default;
+            var deflateTarget = compression is ExrCompression.None or ExrCompression.Rle
+                ? null
+                : BufferPool.Rent(rawSize * 2 + 1024);
             try
             {
                 FillRaw(raw, rgba, width, stride, y, rows, pixelType);
@@ -63,29 +69,16 @@ internal static class ExrEncoder
                 }
                 else if (compression == ExrCompression.Rle)
                 {
-                    var capacity = rawSize * 2 + 1;
-                    var rle = BufferPool.Rent(capacity);
-                    compressedBuffer = rle;
-                    var length = ExrBlockCodec.EncodeRle(raw, rle.AsSpan(0, capacity));
-                    payload = length >= 0 && length < rawSize ? rle.AsSpan(0, length) : raw;
+                    var length = ExrBlockCodec.EncodeRle(raw, rleOwner.View);
+                    payload = length >= 0 && length < rawSize ? rleOwner.View[..length] : raw;
                 }
                 else
                 {
-                    var transformedBuffer = BufferPool.Rent(rawSize, out var transformed);
-                    var compressed = BufferPool.Rent(rawSize * 2 + 1024);
-                    compressedBuffer = compressed;
-                    int length;
-                    try
-                    {
-                        ExrBlockCodec.ZipTransform(raw, transformed);
-                        length = ExrBlockCodec.Deflate(transformed, compressed);
-                    }
-                    finally
-                    {
-                        BufferPool.Return(transformedBuffer);
-                    }
+                    using var transformedOwner = new PooledBuffer(rawSize);
+                    ExrBlockCodec.ZipTransform(raw, transformedOwner.View);
+                    var length = ExrBlockCodec.Deflate(transformedOwner.View, deflateTarget!);
 
-                    payload = length > 0 && length < rawSize ? compressed.AsSpan(0, length) : raw;
+                    payload = length > 0 && length < rawSize ? deflateTarget.AsSpan(0, length) : raw;
                 }
 
                 var blockBytes = new byte[8 + payload.Length];
@@ -96,11 +89,7 @@ internal static class ExrEncoder
             }
             finally
             {
-                BufferPool.Return(rawBuffer);
-                if (compressedBuffer is not null)
-                {
-                    BufferPool.Return(compressedBuffer);
-                }
+                if (deflateTarget is not null) BufferPool.Return(deflateTarget);
             }
         }
 

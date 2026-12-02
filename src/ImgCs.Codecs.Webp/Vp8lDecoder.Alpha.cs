@@ -26,11 +26,13 @@ internal static partial class Vp8lDecoder
         if (workWidth <= 0 || workHeight <= 0) return false;
 
         var workLength = checked(workWidth * workHeight);
-        var work = BufferPool.Rent(workLength * 4, out var workView);
-        byte[]? expansion = null;
+        using var workOwner = new PooledBuffer(workLength * 4);
+        var work = workOwner.View;
+        // 只有颜色索引变换才需要整帧展开缓冲；未出现该变换时保持 default（Dispose 空操作）。
+        PooledBuffer expansionOwner = default;
         try
         {
-            var current = MemoryMarshal.Cast<byte, uint>(workView);
+            var current = MemoryMarshal.Cast<byte, uint>(work);
             if (!DecodeImage(ref reader, workWidth, workHeight, allowMeta: true, current)) return false;
 
             var currentWidth = workWidth;
@@ -45,8 +47,8 @@ internal static partial class Vp8lDecoder
                         var outputWidth = transform.WidthAtRead;
                         var outputLength = checked(outputWidth * workHeight);
                         if (outputLength != width * height) return false;
-                        expansion = BufferPool.Rent(outputLength * 4, out var expandedView);
-                        var expanded = MemoryMarshal.Cast<byte, uint>(expandedView);
+                        expansionOwner = new PooledBuffer(outputLength * 4);
+                        var expanded = MemoryMarshal.Cast<byte, uint>(expansionOwner.View);
                         InverseColorIndexing(current, currentWidth, workHeight, transform, expanded, outputWidth);
                         current = expanded;
                         currentWidth = outputWidth;
@@ -72,8 +74,7 @@ internal static partial class Vp8lDecoder
         }
         finally
         {
-            BufferPool.Return(work);
-            if (expansion is not null) BufferPool.Return(expansion);
+            expansionOwner.Dispose();
         }
     }
 }

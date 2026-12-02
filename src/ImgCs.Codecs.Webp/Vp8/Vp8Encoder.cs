@@ -18,7 +18,7 @@ internal static class Vp8Encoder
         int height,
         int stride,
         int quality,
-        byte[] output,
+        Span<byte> output,
         out int written,
         out EncodeError error)
     {
@@ -50,112 +50,166 @@ internal static class Vp8Encoder
         var uvHeight = mbRows * 8;
         var quantizer = QualityToQuantizer(quality);
 
-        var yBuffer = BufferPool.Rent((yHeight + 2) * yStride);
-        var uBuffer = BufferPool.Rent((uvHeight + 2) * uvStride);
-        var vBuffer = BufferPool.Rent((uvHeight + 2) * uvStride);
+        using var yOwner = new PooledBuffer((yHeight + 2) * yStride);
+        using var uOwner = new PooledBuffer((uvHeight + 2) * uvStride);
+        using var vOwner = new PooledBuffer((uvHeight + 2) * uvStride);
         var headerBytes = new byte[4096];
         var tokenBytes = new byte[mbCount * 256 + 16384];
-        try
+        var y = yOwner.View;
+        var u = uOwner.View;
+        var v = vOwner.View;
+        ClearPlanes(y, yStride, yHeight, u, v, uvStride, uvHeight);
+        ConvertToYCbCr(rgba, width, height, stride, y, yStride, u, v, uvStride, mbColumns, mbRows);
+
+        var header = new Vp8RangeEncoder(headerBytes, 0);
+        var tokens = new Vp8RangeEncoder(tokenBytes, 0);
+        WriteHeader(header, quantizer);
+
+        var dequant = ConfigureDequant(quantizer);
+        var aboveYNonZero = new byte[mbColumns * 4];
+        var leftYNonZero = new byte[4];
+        var aboveUNonZero = new byte[mbColumns * 2];
+        var leftUNonZero = new byte[2];
+        var aboveVNonZero = new byte[mbColumns * 2];
+        var leftVNonZero = new byte[2];
+        var aboveY2NonZero = new byte[mbColumns];
+        byte leftY2NonZero = 0;
+
+        var prediction = new byte[256];
+        var residual = new int[256];
+        var yCoeffs = new int[256];
+        var y2 = new int[16];
+        var y2Quantized = new int[16];
+        var y2Dequantized = new int[16];
+        var dcRecon = new int[16];
+        var chromaPrediction = new byte[64];
+        var chromaResidual = new int[64];
+        var chromaCoeffs = new int[64];
+        var block = new int[16];
+        var recon = new int[16];
+
+        for (var mbRow = 0; mbRow < mbRows; mbRow++)
         {
-            var y = yBuffer.AsSpan(0, (yHeight + 2) * yStride);
-            var u = uBuffer.AsSpan(0, (uvHeight + 2) * uvStride);
-            var v = vBuffer.AsSpan(0, (uvHeight + 2) * uvStride);
-            ClearPlanes(y, yStride, yHeight, u, v, uvStride, uvHeight);
-            ConvertToYCbCr(rgba, width, height, stride, y, yStride, u, v, uvStride, mbColumns, mbRows);
-
-            var header = new Vp8RangeEncoder(headerBytes, 0);
-            var tokens = new Vp8RangeEncoder(tokenBytes, 0);
-            WriteHeader(header, quantizer);
-
-            var dequant = ConfigureDequant(quantizer);
-            var aboveYNonZero = new byte[mbColumns * 4];
-            var leftYNonZero = new byte[4];
-            var aboveUNonZero = new byte[mbColumns * 2];
-            var leftUNonZero = new byte[2];
-            var aboveVNonZero = new byte[mbColumns * 2];
-            var leftVNonZero = new byte[2];
-            var aboveY2NonZero = new byte[mbColumns];
-            byte leftY2NonZero = 0;
-
-            var prediction = new byte[256];
-            var residual = new int[256];
-            var yCoeffs = new int[256];
-            var y2 = new int[16];
-            var y2Quantized = new int[16];
-            var y2Dequantized = new int[16];
-            var dcRecon = new int[16];
-            var chromaPrediction = new byte[64];
-            var chromaResidual = new int[64];
-            var chromaCoeffs = new int[64];
-            var block = new int[16];
-            var recon = new int[16];
-
-            for (var mbRow = 0; mbRow < mbRows; mbRow++)
+            leftYNonZero.AsSpan().Clear();
+            leftUNonZero.AsSpan().Clear();
+            leftVNonZero.AsSpan().Clear();
+            leftY2NonZero = 0;
+            for (var mbColumn = 0; mbColumn < mbColumns; mbColumn++)
             {
-                leftYNonZero.AsSpan().Clear();
-                leftUNonZero.AsSpan().Clear();
-                leftVNonZero.AsSpan().Clear();
-                leftY2NonZero = 0;
-                for (var mbColumn = 0; mbColumn < mbColumns; mbColumn++)
+                var x0 = mbColumn * 16;
+                var y0 = mbRow * 16;
+
+                // 宏块头：无分段、无 skip 标志（mb_no_skip_coeff=0），Y 与 UV 均为 DC_PRED。
+                header.WriteTree(Vp8Tables.KfYModeTree, Vp8Tables.KfYModeProb, 0);
+                header.WriteTree(Vp8Tables.UvModeTree, Vp8Tables.KfUvModeProb, 0);
+
+                // ---- 亮度：16×16 DC 预测 → 16 个 4×4 DCT → WHT ----
+                PredictDc16(y, yStride, x0, y0, prediction);
+                GatherResidual(y, yStride, x0, y0, prediction, residual);
+                TransformY(residual, yCoeffs, y2);
+                for (var b = 0; b < 16; b++)
                 {
-                    var x0 = mbColumn * 16;
-                    var y0 = mbRow * 16;
-
-                    // 宏块头：无分段、无 skip 标志（mb_no_skip_coeff=0），Y 与 UV 均为 DC_PRED。
-                    header.WriteTree(Vp8Tables.KfYModeTree, Vp8Tables.KfYModeProb, 0);
-                    header.WriteTree(Vp8Tables.UvModeTree, Vp8Tables.KfUvModeProb, 0);
-
-                    // ---- 亮度：16×16 DC 预测 → 16 个 4×4 DCT → WHT ----
-                    PredictDc16(y, yStride, x0, y0, prediction);
-                    GatherResidual(y, yStride, x0, y0, prediction, residual);
-                    TransformY(residual, yCoeffs, y2);
-                    for (var b = 0; b < 16; b++)
+                    for (var i = 1; i < 16; i++)
                     {
-                        for (var i = 1; i < 16; i++)
+                        yCoeffs[b * 16 + i] = Quantize(yCoeffs[b * 16 + i], dequant[3]);
+                    }
+                }
+
+                var y2Context = leftY2NonZero + aboveY2NonZero[mbColumn];
+                for (var i = 0; i < 16; i++)
+                {
+                    y2Quantized[i] = Quantize(y2[i], i == 0 ? dequant[0] : dequant[1]);
+                }
+
+                var y2NonZero = HasNonZero(y2Quantized);
+                WriteBlock(tokens, plane: 1, firstCoefficient: 0, y2Context, y2Quantized, y2NonZero);
+                leftY2NonZero = y2NonZero ? (byte)1 : (byte)0;
+                aboveY2NonZero[mbColumn] = leftY2NonZero;
+
+                // 重建 DC：反量化 → 逆 WHT，得到每块 DC 的加性项。
+                Vp8Decoder.DequantizeBlock(y2Quantized, dequant[0], dequant[1], y2Dequantized);
+                Vp8Decoder.InverseWht(y2Dequantized, dcRecon);
+
+                for (var b = 0; b < 16; b++)
+                {
+                    var bx = b & 3;
+                    var by = b >> 2;
+                    var acContext = leftYNonZero[by] + aboveYNonZero[mbColumn * 4 + bx];
+                    var acNonZero = false;
+                    for (var i = 1; i < 16; i++)
+                    {
+                        if (yCoeffs[b * 16 + i] != 0)
                         {
-                            yCoeffs[b * 16 + i] = Quantize(yCoeffs[b * 16 + i], dequant[3]);
+                            acNonZero = true;
+                            break;
                         }
                     }
 
-                    var y2Context = leftY2NonZero + aboveY2NonZero[mbColumn];
-                    for (var i = 0; i < 16; i++)
+                    WriteBlock(tokens, plane: 0, firstCoefficient: 1, acContext, yCoeffs.AsSpan(b * 16, 16), acNonZero);
+                    leftYNonZero[by] = acNonZero ? (byte)1 : (byte)0;
+                    aboveYNonZero[mbColumn * 4 + bx] = leftYNonZero[by];
+
+                    // 重建：AC 反量化、DC 取逆 WHT 结果、IDCT、加预测、钳位写回平面。
+                    block[0] = dcRecon[b];
+                    for (var i = 1; i < 16; i++)
                     {
-                        y2Quantized[i] = Quantize(y2[i], i == 0 ? dequant[0] : dequant[1]);
+                        block[i] = yCoeffs[b * 16 + i] * dequant[3];
                     }
 
-                    var y2NonZero = HasNonZero(y2Quantized);
-                    WriteBlock(tokens, plane: 1, firstCoefficient: 0, y2Context, y2Quantized, y2NonZero);
-                    leftY2NonZero = y2NonZero ? (byte)1 : (byte)0;
-                    aboveY2NonZero[mbColumn] = leftY2NonZero;
-
-                    // 重建 DC：反量化 → 逆 WHT，得到每块 DC 的加性项。
-                    Vp8Decoder.DequantizeBlock(y2Quantized, dequant[0], dequant[1], y2Dequantized);
-                    Vp8Decoder.InverseWht(y2Dequantized, dcRecon);
-
-                    for (var b = 0; b < 16; b++)
+                    Vp8Decoder.InverseDct(block, recon);
+                    for (var row = 0; row < 4; row++)
                     {
-                        var bx = b & 3;
-                        var by = b >> 2;
-                        var acContext = leftYNonZero[by] + aboveYNonZero[mbColumn * 4 + bx];
-                        var acNonZero = false;
-                        for (var i = 1; i < 16; i++)
+                        for (var col = 0; col < 4; col++)
                         {
-                            if (yCoeffs[b * 16 + i] != 0)
+                            var px = bx * 4 + col;
+                            var py = by * 4 + row;
+                            y[(y0 + py + 1) * yStride + x0 + px + 1] =
+                                Clamp(prediction[py * 16 + px] + recon[row * 4 + col]);
+                        }
+                    }
+                }
+
+                // ---- 色度：8×8 DC 预测 → 4 个 4×4 DCT ----
+                for (var plane = 0; plane < 2; plane++)
+                {
+                    var planeData = plane == 0 ? u : v;
+                    var above = plane == 0 ? aboveUNonZero : aboveVNonZero;
+                    var left = plane == 0 ? leftUNonZero : leftVNonZero;
+                    var cx0 = mbColumn * 8;
+                    var cy0 = mbRow * 8;
+
+                    PredictDc8(planeData, uvStride, cx0, cy0, chromaPrediction);
+                    GatherChromaResidual(planeData, uvStride, cx0, cy0, chromaPrediction, chromaResidual);
+
+                    for (var j = 0; j < 4; j++)
+                    {
+                        var bx = j & 1;
+                        var by = j >> 1;
+                        for (var row = 0; row < 4; row++)
+                        {
+                            for (var col = 0; col < 4; col++)
                             {
-                                acNonZero = true;
-                                break;
+                                var px = bx * 4 + col;
+                                var py = by * 4 + row;
+                                block[row * 4 + col] = chromaResidual[py * 8 + px];
                             }
                         }
 
-                        WriteBlock(tokens, plane: 0, firstCoefficient: 1, acContext, yCoeffs.AsSpan(b * 16, 16), acNonZero);
-                        leftYNonZero[by] = acNonZero ? (byte)1 : (byte)0;
-                        aboveYNonZero[mbColumn * 4 + bx] = leftYNonZero[by];
-
-                        // 重建：AC 反量化、DC 取逆 WHT 结果、IDCT、加预测、钳位写回平面。
-                        block[0] = dcRecon[b];
-                        for (var i = 1; i < 16; i++)
+                        ForwardDct4x4(block, block);
+                        for (var i = 0; i < 16; i++)
                         {
-                            block[i] = yCoeffs[b * 16 + i] * dequant[3];
+                            block[i] = Quantize(block[i], i == 0 ? dequant[4] : dequant[5]);
+                        }
+
+                        var context = left[by] + above[mbColumn * 2 + bx];
+                        var nonZero = HasNonZero(block);
+                        WriteBlock(tokens, plane: 2, firstCoefficient: 0, context, block, nonZero);
+                        left[by] = nonZero ? (byte)1 : (byte)0;
+                        above[mbColumn * 2 + bx] = left[by];
+
+                        for (var i = 0; i < 16; i++)
+                        {
+                            block[i] *= i == 0 ? dequant[4] : dequant[5];
                         }
 
                         Vp8Decoder.InverseDct(block, recon);
@@ -165,105 +219,42 @@ internal static class Vp8Encoder
                             {
                                 var px = bx * 4 + col;
                                 var py = by * 4 + row;
-                                y[(y0 + py + 1) * yStride + x0 + px + 1] =
-                                    Clamp(prediction[py * 16 + px] + recon[row * 4 + col]);
-                            }
-                        }
-                    }
-
-                    // ---- 色度：8×8 DC 预测 → 4 个 4×4 DCT ----
-                    for (var plane = 0; plane < 2; plane++)
-                    {
-                        var planeData = plane == 0 ? u : v;
-                        var above = plane == 0 ? aboveUNonZero : aboveVNonZero;
-                        var left = plane == 0 ? leftUNonZero : leftVNonZero;
-                        var cx0 = mbColumn * 8;
-                        var cy0 = mbRow * 8;
-
-                        PredictDc8(planeData, uvStride, cx0, cy0, chromaPrediction);
-                        GatherChromaResidual(planeData, uvStride, cx0, cy0, chromaPrediction, chromaResidual);
-
-                        for (var j = 0; j < 4; j++)
-                        {
-                            var bx = j & 1;
-                            var by = j >> 1;
-                            for (var row = 0; row < 4; row++)
-                            {
-                                for (var col = 0; col < 4; col++)
-                                {
-                                    var px = bx * 4 + col;
-                                    var py = by * 4 + row;
-                                    block[row * 4 + col] = chromaResidual[py * 8 + px];
-                                }
-                            }
-
-                            ForwardDct4x4(block, block);
-                            for (var i = 0; i < 16; i++)
-                            {
-                                block[i] = Quantize(block[i], i == 0 ? dequant[4] : dequant[5]);
-                            }
-
-                            var context = left[by] + above[mbColumn * 2 + bx];
-                            var nonZero = HasNonZero(block);
-                            WriteBlock(tokens, plane: 2, firstCoefficient: 0, context, block, nonZero);
-                            left[by] = nonZero ? (byte)1 : (byte)0;
-                            above[mbColumn * 2 + bx] = left[by];
-
-                            for (var i = 0; i < 16; i++)
-                            {
-                                block[i] *= i == 0 ? dequant[4] : dequant[5];
-                            }
-
-                            Vp8Decoder.InverseDct(block, recon);
-                            for (var row = 0; row < 4; row++)
-                            {
-                                for (var col = 0; col < 4; col++)
-                                {
-                                    var px = bx * 4 + col;
-                                    var py = by * 4 + row;
-                                    planeData[(cy0 + py + 1) * uvStride + cx0 + px + 1] =
-                                        Clamp(chromaPrediction[py * 8 + px] + recon[row * 4 + col]);
-                                }
+                                planeData[(cy0 + py + 1) * uvStride + cx0 + px + 1] =
+                                    Clamp(chromaPrediction[py * 8 + px] + recon[row * 4 + col]);
                             }
                         }
                     }
                 }
             }
-
-            var headerLength = header.Flush();
-            var tokenLength = tokens.Flush();
-            var total = 10 + headerLength + tokenLength;
-            if (output.Length < total)
-            {
-                written = total;
-                error = EncodeError.BufferTooSmall;
-                return false;
-            }
-
-            var tag = headerLength << 5;
-            output[0] = (byte)tag;
-            output[1] = (byte)(tag >> 8);
-            output[2] = (byte)(tag >> 16);
-            output[3] = 0x9D;
-            output[4] = 0x01;
-            output[5] = 0x2A;
-            output[6] = (byte)width;
-            output[7] = (byte)(width >> 8);
-            output[8] = (byte)height;
-            output[9] = (byte)(height >> 8);
-            headerBytes.AsSpan(0, headerLength).CopyTo(output.AsSpan(10));
-            tokenBytes.AsSpan(0, tokenLength).CopyTo(output.AsSpan(10 + headerLength));
-
-            written = total;
-            error = EncodeError.None;
-            return true;
         }
-        finally
+
+        var headerLength = header.Flush();
+        var tokenLength = tokens.Flush();
+        var total = 10 + headerLength + tokenLength;
+        if (output.Length < total)
         {
-            BufferPool.Return(yBuffer);
-            BufferPool.Return(uBuffer);
-            BufferPool.Return(vBuffer);
+            written = total;
+            error = EncodeError.BufferTooSmall;
+            return false;
         }
+
+        var tag = headerLength << 5;
+        output[0] = (byte)tag;
+        output[1] = (byte)(tag >> 8);
+        output[2] = (byte)(tag >> 16);
+        output[3] = 0x9D;
+        output[4] = 0x01;
+        output[5] = 0x2A;
+        output[6] = (byte)width;
+        output[7] = (byte)(width >> 8);
+        output[8] = (byte)height;
+        output[9] = (byte)(height >> 8);
+        headerBytes.AsSpan(0, headerLength).CopyTo(output[10..]);
+        tokenBytes.AsSpan(0, tokenLength).CopyTo(output[(10 + headerLength)..]);
+
+        written = total;
+        error = EncodeError.None;
+        return true;
     }
 
     // 调用方（WebpLossyEncodeOptions.Quality）已在 init 校验 0..100，入口校验兜住直接调用。

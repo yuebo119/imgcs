@@ -80,8 +80,8 @@ internal static class JpegEncoder
         // 调用方缓冲达到上界（常态）时直接写目标缓冲：零临时缓冲、零整产物拷贝、零池常驻。
         // 不足上界时（两段式容量查询）用池缓冲编码，最终按实际 position 判容量并返回 BufferTooSmall。
         var direct = destination.Length >= bound;
-        var rented = direct ? null : BufferPool.Rent(bound);
-        Span<byte> buffer = direct ? destination : rented.AsSpan();
+        using var rented = direct ? default : new PooledBuffer(bound);
+        Span<byte> buffer = direct ? destination : rented.View;
         var position = 0;
 
         // SOI + APP0（JFIF）
@@ -251,12 +251,10 @@ internal static class JpegEncoder
             {
                 bytesWritten = position;
                 error = EncodeError.BufferTooSmall;
-                BufferPool.Return(rented!);
                 return false;
             }
 
             buffer[..position].CopyTo(destination);
-            BufferPool.Return(rented!);
         }
 
         bytesWritten = position;

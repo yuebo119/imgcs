@@ -43,26 +43,20 @@ internal static class TiffDecoder
 
             // 平铺缓冲在循环外租一次、循环内复用：旧实现在每个 tile 里 new，tile 越多分配越多
             // （ADR-003 检查方式第 1 条要求单次解码分配 < 1 KB）。
-            var tileBuffer = BufferPool.Rent((int)tileBufferLength);
-            try
+            using var tileOwner = new PooledBuffer((int)tileBufferLength);
+            var tileBuffer = tileOwner.View;
+            for (var index = 0; index < file.TileOffsets.Length; index++)
             {
-                for (var index = 0; index < file.TileOffsets.Length; index++)
-                {
-                    var tileX = index % tileColumnsInt;
-                    var tileY = index / tileColumnsInt;
-                    if (tileY >= tileRowsInt) break;
+                var tileX = index % tileColumnsInt;
+                var tileY = index / tileColumnsInt;
+                if (tileY >= tileRowsInt) break;
 
-                    var buffer = tileBuffer;
-                    if (!Decompress(file, data, file.TileOffsets[index], file.TileByteCounts[index], buffer, rowBytesPerTile, file.TileLength, out error)) return false;
-                    ApplyPredictor(file, buffer, file.TileWidth, file.TileLength, out error);
-                    if (error != DecodeError.None) return false;
+                var buffer = tileBuffer;
+                if (!Decompress(file, data, file.TileOffsets[index], file.TileByteCounts[index], buffer, rowBytesPerTile, file.TileLength, out error)) return false;
+                ApplyPredictor(file, buffer, file.TileWidth, file.TileLength, out error);
+                if (error != DecodeError.None) return false;
 
-                    WriteBlock(file, buffer, file.TileWidth, file.TileLength, tileX * file.TileWidth, tileY * file.TileLength, destination, stride);
-                }
-            }
-            finally
-            {
-                BufferPool.Return(tileBuffer);
+                WriteBlock(file, buffer, file.TileWidth, file.TileLength, tileX * file.TileWidth, tileY * file.TileLength, destination, stride);
             }
 
             return true;
@@ -97,8 +91,8 @@ internal static class TiffDecoder
 
         var stripRowBytes = (int)stripRowBytesLong;
         // 条带缓冲池化：一次解码租一次、整条带循环复用（ADR-003 检查方式第 1 条 < 1 KB/次）。
-        var stripBuffer = BufferPool.Rent((int)stripBufferLength);
-        try
+        using var stripOwner = new PooledBuffer((int)stripBufferLength);
+        var stripBuffer = stripOwner.View;
         {
             for (var strip = 0; strip < strips; strip++)
             {
@@ -132,13 +126,9 @@ internal static class TiffDecoder
                 if (error != DecodeError.None) return false;
                 if (trace) predictorMs += (System.Diagnostics.Stopwatch.GetTimestamp() - predictorStart) * _msPerTick;
                 var writeStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                WriteBlock(file, stripBuffer.AsSpan(0, expected), file.Width, rows, 0, startRow, destination, stride);
+                WriteBlock(file, stripBuffer[..expected], file.Width, rows, 0, startRow, destination, stride);
                 if (trace) writeMs += (System.Diagnostics.Stopwatch.GetTimestamp() - writeStart) * _msPerTick;
             }
-        }
-        finally
-        {
-            BufferPool.Return(stripBuffer);
         }
 
         if (trace)
@@ -182,22 +172,16 @@ internal static class TiffDecoder
             var rowBytesPerTile = (int)rowBytesPerTileLong;
             var tileColumnsInt = (int)tileColumns;
             var tileRowsInt = (int)tileRows;
-            var tileBuffer = BufferPool.Rent((int)tileBufferLength);
-            try
+            using var tileOwner = new PooledBuffer((int)tileBufferLength);
+            var tileBuffer = tileOwner.View;
+            for (var index = 0; index < file.TileOffsets.Length; index++)
             {
-                for (var index = 0; index < file.TileOffsets.Length; index++)
-                {
-                    var tileX = index % tileColumnsInt;
-                    var tileY = index / tileColumnsInt;
-                    if (tileY >= tileRowsInt) break;
+                var tileX = index % tileColumnsInt;
+                var tileY = index / tileColumnsInt;
+                if (tileY >= tileRowsInt) break;
 
-                    if (!Decompress(file, data, file.TileOffsets[index], file.TileByteCounts[index], tileBuffer, rowBytesPerTile, file.TileLength, out error)) return false;
-                    WriteBlockFloat(file, tileBuffer, file.TileWidth, file.TileLength, tileX * file.TileWidth, tileY * file.TileLength, destination, strideFloats);
-                }
-            }
-            finally
-            {
-                BufferPool.Return(tileBuffer);
+                if (!Decompress(file, data, file.TileOffsets[index], file.TileByteCounts[index], tileBuffer, rowBytesPerTile, file.TileLength, out error)) return false;
+                WriteBlockFloat(file, tileBuffer, file.TileWidth, file.TileLength, tileX * file.TileWidth, tileY * file.TileLength, destination, strideFloats);
             }
 
             return true;
@@ -226,8 +210,8 @@ internal static class TiffDecoder
         }
 
         var stripRowBytes = (int)stripRowBytesLong;
-        var stripBuffer = BufferPool.Rent((int)stripBufferLength);
-        try
+        using var stripOwner = new PooledBuffer((int)stripBufferLength);
+        var stripBuffer = stripOwner.View;
         {
             for (var strip = 0; strip < strips; strip++)
             {
@@ -252,12 +236,8 @@ internal static class TiffDecoder
                 }
 
                 if (!Decompress(file, data, file.StripOffsets[strip], file.StripByteCounts[strip], stripBuffer, stripRowBytes, rows, out error)) return false;
-                WriteBlockFloat(file, stripBuffer.AsSpan(0, expected), file.Width, rows, 0, startRow, destination, strideFloats);
+                WriteBlockFloat(file, stripBuffer[..expected], file.Width, rows, 0, startRow, destination, strideFloats);
             }
-        }
-        finally
-        {
-            BufferPool.Return(stripBuffer);
         }
 
         return true;
@@ -312,7 +292,7 @@ internal static class TiffDecoder
         return BitConverter.Int32BitsToSingle(bits);
     }
 
-    private static bool Decompress(TiffPlan file, ReadOnlySpan<byte> data, int offset, int byteCount, byte[] destination, int rowBytes, int rows, out DecodeError error)
+    private static bool Decompress(TiffPlan file, ReadOnlySpan<byte> data, int offset, int byteCount, Span<byte> destination, int rowBytes, int rows, out DecodeError error)
     {
         error = DecodeError.None;
         var expected = (long)rowBytes * rows;
@@ -354,7 +334,7 @@ internal static class TiffDecoder
         }
     }
 
-    private static void ApplyPredictor(TiffPlan file, byte[] buffer, int width, int rows, out DecodeError error)
+    private static void ApplyPredictor(TiffPlan file, Span<byte> buffer, int width, int rows, out DecodeError error)
     {
         error = DecodeError.None;
         if (file.Predictor != 2) return;
@@ -588,7 +568,7 @@ internal static class TiffDecoder
 /// <summary>TIFF LZW 解码：MSB 优先打包，早切换（early change）。</summary>
 internal static class LzwDecoder
 {
-    public static int Decode(ReadOnlySpan<byte> data, byte[] output)
+    public static int Decode(ReadOnlySpan<byte> data, Span<byte> output)
     {
         const int clearCode = 256;
         const int endCode = 257;
@@ -618,7 +598,7 @@ internal static class LzwDecoder
 
         // 逐字节写输出时 Span 索引的边界检查是本段主要指令开销（解压后 8.29 MB）：
         // 改 ref 直读写，并把「剩余空间够一次复制」的判断提到每段一次。
-        ref var outRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(output.AsSpan());
+        ref var outRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(output);
         ref var stackRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(stack);
         ref var suffixRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(suffix);
         ref var prefixRef = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(prefix);
@@ -733,9 +713,9 @@ internal static class LzwDecoder
 /// <summary>PackBits（TIFF 压缩 32773）。</summary>
 internal static class PackBitsDecoder
 {
-    public static int Decode(ReadOnlySpan<byte> data, byte[] output)
+    public static int Decode(ReadOnlySpan<byte> data, Span<byte> output)
     {
-        var target = output.AsSpan();
+        var target = output;
         var position = 0;
         var written = 0;
         while (position < data.Length && written < target.Length)

@@ -3,6 +3,8 @@
        许可与核对状态见 THIRD-PARTY-NOTICES.md 第一节。 -->
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Packages.props', '$(MSBuildThisFileDirectory)../'))" />
   <ItemGroup>
+    <!-- 3.2.x 起改为商业许可（无 license 即构建失败），不能升；3.1.12 的 NuGet 审计告警
+         由 bench/Directory.Build.props 的 NuGetAudit=false 关闭。 -->
     <PackageVersion Include="SixLabors.ImageSharp" Version="3.1.12" />
     <PackageVersion Include="Sdcb.SimdCodecs" Version="2.0.0" />
   </ItemGroup>

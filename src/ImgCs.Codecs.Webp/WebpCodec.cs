@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using ImgCs.Codecs.Webp.Vp8;
 using ImgCs.Core;
 using ImgCs.Core.Pixels;
+using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Codecs.Webp;
 
@@ -123,38 +124,32 @@ internal static class WebpCodec
 
         // filter ≠ 0 时反滤波要就地改写，整帧 alpha 缓冲不能省；请求视图固定为 pixelCount，
         // 避免把池块的实际容量误当成有效像素长度。
-        var alphaBuffer = ImgCs.Primitives.Memory.BufferPool.Rent(pixelCount, out var alpha);
-        try
+        using var alphaOwner = new PooledBuffer(pixelCount);
+        var alpha = alphaOwner.View;
+        if (compression == 0)
         {
-            if (compression == 0)
-            {
-                if (bitstream.Length < pixelCount) return false;
-                bitstream[..pixelCount].CopyTo(alpha);
-            }
-            else if (compression == 1)
-            {
-                if (!Vp8lDecoder.TryDecodeAlpha(bitstream, width, height, alpha)) return false;
-            }
-            else
-            {
-                return false;
-            }
-
-            if (filter != 0 && !UnfilterAlpha(alpha, width, height, filter)) return false;
-
-            for (var y = 0; y < height; y++)
-            {
-                var row = destination.Slice(y * stride, width * 4);
-                var sourceRow = alpha.Slice(y * width, width);
-                for (var x = 0; x < width; x++) row[x * 4 + 3] = sourceRow[x];
-            }
-
-            return true;
+            if (bitstream.Length < pixelCount) return false;
+            bitstream[..pixelCount].CopyTo(alpha);
         }
-        finally
+        else if (compression == 1)
         {
-            ImgCs.Primitives.Memory.BufferPool.Return(alphaBuffer);
+            if (!Vp8lDecoder.TryDecodeAlpha(bitstream, width, height, alpha)) return false;
         }
+        else
+        {
+            return false;
+        }
+
+        if (filter != 0 && !UnfilterAlpha(alpha, width, height, filter)) return false;
+
+        for (var y = 0; y < height; y++)
+        {
+            var row = destination.Slice(y * stride, width * 4);
+            var sourceRow = alpha.Slice(y * width, width);
+            for (var x = 0; x < width; x++) row[x * 4 + 3] = sourceRow[x];
+        }
+
+        return true;
     }
 
     private static bool UnfilterAlpha(Span<byte> alpha, int width, int height, int filter)
@@ -221,48 +216,42 @@ internal static class WebpCodec
         var destination = request.Destination;
 
         var bound = GetMaxEncodedSize(width, height);
-        var rented = ImgCs.Primitives.Memory.BufferPool.Rent(bound);
-        try
+        using var rentedOwner = new PooledBuffer(bound);
+        var rented = rentedOwner.View;
+        if (!Vp8lEncoder.TryEncode(rgba, width, height, stride, rented, out var payloadLength, out error))
         {
-            if (!Vp8lEncoder.TryEncode(rgba, width, height, stride, rented, out var payloadLength, out error))
-            {
-                bytesWritten = payloadLength;
-                return false;
-            }
+            bytesWritten = payloadLength;
+            return false;
+        }
 
-            var riffSize = 4 + 8 + payloadLength + (payloadLength & 1);
-            var total = 8 + riffSize;
-            if (destination.Length < total)
-            {
-                bytesWritten = total;
-                error = EncodeError.BufferTooSmall;
-                return false;
-            }
-
-            destination[0] = (byte)'R';
-            destination[1] = (byte)'I';
-            destination[2] = (byte)'F';
-            destination[3] = (byte)'F';
-            WriteInt32(destination, 4, riffSize);
-            destination[8] = (byte)'W';
-            destination[9] = (byte)'E';
-            destination[10] = (byte)'B';
-            destination[11] = (byte)'P';
-            destination[12] = (byte)'V';
-            destination[13] = (byte)'P';
-            destination[14] = (byte)'8';
-            destination[15] = (byte)'L';
-            WriteInt32(destination, 16, payloadLength);
-            rented.AsSpan(0, payloadLength).CopyTo(destination[20..]);
-            if ((payloadLength & 1) != 0) destination[20 + payloadLength] = 0;
-
+        var riffSize = 4 + 8 + payloadLength + (payloadLength & 1);
+        var total = 8 + riffSize;
+        if (destination.Length < total)
+        {
             bytesWritten = total;
-            return true;
+            error = EncodeError.BufferTooSmall;
+            return false;
         }
-        finally
-        {
-            ImgCs.Primitives.Memory.BufferPool.Return(rented);
-        }
+
+        destination[0] = (byte)'R';
+        destination[1] = (byte)'I';
+        destination[2] = (byte)'F';
+        destination[3] = (byte)'F';
+        WriteInt32(destination, 4, riffSize);
+        destination[8] = (byte)'W';
+        destination[9] = (byte)'E';
+        destination[10] = (byte)'B';
+        destination[11] = (byte)'P';
+        destination[12] = (byte)'V';
+        destination[13] = (byte)'P';
+        destination[14] = (byte)'8';
+        destination[15] = (byte)'L';
+        WriteInt32(destination, 16, payloadLength);
+        rented[..payloadLength].CopyTo(destination[20..]);
+        if ((payloadLength & 1) != 0) destination[20 + payloadLength] = 0;
+
+        bytesWritten = total;
+        return true;
     }
 
     public static bool TryEncodeLossy(in EncodeRequest<WebpLossyEncodeOptions> request, out EncodeResult result)
@@ -280,47 +269,41 @@ internal static class WebpCodec
         var destination = request.Destination;
 
         var bound = GetMaxEncodedSize(width, height);
-        var rented = ImgCs.Primitives.Memory.BufferPool.Rent(bound);
-        try
+        using var rentedOwner = new PooledBuffer(bound);
+        var rented = rentedOwner.View;
+        if (!Vp8Encoder.TryEncode(rgba, width, height, stride, request.Options.Quality, rented, out var payloadLength, out error))
         {
-            if (!Vp8Encoder.TryEncode(rgba, width, height, stride, request.Options.Quality, rented, out var payloadLength, out error))
-            {
-                result = new EncodeResult(payloadLength, error);
-                return false;
-            }
-
-            var riffSize = 4 + 8 + payloadLength + (payloadLength & 1);
-            var total = 8 + riffSize;
-            if (destination.Length < total)
-            {
-                result = new EncodeResult(total, EncodeError.BufferTooSmall);
-                return false;
-            }
-
-            destination[0] = (byte)'R';
-            destination[1] = (byte)'I';
-            destination[2] = (byte)'F';
-            destination[3] = (byte)'F';
-            WriteInt32(destination, 4, riffSize);
-            destination[8] = (byte)'W';
-            destination[9] = (byte)'E';
-            destination[10] = (byte)'B';
-            destination[11] = (byte)'P';
-            destination[12] = (byte)'V';
-            destination[13] = (byte)'P';
-            destination[14] = (byte)'8';
-            destination[15] = (byte)' ';
-            WriteInt32(destination, 16, payloadLength);
-            rented.AsSpan(0, payloadLength).CopyTo(destination[20..]);
-            if ((payloadLength & 1) != 0) destination[20 + payloadLength] = 0;
-
-            result = new EncodeResult(total, EncodeError.None);
-            return true;
+            result = new EncodeResult(payloadLength, error);
+            return false;
         }
-        finally
+
+        var riffSize = 4 + 8 + payloadLength + (payloadLength & 1);
+        var total = 8 + riffSize;
+        if (destination.Length < total)
         {
-            ImgCs.Primitives.Memory.BufferPool.Return(rented);
+            result = new EncodeResult(total, EncodeError.BufferTooSmall);
+            return false;
         }
+
+        destination[0] = (byte)'R';
+        destination[1] = (byte)'I';
+        destination[2] = (byte)'F';
+        destination[3] = (byte)'F';
+        WriteInt32(destination, 4, riffSize);
+        destination[8] = (byte)'W';
+        destination[9] = (byte)'E';
+        destination[10] = (byte)'B';
+        destination[11] = (byte)'P';
+        destination[12] = (byte)'V';
+        destination[13] = (byte)'P';
+        destination[14] = (byte)'8';
+        destination[15] = (byte)' ';
+        WriteInt32(destination, 16, payloadLength);
+        rented[..payloadLength].CopyTo(destination[20..]);
+        if ((payloadLength & 1) != 0) destination[20 + payloadLength] = 0;
+
+        result = new EncodeResult(total, EncodeError.None);
+        return true;
     }
 
     private static void WriteInt32(Span<byte> data, int offset, int value)
