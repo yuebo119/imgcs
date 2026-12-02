@@ -4,7 +4,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
-using ImgCs.Core.Memory;
+using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Codecs.Webp.Vp8;
 

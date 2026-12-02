@@ -4,7 +4,7 @@ using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
-using ImgCs.Core.Memory;
+using ImgCs.Primitives.Memory;
 using ImgCs.Core.Pixels;
 using ImgCs.Core.Simd;
 

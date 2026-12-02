@@ -149,7 +149,7 @@ internal static class QoiCodec
         // 调用方缓冲达到上界时直写目标，省掉整产物一次拷贝（PhotoLike 判定语料写出边际占 41%，--kernel qoi-write-ab）。
         // 上界不足时退回池租借，末尾按原语义回填所需大小并报 BufferTooSmall。
         var direct = destination.Length >= bound;
-        var rented = direct ? null : ImgCs.Core.Memory.BufferPool.Rent(bound);
+        var rented = direct ? null : ImgCs.Primitives.Memory.BufferPool.Rent(bound);
         Span<byte> buffer = direct ? destination : rented;
         var position = 0;
         buffer[position++] = (byte)'q';
@@ -260,12 +260,12 @@ internal static class QoiCodec
             {
                 bytesWritten = position;
                 error = EncodeError.BufferTooSmall;
-                ImgCs.Core.Memory.BufferPool.Return(rented!);
+                ImgCs.Primitives.Memory.BufferPool.Return(rented!);
                 return false;
             }
 
             buffer.Slice(0, position).CopyTo(destination);
-            ImgCs.Core.Memory.BufferPool.Return(rented!);
+            ImgCs.Primitives.Memory.BufferPool.Return(rented!);
         }
 
         bytesWritten = position;

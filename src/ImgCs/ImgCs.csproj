@@ -7,6 +7,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ImgCs.Abstractions\ImgCs.Abstractions.csproj" />
+    <ProjectReference Include="..\ImgCs.Primitives\ImgCs.Primitives.csproj" />
     <ProjectReference Include="..\ImgCs.Core\ImgCs.Core.csproj" />
     <ProjectReference Include="..\ImgCs.Codecs.Jpeg\ImgCs.Codecs.Jpeg.csproj" />
     <ProjectReference Include="..\ImgCs.Codecs.Png\ImgCs.Codecs.Png.csproj" />

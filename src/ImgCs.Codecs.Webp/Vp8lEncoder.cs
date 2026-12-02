@@ -4,7 +4,7 @@ using System.Buffers;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using ImgCs.Core;
-using ImgCs.Core.Memory;
+using ImgCs.Primitives.Memory;
 using ImgCs.Core.Simd;
 
 namespace ImgCs.Codecs.Webp;

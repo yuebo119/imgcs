@@ -119,7 +119,7 @@ internal static class PbmCodec
         // 调用方缓冲达到上界时直写目标：ASCII 上界 12 B/px 在 1920x1080 达 24.9 MB，超过池最高档（16 MB），
         // 池租借会退化为每次直分配并多一次整产物拷贝。
         var direct = destination.Length >= bound;
-        var rented = direct ? null : ImgCs.Core.Memory.BufferPool.Rent(bound);
+        var rented = direct ? null : ImgCs.Primitives.Memory.BufferPool.Rent(bound);
         var buffer = direct ? destination : rented.AsSpan();
         var returned = false;
         try
@@ -201,7 +201,7 @@ internal static class PbmCodec
                 }
 
                 buffer[..position].CopyTo(destination);
-                ImgCs.Core.Memory.BufferPool.Return(rented!);
+                ImgCs.Primitives.Memory.BufferPool.Return(rented!);
                 returned = true;
             }
 
@@ -211,7 +211,7 @@ internal static class PbmCodec
         finally
         {
             // 只在异常路径兜底归还：正常路径已置 returned，避免同一数组归还两次
-            if (!returned && rented is not null) ImgCs.Core.Memory.BufferPool.Return(rented);
+            if (!returned && rented is not null) ImgCs.Primitives.Memory.BufferPool.Return(rented);
         }
     }
 

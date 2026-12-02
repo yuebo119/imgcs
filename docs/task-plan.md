@@ -29,6 +29,7 @@
 | M9 | EXR 浮点 HDR 编解码 | scanline RGBA half/float、NONE/RLE/ZIPS/ZIP 双向互操作；oracle 对拍；AOT 全过 | `docs/decisions/ADR-014-exr.md`、`docs/format-scope.md` §2.1/§2.2 |
 | M10 | WebP 有损编码可行性 spike（S1） | 最小关键帧 I16 编码器往返正确；三条判据 PSNR 差 ≤1.0 dB 与耗时 ≤3× 达、体积 ≤1.30× 未达（实测 1.47–2.02×）；维持 D-07 | `docs/decisions/ADR-015-webp-lossy-encode.md` |
 | M11 | 能力扩展：解码布局、滤镜/几何、TIFF 平铺与浮点、PNG 有损调色板 | ADR-016 四项逐项落地；新 API 进 AOT 探针；`bash tools/verify.sh` 十步全绿 | `docs/decisions/ADR-016-pixelformat-filters-tiff-ext.md` |
+| M12 | Imaging 通用化：Primitives 层、多布局滤镜、滤镜扩到 17 项 | ADR-017 三项逐项落地；架构测试加 Primitives 边界断言；`bash tools/verify.sh` 十步全绿 | `docs/decisions/ADR-017-imaging-generalization.md` |
 
 M1 出口是 M2 的前置（用 JPEG 验证数据流与内核形态）；M3 与 M4 的编码开发可并行，但基准测量必须同机同批串行，不得跨批比较。
 
@@ -238,6 +239,21 @@ T-M0-13 在轨道 C 里先做，因为 T-M0-05 依赖统一的容差。
 | T-M11-07 | 颜色量化与 PNG 有损调色板 | T-M11-03 | M | `WuQuantizer`（Core）、`ImageOps.Quantize`、`PngEncodeOptions.PaletteColors/Dither` | 颜色数不超上限；单色与远距两色精确；产物小于同参数无损且独立解码器可读回；透明输入回退无损 |
 | T-M11-08 | AOT 与文档同步 | T-M11-02~07 | S | AOT 探针、README、requirements、format-scope、architecture | AOT 0 警告；新 API 全在探针内；`bash tools/verify.sh` 十步全绿 |
 
+## 10.4 M12 任务（Imaging 通用化，ADR-017）
+
+> 范围与边界见 `docs/decisions/ADR-017-imaging-generalization.md`。三项能力：新建 Primitives 层解耦 Core、滤镜支持 5 种像素布局、滤镜集扩到 17 项。几何操作维持只吃 RGBA8；叠字/元数据/EXIF 自动转正维持不做。
+
+| 编号 | 任务 | 依赖 | 规模 | 交付物 | 完成判据 |
+|---|---|---|---|---|---|
+| T-M12-01 | ADR-017 与文档索引 | 无 | S | `docs/decisions/ADR-017-*.md`、`decisions/README.md`、`architecture.md` §2/§13、ADR-016 指针 | 三项裁决、边界、影响节已记录；索引与 supersede 指针已加 |
+| T-M12-02 | 拆 Primitives 层 | T-M12-01 | M | `src/ImgCs.Primitives/`（BufferPool/WuQuantizer 迁入 + PixelFormatInfo 新增）、架构测试 3 条 | `git mv` 保留历史；Core/Imaging 引用它；`GetBytesPerPixel` 纯转发；全量测试绿 |
+| T-M12-03 | 多布局滤镜 API | T-M12-02 | M | `Filters.cs` 7 项改布局参数、`ImageOps` 签名加 `PixelFormat`、`Ensure` 按 bpp | 5 布局各布局与 RGBA8 参考逐字节一致；3 通道与 Gray8 的不支持项返回 UnsupportedFeature；28 处调用点同步 |
+| T-M12-04 | 档一逐像素滤镜 | T-M12-03 | M | Hue/ColorBalance/Colorize/Opacity/Sigmoid + 5 个选项类型 | 恒等条件断言；越界返回 InvalidArgument；确定性 |
+| T-M12-05 | 档二卷积滤镜 | T-M12-03 | L | `Convolution.cs`、GaussianBlur、UnsharpMask | 常量图不变；Sigma 单调性；USM Amount=0 恒等；bench 数字记录 |
+| T-M12-06 | 档三组合滤镜 | T-M12-03 | L | Pixelate、Overlay（4 种混合）、Mask | 块大小 1 恒等；Normal 混合与不透明覆盖一致；尺寸不一致返回 InvalidArgument |
+| T-M12-07 | AOT 与 bench 探针 | T-M12-04~06 | S | AOT 探针 `ImagingCase()`、`ImagingFiltersProbe.cs` + `Program.cs` 分支 | AOT 0 警告；10 项新滤镜全在探针内；bench 可跑出数字 |
+| T-M12-08 | 文档同步与全量验证 | T-M12-07 | S | README、requirements、architecture | `bash tools/verify.sh` 十步全绿；README 滤镜表 17 项 |
+
 ## 11. 裁决记录
 
 裁决取向：性能路径优先。与性能路径竞争的范围项关闭或延后（D-07），基础设施项只保留能机械验证的最小集（D-02、D-03），测量项取更严格的一侧（D-01）。
@@ -258,6 +274,7 @@ T-M0-13 在轨道 C 里先做，因为 T-M0-05 依赖统一的容差。
 | D-12 | 下一阶段方向 | 格式扩展·低成本线，ICO/CUR/ANI 优先 | 性能已到接受终态（31 键 5 键 >1 已裁决），剩余深挖多为算法层且已反复证伪、ROI 低；范围扩展进入新阶段，由 ADR-012 承载设计与能力矩阵变更 | ADR-012、M6 |
 | D-13 | WebP 有损编码 | 新立里程碑评估，不直接实现 | 是替代对照图像库的硬缺口，但 VP8 编码器为 XL 规模；先评估工作量、风险与对判定体系的影响再决定是否实现，评估由 T-M6-E1 承载；不推翻 D-07 的「首版不做」 | T-M6-E1 |
 | D-14 | DG-05 条件能力重开 | 重开四项：8 位解码布局、Imaging 最小滤镜集、TIFF 平铺编码与浮点、PNG 有损调色板 | 四项均为纯 API 扩展或已有内核复用，不改默认路径产物；动画/ICC/EXIF 字段级/16 位与预乘布局/内嵌 JPEG 维持不做（内嵌 JPEG 撞 C-11 禁止 Codecs 互引） | ADR-016、M11 |
+| D-15 | Imaging 通用化与滤镜扩集 | 新建 Primitives 层；滤镜支持 5 种像素布局；滤镜集 7→17 项（含卷积与合成）；旧 RGBA8 签名直接替换 | 通用性是「其他项目也能用」的直接要求：拆层去掉编解码体积负担，多布局让解码输出可直接喂滤镜。不做旧重载是为避免 API 面翻倍；几何操作维持 RGBA8-only，因其重采样内核按 4 通道硬编码，通用化收益低于成本。叠字/元数据/EXIF 自动转正维持不做 | ADR-017、M12 |
 
 裁决后仅剩一项待定：D-10 的许可选择，项目完成后由项目负责人确定（法律决策，不由实施者代定）。其余项已可执行。执行中若出现与裁决冲突的证据，按 `AGENTS.md` 的停止条件显式报告，不静默改判。
 

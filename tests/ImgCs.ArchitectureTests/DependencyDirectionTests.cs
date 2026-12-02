@@ -26,10 +26,33 @@ public class DependencyDirectionTests
     ];
 
     [Fact]
-    public void Core_ReferencesOnlyAbstractions()
+    public void Core_ReferencesOnlyAbstractionsAndPrimitives()
     {
         var refs = ProjectReferences("src/ImgCs.Core/ImgCs.Core.csproj");
+        Assert.Equal(["ImgCs.Abstractions", "ImgCs.Primitives"], refs);
+    }
+
+    [Fact]
+    public void Primitives_ReferencesOnlyAbstractions()
+    {
+        var refs = ProjectReferences("src/ImgCs.Primitives/ImgCs.Primitives.csproj");
         Assert.Equal("ImgCs.Abstractions", refs.Single());
+    }
+
+    [Fact]
+    public void Primitives_IsInternalOnly()
+    {
+        var dir = Path.Combine(RepoRoot, "src", "ImgCs.Primitives");
+        var offenders = Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
+                        && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
+                        && !f.EndsWith("AssemblyInfo.cs", StringComparison.Ordinal))
+            .Where(f => Regex.IsMatch(
+                File.ReadAllText(f),
+                @"\bpublic\s+(?:(?:static|sealed|abstract|partial|readonly|ref|unsafe)\s+)*(?:class|struct|record|enum|interface|delegate)\b"))
+            .Select(Path.GetFileName)
+            .ToArray();
+        Assert.True(offenders.Length == 0, $"ImgCs.Primitives 应为 internal-only（对外仅经 InternalsVisibleTo），发现 public 类型：{string.Join(", ", offenders)}");
     }
 
     [Fact]
@@ -89,11 +112,13 @@ public class DependencyDirectionTests
     }
 
     [Fact]
-    public void Imaging_ReferencesCoreAndAbstractionsOnly()
+    public void Imaging_ReferencesPrimitivesAndAbstractionsOnly()
     {
         var refs = ProjectReferences("src/ImgCs.Imaging/ImgCs.Imaging.csproj");
-        Assert.Contains("ImgCs.Core", refs);
+        // ADR-017：Imaging 不再引用 Core，消费者不会连带引入编解码代码。
+        Assert.Contains("ImgCs.Primitives", refs);
         Assert.Contains("ImgCs.Abstractions", refs);
+        Assert.DoesNotContain("ImgCs.Core", refs);
         AssertNoForbiddenRefs(refs, CodecAssemblies);
         Assert.Equal(2, refs.Length);
     }

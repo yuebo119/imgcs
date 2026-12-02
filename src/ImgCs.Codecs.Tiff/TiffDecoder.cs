@@ -1,5 +1,5 @@
 ﻿// TIFF 像素解码：条带/平铺解压、Predictor、位深归一化与 RGBA8 写出。
-using ImgCs.Core.Memory;
+using ImgCs.Primitives.Memory;
 using ImgCs.Core.Pixels;
 
 namespace ImgCs.Codecs.Tiff;

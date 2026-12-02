@@ -123,7 +123,7 @@ internal static class WebpCodec
 
         // filter ≠ 0 时反滤波要就地改写，整帧 alpha 缓冲不能省；请求视图固定为 pixelCount，
         // 避免把池块的实际容量误当成有效像素长度。
-        var alphaBuffer = ImgCs.Core.Memory.BufferPool.Rent(pixelCount, out var alpha);
+        var alphaBuffer = ImgCs.Primitives.Memory.BufferPool.Rent(pixelCount, out var alpha);
         try
         {
             if (compression == 0)
@@ -153,7 +153,7 @@ internal static class WebpCodec
         }
         finally
         {
-            ImgCs.Core.Memory.BufferPool.Return(alphaBuffer);
+            ImgCs.Primitives.Memory.BufferPool.Return(alphaBuffer);
         }
     }
 
@@ -221,7 +221,7 @@ internal static class WebpCodec
         var destination = request.Destination;
 
         var bound = GetMaxEncodedSize(width, height);
-        var rented = ImgCs.Core.Memory.BufferPool.Rent(bound);
+        var rented = ImgCs.Primitives.Memory.BufferPool.Rent(bound);
         try
         {
             if (!Vp8lEncoder.TryEncode(rgba, width, height, stride, rented, out var payloadLength, out error))
@@ -261,7 +261,7 @@ internal static class WebpCodec
         }
         finally
         {
-            ImgCs.Core.Memory.BufferPool.Return(rented);
+            ImgCs.Primitives.Memory.BufferPool.Return(rented);
         }
     }
 
@@ -280,7 +280,7 @@ internal static class WebpCodec
         var destination = request.Destination;
 
         var bound = GetMaxEncodedSize(width, height);
-        var rented = ImgCs.Core.Memory.BufferPool.Rent(bound);
+        var rented = ImgCs.Primitives.Memory.BufferPool.Rent(bound);
         try
         {
             if (!Vp8Encoder.TryEncode(rgba, width, height, stride, request.Options.Quality, rented, out var payloadLength, out error))
@@ -319,7 +319,7 @@ internal static class WebpCodec
         }
         finally
         {
-            ImgCs.Core.Memory.BufferPool.Return(rented);
+            ImgCs.Primitives.Memory.BufferPool.Return(rented);
         }
     }
 

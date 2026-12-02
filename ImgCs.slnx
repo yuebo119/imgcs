@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/ImgCs.Abstractions/ImgCs.Abstractions.csproj" />
+    <Project Path="src/ImgCs.Primitives/ImgCs.Primitives.csproj" />
     <Project Path="src/ImgCs.Core/ImgCs.Core.csproj" />
     <Project Path="src/ImgCs/ImgCs.csproj" />
     <Project Path="src/ImgCs.Codecs.Jpeg/ImgCs.Codecs.Jpeg.csproj" />

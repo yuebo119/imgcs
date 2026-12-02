@@ -91,6 +91,10 @@
 | FR-P-04 | 同输入同选项逐字节确定（同平台） | 重复调用断言；跨平台权重推导列入 NFR-06 部分验证 |
 | FR-P-05 | NativeAOT 兼容、无新增外部运行时依赖 | AOT 探针含 Imaging 用例、0 裁剪警告 |
 | FR-P-06 | 逐像素滤镜最小集：Grayscale/Invert/Sepia/Brightness/Contrast/Saturation/Gamma，alpha 不变 | 精确值断言与确定性；百分比越界、gamma 越界返回 InvalidArgument；未知采样器返回 UnsupportedFeature |
+| FR-P-10 | 全部 17 项滤镜支持 5 种像素布局（Rgba32/Bgra32/Rgb24/Bgr24/Gray8），布局复用 `ImgCs.PixelFormat`；容量按布局 bpp 校验（ADR-017） | 各布局与 RGBA8 参考转换逐字节一致；3 通道布局下 Opacity 返回 UnsupportedFeature；Gray8 下色彩类滤镜返回 UnsupportedFeature；未知枚举返回 InvalidArgument |
+| FR-P-11 | 色彩变换滤镜：Hue（色相旋转 -180..180）、ColorBalance（三通道增益）、Colorize（灰度着色）、Opacity（alpha 乘子）、Sigmoid（S 曲线 LUT） | Hue 0° 恒等；ColorBalance 全 0 恒等；Opacity 100% 恒等、0% 全透明；Sigmoid 中点单调；确定性 |
+| FR-P-12 | 卷积滤镜：GaussianBlur（可分离两趟，Sigma 0.1..50）、UnsharpMask（原图 + amount×(原图−模糊)） | 常量图不变；Sigma 越小越接近原图；USM Amount=0 恒等；边界不越界；确定性 |
+| FR-P-13 | 合成滤镜：Pixelate（块内平均）、Overlay（Normal/Multiply/Screen/Overlay 四种混合）、Mask（alpha 或亮度遮罩）；Overlay/Mask 接受同尺寸第二图 | 块大小 1 时恒等；Normal 混合与不透明覆盖一致；Mask 全透明时输出源、全不透明时输出被遮罩层；尺寸不一致返回 InvalidArgument |
 | FR-P-07 | 任意角度旋转：顺时针为正、输出为旋转后外接框、框外透明；采样支持 Nearest 与 Bilinear | 0° 逐字节恒等；90° 与 Transform 一致；外接框尺寸；常量图内部不变且四角透明；确定性；非法角度与不支持采样器返回错误 |
 | FR-P-08 | 仿射变换：六参数矩阵前向映射、输出为变换后外接框、框外透明；采样支持 Nearest 与 Bilinear | 默认恒等逐字节一致；缩放偶数位映射正确；90° 矩阵与 Transform 一致；错切扩展外接框；奇异矩阵与不支持采样器返回错误；确定性 |
 | FR-P-09 | 颜色量化：Wu 正交二分生成 ≤ MaxColors 的调色板，可选 Floyd-Steinberg 抖动，输出调色板与逐像素索引 | 颜色数不超上限、索引在范围内；单色与相距很远的纯灰两色精确还原；抖动改变索引且确定性；MaxColors 越界与非法 stride 返回 InvalidArgument |

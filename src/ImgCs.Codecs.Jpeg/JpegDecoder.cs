@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 using ImgCs.Codecs.Jpeg.Kernels;
 using ImgCs.Core;
 using ImgCs.Core.Huffman;
-using ImgCs.Core.Memory;
+using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Codecs.Jpeg;
 

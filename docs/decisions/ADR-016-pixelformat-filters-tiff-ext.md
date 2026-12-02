@@ -17,6 +17,8 @@
 |---|---|---|
 | 解码像素布局 | `PixelFormat`：Rgba32（默认）、Bgra32、Rgb24、Bgr24、Gray8 | RGBA64/Gray16/预乘 alpha、16 位布局 |
 | Imaging 滤镜 | 逐像素最小集：Grayscale、Invert、Brightness、Contrast、Saturation、Gamma、Sepia | 卷积类（高斯模糊/USM）、合成类（贴图/遮罩/叠字）、对标第三方滤镜数量 |
+
+> 本表「Imaging 滤镜」行的两个拒绝项（卷积类、合成类）已由 [ADR-017](ADR-017-imaging-generalization.md) 就其中具体项 supersede：新增 GaussianBlur、UnsharpMask、Overlay、Mask、Pixelate 等 10 项，滤镜集扩到 17 项并支持 5 种像素布局。「叠字、元数据、EXIF 自动转正」维持不做。
 | Imaging 采样器 | 追加 Bicubic（Catmull-Rom）、Lanczos2 | 其它核 |
 | TIFF | 平铺**编码**（解码已实现）、浮点**解码/编码**（专用 float API） | 内嵌 JPEG（Compression 6/7 + JPEGTables）、BigTIFF、多页、浮点差分预测（Predictor=2） |
 | PNG 有损调色板 | `PngEncodeOptions.PaletteColors`（2–256）+ `Dither`：Wu 量化后写索引色（colorType 3） | 带 alpha 的有损调色板（含透明像素时回退无损）、多级量化器选择、自定义抖动核 |

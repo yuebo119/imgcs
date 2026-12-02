@@ -3,6 +3,7 @@ using ImgCs.Codecs.Jpeg;
 using ImgCs.Codecs.Png;
 using ImgCs.Core;
 using ImgCs.Core.Pixels;
+using ImgCs.Primitives.Pixels;
 using ImgCs.Codecs.Qoi;
 using ImgCs.Codecs.Pbm;
 using ImgCs.Codecs.Bmp;
@@ -130,14 +131,9 @@ public static partial class ImageCodec
     /// <summary>
     /// 像素布局的每像素字节数，用于按目标布局计算 stride 与容量（FR-D-09）。
     /// 未定义的枚举值返回 0，调用方据此判失败；位深为返回值乘 8。
+    /// 实现在原语层（ADR-017），与图像处理层共用同一份推导。
     /// </summary>
-    public static int GetBytesPerPixel(PixelFormat format) => format switch
-    {
-        PixelFormat.Rgba32 or PixelFormat.Bgra32 => 4,
-        PixelFormat.Rgb24 or PixelFormat.Bgr24 => 3,
-        PixelFormat.Gray8 => 1,
-        _ => 0,
-    };
+    public static int GetBytesPerPixel(PixelFormat format) => PixelFormatInfo.BytesPerPixel(format);
 
     /// <summary>把 RGBA8 源转换到目标布局；容量按目标 bpp 校验（ADR-016）。</summary>
     private static bool TryConvertInto(byte[] rgba, ImageInfo info, Span<byte> destination, int destinationStride, PixelFormat format, out DecodeError error)

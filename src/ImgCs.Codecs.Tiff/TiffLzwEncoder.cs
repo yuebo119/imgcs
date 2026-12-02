@@ -1,4 +1,4 @@
-using ImgCs.Core.Memory;
+using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Codecs.Tiff;
 

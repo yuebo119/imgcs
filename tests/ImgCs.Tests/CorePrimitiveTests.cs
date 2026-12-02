@@ -1,6 +1,6 @@
 ﻿using ImgCs.Core;
 using ImgCs.Core.Huffman;
-using ImgCs.Core.Memory;
+using ImgCs.Primitives.Memory;
 using Xunit;
 
 namespace ImgCs.Tests;

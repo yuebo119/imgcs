@@ -3,7 +3,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using ImgCs.Core;
-using ImgCs.Core.Memory;
+using ImgCs.Primitives.Memory;
 using ImgCs.Core.Pixels;
 
 namespace ImgCs.Codecs.Tiff;

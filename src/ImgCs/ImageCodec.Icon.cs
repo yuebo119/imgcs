@@ -1,7 +1,7 @@
 using ImgCs.Codecs.Icon;
 using ImgCs.Codecs.Png;
 using ImgCs.Core;
-using ImgCs.Core.Memory;
+using ImgCs.Primitives.Memory;
 
 namespace ImgCs;
 

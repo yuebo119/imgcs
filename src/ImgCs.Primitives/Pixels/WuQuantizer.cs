@@ -1,6 +1,7 @@
-namespace ImgCs.Core.Pixels;
+// ADR-017：随原语层迁至 ImgCs.Primitives，供 Imaging 与 PNG 编码器共用（C-11 禁止 Codecs 互引）。
+namespace ImgCs.Primitives.Pixels;
 
-/// <summary>量化结果状态（Core 内部枚举，成像层与 PNG 各自映射到自己的错误码）。</summary>
+/// <summary>量化结果状态（原语层内部枚举，成像层与 PNG 各自映射到自己的错误码）。</summary>
 internal enum QuantizeStatus
 {
     Ok = 0,

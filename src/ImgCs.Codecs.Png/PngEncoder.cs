@@ -3,8 +3,9 @@ using System.Buffers;
 using System.IO.Compression;
 using ImgCs.Codecs.Png.Kernels;
 using ImgCs.Core;
-using ImgCs.Core.Memory;
+using ImgCs.Primitives.Memory;
 using ImgCs.Core.Pixels;
+using ImgCs.Primitives.Pixels;
 
 namespace ImgCs.Codecs.Png;
 

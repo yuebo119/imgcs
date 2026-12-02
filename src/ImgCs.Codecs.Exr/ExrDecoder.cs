@@ -1,5 +1,5 @@
 using System.Buffers.Binary;
-using ImgCs.Core.Memory;
+using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Codecs.Exr;
 

@@ -349,7 +349,7 @@ public static class Program
             {
                 foreach (var emptied in new[] { false, true })
                 {
-                    if (emptied) ImgCs.Core.Memory.BufferPool.ClearPool();
+                    if (emptied) ImgCs.Primitives.Memory.BufferPool.ClearPool();
                     var watch = System.Diagnostics.Stopwatch.StartNew();
                     ImgCs.ImageCodec.TryDecodeInto(stream, destination, width * 4, out _, out _, DecodeOptions.Default);
                     watch.Stop();
@@ -364,7 +364,7 @@ public static class Program
                 return values[values.Count / 2];
             }
 
-            ImgCs.Core.Memory.BufferPool.ClearPool();
+            ImgCs.Primitives.Memory.BufferPool.ClearPool();
             var reuse = Median(samplesReuse);
             var clear = Median(samplesClear);
             Console.WriteLine($"{Path.GetFileName(streamPath),-52} 复用池={reuse:F2} ms 清空池={clear:F2} ms 复用/清空={reuse / clear:F3}");

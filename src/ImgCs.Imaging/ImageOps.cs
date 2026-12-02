@@ -1,5 +1,5 @@
-using ImgCs.Core.Memory;
-using ImgCs.Core.Pixels;
+using ImgCs.Primitives.Memory;
+using ImgCs.Primitives.Pixels;
 
 namespace ImgCs.Imaging;
 

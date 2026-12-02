@@ -19,7 +19,8 @@
 ```
 src/
 ├── ImgCs.Abstractions/     公共契约：格式枚举、错误码、选项基类、像素格式
-├── ImgCs.Core/             跨格式共享内核：位流、Huffman、Deflate 封装、色彩、池、SIMD 基元
+├── ImgCs.Primitives/       最小原语：缓冲池、颜色量化、像素布局推导（全 internal）
+├── ImgCs.Core/             跨格式共享内核：位流、Huffman、Deflate 封装、色彩、SIMD 基元
 ├── ImgCs.Codecs.Jpeg/      JPEG 编解码
 ├── ImgCs.Codecs.Png/       PNG 编解码
 ├── ImgCs.Codecs.Gif/       GIF 编解码
@@ -31,24 +32,27 @@ src/
 ├── ImgCs.Codecs.Pbm/       PBM/PGM/PPM 编解码
 ├── ImgCs.Codecs.Icon/      ICO/CUR/ANI 图标容器（内嵌 PNG 与 DIB）
 ├── ImgCs.Codecs.Exr/       OpenEXR scanline 浮点 HDR 编解码
-├── ImgCs.Imaging/          图像处理层：缩放/裁剪/Pad/旋转翻转/缩略图（上层可选模块）
+├── ImgCs.Imaging/          图像处理层：缩放/裁剪/Pad/旋转翻转/缩略图/滤镜（上层可选模块）
 └── ImgCs/                  门面：格式识别、分发、统一 API
 ```
 
-依赖方向严格单向：`ImgCs` → `Codecs.*` → `Core` → `Abstractions`。同层 Codecs 之间零引用，需要共享时下沉到 Core。`ImgCs.Imaging` 是上层可选模块，只依赖 Core 与 Abstractions；Core 与 Codecs 不得反向引用它（ADR-013）。
+依赖方向严格单向：`ImgCs` → `Codecs.*` → `Core` → `Primitives` → `Abstractions`。同层 Codecs 之间零引用，需要共享时下沉到 Core。`ImgCs.Imaging` 是上层可选模块，只依赖 Core、Primitives 与 Abstractions；Core 与 Codecs 不得反向引用它（ADR-013、ADR-017）。
 
 ### 2.1 Core 的定位与两处已知妥协
 
-`ImgCs.Core` 是**平台无关的共享原语**层：像素操作、缓冲池、位流、校验和、压缩封装与 SIMD 基元。一个类型留在 Core 还是迁回格式项目，按**语义**判断，不按当前引用计数判断——引用计数会把通用原语误迁，等第二个消费者出现再迁回，规则本身制造抖动（ADR-009 决策 2）。
+`ImgCs.Primitives` 是更小的一层：只放与格式无关、且 Imaging 也需要的最小原语（缓冲池、颜色量化、像素布局推导），全部 `internal`，经 `InternalsVisibleTo` 对外。拆出它的直接动机是让「只想要图像处理」的消费者不必连带引入编解码代码（ADR-017）。
+
+`ImgCs.Core` 是**平台无关的共享原语**层：像素操作、位流、校验和、压缩封装与 SIMD 基元。一个类型留在 Core 还是迁回格式项目，按**语义**判断，不按当前引用计数判断——引用计数会把通用原语误迁，等第二个消费者出现再迁回，规则本身制造抖动（ADR-009 决策 2）。
 
 | Core 类型 | 行数 | 引用面（2026-11-27 实测） | 语义归属 |
 |---|---:|---|---|
 | `PixelOps` | 583 | 8 个 Codec 文件 | 跨格式共用，合法 |
-| `BufferPool` | 173 | 15 个文件 78 处 | 跨格式共用，合法 |
 | `ZlibCompressor` | 115 | Png、Tiff | 跨格式共用，合法 |
 | `Crc32` | 241 | 仅 Png 3 处 | 通用校验原语（PNG/GZIP/ZIP 同族算法），不属 PNG |
 | `JpegHuffmanTable` | 214 | 仅 Jpeg | JPEG 语义，**已知妥协** |
 | `EntropyBitReader` | 165 | 仅 Jpeg | JPEG 语义，**已知妥协** |
+
+`BufferPool` 与 `WuQuantizer` 已于 ADR-017 迁至 `ImgCs.Primitives`：它们的消费者横跨 Core、Codecs 与 Imaging 三层，语义上不属于任何编解码格式。
 
 后两处妥协有实测依据：把这两个类型迁回 Jpeg 程序集后，背靠背四批 A/B 显示渐进式解码变慢 1 至 2 ms，迁移已回滚（`perf-falsified-index.json` 的 BL-42）。复活条件是「判定形态改为 AOT 时重测」，JIT 口径下不再尝试；按「语义正确」重提迁移前先读 ADR-009 决策 2 与 BL-42。
 
@@ -221,6 +225,7 @@ node tools/ab-verify.mjs --kernel jpeg-fdct --baseline HEAD~1
 | ADR-014 | EXR 编解码：scanline RGBA half/float、NONE/RLE/ZIPS/ZIP、专用浮点 API |
 | ADR-015 | WebP 有损编码：最小关键帧 VP8 编码器（I16-only）spike；PSNR/耗时达标、体积未达 |
 | ADR-016 | 重开 DG-05 四项：8 位解码布局 PixelFormat、Imaging 最小滤镜集、TIFF 平铺编码与浮点专用 API、PNG 有损调色板 |
+| ADR-017 | Imaging 通用化：新建 Primitives 层解耦 Core、滤镜支持 5 种像素布局、滤镜集扩到 17 项（含卷积与合成） |
 | ADR-JPEG-PROG | 渐进式 JPEG 整图系数缓冲：上限 256 MB、释放点与超池登记 |
 | ADR-TGA-32-33 | TGA 类型 32/33 首版显式拒绝与复活条件 |
 | ADR-PNG-FILTER | PNG 编码逐行自适应滤波（选滤波类型） |

@@ -1,8 +1,9 @@
 // 内存基元（ADR-003）：≤1 MB 走 ArrayPool，>1 MB 走分级自管池；池有上限与溢出信号。
+// ADR-017：随原语层迁至 ImgCs.Primitives，供 Core、Codecs 与 Imaging 共用。
 using System.Buffers;
 using System.Collections.Concurrent;
 
-namespace ImgCs.Core.Memory;
+namespace ImgCs.Primitives.Memory;
 
 /// <summary>
 /// 两级池。租借必归还，禁止跨调用持有；所有计数为线程安全（NFR-05）。

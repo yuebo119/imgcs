@@ -14,7 +14,7 @@
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using ImgCs.Core.Compression;
-using ImgCs.Core.Memory;
+using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Core;
 

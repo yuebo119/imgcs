@@ -22,6 +22,7 @@
 | ADR-014 | EXR 编解码：scanline RGBA half/float、NONE/RLE/ZIPS/ZIP、专用浮点 API | `ADR-014-exr.md` |
 | ADR-015 | WebP 有损编码：最小关键帧 VP8 编码器（I16-only）spike；PSNR/耗时达标、体积未达，维持 D-07 | `ADR-015-webp-lossy-encode.md` |
 | ADR-016 | 重开 DG-05 四项：8 位解码布局 PixelFormat、Imaging 最小滤镜集、TIFF 平铺编码与浮点专用 API、PNG 有损调色板 | `ADR-016-pixelformat-filters-tiff-ext.md` |
+| ADR-017 | Imaging 通用化：新建 Primitives 层解耦 Core、滤镜支持 5 种像素布局、滤镜集扩到 17 项（含卷积与合成） | `ADR-017-imaging-generalization.md` |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限（架构第 3 节例外登记） | `ADR-JPEG-PROG.md` |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略（逐行绝对值和最小，单遍） | `ADR-PNG-FILTER.md` |
 | ADR-GIF-QUANT | GIF 编码的 256 色中位切分量化（5-5-5 缓存映射） | `ADR-GIF-QUANT.md` |

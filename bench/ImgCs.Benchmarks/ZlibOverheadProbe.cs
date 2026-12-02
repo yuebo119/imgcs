@@ -14,7 +14,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using ImgCs.Core;
-using ImgCs.Core.Memory;
+using ImgCs.Primitives.Memory;
 using ImgCs.TestKit;
 
 namespace ImgCs.Benchmarks;
