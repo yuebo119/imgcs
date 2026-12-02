@@ -216,3 +216,7 @@ ImgCs.AnimationFrame.Left.get -> int
 ImgCs.AnimationFrame.Top.get -> int
 ImgCs.AnimationFrame.Width.get -> int
 ImgCs.AnimationFrame.Height.get -> int
+ImgCs.ImageLimits
+static ImgCs.ImageLimits.IsValid(int width, int height) -> bool
+const ImgCs.ImageLimits.MaxEdge = 65535 -> int
+const ImgCs.ImageLimits.MaxPixels = 100000000 -> long

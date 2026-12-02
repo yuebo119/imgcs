@@ -35,7 +35,7 @@ internal static class Vp8Encoder
             return false;
         }
 
-        if (!DecodeOptions.Default.IsValid(width, height))
+        if (!ImageLimits.IsValid(width, height))
         {
             error = EncodeError.DimensionTooLarge;
             return false;

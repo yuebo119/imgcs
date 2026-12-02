@@ -278,7 +278,7 @@ internal static class PbmCodec
         }
 
         if (width <= 0 || height <= 0) { error = DecodeError.InvalidData; return false; }
-        if (!DecodeOptions.Default.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
+        if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
 
         // 二进制格式要求头部后恰好一个空白字节。
         if (position >= data.Length) { error = DecodeError.Truncated; return false; }

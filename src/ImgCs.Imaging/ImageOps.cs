@@ -10,8 +10,6 @@ namespace ImgCs.Imaging;
 /// </remarks>
 public static partial class ImageOps
 {
-    private const int MaxPixelCount = 100_000_000;
-
     /// <summary>任意宽高缩放。</summary>
     public static bool Resize(
         ReadOnlySpan<byte> source,

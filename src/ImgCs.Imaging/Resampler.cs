@@ -11,7 +11,6 @@ namespace ImgCs.Imaging;
 /// </summary>
 internal static class Resampler
 {
-    private const int MaxPixelCount = 100_000_000;
     private const int MaxCachedTables = 64;
 
     private static readonly Dictionary<(int Source, int Destination, ResamplerKind Kind), WeightTable> TableCache = new();
@@ -45,7 +44,7 @@ internal static class Resampler
             return false;
         }
 
-        if ((long)destinationWidth * sourceHeight > MaxPixelCount)
+        if ((long)destinationWidth * sourceHeight > ImageLimits.MaxPixels)
         {
             error = ProcessingError.DimensionTooLarge;
             return false;

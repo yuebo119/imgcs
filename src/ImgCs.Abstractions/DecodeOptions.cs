@@ -5,8 +5,6 @@ namespace ImgCs;
 /// </summary>
 public readonly struct DecodeOptions : IEquatable<DecodeOptions>
 {
-    private const int HardMaxEdge = 65535;
-    private const long HardMaxPixels = 100_000_000;
     private readonly int _maxEdge;
     private readonly long _maxPixels;
     private readonly long _maxInputBytes;
@@ -50,24 +48,24 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
         }
     }
 
-    /// <summary>单边最大像素数，范围 1 至 <see cref="HardMaxEdge"/>。</summary>
+    /// <summary>单边最大像素数，范围 1 至 <see cref="ImageLimits.MaxEdge"/>。</summary>
     public int MaxEdge
     {
-        get => _maxEdge == 0 ? HardMaxEdge : _maxEdge;
+        get => _maxEdge == 0 ? ImageLimits.MaxEdge : _maxEdge;
         init
         {
-            if (value <= 0 || value > HardMaxEdge) throw new ArgumentOutOfRangeException(nameof(value));
+            if (value <= 0 || value > ImageLimits.MaxEdge) throw new ArgumentOutOfRangeException(nameof(value));
             _maxEdge = value;
         }
     }
 
-    /// <summary>单图最大像素总数，范围 1 至 <see cref="HardMaxPixels"/>。</summary>
+    /// <summary>单图最大像素总数，范围 1 至 <see cref="ImageLimits.MaxPixels"/>。</summary>
     public long MaxPixels
     {
-        get => _maxPixels == 0 ? HardMaxPixels : _maxPixels;
+        get => _maxPixels == 0 ? ImageLimits.MaxPixels : _maxPixels;
         init
         {
-            if (value <= 0 || value > HardMaxPixels) throw new ArgumentOutOfRangeException(nameof(value));
+            if (value <= 0 || value > ImageLimits.MaxPixels) throw new ArgumentOutOfRangeException(nameof(value));
             _maxPixels = value;
         }
     }
@@ -83,9 +81,9 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
         }
     }
 
-    /// <summary>尺寸是否同时满足本实例的边长与像素上限。</summary>
+    /// <summary>尺寸是否同时满足全局硬上限（<see cref="ImageLimits"/>）与本实例的收紧上限。</summary>
     public bool IsValid(int width, int height) =>
-        width > 0 && height > 0 &&
+        ImageLimits.IsValid(width, height) &&
         width <= MaxEdge && height <= MaxEdge &&
         (long)width * height <= MaxPixels;
 

@@ -86,7 +86,7 @@ public static partial class ImageCodec
     /// <summary>浮点编码上界；格式须为 TIFF 或 EXR，其它返回 0。</summary>
     public static int GetMaxEncodedSizeFloat(int width, int height, ImageFormat format)
     {
-        if (!DecodeOptions.Default.IsValid(width, height)) return 0;
+        if (!ImageLimits.IsValid(width, height)) return 0;
 
         return format switch
         {

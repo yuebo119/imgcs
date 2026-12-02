@@ -275,7 +275,7 @@ internal static class TgaCodec
         var descriptor = data[17];
 
         if (width <= 0 || height <= 0) { error = DecodeError.InvalidData; return false; }
-        if (!DecodeOptions.Default.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
+        if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
         if ((descriptor & 0xC0) != 0) { error = DecodeError.InvalidData; return false; }
 
         if (imageType is 1 or 9)

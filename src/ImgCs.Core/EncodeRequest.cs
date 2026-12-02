@@ -16,7 +16,7 @@ internal readonly ref struct EncodeRequest<TConfig> where TConfig : struct
     public bool TryPrepare(out EncodeError error)
     {
         if (!SourceGuard.Ensure(Source.Pixels, Source.Stride, Source.Width, Source.Height, out error)) return false;
-        if (!DecodeOptions.Default.IsValid(Source.Width, Source.Height))
+        if (!ImageLimits.IsValid(Source.Width, Source.Height))
         {
             error = EncodeError.DimensionTooLarge;
             return false;

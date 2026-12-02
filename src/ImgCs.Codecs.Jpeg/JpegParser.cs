@@ -311,7 +311,7 @@ internal static class JpegParser
             return false;
         }
 
-        if (!DecodeOptions.Default.IsValid(width, height))
+        if (!ImageLimits.IsValid(width, height))
         {
             error = DecodeError.DimensionTooLarge;
             return false;

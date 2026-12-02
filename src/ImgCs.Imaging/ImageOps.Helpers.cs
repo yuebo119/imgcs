@@ -41,7 +41,7 @@ public static partial class ImageOps
             return false;
         }
 
-        if ((long)width * height > MaxPixelCount)
+        if ((long)width * height > ImageLimits.MaxPixels)
         {
             error = ProcessingError.DimensionTooLarge;
             return false;

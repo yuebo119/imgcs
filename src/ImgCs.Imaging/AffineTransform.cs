@@ -6,7 +6,6 @@ namespace ImgCs.Imaging;
 /// </summary>
 internal static class AffineTransform
 {
-    private const int MaxPixelCount = 100_000_000;
     private const double Epsilon = 1e-9;
 
     public static bool TryGetSize(
@@ -182,7 +181,7 @@ internal static class AffineTransform
 
         var width = (int)Math.Floor(maxX - minX + Epsilon) + 1;
         var height = (int)Math.Floor(maxY - minY + Epsilon) + 1;
-        if (width <= 0 || height <= 0 || (long)width * height > MaxPixelCount)
+        if (width <= 0 || height <= 0 || (long)width * height > ImageLimits.MaxPixels)
         {
             error = ProcessingError.DimensionTooLarge;
             return false;
