@@ -327,6 +327,21 @@ public static class Program
             return 1;
         }
 
+        // 有损调色板：全不透明输入走 Wu 量化，产物须能被本库读回。
+        var lossy = new byte[bound];
+        var lossyDecoded = new byte[size * size * 4];
+        if (!ImageCodec.TryEncodePng(rgba, size, size, size * 4, new PngEncodeOptions { PaletteColors = 16, Dither = true }, lossy, out var lossyWritten, out var lossyError))
+        {
+            Console.Error.WriteLine($"有损调色板编码失败：{lossyError}");
+            return 1;
+        }
+
+        if (!ImageCodec.TryDecodeInto(lossy.AsSpan(0, lossyWritten), lossyDecoded, size * 4, out _, out var lossyDecodeError, DecodeOptions.Default))
+        {
+            Console.Error.WriteLine($"有损调色板解码失败：{lossyDecodeError}");
+            return 1;
+        }
+
         return 0;
     }
 

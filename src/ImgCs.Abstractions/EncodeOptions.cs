@@ -56,6 +56,15 @@ public readonly struct PngEncodeOptions
 
     /// <summary>压缩档位，默认沿用项目标准档；Best 只在显式请求时启用。</summary>
     public PngCompression Compression { get; init; }
+
+    /// <summary>
+    /// 有损调色板颜色数，0 表示关闭（默认）。2 至 256 时用 Wu 量化生成调色板并输出索引色，
+    /// 仅支持全不透明输入（ADR-016）。
+    /// </summary>
+    public int PaletteColors { get; init; }
+
+    /// <summary>有损调色板是否启用 Floyd-Steinberg 抖动，默认关闭。</summary>
+    public bool Dither { get; init; }
 }
 
 /// <summary>PNG 压缩档位。</summary>

@@ -106,7 +106,7 @@ internal static partial class PngCodec
             for (var y = 0; y < height; y++)
             {
                 var row = rgba.Slice(y * sourceStride, width * 4);
-                BuildRow(row, format, width, current);
+                BuildRow(row, format, width, current, y);
 
                 var bestFilter = 0;
                 long bestScore = long.MaxValue;
@@ -169,7 +169,7 @@ internal static partial class PngCodec
         }
     }
 
-    private static void BuildRow(ReadOnlySpan<byte> rgba, ChosenFormat format, int width, Span<byte> row)
+    private static void BuildRow(ReadOnlySpan<byte> rgba, ChosenFormat format, int width, Span<byte> row, int y)
     {
         switch (format.ColorType)
         {
@@ -190,7 +190,9 @@ internal static partial class PngCodec
                     var g = rgba[x * 4 + 1];
                     var b = rgba[x * 4 + 2];
                     var a = rgba[x * 4 + 3];
-                    var index = format.ColorMap![(uint)(r << 24 | g << 16 | b << 8 | a)];
+                    var index = format.Indices is not null
+                        ? format.Indices[y * width + x]
+                        : format.ColorMap![(uint)(r << 24 | g << 16 | b << 8 | a)];
                     if (bits == 8)
                     {
                         row[x] = (byte)index;
@@ -219,7 +221,7 @@ internal static partial class PngCodec
         }
     }
 
-    private readonly record struct ChosenFormat(int ColorType, int BitDepth, byte[]? Palette, byte[]? Transparency, Dictionary<uint, int>? ColorMap);
+    private readonly record struct ChosenFormat(int ColorType, int BitDepth, byte[]? Palette, byte[]? Transparency, Dictionary<uint, int>? ColorMap, byte[]? Indices = null);
 
     /// <summary>索引位深按色数收窄：2/4/16/256 色对 1/2/4/8 位（PNG 规范 colorType 3 的合法档）。</summary>
     private static int PaletteBitDepth(int colorCount) =>
@@ -249,8 +251,38 @@ internal static partial class PngCodec
         return new ChosenFormat(3, PaletteBitDepth(count), plte, trns, colorMap);
     }
 
+    /// <summary>有损调色板：全不透明输入 + Wu 量化，构建索引色格式（ADR-016）。</summary>
+    private static bool TryBuildLossyPalette(ReadOnlySpan<byte> rgba, int width, int height, int stride, PngEncodeOptions options, out ChosenFormat format)
+    {
+        format = default;
+        for (var y = 0; y < height; y++)
+        {
+            var row = rgba.Slice(y * stride, width * 4);
+            for (var x = 0; x < width; x++)
+            {
+                if (row[x * 4 + 3] != 255) return false;
+            }
+        }
+
+        if (WuQuantizer.Build(rgba, width, height, stride, options.PaletteColors, options.Dither, out var quantized) != QuantizeStatus.Ok)
+        {
+            return false;
+        }
+
+        format = new ChosenFormat(3, PaletteBitDepth(quantized.ColorCount), quantized.Palette, null, null, quantized.Indices);
+        return true;
+    }
+
     private static ChosenFormat ChooseColorType(ReadOnlySpan<byte> rgba, int width, int height, int stride, PngEncodeOptions options)
     {
+        // 有损调色板（默认关闭）：Wu 量化生成调色板与索引，只支持全不透明输入。
+        // 输入含透明像素时放弃有损路径，落回下面的 Auto/显式形态，保持可编码。
+        if (options.PaletteColors is >= 2 and <= 256 &&
+            TryBuildLossyPalette(rgba, width, height, stride, options, out var lossy))
+        {
+            return lossy;
+        }
+
         if (options.ColorType == PngColorType.Palette)
         {
             var explicitMap = new Dictionary<uint, int>();

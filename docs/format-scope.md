@@ -46,7 +46,7 @@
 |---|---|---|---|---|
 | JPEG | 灰度、YCbCr 4:4:4 / 4:2:0 | 1~100，默认 85 | 基线、标准 Huffman、可选重启间隔 | 全支持 |
 | JPEG | 渐进式 | — | — | 不做（解码支持） |
-| PNG | 灰度、RGB、RGBA、调色板 | 无损 | 滤波自适应；压缩档按第 6 节钉死 | 全支持 |
+| PNG | 灰度、RGB、RGBA、调色板 | 无损；`PaletteColors` 2–256 时 opt-in 有损调色板 | 滤波自适应；压缩档按第 6 节钉死 | 全支持 |
 | GIF | 调色板 256 色 | 无损 | 单帧；量化算法见 ADR-GIF-QUANT（`docs/decisions/README.md` 待立项，M4 前） | 全支持（单帧） |
 | BMP | 24 / 32 位 | 无损 | 未压缩 | 全支持 |
 | TIFF | RGB 8 位；浮点 RGB 走 `TryEncodeTiffFloat` | 无损 | 无压缩、Deflate、LZW；条带与平铺（TileWidth 16–256 的 16 倍数）；浮点条带 None/Deflate | 全支持（ADR-016） |

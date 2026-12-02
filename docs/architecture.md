@@ -220,7 +220,7 @@ node tools/ab-verify.mjs --kernel jpeg-fdct --baseline HEAD~1
 | ADR-013 | 图像处理层 ImgCs.Imaging：Q16 定点两趟重采样、alpha 独立通道 |
 | ADR-014 | EXR 编解码：scanline RGBA half/float、NONE/RLE/ZIPS/ZIP、专用浮点 API |
 | ADR-015 | WebP 有损编码：最小关键帧 VP8 编码器（I16-only）spike；PSNR/耗时达标、体积未达 |
-| ADR-016 | 重开 DG-05 三项：8 位解码布局 PixelFormat、Imaging 最小滤镜集、TIFF 平铺编码与浮点专用 API |
+| ADR-016 | 重开 DG-05 四项：8 位解码布局 PixelFormat、Imaging 最小滤镜集、TIFF 平铺编码与浮点专用 API、PNG 有损调色板 |
 | ADR-JPEG-PROG | 渐进式 JPEG 整图系数缓冲：上限 256 MB、释放点与超池登记 |
 | ADR-TGA-32-33 | TGA 类型 32/33 首版显式拒绝与复活条件 |
 | ADR-PNG-FILTER | PNG 编码逐行自适应滤波（选滤波类型） |

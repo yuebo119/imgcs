@@ -1,4 +1,5 @@
 using ImgCs.Core.Memory;
+using ImgCs.Core.Pixels;
 
 namespace ImgCs.Imaging;
 
@@ -603,19 +604,18 @@ public static class ImageOps
         in QuantizeOptions options,
         out QuantizeResult result,
         out ProcessingError error)
-        => TryQuantize(source, sourceWidth, sourceHeight, sourceStride, options, out result, out error);
-
-    private static bool TryQuantize(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
-        in QuantizeOptions options,
-        out QuantizeResult result,
-        out ProcessingError error)
     {
-        result = WuQuantizer.Build(source, sourceWidth, sourceHeight, sourceStride, options.MaxColors, options.Dither, out error);
-        return error == ProcessingError.None;
+        result = default;
+        var status = WuQuantizer.Build(source, sourceWidth, sourceHeight, sourceStride, options.MaxColors, options.Dither, out var quantized);
+        if (status != QuantizeStatus.Ok)
+        {
+            error = status == QuantizeStatus.InvalidArgument ? ProcessingError.InvalidArgument : ProcessingError.DestinationTooSmall;
+            return false;
+        }
+
+        result = new QuantizeResult(quantized.Palette, quantized.Indices, quantized.ColorCount);
+        error = ProcessingError.None;
+        return true;
     }
 
     private static bool EnsureFilterBuffers(

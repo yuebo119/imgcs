@@ -44,6 +44,7 @@
 | FR-E-03 | 无损格式的产物可由本库与至少一个独立实现双向解码 | 往返用例 |
 | FR-E-04 | 编码输出可写入调用方缓冲，容量不足时返回所需大小 | 两段式调用用例 |
 | FR-E-05 | TIFF 支持平铺编码（8 位 RGB，TileWidth 16–256 的 16 倍数）与浮点编码（`TryEncodeTiffFloat`，RGB float 条带，None/Deflate） | 平铺产物本库解码与条带逐字节一致；浮点往返 float 逐值一致；非法 TileWidth 返回 InvalidArgument |
+| FR-E-06 | PNG 支持有损调色板（`PngEncodeOptions.PaletteColors` 2–256，可选 `Dither`）：Wu 量化后写索引色，仅对全不透明输入生效，含透明像素时回退到无损形态 | 产物体积小于同参数无损产物且可被独立解码器读回；解码颜色数不超上限；透明输入保留 alpha；确定性 |
 
 ### 2.3 公共 API
 

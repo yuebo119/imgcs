@@ -1,8 +1,33 @@
-namespace ImgCs.Imaging;
+namespace ImgCs.Core.Pixels;
+
+/// <summary>量化结果状态（Core 内部枚举，成像层与 PNG 各自映射到自己的错误码）。</summary>
+internal enum QuantizeStatus
+{
+    Ok = 0,
+    InvalidArgument = 1,
+    DestinationTooSmall = 2,
+}
+
+/// <summary>量化输出：调色板（每 3 字节一色）与逐像素索引。</summary>
+internal readonly struct QuantizedImage
+{
+    public QuantizedImage(byte[] palette, byte[] indices, int colorCount)
+    {
+        Palette = palette;
+        Indices = indices;
+        ColorCount = colorCount;
+    }
+
+    public byte[] Palette { get; }
+
+    public byte[] Indices { get; }
+
+    public int ColorCount { get; }
+}
 
 /// <summary>
 /// Wu 颜色量化（正交二分贪心，经典 Wu 1991 形态）+ Floyd-Steinberg 抖动。
-/// 与 GIF 编解码内的中位切分量化相互独立，不改动其产物；供 PNG 有损调色板等调用方使用。
+/// 与 GIF 编解码内的中位切分量化相互独立，不改动其产物；供 Imaging 与 PNG 有损调色板共用（C-11 下沉 Core）。
 /// 直方图为 5-5-5 网格（每轴 32 桶），累积表边长 33，体盒边界为半开区间 [R0, R1)。
 /// </summary>
 internal static class WuQuantizer
@@ -32,19 +57,18 @@ internal static class WuQuantizer
         public int B1 { get; }
     }
 
-    public static QuantizeResult Build(ReadOnlySpan<byte> rgba, int width, int height, int stride, int maxColors, bool dither, out ProcessingError error)
+    public static QuantizeStatus Build(ReadOnlySpan<byte> rgba, int width, int height, int stride, int maxColors, bool dither, out QuantizedImage result)
     {
+        result = default;
         if (width <= 0 || height <= 0 || stride < width * 4 || maxColors is < 2 or > 256)
         {
-            error = ProcessingError.InvalidArgument;
-            return default;
+            return QuantizeStatus.InvalidArgument;
         }
 
         var required = (long)stride * (height - 1) + (long)width * 4;
         if (rgba.Length < required)
         {
-            error = ProcessingError.DestinationTooSmall;
-            return default;
+            return QuantizeStatus.DestinationTooSmall;
         }
 
         var tableSize = SideSize * SideSize * SideSize;
@@ -77,8 +101,7 @@ internal static class WuQuantizer
         var whole = new Box(0, MaxSideIndex, 0, MaxSideIndex, 0, MaxSideIndex);
         if (Volume(weights, whole) == 0)
         {
-            error = ProcessingError.InvalidArgument;
-            return default;
+            return QuantizeStatus.InvalidArgument;
         }
 
         var cubes = new Box[256];
@@ -131,8 +154,8 @@ internal static class WuQuantizer
             }
         }
 
-        error = ProcessingError.None;
-        return new QuantizeResult(palette, indices, colorCount);
+        result = new QuantizedImage(palette, indices, colorCount);
+        return QuantizeStatus.Ok;
     }
 
     /// <summary>三维前缀和：每个单元累加前向邻域（容斥公式）。</summary>
