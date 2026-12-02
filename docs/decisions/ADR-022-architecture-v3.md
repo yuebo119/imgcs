@@ -55,7 +55,9 @@ ADR-016 至 ADR-021 在 2026-12-01 至 2026-12-02 之间向库里加了八组能
 
 `Parser`、`Decoder`、`Encoder`、`FrameReader`、`Metadata`、`Plan`、`Kernels`。`Codec` 是入口，`Types` 是纯类型定义，两者不计入七类。
 
-单文件超过 400 行需要在文件头登记 `// size-exempt: <可判定的触发条件>`，由 `tools/file-size-check.mjs` 机械检查。存量 10 个超限文件按现有事实登记豁免，触发条件写成"某能力进入优化轮时拆分"这类可判定语句。
+单文件超过 400 行需要在 `tools/file-size-baseline.txt` 登记（只许收敛，不许膨胀），由 `tools/file-size-check.mjs` 机械检查。文件名与顶层类型不匹配的情形同样走 `tools/naming-baseline.txt`，聚合文件（Types/Options/Enums/Constants 后缀）除外。
+
+实测存量：400 行阈值下 23 个文件超限，命名不匹配 4 个。两者都只拦新增与膨胀，不要求立即清理。
 
 `GifCodec.cs` 的混合职责曾按 ADR-009 决策 4 裁决"只改文档不重排"，本 ADR 把它重新列为待拆分项，触发条件是 GIF 编码进入优化轮。
 

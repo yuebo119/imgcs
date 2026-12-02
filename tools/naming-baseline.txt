@@ -1,0 +1,6 @@
+# 命名门禁基线（ADR-022 决策 4）
+# 格式：路径。存量违规放行；新增文件不在此列时必须满足命名规则。
+src/ImgCs.Codecs.Exr/ExrCompression.cs
+src/ImgCs.Codecs.Jpeg/JpegDecoder.cs
+src/ImgCs.Codecs.Png/PngEncoder.cs
+src/ImgCs.Codecs.Webp/Vp8/Vp8LoopFilter.cs

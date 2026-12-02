@@ -120,6 +120,8 @@ v3 把三件散落的知识收敛为单一事实源。
 
 对照组是 `ImgCs.Codecs.Png`：Parser 196、Decoder 513、Encoder 427、FrameReader 403、Metadata 175、Kernels 2 个文件。同一格式的职责被切成六个文件，每个文件有单一入口。这说明目标形态在本仓库已有先例，不是外部范式。
 
+按 400 行阈值实测，`src/` 下共 23 个文件超限（121 个文件的 19%），上表列的是其中超过 600 行的前 10 个。完整清单与逐文件行数由 `tools/file-size-check.mjs` 输出，并存档在 `tools/file-size-baseline.txt`。
+
 `GifCodec.cs` 的混合职责曾在 ADR-009 决策 4 中经负责人裁决"只改文档不重排"，理由是当时 GIF 未进入优化轮。v3 把它重新列为待拆分项，触发条件是 GIF 编码进入优化轮或本文件再次超过 1500 行。
 
 ### 1.7 程序集边界是性能约束，不是组织偏好
@@ -737,8 +739,8 @@ public interface IFrameSink
 |---|---|---|---|
 | 能力表与文档一致 | `tools/capability-matrix.mjs --check` | 新建（甲-3） | `format-scope.md` 矩阵与代码表漂移 |
 | 能力表与测试覆盖 | `tools/capability-matrix.mjs --coverage` | 新建（甲-3） | 声明了能力却没有对应用例 |
-| 文件规模 | `tools/file-size-check.mjs` | 新建（乙-3） | `src/**/*.cs` 超过 400 行且无 `// size-exempt: <理由>` |
-| 命名与职责 | `tools/naming-check.mjs` | 新建（乙-3） | 顶层类型名与文件名不一致；后缀不在白名单（Parser/Decoder/Encoder/FrameReader/Metadata/Plan/Types/Kernels/Codec/Guard/Pipeline/Capabilities） |
+| 文件规模 | `tools/file-size-check.mjs` | 现有（乙-3） | `src/**/*.cs` 超过 400 行且未登记基线，或超过基线记录的行数 |
+| 命名与职责 | `tools/naming-check.mjs` | 现有（乙-3） | 文件名基名与顶层类型不匹配且未登记基线；聚合文件后缀（Types/Options/Enums/Constants）除外 |
 | 诊断字段 | `tools/diagnostic-guard.mjs` | 现有 | 无条件计时与无门控诊断字段 |
 | 依赖方向 | `tests/ImgCs.ArchitectureTests/DependencyDirectionTests.cs` | 现有 7 条，新增 1 条 | 层次倒置；新增"SharedSource 不得被 Codec 反向引用" |
 | 内核登记 | `tools/kernel-index.mjs --check` | 现有 | 内核无 `kernel:`/`falsified:` 头 |
@@ -770,7 +772,7 @@ public interface IFrameSink
 |---|---|---|---|---|
 | 乙-1 | SharedSource 单点实验 | `Crc32` 链接进 Png 程序集，Core 保留原副本 | `ab-verify --kernel png-decode` 比值低于噪声带下沿；不可判定记为未通过 | 高：BL-42 是反向证据 |
 | 乙-2 | 文件拆分 | JPEG-PROG、GIF、VP8、VP8L、ImageOps、Filters，按触发条件执行 | 每项 `ab-verify` 在噪声带内或为正 | 高：与 BL-42 同族，布局敏感 |
-| 乙-3 | 测试重组与门禁 | 测试目录按能力组织；新增 `file-size-check`、`naming-check` | `verify.sh` 全绿；门禁用已知坏输入验证能红 | 低 |
+| 乙-3 | 测试重组与门禁 | 测试目录按能力组织；新增 `file-size-check`、`naming-check` 与其基线 | `verify.sh` 全绿；门禁用已知坏输入验证能红 | 低 |
 
 乙-1 必须先于乙-2：它决定后续拆分的性能判定基准是否存在。若乙-1 不通过，乙-2 按现状基准验证，SharedSource 机制登记为未启用。
 
