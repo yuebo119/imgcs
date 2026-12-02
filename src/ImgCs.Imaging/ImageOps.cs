@@ -691,6 +691,60 @@ public static class ImageOps
         return true;
     }
 
+    /// <summary>高斯模糊：可分离两趟卷积，sigma 范围 0.1 至 50。</summary>
+    public static bool GaussianBlur(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        PixelFormat format,
+        in GaussianBlurOptions options,
+        out ProcessingError error)
+    {
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!Convolution.TryBuildKernel(options.Sigma, out var radius, out var weights))
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        Convolution.Blur(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, layout, radius, weights);
+        return true;
+    }
+
+    /// <summary>反锐化掩模：原图 + amount×(原图−高斯模糊)，threshold 抑制低反差区域。</summary>
+    public static bool UnsharpMask(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        PixelFormat format,
+        in UnsharpMaskOptions options,
+        out ProcessingError error)
+    {
+        var amount = options.Amount;
+        var threshold = options.Threshold;
+        if (amount is < 0 or > 500 || threshold is < 0 or > 255)
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!Convolution.TryBuildKernel(options.Sigma, out var radius, out var weights))
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        Convolution.UnsharpMask(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, layout, radius, weights, amount, threshold);
+        return true;
+    }
+
     /// <summary>计算任意角度旋转后的输出尺寸（源矩形旋转后的外接框）。</summary>
     public static bool GetRotateSize(int sourceWidth, int sourceHeight, in RotateOptions options, out int destinationWidth, out int destinationHeight, out ProcessingError error)
         => Rotator.TryGetSize(sourceWidth, sourceHeight, options.AngleDegrees, out destinationWidth, out destinationHeight, out error);

@@ -159,6 +159,52 @@ public readonly struct SigmoidOptions
     }
 }
 
+/// <summary>高斯模糊：sigma 越大越模糊，范围 0.1 至 50。</summary>
+public readonly struct GaussianBlurOptions
+{
+    private readonly double? _sigma;
+
+    public static GaussianBlurOptions Default => default;
+
+    /// <summary>高斯标准差，范围 0.1 至 50，默认 1.5。</summary>
+    public double Sigma
+    {
+        get => _sigma ?? 1.5;
+        init => _sigma = value;
+    }
+}
+
+/// <summary>反锐化掩模：amount 控制锐化强度，threshold 抑制低反差区域的噪声放大。</summary>
+public readonly struct UnsharpMaskOptions
+{
+    private readonly double? _sigma;
+    private readonly int? _amount;
+    private readonly int? _threshold;
+
+    public static UnsharpMaskOptions Default => default;
+
+    /// <summary>模糊半径的标准差，范围 0.1 至 50，默认 1.5。</summary>
+    public double Sigma
+    {
+        get => _sigma ?? 1.5;
+        init => _sigma = value;
+    }
+
+    /// <summary>锐化强度百分比，范围 0 至 500，默认 100。</summary>
+    public int Amount
+    {
+        get => _amount ?? 100;
+        init => _amount = value;
+    }
+
+    /// <summary>反差阈值 0 至 255，低于该值的差异不锐化，默认 0。</summary>
+    public int Threshold
+    {
+        get => _threshold ?? 0;
+        init => _threshold = value;
+    }
+}
+
 /// <summary>目标框语义。</summary>
 public enum ResizeMode : byte
 {

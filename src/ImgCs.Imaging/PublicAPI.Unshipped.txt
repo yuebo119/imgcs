@@ -156,3 +156,19 @@ ImgCs.Imaging.SigmoidOptions.Contrast.init -> void
 ImgCs.Imaging.SigmoidOptions.Midpoint.get -> double
 ImgCs.Imaging.SigmoidOptions.Midpoint.init -> void
 ImgCs.Imaging.SigmoidOptions.SigmoidOptions() -> void
+ImgCs.Imaging.GaussianBlurOptions
+static ImgCs.Imaging.GaussianBlurOptions.Default.get -> ImgCs.Imaging.GaussianBlurOptions
+ImgCs.Imaging.GaussianBlurOptions.GaussianBlurOptions() -> void
+ImgCs.Imaging.GaussianBlurOptions.Sigma.get -> double
+ImgCs.Imaging.GaussianBlurOptions.Sigma.init -> void
+ImgCs.Imaging.UnsharpMaskOptions
+static ImgCs.Imaging.UnsharpMaskOptions.Default.get -> ImgCs.Imaging.UnsharpMaskOptions
+ImgCs.Imaging.UnsharpMaskOptions.Amount.get -> int
+ImgCs.Imaging.UnsharpMaskOptions.Amount.init -> void
+ImgCs.Imaging.UnsharpMaskOptions.Sigma.get -> double
+ImgCs.Imaging.UnsharpMaskOptions.Sigma.init -> void
+ImgCs.Imaging.UnsharpMaskOptions.Threshold.get -> int
+ImgCs.Imaging.UnsharpMaskOptions.Threshold.init -> void
+ImgCs.Imaging.UnsharpMaskOptions.UnsharpMaskOptions() -> void
+static ImgCs.Imaging.ImageOps.GaussianBlur(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, ImgCs.PixelFormat format, in ImgCs.Imaging.GaussianBlurOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.UnsharpMask(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, ImgCs.PixelFormat format, in ImgCs.Imaging.UnsharpMaskOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
