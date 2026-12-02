@@ -50,7 +50,7 @@ public class BigTiffTests
             (BuildRgb(width, height, 0, 255, 0), width, height),
         ], bigEndian: false);
 
-        Assert.True(ImageCodec.TryReadTiffPageCount(big, out var count, out var error), error.ToString());
+        Assert.True(ImageCodec.TryReadPageCount(big, out var count, out var error), error.ToString());
         Assert.Equal(2, count);
     }
 

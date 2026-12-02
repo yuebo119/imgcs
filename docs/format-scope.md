@@ -95,6 +95,7 @@
 
 1. 一个 `XxxCapabilityTests`，逐格断言矩阵内组合可解可编、矩阵外组合返回 `false`。
 2. 一个矩阵外的显式不支持用例，防止未来误加支持却不更新本表。
+3. 能力位的单一事实源是 `src/ImgCs.Core/Capabilities/CodecCapabilityTable.cs`。派生表见 `docs/capability-matrix.md`，由 `node tools/capability-matrix.mjs --write` 生成，`--check` 在 `verify.sh` 第 11 步校验一致性（ADR-022）。本文件第 2 节的文字描述仍由人工维护，新增能力时两处同步。
 
 ## 6. 编码压缩配置（对比公平性）
 

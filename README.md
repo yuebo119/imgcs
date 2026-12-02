@@ -296,17 +296,17 @@ if (ImageCodec.TryDecodeInto(jpeg, preview, w * 4, out var info, out var error,
 ## TIFF 多页与 BigTIFF
 
 ```csharp
-if (ImageCodec.TryReadTiffPageCount(data, out var pageCount, out var error))
+if (ImageCodec.TryReadPageCount(data, out var pageCount, out var error))
 {
     for (var page = 0; page < pageCount; page++)
     {
         var destination = new byte[width * height * 4];
-        ImageCodec.TryDecodeTiffPage(data, page, destination, width * 4, out var info, out var pageError);
+        ImageCodec.TryDecodePage(data, page, destination, width * 4, out var info, out var pageError);
     }
 }
 ```
 
-既有 `TryDecode` 仍只解第 0 页，遇多页返回 `UnsupportedFeature`；多页需走 `TryDecodeTiffPage`。BigTIFF（魔数 43）的解码与经典 TIFF 共用同一入口，大端与小端均支持；BigTIFF **编码**不支持。
+既有 `TryDecode` 仍只解第 0 页，遇多页返回 `UnsupportedFeature`；多页需走 `TryDecodePage`。BigTIFF（魔数 43）的解码与经典 TIFF 共用同一入口，大端与小端均支持；BigTIFF **编码**不支持。
 
 ## 当前进展
 

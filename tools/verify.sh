@@ -181,7 +181,19 @@ else
     step_end FAIL
 fi
 
-# 11) AOT 产物跑 bench 自检：2026-11-20 处置为不适用
+# 11) 能力矩阵一致性（ADR-022）：docs/capability-matrix.md 必须与 CodecCapabilityTable 一致
+step_start "能力矩阵一致性（capability-matrix）"
+node tools/capability-matrix.mjs --check >"$LOG_DIR/verify-capability-$STAMP.log" 2>&1
+CM_EXIT=$?
+if [ $CM_EXIT -eq 0 ]; then
+    grep -E "一致" "$LOG_DIR/verify-capability-$STAMP.log" | tail -1
+    step_end OK
+else
+    cat "$LOG_DIR/verify-capability-$STAMP.log"
+    step_end FAIL
+fi
+
+# 12) AOT 产物跑 bench 自检：2026-11-20 处置为不适用
 # bench 工程依赖 BenchmarkDotNet 及其诊断器（System.Management / TraceEvent / Capstone），
 # 这些包不满足 AOT 分析器要求（IL3000/IL2104/IL3053），无法 AOT 发布。
 # AOT 产物的功能验证由第 4 步的探针工程承担：它已覆盖 9 格式（JPEG/PNG/GIF/BMP/TIFF/TGA/QOI/PBM/WebP）

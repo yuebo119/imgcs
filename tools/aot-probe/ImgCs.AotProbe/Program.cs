@@ -470,14 +470,14 @@ public static class Program
             return 1;
         }
 
-        if (!ImageCodec.TryReadTiffPageCount(tiff.AsSpan(0, tiffWritten), out var pageCount, out var countError) || pageCount != 1)
+        if (!ImageCodec.TryReadPageCount(tiff.AsSpan(0, tiffWritten), out var pageCount, out var countError) || pageCount != 1)
         {
             Console.Error.WriteLine($"TIFF 页数读取失败：{countError}，页数 {pageCount}");
             return 1;
         }
 
         var pagePixels = new byte[width * height * 4];
-        if (!ImageCodec.TryDecodeTiffPage(tiff.AsSpan(0, tiffWritten), 0, pagePixels, width * 4, out _, out var pageError))
+        if (!ImageCodec.TryDecodePage(tiff.AsSpan(0, tiffWritten), 0, pagePixels, width * 4, out _, out var pageError))
         {
             Console.Error.WriteLine($"TIFF 按页解码失败：{pageError}");
             return 1;

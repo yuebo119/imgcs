@@ -39,7 +39,7 @@
 | FR-D-14 | 流式解码入口：`TryDecodeStream` 从 `Stream` 读取，内部先读满再走既有 span 路径（ADR-019/021）。不保证零分配，零分配承诺只对 span 入口成立；编码侧不提供 Stream 入口，调用方用 `GetMaxEncodedSize` + 强类型 span 入口 + `Stream.Write` | 与 span 路径逐字节一致；不可 seek 流可用；`MaxInputBytes` 超限返回 DimensionTooLarge；空流与截断返回 Truncated |
 | FR-D-15 | 动画帧枚举：`TryEnumerateFrames` 支持 GIF（4 种 disposal）、动画 WebP（ANMF blend/dispose）、APNG（dispose/blend）；每帧输出已合成到画布的 RGBA8；静态图返回单帧（ADR-019） | 三格式各自的 disposal 逐值验证；帧数与尺寸正确；非动画格式单帧；调用方可传自定义集合做流式消费 |
 | FR-D-16 | JPEG DCT 缩放：`DecodeOptions.ScaleDenom` 取 2/4/8 时输出 `ceil(w/N)×ceil(h/N)`；2 与 4 走 N×N 缩减 IDCT（Q14 定点），8 只取每块 DC；支持任意色度采样率（ADR-019/020） | 三档尺寸正确（含 ceil 边界）；缩减 IDCT 的 DC-only 输出恒为 DC/8；与全解后 resize 的相关系数 >0.85；4:2:0 与 4:4:4 均可缩放；非法取值抛 ArgumentOutOfRangeException |
-| FR-D-17 | TIFF 多页与 BigTIFF：`TryReadTiffPageCount` 读页数，`TryDecodeTiffPage` 按页解码；经典 TIFF 与 BigTIFF（魔数 43）均可解码（ADR-019/020） | 多页计数正确；逐页像素正确；BigTIFF 大端与小端均可解且与经典 TIFF 逐字节一致；页索引越界返回 InvalidData；既有单页入口仍拒绝多页 |
+| FR-D-17 | TIFF 多页与 BigTIFF：`TryReadPageCount` 读页数，`TryDecodePage` 按页解码（去格式名，由 `Pages` 能力位判定，ADR-022）；经典 TIFF 与 BigTIFF（魔数 43）均可解码（ADR-019/020） | 多页计数正确；逐页像素正确；BigTIFF 大端与小端均可解且与经典 TIFF 逐字节一致；页索引越界返回 InvalidData；既有单页入口仍拒绝多页 |
 
 ### 2.2 编码
 

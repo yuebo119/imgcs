@@ -32,7 +32,7 @@ public class TiffMultiPageTests
             (BuildRgb(width, height, 0, 0, 255), width, height),
         ]);
 
-        Assert.True(ImageCodec.TryReadTiffPageCount(tiff, out var count, out var error), error.ToString());
+        Assert.True(ImageCodec.TryReadPageCount(tiff, out var count, out var error), error.ToString());
         Assert.Equal(3, count);
     }
 
@@ -43,7 +43,7 @@ public class TiffMultiPageTests
         const int height = 3;
         var tiff = MultiPageTiffWriter.Write([(BuildRgb(width, height, 10, 20, 30), width, height)]);
 
-        Assert.True(ImageCodec.TryReadTiffPageCount(tiff, out var count, out _));
+        Assert.True(ImageCodec.TryReadPageCount(tiff, out var count, out _));
         Assert.Equal(1, count);
     }
 
@@ -57,12 +57,12 @@ public class TiffMultiPageTests
         var tiff = MultiPageTiffWriter.Write([(first, width, height), (second, width, height)]);
 
         var page0 = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeTiffPage(tiff, 0, page0, width * 4, out var info0, out var e0), e0.ToString());
+        Assert.True(ImageCodec.TryDecodePage(tiff, 0, page0, width * 4, out var info0, out var e0), e0.ToString());
         Assert.Equal(width, info0.Width);
         Assert.Equal(height, info0.Height);
 
         var page1 = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeTiffPage(tiff, 1, page1, width * 4, out _, out var e1), e1.ToString());
+        Assert.True(ImageCodec.TryDecodePage(tiff, 1, page1, width * 4, out _, out var e1), e1.ToString());
 
         // 第 0 页全红
         for (var i = 0; i < width * height; i++)
@@ -89,7 +89,7 @@ public class TiffMultiPageTests
         var tiff = MultiPageTiffWriter.Write([(BuildRgb(width, height, 1, 2, 3), width, height)]);
 
         var destination = new byte[width * height * 4];
-        Assert.False(ImageCodec.TryDecodeTiffPage(tiff, 3, destination, width * 4, out _, out var error));
+        Assert.False(ImageCodec.TryDecodePage(tiff, 3, destination, width * 4, out _, out var error));
         Assert.Equal(DecodeError.InvalidData, error);
     }
 
@@ -98,7 +98,7 @@ public class TiffMultiPageTests
     {
         var tiff = MultiPageTiffWriter.Write([(BuildRgb(2, 2, 1, 2, 3), 2, 2)]);
         var destination = new byte[2 * 2 * 4];
-        Assert.False(ImageCodec.TryDecodeTiffPage(tiff, -1, destination, 8, out _, out var error));
+        Assert.False(ImageCodec.TryDecodePage(tiff, -1, destination, 8, out _, out var error));
         Assert.Equal(DecodeError.InvalidData, error);
     }
 
@@ -109,11 +109,11 @@ public class TiffMultiPageTests
         var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, 4, 4, 81);
         Assert.True(ImageCodec.TryEncodePng(rgba, 4, 4, 16, PngEncodeOptions.Default, png, out var written, out _));
 
-        Assert.False(ImageCodec.TryReadTiffPageCount(png.AsSpan(0, written), out _, out var error));
+        Assert.False(ImageCodec.TryReadPageCount(png.AsSpan(0, written), out _, out var error));
         Assert.Equal(DecodeError.UnsupportedFeature, error);
 
         var destination = new byte[4 * 4 * 4];
-        Assert.False(ImageCodec.TryDecodeTiffPage(png.AsSpan(0, written), 0, destination, 16, out _, out var error2));
+        Assert.False(ImageCodec.TryDecodePage(png.AsSpan(0, written), 0, destination, 16, out _, out var error2));
         Assert.Equal(DecodeError.UnsupportedFeature, error2);
     }
 
@@ -144,7 +144,7 @@ public class TiffMultiPageTests
         Assert.True(ImageCodec.TryDecode(tiff, out var expected, out _, out var e1), e1.ToString());
 
         var actual = new byte[width * height * 4];
-        Assert.True(ImageCodec.TryDecodeTiffPage(tiff, 0, actual, width * 4, out _, out var e2), e2.ToString());
+        Assert.True(ImageCodec.TryDecodePage(tiff, 0, actual, width * 4, out _, out var e2), e2.ToString());
 
         Assert.Equal(expected, actual);
     }
@@ -157,7 +157,7 @@ public class TiffMultiPageTests
         var tiff = MultiPageTiffWriter.Write([(BuildRgb(width, height, 1, 2, 3), width, height)]);
 
         var destination = new byte[width * 2 * 4]; // 只够 2 行
-        Assert.False(ImageCodec.TryDecodeTiffPage(tiff, 0, destination, width * 4, out _, out var error));
+        Assert.False(ImageCodec.TryDecodePage(tiff, 0, destination, width * 4, out _, out var error));
         Assert.Equal(DecodeError.DestinationTooSmall, error);
     }
 
@@ -172,7 +172,7 @@ public class TiffMultiPageTests
         var destination = new byte[width * height * 4];
         var options = new DecodeOptions { ApplyOrientation = true };
 
-        Assert.True(ImageCodec.TryDecodeTiffPage(tiff, 0, destination, width * 4, out var info, out var error, options), error.ToString());
+        Assert.True(ImageCodec.TryDecodePage(tiff, 0, destination, width * 4, out var info, out var error, options), error.ToString());
         Assert.Equal(width, info.Width);
         Assert.Equal(height, info.Height);
 

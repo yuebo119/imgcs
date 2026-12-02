@@ -2,6 +2,7 @@
 // 解码按魔数分派；编码按选项类型确定目标格式；上界须显式给格式（编码前还没有数据可探测）。
 using ImgCs.Codecs.Exr;
 using ImgCs.Codecs.Tiff;
+using ImgCs.Core.Capabilities;
 
 namespace ImgCs;
 
@@ -22,6 +23,18 @@ public static partial class ImageCodec
         rgba = [];
         info = default;
         var format = FormatDetector.Detect(data);
+        if (format == ImageFormat.Unknown)
+        {
+            error = DecodeError.InvalidSignature;
+            return false;
+        }
+
+        if (!CodecCapabilityTable.SupportsDecode(format, DecodeCapability.Float32))
+        {
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
         switch (format)
         {
             case ImageFormat.Tiff:
@@ -29,7 +42,7 @@ public static partial class ImageCodec
             case ImageFormat.Exr:
                 return DecodeExrAllocated(data, out rgba, out info, out error, options);
             default:
-                error = format == ImageFormat.Unknown ? DecodeError.InvalidSignature : DecodeError.UnsupportedFeature;
+                error = DecodeError.UnsupportedFeature;
                 return false;
         }
     }
@@ -48,6 +61,18 @@ public static partial class ImageCodec
     {
         info = default;
         var format = FormatDetector.Detect(data);
+        if (format == ImageFormat.Unknown)
+        {
+            error = DecodeError.InvalidSignature;
+            return false;
+        }
+
+        if (!CodecCapabilityTable.SupportsDecode(format, DecodeCapability.Float32))
+        {
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
         switch (format)
         {
             case ImageFormat.Tiff:
@@ -55,7 +80,7 @@ public static partial class ImageCodec
             case ImageFormat.Exr:
                 return ExrCodec.TryDecode(data, destination, destinationStride, options, out info, out error);
             default:
-                error = format == ImageFormat.Unknown ? DecodeError.InvalidSignature : DecodeError.UnsupportedFeature;
+                error = DecodeError.UnsupportedFeature;
                 return false;
         }
     }

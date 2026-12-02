@@ -1,0 +1,160 @@
+namespace ImgCs.Core.Capabilities;
+
+/// <summary>
+/// 解码能力位（ADR-022 决策 1）。能力矩阵的单一事实源是本表，
+/// 门面分派、文档矩阵与能力测试都从它派生，不允许在别处再现同类判断。
+/// </summary>
+[Flags]
+internal enum DecodeCapability : ushort
+{
+    None = 0,
+
+    /// <summary>读头信息（TryReadInfo）。</summary>
+    Info = 1 << 0,
+
+    /// <summary>整图解码为 8 位像素（含各 8/16 位输出布局的兼容升位路径）。</summary>
+    Rgba8 = 1 << 1,
+
+    /// <summary>行窗口快路径：区域解码可跳过窗口外的展开与写出，而不是整图解码后裁剪。</summary>
+    Window = 1 << 2,
+
+    /// <summary>
+    /// 直接产出 16 位像素，不经 8 位中转。保留位定义，本轮无格式声明：
+    /// 16 位源请求 16 位布局时返回 UnsupportedFeature（ADR-022 决策 3）。
+    /// </summary>
+    Depth16 = 1 << 3,
+
+    /// <summary>浮点输出域（TryDecodeFloat / TryDecodeFloatInto）。</summary>
+    Float32 = 1 << 4,
+
+    /// <summary>帧枚举（TryEnumerateFrames）。</summary>
+    Frames = 1 << 5,
+
+    /// <summary>多页读取（页计数与按页解码）。</summary>
+    Pages = 1 << 6,
+
+    /// <summary>元数据块提取（TryReadMetadata）。</summary>
+    Metadata = 1 << 7,
+
+    /// <summary><see cref="DecodeOptions.ApplyOrientation"/> 对该格式产生效果。</summary>
+    Orientation = 1 << 8,
+
+    /// <summary><see cref="DecodeOptions.ScaleDenom"/> 对该格式产生效果。</summary>
+    Scale = 1 << 9,
+}
+
+/// <summary>编码能力位（ADR-022 决策 1）。</summary>
+[Flags]
+internal enum EncodeCapability : ushort
+{
+    None = 0,
+
+    /// <summary>从 RGBA8 编码。</summary>
+    Rgba8 = 1 << 0,
+
+    /// <summary>从 RGBA float 编码（TryEncodeFloat）。</summary>
+    Float32 = 1 << 1,
+
+    /// <summary>多尺寸图标编码（IconFrame 序列）。</summary>
+    Frames = 1 << 2,
+
+    /// <summary>平铺编码。</summary>
+    Tiles = 1 << 3,
+
+    /// <summary>有损编码（存在质量参数）。</summary>
+    Lossy = 1 << 4,
+}
+
+/// <summary>能力表条目。选项效果域（Orientation / Scale）由解码位集表达。</summary>
+internal readonly struct CodecEntry
+{
+    public readonly ImageFormat Format;
+    public readonly DecodeCapability Decode;
+    public readonly EncodeCapability Encode;
+
+    /// <summary>源数据每通道位深上限；浮点专用入口不计入。</summary>
+    public readonly byte MaxSourceBits;
+
+    public CodecEntry(ImageFormat format, DecodeCapability decode, EncodeCapability encode, byte maxSourceBits)
+    {
+        Format = format;
+        Decode = decode;
+        Encode = encode;
+        MaxSourceBits = maxSourceBits;
+    }
+}
+
+/// <summary>
+/// 格式能力表（ADR-022 决策 1）。索引即 <see cref="ImageFormat"/> 的整数值，
+/// 查表为数组索引，无分支。
+/// </summary>
+internal static class CodecCapabilityTable
+{
+    private const DecodeCapability All8 = DecodeCapability.Info | DecodeCapability.Rgba8;
+
+    /// <summary>
+    /// 13 种格式一行，按 <see cref="ImageFormat"/> 枚举顺序；索引 0 是 Unknown 占位。
+    /// 声明与实现不一致由 <c>tools/capability-matrix.mjs --check</c> 与能力测试共同拦截。
+    /// </summary>
+    private static readonly CodecEntry[] Table =
+    [
+        new(ImageFormat.Unknown, DecodeCapability.None, EncodeCapability.None, 0),
+
+        // JPEG：方向与 DCT 缩放是唯一对该格式生效的形态选项。
+        new(ImageFormat.Jpeg, All8 | DecodeCapability.Metadata | DecodeCapability.Orientation | DecodeCapability.Scale, EncodeCapability.Rgba8, 8),
+
+        // PNG：唯一有行窗口快路径的格式；APNG 帧枚举。
+        new(ImageFormat.Png, All8 | DecodeCapability.Window | DecodeCapability.Frames | DecodeCapability.Metadata, EncodeCapability.Rgba8, 16),
+
+        new(ImageFormat.Gif, All8 | DecodeCapability.Frames, EncodeCapability.Rgba8, 8),
+        new(ImageFormat.Bmp, All8, EncodeCapability.Rgba8, 8),
+
+        // TIFF：多页、浮点专用入口、平铺编码。
+        new(ImageFormat.Tiff, All8 | DecodeCapability.Pages | DecodeCapability.Float32 | DecodeCapability.Metadata, EncodeCapability.Rgba8 | EncodeCapability.Float32 | EncodeCapability.Tiles, 16),
+
+        // WebP：动画帧枚举；有损编码入口单独存在（WebpLossyEncodeOptions）。
+        new(ImageFormat.Webp, All8 | DecodeCapability.Frames | DecodeCapability.Metadata, EncodeCapability.Rgba8 | EncodeCapability.Lossy, 8),
+
+        new(ImageFormat.Qoi, All8, EncodeCapability.Rgba8, 8),
+        new(ImageFormat.Tga, All8, EncodeCapability.Rgba8, 8),
+
+        // PBM：P5/P6 的 16 位是每通道 16 位。
+        new(ImageFormat.Pbm, All8, EncodeCapability.Rgba8, 16),
+
+        // ICO/CUR：多尺寸编码；ANI 只解不编。
+        new(ImageFormat.Ico, All8, EncodeCapability.Rgba8 | EncodeCapability.Frames, 8),
+        new(ImageFormat.Cur, All8, EncodeCapability.Rgba8 | EncodeCapability.Frames, 8),
+        new(ImageFormat.Ani, All8, EncodeCapability.None, 8),
+
+        // EXR：只有浮点入口；通用 RGBA8 路径不支持。
+        new(ImageFormat.Exr, DecodeCapability.Info | DecodeCapability.Float32, EncodeCapability.Float32, 32),
+    ];
+
+    /// <summary>索引取条目；越界或格式错位返回 false。</summary>
+    private static bool TryGet(ImageFormat format, out CodecEntry entry)
+    {
+        var index = (int)format;
+        if ((uint)index >= (uint)Table.Length || Table[index].Format != format)
+        {
+            entry = default;
+            return false;
+        }
+
+        entry = Table[index];
+        return true;
+    }
+
+    /// <summary>该格式是否声明了指定解码能力（全部位同时成立）。</summary>
+    public static bool SupportsDecode(ImageFormat format, DecodeCapability capability) =>
+        TryGet(format, out var entry) && (entry.Decode & capability) == capability;
+
+    /// <summary>该格式是否声明了指定编码能力（全部位同时成立）。</summary>
+    public static bool SupportsEncode(ImageFormat format, EncodeCapability capability) =>
+        TryGet(format, out var entry) && (entry.Encode & capability) == capability;
+
+    /// <summary>源位深上限；未收录格式返回 0。</summary>
+    public static byte MaxSourceBits(ImageFormat format) =>
+        TryGet(format, out var entry) ? entry.MaxSourceBits : (byte)0;
+
+    /// <summary>全部条目，供工具生成文档矩阵与测试枚举。</summary>
+    public static ReadOnlySpan<CodecEntry> Entries => Table;}

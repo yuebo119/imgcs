@@ -1,15 +1,17 @@
-// TIFF 多页（ADR-019）：页数读取与按页解码。既有单页入口不受影响。
+// 多页读取（ADR-019）：页数读取与按页解码。去格式名，由 Pages 能力位判定（ADR-022）。
 using ImgCs.Codecs.Tiff;
 using ImgCs.Core;
+using ImgCs.Core.Capabilities;
 
 namespace ImgCs;
 
 public static partial class ImageCodec
 {
     /// <summary>
-    /// 读取 TIFF 的页数（ADR-019）。非 TIFF 返回 <see cref="DecodeError.UnsupportedFeature"/>。
+    /// 读取页数（ADR-019）。不声明 <see cref="DecodeCapability.Pages"/> 的格式返回
+    /// <see cref="DecodeError.UnsupportedFeature"/>。
     /// </summary>
-    public static bool TryReadTiffPageCount(
+    public static bool TryReadPageCount(
         ReadOnlySpan<byte> data,
         out int pageCount,
         out DecodeError error)
@@ -17,11 +19,7 @@ public static partial class ImageCodec
         pageCount = 0;
         error = DecodeError.None;
 
-        if (FormatDetector.Detect(data) != ImageFormat.Tiff)
-        {
-            error = DecodeError.UnsupportedFeature;
-            return false;
-        }
+        if (!TryResolvePageFormat(data, out error)) return false;
 
         if (!TiffParser.TryParsePage(data, 0, requireSinglePage: false, out _, out error)) return false;
 
@@ -37,10 +35,10 @@ public static partial class ImageCodec
     }
 
     /// <summary>
-    /// 解码 TIFF 的指定页（ADR-019）。页索引越界返回 <see cref="DecodeError.InvalidData"/>。
+    /// 解码指定页（ADR-019）。页索引越界返回 <see cref="DecodeError.InvalidData"/>。
     /// 单页入口 <see cref="TryDecode"/> 仍只解第 0 页且遇到多页返回不支持。
     /// </summary>
-    public static bool TryDecodeTiffPage(
+    public static bool TryDecodePage(
         ReadOnlySpan<byte> data,
         int pageIndex,
         Span<byte> destination,
@@ -58,17 +56,13 @@ public static partial class ImageCodec
             return false;
         }
 
-        if (FormatDetector.Detect(data) != ImageFormat.Tiff)
-        {
-            error = DecodeError.UnsupportedFeature;
-            return false;
-        }
+        if (!TryResolvePageFormat(data, out error)) return false;
 
         if (options.PixelFormat != PixelFormat.Rgba32)
         {
             // 多页入口只支持 RGBA8 直写；其它布局先解到独立缓冲再转换。
             // TIFF 的 Orientation 2..8 在解析阶段即被拒绝（format-scope 2.1），ApplyOrientation 对本入口无作用。
-            if (!TryDecodeTiffPageAllocated(data, pageIndex, out var pixels, out info, out error, options)) return false;
+            if (!TryDecodePageAllocated(data, pageIndex, out var pixels, out info, out error, options)) return false;
             var bpp = GetBytesPerPixel(options.PixelFormat);
             if (bpp == 0)
             {
@@ -96,7 +90,27 @@ public static partial class ImageCodec
         return true;
     }
 
-    private static bool TryDecodeTiffPageAllocated(
+    /// <summary>页能力判定：Unknown 返回 InvalidSignature，未声明 Pages 返回 UnsupportedFeature。</summary>
+    private static bool TryResolvePageFormat(ReadOnlySpan<byte> data, out DecodeError error)
+    {
+        var format = FormatDetector.Detect(data);
+        if (format == ImageFormat.Unknown)
+        {
+            error = DecodeError.InvalidSignature;
+            return false;
+        }
+
+        if (!CodecCapabilityTable.SupportsDecode(format, DecodeCapability.Pages))
+        {
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
+        error = DecodeError.None;
+        return true;
+    }
+
+    private static bool TryDecodePageAllocated(
         ReadOnlySpan<byte> data,
         int pageIndex,
         out byte[] pixels,

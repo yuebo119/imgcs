@@ -3,6 +3,7 @@ using ImgCs.Codecs.Jpeg;
 using ImgCs.Codecs.Png;
 using ImgCs.Codecs.Qoi;
 using ImgCs.Core;
+using ImgCs.Core.Capabilities;
 using ImgCs.Core.Pixels;
 using ImgCs.Primitives.Pixels;
 using ImgCs.Codecs.Pbm;
@@ -169,6 +170,20 @@ public static partial class ImageCodec
     private static bool TryDecodeCore(ReadOnlySpan<byte> data, Span<byte> destination, int stride, DecodeMode mode, in DecodeOptions options, out DecodeResult result, int rowStart, int rowEnd)
     {
         var format = FormatDetector.Detect(data);
+        if (format == ImageFormat.Unknown)
+        {
+            result = DecodeResult.Failure(DecodeError.InvalidSignature);
+            return false;
+        }
+
+        // 能力表前置（ADR-022 决策 1）：不支持的能力在解析前拒绝，零解析成本。
+        var required = mode == DecodeMode.InfoOnly ? DecodeCapability.Info : DecodeCapability.Rgba8;
+        if (!CodecCapabilityTable.SupportsDecode(format, required))
+        {
+            result = DecodeResult.Failure(DecodeError.UnsupportedFeature);
+            return false;
+        }
+
         var request = new DecodeRequest(data, new PixelDestination(destination, stride), options, mode, rowStart, rowEnd);
         switch (format)
         {
@@ -195,22 +210,17 @@ public static partial class ImageCodec
             case ImageFormat.Ani:
                 return TryDecodeIcon(in request, format, out result);
             case ImageFormat.Exr:
-                if (request.Mode == DecodeMode.InfoOnly)
+                // 能力表已拦截非 InfoOnly 请求（EXR 未声明 Rgba8），此处只会是读头。
+                if (ExrCodec.TryReadInfo(request.Input, request.Options, out var exrInfo, out var exrError))
                 {
-                    if (ExrCodec.TryReadInfo(request.Input, request.Options, out var exrInfo, out var exrError))
-                    {
-                        result = new DecodeResult(exrInfo, DecodeError.None, null);
-                        return true;
-                    }
-
-                    result = DecodeResult.Failure(exrError);
-                    return false;
+                    result = new DecodeResult(exrInfo, DecodeError.None, null);
+                    return true;
                 }
 
-                result = DecodeResult.Failure(DecodeError.UnsupportedFeature);
+                result = DecodeResult.Failure(exrError);
                 return false;
             default:
-                result = DecodeResult.Failure(format == ImageFormat.Unknown ? DecodeError.InvalidSignature : DecodeError.UnsupportedFeature);
+                result = DecodeResult.Failure(DecodeError.UnsupportedFeature);
                 return false;
         }
     }

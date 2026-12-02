@@ -1,5 +1,6 @@
 using ImgCs.Codecs.Jpeg;
 using ImgCs.Core;
+using ImgCs.Core.Capabilities;
 using ImgCs.Primitives.Pixels;
 
 namespace ImgCs;
@@ -54,7 +55,7 @@ public static partial class ImageCodec
 
         // PNG 整列区域 + 8 位 RGBA 直写：真按需路径。
         // 需要整宽（region.X == 0 且宽度等于源宽），因为 ExpandRow 按源行偏移写出。
-        var canUseRowWindow = sourceInfo.Format == ImageFormat.Png &&
+        var canUseRowWindow = CodecCapabilityTable.SupportsDecode(sourceInfo.Format, DecodeCapability.Window) &&
                               options.PixelFormat == PixelFormat.Rgba32 &&
                               !options.ApplyOrientation &&
                               region.X == 0 &&
