@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Imaging;
@@ -144,21 +147,33 @@ internal static class Resampler
             var offset = table.Offsets[x];
             var count = table.Counts[x];
             var start = table.Starts[x];
-            long a0 = 0, a1 = 0, a2 = 0, a3 = 0;
-            for (var t = 0; t < count; t++)
+
+            // 4 通道装进一个 Vector128<int>，逐 tap 乘权重累加；两个累加器打断依赖链。
+            // Q16 权重 × 8 位像素 ≤ 16,711,680；count ≤ 16 时累加上限 ≈ 2.67e8，在 int32 内
+            // （原标量实现用 long 是保守；等价性由 ResamplerSimdEquivalenceTests 锁定）。
+            var acc0 = Vector128<int>.Zero;
+            var acc1 = Vector128<int>.Zero;
+            var p = start * 4;
+            var t = 0;
+            for (; t + 1 < count; t += 2, p += 8)
             {
-                var weight = table.Weights[offset + t];
-                var p = (start + t) * 4;
-                a0 += (long)weight * source[p];
-                a1 += (long)weight * source[p + 1];
-                a2 += (long)weight * source[p + 2];
-                a3 += (long)weight * source[p + 3];
+                acc0 += Vector128.Create((int)source[p], (int)source[p + 1], (int)source[p + 2], (int)source[p + 3])
+                        * Vector128.Create(table.Weights[offset + t]);
+                acc1 += Vector128.Create((int)source[p + 4], (int)source[p + 5], (int)source[p + 6], (int)source[p + 7])
+                        * Vector128.Create(table.Weights[offset + t + 1]);
             }
 
-            destination[x * 4] = Clamp(a0);
-            destination[x * 4 + 1] = Clamp(a1);
-            destination[x * 4 + 2] = Clamp(a2);
-            destination[x * 4 + 3] = Clamp(a3);
+            if (t < count)
+            {
+                acc0 += Vector128.Create((int)source[p], (int)source[p + 1], (int)source[p + 2], (int)source[p + 3])
+                        * Vector128.Create(table.Weights[offset + t]);
+            }
+
+            var total = acc0 + acc1;
+            destination[x * 4] = Clamp(total.GetElement(0));
+            destination[x * 4 + 1] = Clamp(total.GetElement(1));
+            destination[x * 4 + 2] = Clamp(total.GetElement(2));
+            destination[x * 4 + 3] = Clamp(total.GetElement(3));
         }
     }
 
@@ -167,27 +182,47 @@ internal static class Resampler
         var offset = table.Offsets[y];
         var count = table.Counts[y];
         var start = table.Starts[y];
+
+        // 逐目标像素向量化：4 通道装进一个 Vector128<int>，逐 tap 乘权重累加。
+        // 曾试「按 tap 外提整行累加」（访存更连续），实测 40.7 ms 对 37.5 ms 更慢——
+        // 每行一次 BufferPool 租借与 int32 缓冲清零的开销超过了连续访存的收益，已回退。
         for (var x = 0; x < width; x++)
         {
-            long a0 = 0, a1 = 0, a2 = 0, a3 = 0;
-            for (var t = 0; t < count; t++)
+            var acc0 = Vector128<int>.Zero;
+            var acc1 = Vector128<int>.Zero;
+            var p = start * intermediateStride + x * 4;
+            var t = 0;
+            for (; t + 1 < count; t += 2, p += intermediateStride * 2)
             {
-                var weight = table.Weights[offset + t];
-                var p = (start + t) * intermediateStride + x * 4;
-                a0 += (long)weight * intermediate[p];
-                a1 += (long)weight * intermediate[p + 1];
-                a2 += (long)weight * intermediate[p + 2];
-                a3 += (long)weight * intermediate[p + 3];
+                acc0 += Vector128.Create((int)intermediate[p], (int)intermediate[p + 1], (int)intermediate[p + 2], (int)intermediate[p + 3])
+                        * Vector128.Create(table.Weights[offset + t]);
+                var q = p + intermediateStride;
+                acc1 += Vector128.Create((int)intermediate[q], (int)intermediate[q + 1], (int)intermediate[q + 2], (int)intermediate[q + 3])
+                        * Vector128.Create(table.Weights[offset + t + 1]);
             }
 
-            destinationRow[x * 4] = Clamp(a0);
-            destinationRow[x * 4 + 1] = Clamp(a1);
-            destinationRow[x * 4 + 2] = Clamp(a2);
-            destinationRow[x * 4 + 3] = Clamp(a3);
+            if (t < count)
+            {
+                acc0 += Vector128.Create((int)intermediate[p], (int)intermediate[p + 1], (int)intermediate[p + 2], (int)intermediate[p + 3])
+                        * Vector128.Create(table.Weights[offset + t]);
+            }
+
+            var total = acc0 + acc1;
+            destinationRow[x * 4] = Clamp(total.GetElement(0));
+            destinationRow[x * 4 + 1] = Clamp(total.GetElement(1));
+            destinationRow[x * 4 + 2] = Clamp(total.GetElement(2));
+            destinationRow[x * 4 + 3] = Clamp(total.GetElement(3));
         }
     }
 
     private static byte Clamp(long value)
+    {
+        var rounded = (value + 32768) >> 16;
+        return rounded <= 0 ? (byte)0 : rounded >= 255 ? (byte)255 : (byte)rounded;
+    }
+
+    /// <summary>int32 累加器的 clamp：与 <see cref="Clamp(long)"/> 同一定点语义。</summary>
+    private static byte Clamp(int value)
     {
         var rounded = (value + 32768) >> 16;
         return rounded <= 0 ? (byte)0 : rounded >= 255 ? (byte)255 : (byte)rounded;

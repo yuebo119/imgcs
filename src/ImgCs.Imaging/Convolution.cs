@@ -1,3 +1,4 @@
+using System.Runtime.Intrinsics;
 using ImgCs.Primitives.Memory;
 using ImgCs.Primitives.Pixels;
 
@@ -142,43 +143,131 @@ internal static class Convolution
 
     private static void BlurHorizontal(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, int bpp, int radius, int[] weights)
     {
+        var taps = radius * 2 + 1;
         for (var y = 0; y < height; y++)
         {
             var row = source.Slice(y * sourceStride, width * bpp);
             var target = destination.Slice(y * destinationStride, width * bpp);
-            for (var x = 0; x < width; x++)
+
+            // 内区（两侧都有完整邻域）不需要 clamp，单独走无分支路径。
+            var interiorStart = Math.Min(radius, width);
+            var interiorEnd = Math.Max(interiorStart, width - radius);
+
+            for (var x = 0; x < interiorStart; x++)
             {
-                var p = x * bpp;
-                for (var c = 0; c < bpp; c++)
+                BlurPixelHorizontal(row, target, x, width, bpp, radius, taps, weights);
+            }
+
+            if (bpp == 4)
+            {
+                for (var x = interiorStart; x < interiorEnd; x++)
                 {
-                    long accumulator = 0;
-                    for (var k = -radius; k <= radius; k++)
+                    // 4 通道装进一个 Vector128<int>，逐 tap 乘加；两个累加器打断依赖链。
+                    var acc0 = Vector128<int>.Zero;
+                    var acc1 = Vector128<int>.Zero;
+                    var p = (x - radius) * 4;
+                    for (var k = 0; k < taps; k += 2, p += 8)
                     {
-                        var sampleX = Math.Clamp(x + k, 0, width - 1);
-                        accumulator += (long)weights[k + radius] * row[sampleX * bpp + c];
+                        acc0 += Vector128.Create((int)row[p], (int)row[p + 1], (int)row[p + 2], (int)row[p + 3])
+                                * Vector128.Create(weights[k]);
+                        if (k + 1 < taps)
+                        {
+                            acc1 += Vector128.Create((int)row[p + 4], (int)row[p + 5], (int)row[p + 6], (int)row[p + 7])
+                                    * Vector128.Create(weights[k + 1]);
+                        }
                     }
 
-                    target[p + c] = Round(accumulator);
+                    var total = acc0 + acc1;
+                    target[x * 4] = Round(total.GetElement(0));
+                    target[x * 4 + 1] = Round(total.GetElement(1));
+                    target[x * 4 + 2] = Round(total.GetElement(2));
+                    target[x * 4 + 3] = Round(total.GetElement(3));
                 }
             }
+            else
+            {
+                for (var x = interiorStart; x < interiorEnd; x++)
+                {
+                    BlurPixelHorizontal(row, target, x, width, bpp, radius, taps, weights);
+                }
+            }
+
+            for (var x = interiorEnd; x < width; x++)
+            {
+                BlurPixelHorizontal(row, target, x, width, bpp, radius, taps, weights);
+            }
+        }
+    }
+
+    /// <summary>边界与非常规布局的通用像素：逐通道标量累加，索引按 clamp 取。</summary>
+    private static void BlurPixelHorizontal(ReadOnlySpan<byte> row, Span<byte> target, int x, int width, int bpp, int radius, int taps, int[] weights)
+    {
+        var p = x * bpp;
+        for (var c = 0; c < bpp; c++)
+        {
+            long accumulator = 0;
+            for (var k = 0; k < taps; k++)
+            {
+                var sampleX = x + k - radius;
+                if (sampleX < 0) sampleX = 0;
+                else if (sampleX >= width) sampleX = width - 1;
+                accumulator += (long)weights[k] * row[sampleX * bpp + c];
+            }
+
+            target[p + c] = Round(accumulator);
         }
     }
 
     private static void BlurVertical(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, int bpp, int radius, int[] weights)
     {
+        var taps = radius * 2 + 1;
         for (var y = 0; y < height; y++)
         {
             var target = destination.Slice(y * destinationStride, width * bpp);
+
+            // 垂直方向同样先判断是否有完整邻域；无分支路径按整行处理。
+            var interior = y >= radius && y < height - radius;
+            if (interior && bpp == 4)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    var acc0 = Vector128<int>.Zero;
+                    var acc1 = Vector128<int>.Zero;
+                    var p = (y - radius) * sourceStride + x * 4;
+                    for (var k = 0; k < taps; k += 2, p += sourceStride * 2)
+                    {
+                        acc0 += Vector128.Create((int)source[p], (int)source[p + 1], (int)source[p + 2], (int)source[p + 3])
+                                * Vector128.Create(weights[k]);
+                        if (k + 1 < taps)
+                        {
+                            var q = p + sourceStride;
+                            acc1 += Vector128.Create((int)source[q], (int)source[q + 1], (int)source[q + 2], (int)source[q + 3])
+                                    * Vector128.Create(weights[k + 1]);
+                        }
+                    }
+
+                    var total = acc0 + acc1;
+                    target[x * 4] = Round(total.GetElement(0));
+                    target[x * 4 + 1] = Round(total.GetElement(1));
+                    target[x * 4 + 2] = Round(total.GetElement(2));
+                    target[x * 4 + 3] = Round(total.GetElement(3));
+                }
+
+                continue;
+            }
+
             for (var x = 0; x < width; x++)
             {
                 var p = x * bpp;
                 for (var c = 0; c < bpp; c++)
                 {
                     long accumulator = 0;
-                    for (var k = -radius; k <= radius; k++)
+                    for (var k = 0; k < taps; k++)
                     {
-                        var sampleY = Math.Clamp(y + k, 0, height - 1);
-                        accumulator += (long)weights[k + radius] * source[sampleY * sourceStride + p + c];
+                        var sampleY = y + k - radius;
+                        if (sampleY < 0) sampleY = 0;
+                        else if (sampleY >= height) sampleY = height - 1;
+                        accumulator += (long)weights[k] * source[sampleY * sourceStride + p + c];
                     }
 
                     target[p + c] = Round(accumulator);
