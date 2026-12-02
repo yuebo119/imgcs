@@ -35,16 +35,16 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
     }
 
     /// <summary>
-    /// DCT 缩放分母（ADR-019）：取值 1（默认，原尺寸）或 8。只对 JPEG 的 4:4:4 与灰度生效，
-    /// 其它格式或采样布局返回 <see cref="DecodeError.UnsupportedFeature"/> 而不静默退回原尺寸。
-    /// 取 8 时输出尺寸为 <c>ceil(width/8) × ceil(height/8)</c>，解码只取每个 8×8 块的 DC 系数。
+    /// DCT 缩放分母（ADR-019 / ADR-020）：取值 1（默认，原尺寸）、2、4 或 8。只对 JPEG 生效，
+    /// 其它格式忽略并返回原尺寸。取 N 时输出尺寸为 <c>ceil(width/N) × ceil(height/N)</c>：
+    /// 2 与 4 走缩减 IDCT，8 只取每个 8×8 块的 DC 系数。
     /// </summary>
     public int ScaleDenom
     {
         get => _scaleDenom == 0 ? 1 : _scaleDenom;
         init
         {
-            if (value is not (1 or 8)) throw new ArgumentOutOfRangeException(nameof(value), "ScaleDenom 只支持 1 或 8");
+            if (value is not (1 or 2 or 4 or 8)) throw new ArgumentOutOfRangeException(nameof(value), "ScaleDenom 只支持 1、2、4 或 8");
             _scaleDenom = value;
         }
     }

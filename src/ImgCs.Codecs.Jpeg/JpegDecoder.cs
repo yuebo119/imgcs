@@ -24,16 +24,17 @@ internal static class JpegCodec
 
         var frame = file.Frame;
 
-        // 1/8 DCT 缩放（ADR-019）：只取 DC 系数，输出尺寸为 ceil(w/8)×ceil(h/8)。
-        if (request.Options.ScaleDenom == 8)
+        // DCT 缩放（ADR-019/020）：ScaleDenom ∈ {2,4,8} 只解每块左上 N×N 系数。
+        if (request.Options.ScaleDenom > 1)
         {
+            var scaleDenom = request.Options.ScaleDenom;
             if (!JpegScaledDecoder.IsSupported(frame))
             {
                 result = DecodeResult.Failure(DecodeError.UnsupportedFeature);
                 return false;
             }
 
-            var (scaledWidth, scaledHeight) = JpegScaledDecoder.GetScaledSize(frame);
+            var (scaledWidth, scaledHeight) = JpegScaledDecoder.GetScaledSize(frame, scaleDenom);
             var scaledInfo = new ImageInfo(ImageFormat.Jpeg, scaledWidth, scaledHeight, bitsPerChannel: 8, hasAlpha: false, isInterlaced: frame.Progressive);
             if (!request.TryPrepare(scaledInfo, out var scaledDestination, out var scaledAllocated, out error))
             {
@@ -48,7 +49,7 @@ internal static class JpegCodec
             }
 
             var scaledDecoded = JpegScaledDecoder.TryDecode(
-                file, request.Input, scaledDestination.Pixels, scaledDestination.Stride, out error);
+                file, request.Input, scaledDestination.Pixels, scaledDestination.Stride, scaleDenom, out error);
             result = scaledDecoded ? new DecodeResult(scaledInfo, DecodeError.None, scaledAllocated) : DecodeResult.Failure(error);
             return scaledDecoded;
         }
