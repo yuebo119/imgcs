@@ -36,6 +36,10 @@
 | FR-D-11 | 区域解码：`TryDecodeRegion` 输出指定像素矩形，布局随 `DecodeOptions.PixelFormat`。策略按格式分级（ADR-018）：PNG 整宽 + 8 位 RGBA 走按需行窗口（反滤波仍到窗口末行，窗口外跳过展开与写出）；其余情形为整图解码后裁剪 | 子区域与整图对应区逐字节一致（含 Adam7 交错与五语料）；越界返回 InvalidData；容量不足返回 DestinationTooSmall；行窗口模式下目标只按窗口高度分配 |
 | FR-D-12 | 元数据读取：`TryReadMetadata` 返回 ICC / EXIF / XMP 原始块与 EXIF Orientation 标量，覆盖 PNG、JPEG、TIFF、WebP；其它格式返回空快照且不报错（ADR-018） | 四格式各至少一个块提取用例；Orientation 1..8 全值可读；损坏块不影响解码；`ImageInfo` 字段集不变 |
 | FR-D-13 | EXIF Orientation 转正：`DecodeOptions.ApplyOrientation` 置 true 时按 8 种 EXIF 值重排像素，5..8 宽高互换；默认 false（ADR-018） | 各 Orientation 与手工构造的期望映射逐像素一致；对合变换两次复合回原图；6/8 两次复合等于 180° |
+| FR-D-14 | 流式入口：`TryDecodeStream` / `TryEncodeStream` 从 `Stream` 读写，内部先读满再走既有 span 路径（ADR-019）。不保证零分配，零分配承诺只对 span 入口成立 | 与 span 路径逐字节一致；不可 seek 流可用；`MaxInputBytes` 超限返回 DimensionTooLarge；空流与截断返回 Truncated |
+| FR-D-15 | 动画帧枚举：`TryEnumerateFrames` 支持 GIF（4 种 disposal）、动画 WebP（ANMF blend/dispose）、APNG（dispose/blend）；每帧输出已合成到画布的 RGBA8；静态图返回单帧（ADR-019） | 三格式各自的 disposal 逐值验证；帧数与尺寸正确；非动画格式单帧；调用方可传自定义集合做流式消费 |
+| FR-D-16 | JPEG 1/8 DCT 缩放：`DecodeOptions.ScaleDenom = 8` 时只取每个 8×8 块的 DC，输出 ceil(w/8)×ceil(h/8)；只支持 4:4:4 与灰度，其它采样返回 UnsupportedFeature（ADR-019） | 缩放后尺寸正确（含 8×8 边界）；与全解后 resize 的平均绝对误差 <8；4:2:0 显式拒绝；非法取值抛 ArgumentOutOfRangeException |
+| FR-D-17 | TIFF 多页：`TryReadTiffPageCount` 读页数，`TryDecodeTiffPage` 按页解码；既有 `TryDecode` 仍只解第 0 页且遇多页返回 UnsupportedFeature（ADR-019） | 多页计数正确；逐页像素正确；页索引越界返回 InvalidData；单页第 0 页与既有入口逐字节一致 |
 
 ### 2.2 编码
 
@@ -179,9 +183,10 @@
 
 | 项 | 理由 |
 |---|---|
-| 动画编码（GIF/WebP 动图） | 首版只做静态帧解码到首帧；动画属于独立数据模型，另立需求 |
+| 动画**编码**与跨格式转换 | 帧**解码**已支持（FR-D-15）；编码要处理帧差、disposal 决策与时间轴，跨格式转换需统一时间轴模型，另立需求 |
 | ICC 色彩空间转换 | 只透传 ICC profile 原始字节（FR-D-12），不做 profile 解析与色彩空间转换 |
 | EXIF/XMP 字段级解析 | 只透传原始块，并读 Orientation 一个字段（FR-D-12/13）；不建通用标签框架 |
 | 多线程并行 | 单线程口径，避免与性能对比的可比性冲突 |
 | GPU 加速 | 纯托管约束下无收益路径 |
-| JPEG DCT 缩放解码 | 缩放 IDCT 会改变分量平面尺寸，需同步改造上采样/色彩转换/行写出的整条尺寸链；缩略图暂用整解 + `ImageOps.Resize`（ADR-018 §4.2） |
+| JPEG 1/2 与 1/4 缩放 | 1/8 已支持（FR-D-16）；1/2 与 1/4 需要 4×4 与 2×2 的缩减 IDCT 族，是独立算法族（ADR-019） |
+| TIFF BigTIFF | 64 位偏移是独立容器形态，需双轨解析器（ADR-019） |

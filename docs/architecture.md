@@ -227,6 +227,7 @@ node tools/ab-verify.mjs --kernel jpeg-fdct --baseline HEAD~1
 | ADR-016 | 重开 DG-05 四项：8 位解码布局 PixelFormat、Imaging 最小滤镜集、TIFF 平铺编码与浮点专用 API、PNG 有损调色板 |
 | ADR-017 | Imaging 通用化：新建 Primitives 层解耦 Core、滤镜支持 5 种像素布局、滤镜集扩到 17 项（含卷积与合成） |
 | ADR-018 | 元数据透传（ICC/EXIF/XMP + Orientation）、16 位输出布局、Imaging 层 SIMD 化、PNG 按需行窗口区域解码 |
+| ADR-019 | 流式 I/O 入口、动画帧枚举（GIF/WebP/APNG）、JPEG 1/8 DCT 缩放、TIFF 多页 |
 | ADR-JPEG-PROG | 渐进式 JPEG 整图系数缓冲：上限 256 MB、释放点与超池登记 |
 | ADR-TGA-32-33 | TGA 类型 32/33 首版显式拒绝与复活条件 |
 | ADR-PNG-FILTER | PNG 编码逐行自适应滤波（选滤波类型） |

@@ -26,10 +26,10 @@
 | JPEG | CMYK、12 位 | 8/12 | — | 不支持，显式报错 |
 | JPEG | 算术编码熵流 | 8 | — | 不支持，显式报错 |
 | PNG | 灰度、RGB、调色板、灰度+Alpha、RGBA | 1/2/4/8/16（按 `PixelFormat` 输出 8 位或 16 位） | 无交错、Adam7 交错；全部 5 种滤波 | 全支持 |
-| GIF | 调色板（≤256 色）、透明索引 | 1~8 | 单帧；帧处置方式仅取首帧 | 只解首帧 |
+| GIF | 调色板（≤256 色）、透明索引 | 1~8 | 单帧解码；帧枚举支持全部帧与 4 种 disposal（ADR-019） | 全支持（解码）；编码单帧 |
 | BMP | 1/4/8/16/24/32 位 | 1~32 | 未压缩、RLE4、RLE8、位域 | 全支持 |
-| TIFF | 灰度、RGB、调色板、Alpha；浮点 RGB/灰度专用入口 | 8/16（按 `PixelFormat` 输出 8 位或 16 位）；32 位浮点走 `TryDecodeTiffFloat` | 无压缩、LZW、Deflate、PackBits；条带与平铺；Predictor 1/2（浮点不支持差分预测）；Orientation 1 | 全支持（单页）；浮点仅 SampleFormat=3；Orientation 2-8、BigTIFF、多页、内嵌 JPEG 显式拒绝 |
-| WebP | 有损 YUV420、无损 RGBA | 8 | VP8、VP8L、Alpha 块 | 全支持（静态） |
+| TIFF | 灰度、RGB、调色板、Alpha；浮点 RGB/灰度专用入口 | 8/16（按 `PixelFormat` 输出 8 位或 16 位）；32 位浮点走 `TryDecodeTiffFloat` | 无压缩、LZW、Deflate、PackBits；条带与平铺；Predictor 1/2（浮点不支持差分预测）；Orientation 1；多页（ADR-019） | 全支持；浮点仅 SampleFormat=3；Orientation 2-8、BigTIFF、内嵌 JPEG 显式拒绝 |
+| WebP | 有损 YUV420、无损 RGBA | 8 | VP8、VP8L、Alpha 块；帧枚举支持 ANMF（ADR-019） | 全支持（静态解码 + 动画帧枚举） |
 | QOI | RGBA / RGB | 8 | 全部操作码 | 全支持 |
 | TGA | 灰度、调色板、真彩 | 8/16/24/32 | 类型 1/2/3/9/10/11；RLE；类型 32/33 显式拒绝（ADR-TGA-32-33） | 全支持（类型 32/33 除外） |
 | PBM | 位图、灰度、RGB（P1~P6） | 1/8/16（按 `PixelFormat` 输出 8 位或 16 位） | ASCII 与二进制 | 全支持 |
@@ -66,10 +66,9 @@
 | JPEG 算术编码熵流 | 实现复杂度高，且首版无对照需求 | 工作量 |
 | JPEG 12 位、CMYK | 语料稀少，收益低 | 工作量 |
 | JPEG 渐进式编码 | 需要多扫描系数缓冲，首版只做解码 | 工作量 |
-| GIF / WebP 动画 | 需要独立的时间轴与帧合成模型，见需求文档"明确不做" | 范围 |
-| APNG | 动画需要时间轴与帧合成模型，与 GIF/WebP 动画同类 | 范围 |
+| GIF / WebP / APNG 动画编码 | 帧解码已支持（`TryEnumerateFrames`，ADR-019）；编码需要帧差与 disposal 决策，见需求文档「明确不做」 | 范围 |
 | BigTIFF | 64 位偏移是独立容器形态，首版只做经典 TIFF | 范围 |
-| TIFF 多页与 Orientation 2-8 | 多页需页面模型；旋转属显示语义，非解码语义 | 范围 |
+| TIFF Orientation 2-8 | 旋转属显示语义，非解码语义；可用 `DecodeOptions.ApplyOrientation` 读取后由调用方转正 | 范围 |
 | ANI 编码 | 动画时间轴与帧合成属 `requirements.md` §6 明确不做 | 范围 |
 | JPEG XS / JPEG XL / JPEG 2000 Part 2+ / JPEG AI | 专利风险 | 法律（见 compliance.md） |
 | 内容自适应量化表 | 特定专利在有效期内 | 法律（见 compliance.md） |

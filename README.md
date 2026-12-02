@@ -244,6 +244,67 @@ if (ImageCodec.TryEncodeTiffFloat(pixels, width, height, width * 4, TiffFloatEnc
 
 通用 RGBA8 解码对浮点 TIFF 返回 `UnsupportedFeature`，不做 tone mapping。
 
+## 流式 I/O
+
+`TryDecodeStream` / `TryEncodeStream` 从 `Stream` 读写：
+
+```csharp
+using var input = File.OpenRead("photo.jpg");
+if (ImageCodec.TryDecodeStream(input, out var pixels, out var info, out var error))
+{
+    // pixels 为 RGBA8。
+}
+```
+
+实现是「先读满整份输入，再走既有 span 路径」，因此**不保证零分配**：零分配承诺（NFR-02 的 <1KB 判据）只对 span 入口成立。输入长度受 `DecodeOptions.MaxInputBytes` 约束，超限返回 `DimensionTooLarge`。编码侧选项取各格式默认值；需要非默认选项时用对应的强类型 span 入口再自行写流。
+
+## 动画
+
+`TryEnumerateFrames` 枚举 GIF、动画 WebP（ANMF）与 APNG 的全部帧，每帧是**已合成到画布**的完整 RGBA8，调用方不需要处理 disposal 或 blend：
+
+```csharp
+var frames = new List<AnimationFrame>();
+if (ImageCodec.TryEnumerateFrames(data, frames, out var canvasInfo, out var error))
+{
+    foreach (var frame in frames)
+    {
+        // frame.Pixels 是画布大小的 RGBA8；frame.DelayMilliseconds 是显示时长。
+    }
+}
+```
+
+接口收 `ICollection<AnimationFrame>` 而非返回数组：每帧都是整画布大小，100 帧 1080p 约 830 MB。需要低内存时传自定义集合实现，只保留当前帧。静态图返回单帧。动画**编码**不做。
+
+## 缩略图快速解码
+
+JPEG 可以只解 1/8 尺寸，跳过大部分 IDCT：
+
+```csharp
+var preview = new byte[(width + 7) / 8 * ((height + 7) / 8) * 4];
+if (ImageCodec.TryDecodeInto(jpeg, preview, (width + 7) / 8 * 4, out var info, out var error,
+        new DecodeOptions { ScaleDenom = 8 }))
+{
+    // info.Width/Height 已是缩放后尺寸。
+}
+```
+
+`ScaleDenom` 只接受 1 与 8；只支持 4:4:4 与灰度，4:2:0 与 4:2:2 返回 `UnsupportedFeature`。需要更小尺寸时在此基础上再用 `ImageOps.Resize`。
+
+## TIFF 多页
+
+```csharp
+if (ImageCodec.TryReadTiffPageCount(data, out var pageCount, out var error))
+{
+    for (var page = 0; page < pageCount; page++)
+    {
+        var destination = new byte[width * height * 4];
+        ImageCodec.TryDecodeTiffPage(data, page, destination, width * 4, out var info, out var pageError);
+    }
+}
+```
+
+既有 `TryDecode` 仍只解第 0 页，遇多页返回 `UnsupportedFeature`；多页需走 `TryDecodeTiffPage`。BigTIFF 不支持。
+
 ## 当前进展
 
 时点状态不写死在本文件，统一以 `.ai/state.md` 的 status 与未决清单为准；任务执行状态与裁决记录见 `docs/task-plan.md`。

@@ -26,12 +26,20 @@ const forbidden = [
   'ImgCs.EncodeOptions',
   'ImgCs.QoiEncodeOptions',
   'ImgCs.WebpEncodeOptions',
-  'System.IO.Stream',
   'RestartInterval',
   'CompressionLevel',
   'DeflateLevel',
   '.Effort',
   'static ImgCs.ImageCodec.TryEncode(',
+];
+
+// 2026-12-02：System.IO.Stream 曾由 ADR-007 决策二列为放弃项，故此前在 forbidden 中。
+// ADR-019 重新引入流式入口（TryDecodeStream / TryEncodeStream），禁令随之解除；
+// 但只允许这两个具名入口，既有 span 入口不得改成收 Stream。
+const forbiddenStreamOnSpanEntries = [
+  'static ImgCs.ImageCodec.TryDecode(System.IO.Stream',
+  'static ImgCs.ImageCodec.TryDecodeInto(System.IO.Stream',
+  'static ImgCs.ImageCodec.TryReadInfo(System.IO.Stream',
 ];
 
 const codecEntryFiles = new Set([
@@ -65,6 +73,9 @@ for (const symbol of required) {
 }
 for (const symbol of forbidden) {
   if (facadeApi.includes(symbol) || abstractionsApi.includes(symbol)) violations.push(`PublicAPI 含已删除符号：${symbol}`);
+}
+for (const symbol of forbiddenStreamOnSpanEntries) {
+  if (facadeApi.includes(symbol)) violations.push(`span 入口不得改成收 Stream：${symbol}`);
 }
 for (const file of walk('src')) {
   const source = readFileSync(file, 'utf8');

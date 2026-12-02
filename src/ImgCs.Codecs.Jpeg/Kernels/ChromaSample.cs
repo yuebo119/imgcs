@@ -166,6 +166,17 @@ internal static class ChromaSample
     /// </summary>
     public static void SampleBlock444TripleVector256(ReadOnlySpan<byte> rgba, int sourceStride, Span<int> yBlock, Span<int> cbBlock, Span<int> crBlock)
     {
+        // 本方法直调 Avx2/Sse2（Widen8 内）。Native AOT 在编译期不保证这些指令可用，
+        // 运行到该路径会抛 PlatformNotSupportedException（JIT 下 IsSupported 恒为 true，
+        // 此前从未暴露）。不支持时退回标量，与本方法注释所述「逐值一致」的分解一致。
+        if (!System.Runtime.Intrinsics.X86.Avx2.IsSupported || !System.Runtime.Intrinsics.X86.Sse2.IsSupported)
+        {
+            LumaSample.SampleBlock(rgba, sourceStride, yBlock);
+            SampleBlock444(rgba, sourceStride, cbBlock, isCr: false);
+            SampleBlock444(rgba, sourceStride, crBlock, isCr: true);
+            return;
+        }
+
         var redIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[0, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
         var greenIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[1, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
         var blueIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[2, 6, 10, 14, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);

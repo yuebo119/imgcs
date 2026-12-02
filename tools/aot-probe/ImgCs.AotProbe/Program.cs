@@ -249,6 +249,7 @@ public static class Program
         failures += DecodeLayoutCase();
         failures += TiffExtCase();
         failures += ExrCase();
+        failures += ScaledAndMultiPageCase();
         return failures;
     }
 
@@ -380,12 +381,93 @@ public static class Program
             return 1;
         }
 
+        // 流式 I/O（ADR-019）。
+        using (var stream = new MemoryStream(encoded, 0, written, writable: false))
+        {
+            if (!ImageCodec.TryDecodeStream(stream, out var streamed, out _, out var streamError) ||
+                streamed.Length != size * size * 4)
+            {
+                Console.Error.WriteLine($"流式解码失败：{streamError}");
+                return 1;
+            }
+        }
+
+        using (var output = new MemoryStream())
+        {
+            if (!ImageCodec.TryEncodeStream(rgba, size, size, size * 4, ImageFormat.Png, output, out var streamWritten, out var encodeStreamError) ||
+                streamWritten <= 0)
+            {
+                Console.Error.WriteLine($"流式编码失败：{encodeStreamError}");
+                return 1;
+            }
+        }
+
+        // 动画帧枚举（ADR-019）：静态 PNG 应返回单帧。
+        var frames = new List<AnimationFrame>();
+        if (!ImageCodec.TryEnumerateFrames(encoded.AsMemory(0, written), frames, out _, out var framesError) ||
+            frames.Count != 1)
+        {
+            Console.Error.WriteLine($"动画帧枚举失败：{framesError}，帧数 {frames.Count}");
+            return 1;
+        }
+
+        return 0;
+    }
+
+    /// <summary>JPEG 1/8 缩放与 TIFF 多页（ADR-019）的 AOT 用例。</summary>
+    private static int ScaledAndMultiPageCase()
+    {
+        const int width = 32;
+        const int height = 24;
+        var rgba = BuildCorpus(width, height);
+
+        // JPEG 1/8 缩放：4:4:4 支持，尺寸应为 ceil(w/8)×ceil(h/8)。
+        var jpeg = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Jpeg)];
+        if (!ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4,
+                new JpegEncodeOptions { Sampling = JpegSampling.Ycbcr444 }, jpeg, out var jpegWritten, out var jpegEncodeError))
+        {
+            Console.Error.WriteLine($"JPEG 编码失败：{jpegEncodeError}");
+            return 1;
+        }
+
+        var scaledWidth = (width + 7) / 8;
+        var scaledHeight = (height + 7) / 8;
+        var scaled = new byte[scaledWidth * scaledHeight * 4];
+        if (!ImageCodec.TryDecodeInto(jpeg.AsSpan(0, jpegWritten), scaled, scaledWidth * 4, out var scaledInfo, out var scaleError,
+                new DecodeOptions { ScaleDenom = 8 }) ||
+            scaledInfo.Width != scaledWidth || scaledInfo.Height != scaledHeight)
+        {
+            Console.Error.WriteLine($"JPEG 1/8 缩放失败：{scaleError}");
+            return 1;
+        }
+
+        // TIFF 多页：单页 TIFF 页数应为 1。
+        var tiff = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tiff)];
+        if (!ImageCodec.TryEncodeTiff(rgba, width, height, width * 4, TiffEncodeOptions.Default, tiff, out var tiffWritten, out var tiffEncodeError))
+        {
+            Console.Error.WriteLine($"TIFF 编码失败：{tiffEncodeError}");
+            return 1;
+        }
+
+        if (!ImageCodec.TryReadTiffPageCount(tiff.AsSpan(0, tiffWritten), out var pageCount, out var countError) || pageCount != 1)
+        {
+            Console.Error.WriteLine($"TIFF 页数读取失败：{countError}，页数 {pageCount}");
+            return 1;
+        }
+
+        var pagePixels = new byte[width * height * 4];
+        if (!ImageCodec.TryDecodeTiffPage(tiff.AsSpan(0, tiffWritten), 0, pagePixels, width * 4, out _, out var pageError))
+        {
+            Console.Error.WriteLine($"TIFF 按页解码失败：{pageError}");
+            return 1;
+        }
+
         return 0;
     }
 
     private static int ExrCase()
     {
-        const int width = 8;
+        const int width = 4;
         const int height = 4;
         var source = new float[width * height * 4];
         for (var i = 0; i < source.Length; i++)
