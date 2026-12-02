@@ -35,10 +35,29 @@ internal enum DecodeMode
     DecodeAllocate,
 }
 
+/// <summary>
+/// 输出域（ADR-022 决策 2）。三种域由同一个请求结构承载，不再各开一套入口；
+/// Bytes16 当前只走 8 位解码后升位的兼容路径（16 位源请求由门面显式拒绝）。
+/// </summary>
+internal enum OutputDomain : byte
+{
+    Bytes8,
+    Bytes16,
+    Float32,
+}
+
 internal readonly ref struct DecodeRequest
 {
     public readonly ReadOnlySpan<byte> Input;
     public readonly PixelDestination Destination;
+
+    /// <summary>float 域目标（<see cref="Domain"/> 为 <see cref="OutputDomain.Float32"/> 时有效）。</summary>
+    public readonly Span<float> FloatDestination;
+
+    /// <summary>float 域行跨度，以 float 个数计。</summary>
+    public readonly int FloatStride;
+
+    public readonly OutputDomain Domain;
     public readonly DecodeOptions Options;
     public readonly DecodeMode Mode;
 
@@ -51,10 +70,45 @@ internal readonly ref struct DecodeRequest
 
     public readonly int RowEnd;
 
-    public DecodeRequest(ReadOnlySpan<byte> input, PixelDestination destination, DecodeOptions options, DecodeMode mode, int rowStart = 0, int rowEnd = int.MaxValue)
+    /// <summary>byte 域请求（现有 codec 调用点保持此构造）。</summary>
+    public DecodeRequest(
+        ReadOnlySpan<byte> input,
+        PixelDestination destination,
+        DecodeOptions options,
+        DecodeMode mode,
+        int rowStart = 0,
+        int rowEnd = int.MaxValue)
+        : this(input, destination, default, 0, OutputDomain.Bytes8, options, mode, rowStart, rowEnd)
+    {
+    }
+
+    /// <summary>float 域请求。</summary>
+    public DecodeRequest(
+        ReadOnlySpan<byte> input,
+        Span<float> floatDestination,
+        int floatStride,
+        DecodeOptions options,
+        DecodeMode mode)
+        : this(input, default, floatDestination, floatStride, OutputDomain.Float32, options, mode, 0, int.MaxValue)
+    {
+    }
+
+    private DecodeRequest(
+        ReadOnlySpan<byte> input,
+        PixelDestination destination,
+        Span<float> floatDestination,
+        int floatStride,
+        OutputDomain domain,
+        DecodeOptions options,
+        DecodeMode mode,
+        int rowStart,
+        int rowEnd)
     {
         Input = input;
         Destination = destination;
+        FloatDestination = floatDestination;
+        FloatStride = floatStride;
+        Domain = domain;
         Options = options;
         Mode = mode;
         RowStart = rowStart;
@@ -104,6 +158,52 @@ internal readonly ref struct DecodeRequest
         if (!DestinationGuard.Ensure(destination.Pixels, destination.Stride, info.Width, requiredRows, out error)) return false;
         return true;
     }
+
+    /// <summary>
+    /// float 域的就绪：与 <see cref="TryPrepare"/> 共用输入与尺寸上限，
+    /// 目标按 float 个数校验（每像素 4 个 float，RGBA）。
+    /// </summary>
+    public bool TryPrepareFloat(ImageInfo info, out Span<float> destination, out int strideFloats, out float[]? allocatedFloats, out DecodeError error)
+    {
+        destination = FloatDestination;
+        strideFloats = FloatStride;
+        allocatedFloats = null;
+        if (!Options.IsInputLengthValid(Input.Length) || !Options.IsValid(info.Width, info.Height))
+        {
+            error = DecodeError.DimensionTooLarge;
+            return false;
+        }
+
+        if (Mode == DecodeMode.InfoOnly)
+        {
+            error = DecodeError.None;
+            return true;
+        }
+
+        var floatCount = (long)info.Width * info.Height * 4;
+        if (Mode == DecodeMode.DecodeAllocate)
+        {
+            if (floatCount > int.MaxValue)
+            {
+                error = DecodeError.DimensionTooLarge;
+                return false;
+            }
+
+            allocatedFloats = new float[(int)floatCount];
+            destination = allocatedFloats;
+            strideFloats = info.Width * 4;
+        }
+
+        if (strideFloats < info.Width * 4 ||
+            destination.Length < (long)strideFloats * (info.Height - 1) + (long)info.Width * 4)
+        {
+            error = DecodeError.DestinationTooSmall;
+            return false;
+        }
+
+        error = DecodeError.None;
+        return true;
+    }
 }
 
 internal readonly struct DecodeResult
@@ -111,12 +211,14 @@ internal readonly struct DecodeResult
     public readonly ImageInfo Info;
     public readonly DecodeError Error;
     public readonly byte[]? AllocatedRgba;
+    public readonly float[]? AllocatedFloats;
 
-    public DecodeResult(ImageInfo info, DecodeError error, byte[]? allocatedRgba)
+    public DecodeResult(ImageInfo info, DecodeError error, byte[]? allocatedRgba, float[]? allocatedFloats = null)
     {
         Info = info;
         Error = error;
         AllocatedRgba = allocatedRgba;
+        AllocatedFloats = allocatedFloats;
     }
 
     public static DecodeResult Failure(DecodeError error) => new(default, error, null);

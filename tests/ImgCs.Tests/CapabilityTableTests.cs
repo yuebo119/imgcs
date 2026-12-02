@@ -82,6 +82,25 @@ public class CapabilityTableTests
     }
 
     [Fact]
+    public void FloatDecode_SharesLimitsWithByteDomain()
+    {
+        // float 域与 byte 域共用同一套输入与尺寸上限（ADR-022 决策 2）。
+        var tiff = EncodeFloatSample(ImageFormat.Tiff);
+        var strict = new DecodeOptions { MaxEdge = 8 }; // 样本是 16x16
+
+        Assert.False(ImageCodec.TryDecodeFloat(tiff, out _, out _, out var floatError, strict));
+        Assert.Equal(DecodeError.DimensionTooLarge, floatError);
+
+        var target = new float[Width * Height * 4];
+        Assert.False(ImageCodec.TryDecodeFloatInto(tiff, target, Width * 4, out _, out var intoError, strict));
+        Assert.Equal(DecodeError.DimensionTooLarge, intoError);
+
+        // 目标容量按 float 个数校验。
+        Assert.False(ImageCodec.TryDecodeFloatInto(tiff, new float[Width * 4], Width * 4, out _, out var smallError));
+        Assert.Equal(DecodeError.DestinationTooSmall, smallError);
+    }
+
+    [Fact]
     public void OptionScopes_MatchDocumentedMatrix()
     {
         // 方向与缩放只对 JPEG 生效（format-scope 2.1 与 FR-D-13/16）。

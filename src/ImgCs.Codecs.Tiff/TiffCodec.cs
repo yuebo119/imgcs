@@ -26,6 +26,38 @@ internal static class TiffCodec
         }
 
         var info = new ImageInfo(ImageFormat.Tiff, file.Width, file.Height, (byte)file.BitsPerSample, file.HasAlpha, isInterlaced: false);
+
+        // 浮点域（ADR-022 决策 2）：由请求的输出域决定，不再是平行入口。
+        if (request.Domain == OutputDomain.Float32)
+        {
+            if (!file.IsFloat)
+            {
+                result = DecodeResult.Failure(DecodeError.UnsupportedFeature);
+                return false;
+            }
+
+            if (!request.TryPrepareFloat(info, out var floatDestination, out var strideFloats, out var allocatedFloats, out var floatError))
+            {
+                result = DecodeResult.Failure(floatError);
+                return false;
+            }
+
+            if (request.Mode == DecodeMode.InfoOnly)
+            {
+                result = new DecodeResult(FloatInfo(in file), DecodeError.None, null, allocatedFloats);
+                return true;
+            }
+
+            if (!TiffDecoder.TryDecodeFloat(file, request.Input, floatDestination, strideFloats, out var floatDecodeError))
+            {
+                result = DecodeResult.Failure(floatDecodeError);
+                return false;
+            }
+
+            result = new DecodeResult(FloatInfo(in file), DecodeError.None, null, allocatedFloats);
+            return true;
+        }
+
         if (!request.TryPrepare(info, out var destination, out var allocatedRgba, out error))
         {
             result = DecodeResult.Failure(error);
@@ -66,81 +98,6 @@ internal static class TiffCodec
     {
         var bound = 8 + 64 * 16 + 4 + 12L * width * height * 2 + 1024;
         return bound > int.MaxValue ? int.MaxValue : (int)bound;
-    }
-
-    /// <summary>浮点 TIFF 解码（SampleFormat=3、32 位）；输出 RGBA float，alpha 缺省 1.0（ADR-016）。</summary>
-    public static bool TryDecodeFloat(ReadOnlySpan<byte> data, out float[] rgba, out ImageInfo info, out DecodeError error, in DecodeOptions options)
-    {
-        rgba = [];
-        info = default;
-        if (!TryParseFloatPlan(data, options, out var file, out error)) return false;
-
-        var count = (long)file.Width * file.Height * 4;
-        if (count > int.MaxValue)
-        {
-            error = DecodeError.DimensionTooLarge;
-            return false;
-        }
-
-        var pixels = new float[(int)count];
-        if (!TiffDecoder.TryDecodeFloat(file, data, pixels, file.Width * 4, out error))
-        {
-            rgba = [];
-            return false;
-        }
-
-        rgba = pixels;
-        info = FloatInfo(in file);
-        return true;
-    }
-
-    /// <summary>浮点 TIFF 解码到调用方缓冲；<paramref name="strideFloats"/> 以 float 计。</summary>
-    public static bool TryDecodeFloatInto(
-        ReadOnlySpan<byte> data,
-        Span<float> destination,
-        int strideFloats,
-        out ImageInfo info,
-        out DecodeError error,
-        in DecodeOptions options)
-    {
-        info = default;
-        if (!TryParseFloatPlan(data, options, out var file, out error)) return false;
-
-        if (strideFloats < file.Width * 4 ||
-            destination.Length < (long)strideFloats * (file.Height - 1) + (long)file.Width * 4)
-        {
-            error = DecodeError.DestinationTooSmall;
-            return false;
-        }
-
-        if (!TiffDecoder.TryDecodeFloat(file, data, destination, strideFloats, out error)) return false;
-
-        info = FloatInfo(in file);
-        return true;
-    }
-
-    private static bool TryParseFloatPlan(
-        ReadOnlySpan<byte> data,
-        in DecodeOptions options,
-        out TiffPlan file,
-        out DecodeError error)
-    {
-        file = default;
-        if (!TiffParser.TryParse(data, out file, out error)) return false;
-
-        if (!file.IsFloat)
-        {
-            error = DecodeError.UnsupportedFeature;
-            return false;
-        }
-
-        if (!options.IsInputLengthValid(data.Length) || !options.IsValid(file.Width, file.Height))
-        {
-            error = DecodeError.DimensionTooLarge;
-            return false;
-        }
-
-        return true;
     }
 
     private static ImageInfo FloatInfo(in TiffPlan file) =>

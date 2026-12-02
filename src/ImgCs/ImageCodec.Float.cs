@@ -1,8 +1,9 @@
 // 浮点像素入口（ADR-014 / ADR-016）：TIFF（SampleFormat=IEEEFP、32 位）与 EXR 共用一套命名。
-// 解码按魔数分派；编码按选项类型确定目标格式；上界须显式给格式（编码前还没有数据可探测）。
+// 解码走统一的 DecodeRequest float 域（ADR-022 决策 2）；编码按选项类型确定目标格式，
+// 上界须显式给格式（编码前还没有数据可探测）。
 using ImgCs.Codecs.Exr;
 using ImgCs.Codecs.Tiff;
-using ImgCs.Core.Capabilities;
+using ImgCs.Core;
 
 namespace ImgCs;
 
@@ -22,29 +23,16 @@ public static partial class ImageCodec
     {
         rgba = [];
         info = default;
-        var format = FormatDetector.Detect(data);
-        if (format == ImageFormat.Unknown)
+        if (!TryDecodeCoreFloat(data, default, 0, DecodeMode.DecodeAllocate, options, out var result))
         {
-            error = DecodeError.InvalidSignature;
+            error = result.Error;
             return false;
         }
 
-        if (!CodecCapabilityTable.SupportsDecode(format, DecodeCapability.Float32))
-        {
-            error = DecodeError.UnsupportedFeature;
-            return false;
-        }
-
-        switch (format)
-        {
-            case ImageFormat.Tiff:
-                return TiffCodec.TryDecodeFloat(data, out rgba, out info, out error, options);
-            case ImageFormat.Exr:
-                return DecodeExrAllocated(data, out rgba, out info, out error, options);
-            default:
-                error = DecodeError.UnsupportedFeature;
-                return false;
-        }
+        rgba = result.AllocatedFloats!;
+        info = result.Info;
+        error = DecodeError.None;
+        return true;
     }
 
     /// <summary>
@@ -60,29 +48,15 @@ public static partial class ImageCodec
         in DecodeOptions options = default)
     {
         info = default;
-        var format = FormatDetector.Detect(data);
-        if (format == ImageFormat.Unknown)
+        if (!TryDecodeCoreFloat(data, destination, destinationStride, DecodeMode.DecodeInto, options, out var result))
         {
-            error = DecodeError.InvalidSignature;
+            error = result.Error;
             return false;
         }
 
-        if (!CodecCapabilityTable.SupportsDecode(format, DecodeCapability.Float32))
-        {
-            error = DecodeError.UnsupportedFeature;
-            return false;
-        }
-
-        switch (format)
-        {
-            case ImageFormat.Tiff:
-                return TiffCodec.TryDecodeFloatInto(data, destination, destinationStride, out info, out error, options);
-            case ImageFormat.Exr:
-                return ExrCodec.TryDecode(data, destination, destinationStride, options, out info, out error);
-            default:
-                error = DecodeError.UnsupportedFeature;
-                return false;
-        }
+        info = result.Info;
+        error = DecodeError.None;
+        return true;
     }
 
     /// <summary>编码 RGBA float 为 TIFF（RGB float 条带，可选 Deflate）；stride 以 float 计。</summary>
@@ -120,32 +94,5 @@ public static partial class ImageCodec
             ImageFormat.Exr => ExrCodec.GetMaxEncodedSize(width, height),
             _ => 0,
         };
-    }
-
-    private static bool DecodeExrAllocated(
-        ReadOnlySpan<byte> data,
-        out float[] rgba,
-        out ImageInfo info,
-        out DecodeError error,
-        in DecodeOptions options)
-    {
-        rgba = [];
-        if (!ExrCodec.TryReadInfo(data, options, out info, out error)) return false;
-
-        var length = (long)info.Width * info.Height * 4;
-        if (length > int.MaxValue)
-        {
-            error = DecodeError.DimensionTooLarge;
-            return false;
-        }
-
-        rgba = new float[(int)length];
-        if (!ExrCodec.TryDecode(data, rgba, info.Width * 4, options, out info, out error))
-        {
-            rgba = [];
-            return false;
-        }
-
-        return true;
     }
 }

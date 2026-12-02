@@ -210,19 +210,52 @@ public static partial class ImageCodec
             case ImageFormat.Ani:
                 return TryDecodeIcon(in request, format, out result);
             case ImageFormat.Exr:
-                // 能力表已拦截非 InfoOnly 请求（EXR 未声明 Rgba8），此处只会是读头。
-                if (ExrCodec.TryReadInfo(request.Input, request.Options, out var exrInfo, out var exrError))
-                {
-                    result = new DecodeResult(exrInfo, DecodeError.None, null);
-                    return true;
-                }
-
-                result = DecodeResult.Failure(exrError);
-                return false;
+                // 能力表已拦截非 InfoOnly 的 byte 域请求（EXR 未声明 Rgba8）。
+                return ExrCodec.TryDecode(in request, out result);
             default:
                 result = DecodeResult.Failure(DecodeError.UnsupportedFeature);
                 return false;
         }
+    }
+
+    /// <summary>
+    /// float 输出域的解码核心（ADR-022 决策 2）。与 byte 域共用 codec 入口，
+    /// 门面按域路由；能力表保证只有声明 Float32 的格式进入。
+    /// </summary>
+    private static bool TryDecodeCoreFloat(
+        ReadOnlySpan<byte> data,
+        Span<float> destination,
+        int destinationStride,
+        DecodeMode mode,
+        in DecodeOptions options,
+        out DecodeResult result)
+    {
+        var format = FormatDetector.Detect(data);
+        if (format == ImageFormat.Unknown)
+        {
+            result = DecodeResult.Failure(DecodeError.InvalidSignature);
+            return false;
+        }
+
+        if (!CodecCapabilityTable.SupportsDecode(format, DecodeCapability.Float32))
+        {
+            result = DecodeResult.Failure(DecodeError.UnsupportedFeature);
+            return false;
+        }
+
+        var request = new DecodeRequest(data, destination, destinationStride, options, mode);
+        return format switch
+        {
+            ImageFormat.Tiff => TiffCodec.TryDecode(in request, out result),
+            ImageFormat.Exr => ExrCodec.TryDecode(in request, out result),
+            _ => FailUnsupportedDecode(out result),
+        };
+    }
+
+    private static bool FailUnsupportedDecode(out DecodeResult result)
+    {
+        result = DecodeResult.Failure(DecodeError.UnsupportedFeature);
+        return false;
     }
 
     /// <summary>

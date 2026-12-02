@@ -1,65 +1,54 @@
+using ImgCs.Core;
+
 namespace ImgCs.Codecs.Exr;
 
 internal static class ExrCodec
 {
-    public static bool TryReadInfo(ReadOnlySpan<byte> data, in DecodeOptions options, out ImageInfo info, out DecodeError error)
+    /// <summary>
+    /// EXR 解码入口：读头与浮点解码共用（ADR-022 决策 2）。
+    /// 通用 RGBA8 域返回不支持；能力表已拦截非 InfoOnly 的 byte 域请求。
+    /// </summary>
+    public static bool TryDecode(in DecodeRequest request, out DecodeResult result)
     {
-        info = default;
-        if (!options.IsInputLengthValid(data.Length))
+        if (!ExrParser.TryParse(request.Input, out var header, out var error))
         {
-            error = DecodeError.DimensionTooLarge;
+            result = DecodeResult.Failure(error);
             return false;
         }
 
-        if (!ExrParser.TryParse(data, out var header, out error))
+        var info = InfoFor(in header);
+
+        if (request.Mode == DecodeMode.InfoOnly)
         {
+            if (!request.TryPrepareFloat(info, out _, out _, out _, out var infoError))
+            {
+                result = DecodeResult.Failure(infoError);
+                return false;
+            }
+
+            result = new DecodeResult(info, DecodeError.None, null);
+            return true;
+        }
+
+        if (request.Domain != OutputDomain.Float32)
+        {
+            result = DecodeResult.Failure(DecodeError.UnsupportedFeature);
             return false;
         }
 
-        if (!options.IsValid(header.Width, header.Height))
+        if (!request.TryPrepareFloat(info, out var destination, out var strideFloats, out var allocatedFloats, out var prepareError))
         {
-            error = DecodeError.DimensionTooLarge;
+            result = DecodeResult.Failure(prepareError);
             return false;
         }
 
-        info = new ImageInfo(ImageFormat.Exr, header.Width, header.Height, (byte)header.BitsPerChannel, header.HasAlpha, isInterlaced: false);
-        error = DecodeError.None;
-        return true;
-    }
-
-    public static bool TryDecode(
-        ReadOnlySpan<byte> data,
-        Span<float> destination,
-        int stride,
-        in DecodeOptions options,
-        out ImageInfo info,
-        out DecodeError error)
-    {
-        info = default;
-        if (!options.IsInputLengthValid(data.Length))
+        if (!ExrDecoder.TryDecode(request.Input, header, destination, strideFloats, out error))
         {
-            error = DecodeError.DimensionTooLarge;
+            result = DecodeResult.Failure(error);
             return false;
         }
 
-        if (!ExrParser.TryParse(data, out var header, out error))
-        {
-            return false;
-        }
-
-        if (!options.IsValid(header.Width, header.Height))
-        {
-            error = DecodeError.DimensionTooLarge;
-            return false;
-        }
-
-        if (!ExrDecoder.TryDecode(data, header, destination, stride, out error))
-        {
-            return false;
-        }
-
-        info = new ImageInfo(ImageFormat.Exr, header.Width, header.Height, (byte)header.BitsPerChannel, header.HasAlpha, isInterlaced: false);
-        error = DecodeError.None;
+        result = new DecodeResult(info, DecodeError.None, null, allocatedFloats);
         return true;
     }
 
@@ -76,4 +65,7 @@ internal static class ExrCodec
         => ExrEncoder.TryEncode(rgba, width, height, stride, pixelType, compression, destination, out bytesWritten, out error);
 
     public static int GetMaxEncodedSize(int width, int height) => ExrEncoder.GetMaxEncodedSize(width, height);
+
+    private static ImageInfo InfoFor(in ExrHeader header) =>
+        new(ImageFormat.Exr, header.Width, header.Height, (byte)header.BitsPerChannel, header.HasAlpha, isInterlaced: false);
 }
