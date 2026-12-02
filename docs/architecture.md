@@ -294,6 +294,7 @@ internal readonly struct CodecEntry
 | V3 | `Conformance/ParallelDeterminismTests.cs`：8 线程并发编解码，产物与像素逐字节等于串行 | 非 `[ThreadStatic]` 的可变静态状态、池的重复归还与别名 |
 | V4 | `Capability/CapabilityTableTests.cs`：表与门面行为一致 | 能力声明漂移 |
 | V5 | `tools/kernel-index.mjs --check` | 内核无登记、台账与代码脱钩 |
+| V6 | `tools/mutation-replay.mjs`：按清单注入源码变异、跑测试、判 killed/survived | 门禁本身失效（测试抓不住坏实现）。清单 `tools/mutation-replay.json`，调查结论见 `docs/design/mutation-testing-2026-12-03.md` |
 
 V1 的覆盖边界：只用本库编码器产流，验证自洽；外部流与畸形输入由 `Conformance/ExternalCorpusTests` 与 `Robustness/` 独立覆盖，两者互不替代。
 

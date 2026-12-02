@@ -60,8 +60,6 @@ internal static partial class PngCodec
         }
 
         var bound = GetMaxEncodedSize(width, height);
-        // 这里保留 byte[]：ZlibCompressor 走 MemoryStream（需数组目标），.NET 11 的跨度版
-        // ZLibEncoder 实测慢 6.44× 且产物不同（zlib-encoder-net11 裁决），不接入。
         var buffer = BufferPool.Rent(bound);
         try
         {

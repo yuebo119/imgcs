@@ -1,0 +1,50 @@
+[
+  {
+    "id": "limits-always-valid",
+    "file": "src/ImgCs.Abstractions/ImageSizeLimits.cs",
+    "find": "        width > 0 && height > 0 &&",
+    "replace": "        true ||",
+    "reason": "尺寸上限恒真：负数与超限尺寸会被错误接受",
+    "testFilter": "FullyQualifiedName~SanityTests"
+  },
+  {
+    "id": "limits-pixels-off-by-one",
+    "file": "src/ImgCs.Abstractions/ImageSizeLimits.cs",
+    "find": "        (long)width * height <= MaxPixels;",
+    "replace": "        (long)width * height < MaxPixels;",
+    "reason": "像素总量上限从 <= 改成 <：恰好等于上限的合法尺寸被拒",
+    "testFilter": "FullyQualifiedName~SanityTests"
+  },
+  {
+    "id": "pool-rent-no-increment",
+    "file": "src/ImgCs.Primitives/Memory/BufferPool.cs",
+    "find": "        Interlocked.Increment(ref _outstandingRentals);",
+    "replace": "        Interlocked.Add(ref _outstandingRentals, 0);",
+    "reason": "租借不计数：泄漏检测的基线判据失效",
+    "testFilter": "FullyQualifiedName~BufferPoolTests"
+  },
+  {
+    "id": "pool-return-no-decrement",
+    "file": "src/ImgCs.Primitives/Memory/BufferPool.cs",
+    "find": "        Interlocked.Decrement(ref _outstandingRentals);",
+    "replace": "        Interlocked.Add(ref _outstandingRentals, 0);",
+    "reason": "归还不减计数：正常往返也会被误判为泄漏",
+    "testFilter": "FullyQualifiedName~BufferPoolTests"
+  },
+  {
+    "id": "decode-error-classify-none",
+    "file": "src/ImgCs.Abstractions/DecodeErrorExtensions.cs",
+    "find": "        error is DecodeError.InvalidSignature\n            or DecodeError.Truncated",
+    "replace": "        false && error is DecodeError.InvalidSignature\n            or DecodeError.Truncated",
+    "reason": "输入错误分类恒假：调用方无法区分输入错误与资源错误",
+    "testFilter": "FullyQualifiedName~DecodeErrorClassificationTests"
+  },
+  {
+    "id": "png-palette-range-lower",
+    "file": "src/ImgCs.Abstractions/EncodeOptions.cs",
+    "find": "            if (value != 0 && value is < 2 or > 256)",
+    "replace": "            if (value != 0 && value is < 1 or > 256)",
+    "reason": "调色板色数下限从 2 放宽到 1：单色被当作合法值",
+    "testFilter": "FullyQualifiedName~EncodeOptionValidationTests"
+  }
+]
