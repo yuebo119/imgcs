@@ -217,7 +217,19 @@ else
     step_end FAIL
 fi
 
-# 14) AOT 产物跑 bench 自检：2026-11-20 处置为不适用
+# 14) 架构不变量（2026-12-02）：codec 入口签名、门面参数上限、请求字段只增不改、能力表覆盖
+step_start "架构不变量（arch-invariants）"
+node tools/arch-invariants.mjs --check >"$LOG_DIR/verify-arch-invariants-$STAMP.log" 2>&1
+AI_EXIT=$?
+if [ $AI_EXIT -eq 0 ]; then
+    grep -E "通过" "$LOG_DIR/verify-arch-invariants-$STAMP.log" | tail -1
+    step_end OK
+else
+    cat "$LOG_DIR/verify-arch-invariants-$STAMP.log"
+    step_end FAIL
+fi
+
+# 15) AOT 产物跑 bench 自检：2026-11-20 处置为不适用
 # bench 工程依赖 BenchmarkDotNet 及其诊断器（System.Management / TraceEvent / Capstone），
 # 这些包不满足 AOT 分析器要求（IL3000/IL2104/IL3053），无法 AOT 发布。
 # AOT 产物的功能验证由第 4 步的探针工程承担：它已覆盖 9 格式（JPEG/PNG/GIF/BMP/TIFF/TGA/QOI/PBM/WebP）

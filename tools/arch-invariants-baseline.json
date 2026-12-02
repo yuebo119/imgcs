@@ -1,0 +1,15 @@
+{
+ "_readme": "架构不变量基线（2026-12-02）。字段只增不改：删除或改名即判违规。",
+ "codecEntrySignature": "in DecodeRequest request, out DecodeResult result",
+ "decodeRequestFields": [
+  "Input",
+  "Destination",
+  "FloatDestination",
+  "FloatStride",
+  "Domain",
+  "Options",
+  "Mode",
+  "RowStart",
+  "RowEnd"
+ ]
+}

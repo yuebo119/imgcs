@@ -278,7 +278,16 @@ internal readonly struct CodecEntry
 
 V1 的覆盖边界：只用本库编码器产流，验证自洽；外部流与畸形输入由 `Conformance/ExternalCorpusTests` 与 `Robustness/` 独立覆盖，两者互不替代。
 
-`tools/verify.sh` 十三步：构建、测试、架构测试、AOT 发布与探针、EPSL 对账、bench 自检、名称扫描、内核登记、诊断门禁、公开 API 门禁、能力矩阵、文件规模、命名。
+`tools/verify.sh` 十四步：构建、测试、架构测试、AOT 发布与探针、EPSL 对账、bench 自检、名称扫描、内核登记、诊断门禁、公开 API 门禁、能力矩阵、文件规模、命名、架构不变量。
+
+架构不变量门禁（`tools/arch-invariants.mjs`）查四件事，补齐其它门禁之外的空缺：
+
+| 检查 | 判据 |
+|---|---|
+| codec 入口签名 | 所有 `TryDecode(in DecodeRequest, out DecodeResult)` 签名一致；容器格式（Icon）白名单 |
+| 门面参数上限 | `ImageCodec` 的公开方法参数不超过 8 个 |
+| 请求结构稳定 | `DecodeRequest` 字段只增不改，删除或改名即红 |
+| 能力表覆盖 | 表条目与 `ImageFormat` 非 Unknown 值一一对应 |
 
 ## 16. 诊断代码规范
 
