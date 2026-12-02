@@ -22,7 +22,7 @@ internal sealed partial class Vp8Decoder
             return false;
         }
 
-        if (!ImageLimits.IsValid(width, height))
+        if (!ImageSizeLimits.IsValid(width, height))
         {
             error = DecodeError.DimensionTooLarge;
             return false;

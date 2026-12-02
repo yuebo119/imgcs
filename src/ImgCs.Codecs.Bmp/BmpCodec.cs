@@ -211,7 +211,7 @@ internal static class BmpCodec
         var topDown = height < 0;
         if (topDown) height = -height;
         if (height <= 0) { error = DecodeError.InvalidData; return false; }
-        if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
+        if (!ImageSizeLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
 
         if (bitsPerPixel is not (1 or 4 or 8 or 16 or 24 or 32))
         {

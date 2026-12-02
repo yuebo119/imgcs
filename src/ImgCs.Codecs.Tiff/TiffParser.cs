@@ -164,7 +164,7 @@ internal static class TiffParser
         if (!TryGetInt(data, tags, 256, layout, out var width, out error)) return false;
         if (!TryGetInt(data, tags, 257, layout, out var height, out error)) return false;
         if (width <= 0 || height <= 0) { error = DecodeError.InvalidData; return false; }
-        if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
+        if (!ImageSizeLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
         plan.Width = width;
         plan.Height = height;
 

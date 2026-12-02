@@ -288,7 +288,7 @@ internal static partial class Vp8lDecoder
         var version = reader.ReadBits(3);
         if (Trace) Log.Add($"header {width}x{height} alpha={alphaHint} ver={version}");
         if (version != 0) { Error = Vp8lDecodeError.InvalidData; return false; }
-        if (!ImageLimits.IsValid(width, height)) { Error = Vp8lDecodeError.InvalidData; return false; }
+        if (!ImageSizeLimits.IsValid(width, height)) { Error = Vp8lDecodeError.InvalidData; return false; }
         return true;
     }
 

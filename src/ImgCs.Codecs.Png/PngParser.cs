@@ -113,7 +113,7 @@ internal static class PngParser
                     interlace = data[position + 20];
 
                     if (width <= 0 || height <= 0) { error = DecodeError.InvalidData; return false; }
-                    if (!ImageLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
+                    if (!ImageSizeLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
                     if (compression != 0 || filterMethod != 0) { error = DecodeError.UnsupportedFeature; return false; }
                     if (interlace is not (0 or 1)) { error = DecodeError.InvalidData; return false; }
                     if (!IsValidColorType(colorType, bitDepth)) { error = DecodeError.UnsupportedFeature; return false; }

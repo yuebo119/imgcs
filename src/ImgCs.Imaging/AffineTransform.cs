@@ -181,7 +181,7 @@ internal static class AffineTransform
 
         var width = (int)Math.Floor(maxX - minX + Epsilon) + 1;
         var height = (int)Math.Floor(maxY - minY + Epsilon) + 1;
-        if (width <= 0 || height <= 0 || (long)width * height > ImageLimits.MaxPixels)
+        if (width <= 0 || height <= 0 || (long)width * height > ImageSizeLimits.MaxPixels)
         {
             error = ProcessingError.DimensionTooLarge;
             return false;

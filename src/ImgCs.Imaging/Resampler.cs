@@ -44,7 +44,7 @@ internal static class Resampler
             return false;
         }
 
-        if ((long)destinationWidth * sourceHeight > ImageLimits.MaxPixels)
+        if ((long)destinationWidth * sourceHeight > ImageSizeLimits.MaxPixels)
         {
             error = ProcessingError.DimensionTooLarge;
             return false;

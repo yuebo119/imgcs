@@ -224,7 +224,7 @@ public static partial class ImageCodec
     /// <summary>编码所需的最大字节上界；格式未实现编码方向时返回 0。</summary>
     public static int GetMaxEncodedSize(int width, int height, ImageFormat format)
     {
-        if (!ImageLimits.IsValid(width, height)) return 0;
+        if (!ImageSizeLimits.IsValid(width, height)) return 0;
 
         return format switch
         {

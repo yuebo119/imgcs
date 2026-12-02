@@ -48,24 +48,24 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
         }
     }
 
-    /// <summary>单边最大像素数，范围 1 至 <see cref="ImageLimits.MaxEdge"/>。</summary>
+    /// <summary>单边最大像素数，范围 1 至 <see cref="ImageSizeLimits.MaxEdge"/>。</summary>
     public int MaxEdge
     {
-        get => _maxEdge == 0 ? ImageLimits.MaxEdge : _maxEdge;
+        get => _maxEdge == 0 ? ImageSizeLimits.MaxEdge : _maxEdge;
         init
         {
-            if (value <= 0 || value > ImageLimits.MaxEdge) throw new ArgumentOutOfRangeException(nameof(value));
+            if (value <= 0 || value > ImageSizeLimits.MaxEdge) throw new ArgumentOutOfRangeException(nameof(value));
             _maxEdge = value;
         }
     }
 
-    /// <summary>单图最大像素总数，范围 1 至 <see cref="ImageLimits.MaxPixels"/>。</summary>
+    /// <summary>单图最大像素总数，范围 1 至 <see cref="ImageSizeLimits.MaxPixels"/>。</summary>
     public long MaxPixels
     {
-        get => _maxPixels == 0 ? ImageLimits.MaxPixels : _maxPixels;
+        get => _maxPixels == 0 ? ImageSizeLimits.MaxPixels : _maxPixels;
         init
         {
-            if (value <= 0 || value > ImageLimits.MaxPixels) throw new ArgumentOutOfRangeException(nameof(value));
+            if (value <= 0 || value > ImageSizeLimits.MaxPixels) throw new ArgumentOutOfRangeException(nameof(value));
             _maxPixels = value;
         }
     }
@@ -81,9 +81,9 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
         }
     }
 
-    /// <summary>尺寸是否同时满足全局硬上限（<see cref="ImageLimits"/>）与本实例的收紧上限。</summary>
+    /// <summary>尺寸是否同时满足全局硬上限（<see cref="ImageSizeLimits"/>）与本实例的收紧上限。</summary>
     public bool IsValid(int width, int height) =>
-        ImageLimits.IsValid(width, height) &&
+        ImageSizeLimits.IsValid(width, height) &&
         width <= MaxEdge && height <= MaxEdge &&
         (long)width * height <= MaxPixels;
 

@@ -116,7 +116,7 @@ internal static class TiffCodec
             return false;
         }
 
-        if (!ImageLimits.IsValid(width, height))
+        if (!ImageSizeLimits.IsValid(width, height))
         {
             error = EncodeError.DimensionTooLarge;
             return false;

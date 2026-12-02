@@ -27,7 +27,7 @@ internal static class ExrEncoder
             return false;
         }
 
-        if (!ImageLimits.IsValid(width, height))
+        if (!ImageSizeLimits.IsValid(width, height))
         {
             error = EncodeError.DimensionTooLarge;
             return false;
@@ -146,7 +146,7 @@ internal static class ExrEncoder
 
     public static int GetMaxEncodedSize(int width, int height)
     {
-        if (width <= 0 || height <= 0 || !ImageLimits.IsValid(width, height))
+        if (width <= 0 || height <= 0 || !ImageSizeLimits.IsValid(width, height))
         {
             return 0;
         }

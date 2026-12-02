@@ -15,7 +15,7 @@ internal static partial class Vp8lDecoder
     {
         Error = Vp8lDecodeError.None;
         if (alpha.Length < (long)width * height) return false;
-        if (!ImageLimits.IsValid(width, height)) return false;
+        if (!ImageSizeLimits.IsValid(width, height)) return false;
 
         var reader = new Vp8lBitReader(data);
         var state = new DecodeState(width, height);
