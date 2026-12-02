@@ -400,10 +400,11 @@ public static class ImageOps
         int sourceStride,
         Span<byte> destination,
         int destinationStride,
+        PixelFormat format,
         out ProcessingError error)
     {
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, out error)) return false;
-        Filters.Grayscale(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight);
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        Filters.Grayscale(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, layout);
         return true;
     }
 
@@ -415,10 +416,11 @@ public static class ImageOps
         int sourceStride,
         Span<byte> destination,
         int destinationStride,
+        PixelFormat format,
         out ProcessingError error)
     {
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, out error)) return false;
-        Filters.Invert(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight);
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        Filters.Invert(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, layout);
         return true;
     }
 
@@ -430,10 +432,17 @@ public static class ImageOps
         int sourceStride,
         Span<byte> destination,
         int destinationStride,
+        PixelFormat format,
         out ProcessingError error)
     {
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, out error)) return false;
-        Filters.Sepia(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight);
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!layout.IsColor)
+        {
+            error = ProcessingError.UnsupportedFeature;
+            return false;
+        }
+
+        Filters.Sepia(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, layout);
         return true;
     }
 
@@ -445,6 +454,7 @@ public static class ImageOps
         int sourceStride,
         Span<byte> destination,
         int destinationStride,
+        PixelFormat format,
         in BrightnessOptions options,
         out ProcessingError error)
     {
@@ -454,8 +464,8 @@ public static class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, out error)) return false;
-        Filters.Brightness(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent);
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        Filters.Brightness(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent, layout);
         return true;
     }
 
@@ -467,6 +477,7 @@ public static class ImageOps
         int sourceStride,
         Span<byte> destination,
         int destinationStride,
+        PixelFormat format,
         in ContrastOptions options,
         out ProcessingError error)
     {
@@ -476,12 +487,12 @@ public static class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, out error)) return false;
-        Filters.Contrast(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent);
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        Filters.Contrast(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent, layout);
         return true;
     }
 
-    /// <summary>饱和度调整，百分比 -100 至 100。</summary>
+    /// <summary>饱和度调整，百分比 -100 至 100。灰度布局无饱和度概念。</summary>
     public static bool Saturation(
         ReadOnlySpan<byte> source,
         int sourceWidth,
@@ -489,6 +500,7 @@ public static class ImageOps
         int sourceStride,
         Span<byte> destination,
         int destinationStride,
+        PixelFormat format,
         in SaturationOptions options,
         out ProcessingError error)
     {
@@ -498,8 +510,14 @@ public static class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, out error)) return false;
-        Filters.Saturation(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent);
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!layout.IsColor)
+        {
+            error = ProcessingError.UnsupportedFeature;
+            return false;
+        }
+
+        Filters.Saturation(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent, layout);
         return true;
     }
 
@@ -511,6 +529,7 @@ public static class ImageOps
         int sourceStride,
         Span<byte> destination,
         int destinationStride,
+        PixelFormat format,
         in GammaOptions options,
         out ProcessingError error)
     {
@@ -521,8 +540,154 @@ public static class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, out error)) return false;
-        Filters.Gamma(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, gamma);
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        Filters.Gamma(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, gamma, layout);
+        return true;
+    }
+
+    /// <summary>色相旋转，角度 -180 至 180。灰度布局无色彩概念。</summary>
+    public static bool Hue(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        PixelFormat format,
+        in HueOptions options,
+        out ProcessingError error)
+    {
+        var degrees = options.Degrees;
+        if (degrees < -180.0 || degrees > 180.0 || double.IsNaN(degrees))
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!layout.IsColor)
+        {
+            error = ProcessingError.UnsupportedFeature;
+            return false;
+        }
+
+        Filters.Hue(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, degrees, layout);
+        return true;
+    }
+
+    /// <summary>三通道独立增益，各 -100 至 100。灰度布局无色彩概念。</summary>
+    public static bool ColorBalance(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        PixelFormat format,
+        in ColorBalanceOptions options,
+        out ProcessingError error)
+    {
+        if (!IsPercentValid(options.Red) || !IsPercentValid(options.Green) || !IsPercentValid(options.Blue))
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!layout.IsColor)
+        {
+            error = ProcessingError.UnsupportedFeature;
+            return false;
+        }
+
+        Filters.ColorBalance(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Red, options.Green, options.Blue, layout);
+        return true;
+    }
+
+    /// <summary>着色：按给定色相与饱和度给灰度图上色。灰度布局无色彩概念。</summary>
+    public static bool Colorize(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        PixelFormat format,
+        in ColorizeOptions options,
+        out ProcessingError error)
+    {
+        var hue = options.Hue;
+        var saturation = options.Saturation;
+        if (hue < -360.0 || hue > 360.0 || double.IsNaN(hue)
+            || saturation < 0.0 || saturation > 1.0 || double.IsNaN(saturation))
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!layout.IsColor)
+        {
+            error = ProcessingError.UnsupportedFeature;
+            return false;
+        }
+
+        Filters.Colorize(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, hue, saturation, layout);
+        return true;
+    }
+
+    /// <summary>不透明度，百分比 0 至 100。无 alpha 存储位的布局返回 UnsupportedFeature。</summary>
+    public static bool Opacity(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        PixelFormat format,
+        in OpacityOptions options,
+        out ProcessingError error)
+    {
+        if (options.Percent is < 0 or > 100)
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!layout.HasAlpha)
+        {
+            error = ProcessingError.UnsupportedFeature;
+            return false;
+        }
+
+        Filters.Opacity(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent, layout);
+        return true;
+    }
+
+    /// <summary>S 曲线调整：contrast 控制陡度（0.1 至 20），midpoint 控制拐点（0 至 1）。</summary>
+    public static bool Sigmoid(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        Span<byte> destination,
+        int destinationStride,
+        PixelFormat format,
+        in SigmoidOptions options,
+        out ProcessingError error)
+    {
+        var contrast = options.Contrast;
+        var midpoint = options.Midpoint;
+        if (contrast < 0.1 || contrast > 20.0 || double.IsNaN(contrast)
+            || midpoint < 0.0 || midpoint > 1.0 || double.IsNaN(midpoint))
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        Filters.Sigmoid(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, contrast, midpoint, layout);
         return true;
     }
 
@@ -618,6 +783,7 @@ public static class ImageOps
         return true;
     }
 
+    /// <summary>滤镜的双侧校验：先解析布局，再按布局 bpp 校验源与目标。</summary>
     private static bool EnsureFilterBuffers(
         ReadOnlySpan<byte> source,
         int width,
@@ -625,17 +791,29 @@ public static class ImageOps
         int sourceStride,
         Span<byte> destination,
         int destinationStride,
+        PixelFormat format,
+        out PixelFormatInfo.Layout layout,
         out ProcessingError error)
     {
-        if (!Ensure(source, width, height, sourceStride, out error)) return false;
-        return Ensure(destination, width, height, destinationStride, out error);
+        layout = PixelFormatInfo.Describe(format);
+        if (!layout.IsValid)
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        if (!Ensure(source, width, height, sourceStride, layout.BytesPerPixel, out error)) return false;
+        return Ensure(destination, width, height, destinationStride, layout.BytesPerPixel, out error);
     }
 
     private static bool IsPercentValid(int percent) => percent is >= -100 and <= 100;
 
     private static bool Ensure(ReadOnlySpan<byte> pixels, int width, int height, int stride, out ProcessingError error)
+        => Ensure(pixels, width, height, stride, 4, out error);
+
+    private static bool Ensure(ReadOnlySpan<byte> pixels, int width, int height, int stride, int bytesPerPixel, out ProcessingError error)
     {
-        if (width <= 0 || height <= 0 || stride < width * 4)
+        if (width <= 0 || height <= 0 || stride < width * bytesPerPixel)
         {
             error = ProcessingError.InvalidArgument;
             return false;
@@ -647,7 +825,7 @@ public static class ImageOps
             return false;
         }
 
-        var required = (long)stride * (height - 1) + width * 4L;
+        var required = (long)stride * (height - 1) + (long)width * bytesPerPixel;
         if (pixels.Length < required)
         {
             error = ProcessingError.DestinationTooSmall;

@@ -79,6 +79,86 @@ public readonly struct GammaOptions
     }
 }
 
+/// <summary>色相旋转，单位度，范围 -180 至 180，默认 0（不变）。</summary>
+public readonly struct HueOptions
+{
+    public static HueOptions Default => default;
+
+    /// <summary>旋转角度，正值向长波方向（红→黄→绿）。</summary>
+    public double Degrees { get; init; }
+}
+
+/// <summary>三通道独立增益，各 -100 至 100，默认 0（不变）。</summary>
+public readonly struct ColorBalanceOptions
+{
+    public static ColorBalanceOptions Default => default;
+
+    /// <summary>红通道增益百分比。</summary>
+    public int Red { get; init; }
+
+    /// <summary>绿通道增益百分比。</summary>
+    public int Green { get; init; }
+
+    /// <summary>蓝通道增益百分比。</summary>
+    public int Blue { get; init; }
+}
+
+/// <summary>着色：给灰度图上色，色相 -360 至 360，饱和度 0 至 1。</summary>
+public readonly struct ColorizeOptions
+{
+    private readonly double? _saturation;
+
+    public static ColorizeOptions Default => default;
+
+    /// <summary>目标色相，单位度。</summary>
+    public double Hue { get; init; }
+
+    /// <summary>目标饱和度，范围 0 至 1，默认 1（全饱和）。</summary>
+    public double Saturation
+    {
+        get => _saturation ?? 1.0;
+        init => _saturation = value;
+    }
+}
+
+/// <summary>不透明度，百分比 0 至 100，默认 100（不变）。</summary>
+public readonly struct OpacityOptions
+{
+    private readonly int? _percent;
+
+    public static OpacityOptions Default => default;
+
+    /// <summary>目标不透明度百分比，0 全透明，100 保持原值。</summary>
+    public int Percent
+    {
+        get => _percent ?? 100;
+        init => _percent = value;
+    }
+}
+
+/// <summary>S 曲线：contrast 控制陡度，midpoint 控制拐点位置。</summary>
+public readonly struct SigmoidOptions
+{
+    private readonly double? _contrast;
+    private readonly double? _midpoint;
+
+    public static SigmoidOptions Default => default;
+
+    /// <summary>曲线陡度，范围 0.1 至 20，默认 5。</summary>
+    public double Contrast
+    {
+        get => _contrast ?? 5.0;
+        init => _contrast = value;
+    }
+
+    /// <summary>拐点位置，范围 0 至 1，默认 0.5（中灰）。</summary>
+    public double Midpoint
+    {
+        get => _midpoint ?? 0.5;
+        init => _midpoint = value;
+    }
+}
+
 /// <summary>目标框语义。</summary>
 public enum ResizeMode : byte
 {

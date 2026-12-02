@@ -415,11 +415,24 @@ public static class Program
         }
 
         var filtered = new byte[size * size * 4];
-        if (!ImageOps.Grayscale(rgba, size, size, size * 4, filtered, size * 4, out error) ||
-            !ImageOps.Contrast(rgba, size, size, size * 4, filtered, size * 4, new ContrastOptions { Percent = 10 }, out error) ||
-            !ImageOps.Gamma(rgba, size, size, size * 4, filtered, size * 4, new GammaOptions { Gamma = 1.2 }, out error))
+        if (!ImageOps.Grayscale(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, out error) ||
+            !ImageOps.Contrast(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new ContrastOptions { Percent = 10 }, out error) ||
+            !ImageOps.Gamma(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new GammaOptions { Gamma = 1.2 }, out error))
         {
             Console.Error.WriteLine($"Imaging 滤镜失败：{error}");
+            return 1;
+        }
+
+        // ADR-017 新增滤镜：色彩变换、S 曲线与不透明度；Bgra32 布局走同一批内核。
+        var bgra = new byte[size * size * 4];
+        if (!ImageOps.Hue(rgba, size, size, size * 4, bgra, size * 4, PixelFormat.Bgra32, new HueOptions { Degrees = 30 }, out error) ||
+            !ImageOps.ColorBalance(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new ColorBalanceOptions { Red = 10, Green = -5, Blue = 0 }, out error) ||
+            !ImageOps.Colorize(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new ColorizeOptions { Hue = 200, Saturation = 0.6 }, out error) ||
+            !ImageOps.Opacity(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new OpacityOptions { Percent = 50 }, out error) ||
+            !ImageOps.Sigmoid(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new SigmoidOptions { Contrast = 8, Midpoint = 0.5 }, out error) ||
+            !ImageOps.Invert(bgra, size, size, size * 4, filtered, size * 4, PixelFormat.Bgra32, out error))
+        {
+            Console.Error.WriteLine($"Imaging 色彩滤镜失败：{error}");
             return 1;
         }
 
