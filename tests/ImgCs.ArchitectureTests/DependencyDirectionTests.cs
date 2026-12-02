@@ -1,4 +1,7 @@
 using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Xunit;
 
 namespace ImgCs.ArchitectureTests;
@@ -42,17 +45,8 @@ public class DependencyDirectionTests
     [Fact]
     public void Primitives_IsInternalOnly()
     {
-        var dir = Path.Combine(RepoRoot, "src", "ImgCs.Primitives");
-        var offenders = Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories)
-            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                        && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
-                        && !f.EndsWith("AssemblyInfo.cs", StringComparison.Ordinal))
-            .Where(f => Regex.IsMatch(
-                File.ReadAllText(f),
-                @"\bpublic\s+(?:(?:static|sealed|abstract|partial|readonly|ref|unsafe)\s+)*(?:class|struct|record|enum|interface|delegate)\b"))
-            .Select(Path.GetFileName)
-            .ToArray();
-        Assert.True(offenders.Length == 0, $"ImgCs.Primitives 应为 internal-only（对外仅经 InternalsVisibleTo），发现 public 类型：{string.Join(", ", offenders)}");
+        var offenders = PublicTypeOffenders("src/ImgCs.Primitives");
+        Assert.True(offenders.Count == 0, $"ImgCs.Primitives 应为 internal-only（对外仅经 InternalsVisibleTo），发现 public 类型：{string.Join(", ", offenders)}");
     }
 
     [Fact]
@@ -98,17 +92,8 @@ public class DependencyDirectionTests
     [Fact]
     public void Core_IsInternalOnly()
     {
-        var dir = Path.Combine(RepoRoot, "src", "ImgCs.Core");
-        var offenders = Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories)
-            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                        && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
-                        && !f.EndsWith("AssemblyInfo.cs", StringComparison.Ordinal))
-            .Where(f => Regex.IsMatch(
-                File.ReadAllText(f),
-                @"\bpublic\s+(?:(?:static|sealed|abstract|partial|readonly|ref|unsafe)\s+)*(?:class|struct|record|enum|interface|delegate)\b"))
-            .Select(Path.GetFileName)
-            .ToArray();
-        Assert.True(offenders.Length == 0, $"ImgCs.Core 应为 internal-only（对外仅经 InternalsVisibleTo），发现 public 类型：{string.Join(", ", offenders)}");
+        var offenders = PublicTypeOffenders("src/ImgCs.Core");
+        Assert.True(offenders.Count == 0, $"ImgCs.Core 应为 internal-only（对外仅经 InternalsVisibleTo），发现 public 类型：{string.Join(", ", offenders)}");
     }
 
     [Fact]
@@ -142,6 +127,102 @@ public class DependencyDirectionTests
             AssertNoForbiddenRefs(refs, ["ImgCs.TestKit", "ImgCs.Tests", "ImgCs.ArchitectureTests", "ImgCs.Benchmarks"]);
         }
     }
+
+    /// <summary>
+    /// SIMD 指令调用必须有能力守卫（NFR-04 跨平台）：非 private 方法内出现
+    /// Sse2./Avx2./Ssse3. 等硬件指令调用时，方法体内须有 SimdCaps 或 IsSupported 判断，
+    /// 或所在类型声明了 IsSupported 属性（IsSupported 模式，由调用方判定）。
+    /// private 方法豁免：约定 private SIMD helper 只能由已守卫的调用方进入。
+    /// </summary>
+    [Fact]
+    public void SimdCalls_AreGuardedByCapabilityOrIsSupported()
+    {
+        var files = SourceFiles("src").ToArray();
+
+        // 类型名 → 任一同名 partial 声明内是否出现守卫（helper 模式：入口守卫、private/内部 helper 执行）。
+        var guardedTypes = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var file in files)
+        {
+            foreach (var type in ParseFile(file).DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                var hasGuard = type.DescendantNodes().OfType<IdentifierNameSyntax>()
+                    .Any(id => id.Identifier.Text is "IsSupported" or "SimdCaps");
+                guardedTypes[type.Identifier.Text] = guardedTypes.GetValueOrDefault(type.Identifier.Text) || hasGuard;
+            }
+        }
+
+        var offenders = new List<string>();
+        foreach (var file in files)
+        {
+            foreach (var method in ParseFile(file).DescendantNodes().OfType<MethodDeclarationSyntax>())
+            {
+                if (method.Modifiers.Any(SyntaxKind.PrivateKeyword)) continue;
+                if (!method.DescendantNodes().OfType<MemberAccessExpressionSyntax>().Any(IsSimdInstructionCall)) continue;
+                if (IsGuarded(method)) continue;
+                var typeName = method.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault()?.Identifier.Text;
+                if (typeName is not null && guardedTypes.GetValueOrDefault(typeName)) continue;
+                offenders.Add($"{Path.GetFileName(file)}:{method.Identifier.Text}");
+            }
+        }
+
+        Assert.True(offenders.Count == 0,
+            $"SIMD 指令调用缺少 SimdCaps/IsSupported 守卫：{string.Join(", ", offenders)}");
+    }
+
+    private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.Preview);
+
+    private static readonly HashSet<string> SimdClasses =
+    [
+        "Sse", "Sse2", "Sse3", "Ssse3", "Sse41", "Sse42",
+        "Avx", "Avx2", "Avx512F", "Avx512BW", "Bmi1", "Bmi2", "Popcnt", "Lzcnt", "Pclmulqdq",
+    ];
+
+    private static IEnumerable<string> SourceFiles(string relativeDir) =>
+        Directory.EnumerateFiles(Path.Combine(RepoRoot, relativeDir), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
+                        && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
+                        && !f.EndsWith("AssemblyInfo.cs", StringComparison.Ordinal));
+
+    private static SyntaxNode ParseFile(string path) =>
+        CSharpSyntaxTree.ParseText(File.ReadAllText(path), ParseOptions).GetRoot();
+
+    // 语法树判据（O-22）：注释与字符串里的 "public class" 不产生声明节点，天然不误报。
+    private static List<string> PublicTypeOffenders(string relativeDir)
+    {
+        var offenders = new List<string>();
+        foreach (var file in SourceFiles(relativeDir))
+        {
+            var root = ParseFile(file);
+            foreach (var declaration in root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
+            {
+                if (!declaration.Modifiers.Any(SyntaxKind.PublicKeyword)) continue;
+                // 嵌套 public 类型只有在所有外层类型也 public 时才对外可见。
+                var visible = declaration.Ancestors().OfType<BaseTypeDeclarationSyntax>()
+                    .All(outer => outer.Modifiers.Any(SyntaxKind.PublicKeyword));
+                if (visible) offenders.Add($"{Path.GetFileName(file)}:{declaration.Identifier.Text}");
+            }
+        }
+
+        return offenders;
+    }
+
+    private static bool IsSimdInstructionCall(MemberAccessExpressionSyntax access)
+    {
+        var typeName = access.Expression switch
+        {
+            IdentifierNameSyntax id => id.Identifier.Text,
+            // System.Runtime.Intrinsics.X86.Avx2.Shuffle(...) 的 Expression 是限定名。
+            MemberAccessExpressionSyntax outer => outer.Name.Identifier.Text,
+            _ => null,
+        };
+        return typeName is not null
+               && SimdClasses.Contains(typeName)
+               && access.Name.Identifier.Text != "IsSupported";
+    }
+
+    private static bool IsGuarded(SyntaxNode node) =>
+        node.DescendantNodes().OfType<IdentifierNameSyntax>()
+            .Any(id => id.Identifier.Text is "IsSupported" or "SimdCaps");
 
     private static string[] ProjectReferences(string projectPath)
     {
