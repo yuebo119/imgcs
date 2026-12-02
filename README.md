@@ -1,6 +1,6 @@
 ﻿# imgcs
 
-一个从零实现的 C# 图像编解码与基础图像处理库，首版支持 13 种格式，目标是在同机同语料下不慢于公开的最快托管实现。
+一个从零实现的 C# 图像编解码与基础图像处理库，首版支持 13 种格式，目标是在同机同语料下不慢于 `bench/baselines/` 的外部基线（ADR-008）。
 
 ## 项目定位
 
@@ -65,7 +65,7 @@ if (ImageCodec.TryDecodeInto(data, destination, stride, out var info, out var er
 
 ## 解码输出布局
 
-默认输出 RGBA8。需要其它布局时设 `DecodeOptions.PixelFormat`，可选 `Rgba32`（默认）、`Bgra32`、`Rgb24`、`Bgr24`、`Gray8`：
+默认输出 RGBA8。需要其它布局时设 `DecodeOptions.PixelFormat`，8 位布局可选 `Rgba32`（默认）、`Bgra32`、`Rgb24`、`Bgr24`、`Gray8`，16 位布局可选 `Rgba64`、`Rgb48`、`Gray16`：
 
 ```csharp
 var rgb24 = new byte[width * height * 3];
@@ -73,9 +73,40 @@ if (ImageCodec.TryDecodeInto(data, rgb24, width * 3, out var info, out var error
 {
     // rgb24 为紧凑 RGB 像素。
 }
+
+// 16 位输出：保留 16 位源的精度，8 位源按 v * 257 升位铺满 0..65535。
+var rgba64 = new byte[width * height * 8];
+if (ImageCodec.TryDecodeInto(data, rgba64, width * 8, out info, out error, new DecodeOptions { PixelFormat = PixelFormat.Rgba64 }))
+{
+    // 每通道 16 位无符号，小端序。
+}
 ```
 
 Rgba32 走零拷贝直写；其它布局先解到 RGBA8 再经 SIMD 内核转换，因此多一次中间缓冲与一次转换拷贝。`stride` 按目标布局的每像素字节数计算，用 `ImageCodec.GetBytesPerPixel(PixelFormat)` 取值（位深为该值乘 8，未定义的枚举值返回 0）。
+
+## 元数据
+
+`TryReadMetadata` 读取 ICC / EXIF / XMP 原始块与 EXIF Orientation，不解析字段、不做色彩空间转换：
+
+```csharp
+if (ImageCodec.TryReadMetadata(data, out var metadata, out var error))
+{
+    if (metadata.HasIccProfile) { /* metadata.IccProfile.Span 是原始 profile 字节 */ }
+    if (metadata.Orientation != 1) { /* EXIF 方向 2..8 */ }
+}
+```
+
+覆盖 PNG（`iCCP` / `eXIf` / XMP 的 `iTXt`）、JPEG（`APP1` Exif 与 XMP、`APP2` ICC 多段拼接）、TIFF（tag 274/700/34665/34675）、WebP（`ICCP` / `EXIF` / `XMP ` 块）。其它格式返回空快照且 `error` 为 `None`，不是失败。
+
+返回的 `ReadOnlyMemory<byte>` 引用输入缓冲（PNG 的 `iCCP` 例外，zlib 解压结果必然是新数组）；需要长期持有请自行 `ToArray()`。
+
+按 EXIF 方向自动转正：
+
+```csharp
+ImageCodec.TryDecodeInto(data, pixels, stride, out info, out error, new DecodeOptions { ApplyOrientation = true });
+```
+
+置 `true` 时对 Orientation 2..8 重排像素，5..8 宽高互换；当前对 JPEG 与 TIFF 生效。
 
 ## 区域解码
 
@@ -90,7 +121,7 @@ if (ImageCodec.TryDecodeRegion(data, region, pixels, region.Width * 4, out var i
 }
 ```
 
-顺序格式（PNG 滤波、JPEG 熵）无法跳行，实现是整图解码后裁剪；越界返回 `InvalidData`。
+策略按格式分级：PNG 在「整宽 + 8 位 RGBA」时走按需行窗口——反滤波仍须做到窗口末行（行间有依赖），但窗口外的展开与写出跳过；其余情形为整图解码后裁剪。越界返回 `InvalidData`，容量不足返回 `DestinationTooSmall`。
 
 ## 编码入口
 

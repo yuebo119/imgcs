@@ -31,9 +31,11 @@
 | FR-D-06 | 损坏输入（非法熵流、越界索引、循环引用）在有限步内失败 | 每格式至少 2 个畸形样本；要求不超时、不越界 |
 | FR-D-07 | 模糊测试：每格式至少一个种子语料目录，变异输入连续运行不得崩溃、不得超时、不得无界分配 | 每格式连续运行 30 分钟无崩溃与超时，覆盖路径数入台账 |
 | FR-D-08 | 高位深输入（16 位 PNG/TIFF/PBM）输出到 RGBA8 时按四舍五入归一化：`(v * 255 + 32767) / 65535`，等价于 `(v + 128) / 257` | 16 位阶梯用例（0、1、128、32767、65535 与随机采样）逐值核对 |
-| FR-D-09 | 输出像素布局可配置：`DecodeOptions.PixelFormat` 支持 Rgba32（默认）、Bgra32、Rgb24、Bgr24、Gray8；非 Rgba32 允许一次中间 RGBA 转换（ADR-016） | 各布局与 RGBA 参考转换逐字节一致；集式入口长度按目标 bpp；stride/容量按目标 bpp 校验 |
+| FR-D-09 | 输出像素布局可配置：`DecodeOptions.PixelFormat` 支持 Rgba32（默认）、Bgra32、Rgb24、Bgr24、Gray8 五种 8 位布局，以及 Rgba64、Rgb48、Gray16 三种 16 位布局；非 Rgba32 允许一次中间 RGBA 转换（ADR-016 / ADR-018） | 各布局与 RGBA 参考转换逐字节一致；集式入口长度按目标 bpp；stride/容量按目标 bpp 校验；16 位布局下 8 位源按 `v * 257` 升位，端点 0/255 精确映射到 0/65535 |
 | FR-D-10 | 浮点 TIFF（SampleFormat=IEEEFP、32 位）走专用 `TryDecodeTiffFloat`；通用 RGBA8 路径返回 UnsupportedFeature | 浮点往返 float 逐值一致；`TryReadInfo` 报 BitsPerChannel=32；通用解码显式不支持 |
-| FR-D-11 | 区域解码：`TryDecodeRegion` 输出指定像素矩形，布局随 `DecodeOptions.PixelFormat`；当前为整图解码后裁剪（顺序格式无法跳行，逐格式优化留待后续） | 子区域与整图对应区逐字节一致；越界返回 InvalidData；容量不足返回 DestinationTooSmall |
+| FR-D-11 | 区域解码：`TryDecodeRegion` 输出指定像素矩形，布局随 `DecodeOptions.PixelFormat`。策略按格式分级（ADR-018）：PNG 整宽 + 8 位 RGBA 走按需行窗口（反滤波仍到窗口末行，窗口外跳过展开与写出）；其余情形为整图解码后裁剪 | 子区域与整图对应区逐字节一致（含 Adam7 交错与五语料）；越界返回 InvalidData；容量不足返回 DestinationTooSmall；行窗口模式下目标只按窗口高度分配 |
+| FR-D-12 | 元数据读取：`TryReadMetadata` 返回 ICC / EXIF / XMP 原始块与 EXIF Orientation 标量，覆盖 PNG、JPEG、TIFF、WebP；其它格式返回空快照且不报错（ADR-018） | 四格式各至少一个块提取用例；Orientation 1..8 全值可读；损坏块不影响解码；`ImageInfo` 字段集不变 |
+| FR-D-13 | EXIF Orientation 转正：`DecodeOptions.ApplyOrientation` 置 true 时按 8 种 EXIF 值重排像素，5..8 宽高互换；默认 false（ADR-018） | 各 Orientation 与手工构造的期望映射逐像素一致；对合变换两次复合回原图；6/8 两次复合等于 180° |
 
 ### 2.2 编码
 
@@ -178,7 +180,8 @@
 | 项 | 理由 |
 |---|---|
 | 动画编码（GIF/WebP 动图） | 首版只做静态帧解码到首帧；动画属于独立数据模型，另立需求 |
-| 色彩管理（ICC 解释与转换） | 只透传 ICC 块与报告存在性，不做色彩空间转换 |
-| EXIF/XMP 解析 | 只保留原始元数据块，不做字段级解析 |
+| ICC 色彩空间转换 | 只透传 ICC profile 原始字节（FR-D-12），不做 profile 解析与色彩空间转换 |
+| EXIF/XMP 字段级解析 | 只透传原始块，并读 Orientation 一个字段（FR-D-12/13）；不建通用标签框架 |
 | 多线程并行 | 单线程口径，避免与性能对比的可比性冲突 |
 | GPU 加速 | 纯托管约束下无收益路径 |
+| JPEG DCT 缩放解码 | 缩放 IDCT 会改变分量平面尺寸，需同步改造上采样/色彩转换/行写出的整条尺寸链；缩略图暂用整解 + `ImageOps.Resize`（ADR-018 §4.2） |

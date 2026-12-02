@@ -25,20 +25,20 @@
 | JPEG | 灰度、YCbCr（4:4:4 / 4:2:2 / 4:2:0） | 8 | 基线、扩展、渐进式；重启间隔；标准 Huffman | 全支持 |
 | JPEG | CMYK、12 位 | 8/12 | — | 不支持，显式报错 |
 | JPEG | 算术编码熵流 | 8 | — | 不支持，显式报错 |
-| PNG | 灰度、RGB、调色板、灰度+Alpha、RGBA | 1/2/4/8/16（归一化到 8 位输出） | 无交错、Adam7 交错；全部 5 种滤波 | 全支持 |
+| PNG | 灰度、RGB、调色板、灰度+Alpha、RGBA | 1/2/4/8/16（按 `PixelFormat` 输出 8 位或 16 位） | 无交错、Adam7 交错；全部 5 种滤波 | 全支持 |
 | GIF | 调色板（≤256 色）、透明索引 | 1~8 | 单帧；帧处置方式仅取首帧 | 只解首帧 |
 | BMP | 1/4/8/16/24/32 位 | 1~32 | 未压缩、RLE4、RLE8、位域 | 全支持 |
-| TIFF | 灰度、RGB、调色板、Alpha；浮点 RGB/灰度专用入口 | 8/16（归一化到 8 位输出）；32 位浮点走 `TryDecodeTiffFloat` | 无压缩、LZW、Deflate、PackBits；条带与平铺；Predictor 1/2（浮点不支持差分预测）；Orientation 1 | 全支持（单页）；浮点仅 SampleFormat=3；Orientation 2-8、BigTIFF、多页、内嵌 JPEG 显式拒绝 |
+| TIFF | 灰度、RGB、调色板、Alpha；浮点 RGB/灰度专用入口 | 8/16（按 `PixelFormat` 输出 8 位或 16 位）；32 位浮点走 `TryDecodeTiffFloat` | 无压缩、LZW、Deflate、PackBits；条带与平铺；Predictor 1/2（浮点不支持差分预测）；Orientation 1 | 全支持（单页）；浮点仅 SampleFormat=3；Orientation 2-8、BigTIFF、多页、内嵌 JPEG 显式拒绝 |
 | WebP | 有损 YUV420、无损 RGBA | 8 | VP8、VP8L、Alpha 块 | 全支持（静态） |
 | QOI | RGBA / RGB | 8 | 全部操作码 | 全支持 |
 | TGA | 灰度、调色板、真彩 | 8/16/24/32 | 类型 1/2/3/9/10/11；RLE；类型 32/33 显式拒绝（ADR-TGA-32-33） | 全支持（类型 32/33 除外） |
-| PBM | 位图、灰度、RGB（P1~P6） | 1/8/16（归一化到 8 位输出） | ASCII 与二进制 | 全支持 |
+| PBM | 位图、灰度、RGB（P1~P6） | 1/8/16（按 `PixelFormat` 输出 8 位或 16 位） | ASCII 与二进制 | 全支持 |
 | ICO | 内嵌 PNG 或 DIB（1/4/8/16/24/32 位） | 8 | 多尺寸取像素面积最大；AND 掩码转 alpha | 全支持（单条目输出） |
 | CUR | 同 ICO，条目含热点 | 8 | 多尺寸取最大 | 全支持（热点不解码为像素语义） |
 | ANI | RIFF/ACON，内嵌 ICO 首帧 | 8 | 只解首帧 | 支持首帧；动画时间轴不做 |
 | EXR | 浮点 RGBA（HALF/FLOAT/UINT） | 16/32 | scanline、单部件；NONE/RLE/ZIPS/ZIP | 全支持（tiled/deep/multipart/PIZ/B44/DWA 显式拒绝） |
 
-位深列标注「归一化到 8 位输出」表示内部按原位深解码、输出按 `docs/requirements.md` FR-D-08 降到 RGBA8，不保留原始位深。有损格式的重建精度判据见 `docs/requirements.md` 2.4。
+位深列标注「按 `PixelFormat` 输出 8 位或 16 位」表示内部按原位深解码；输出位深由 `DecodeOptions.PixelFormat` 决定——8 位布局按 `docs/requirements.md` FR-D-08 降位，16 位布局（Rgba64/Rgb48/Gray16）保留到 16 位，8 位源按 `v * 257` 升位（ADR-018）。有损格式的重建精度判据见 `docs/requirements.md` 2.4。
 
 ### 2.2 编码
 

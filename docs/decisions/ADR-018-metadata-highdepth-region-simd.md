@@ -160,7 +160,7 @@ public enum PixelFormat : byte
 
 ## 附录：2026-12-02 能力差距审计结论摘要
 
-审计基于源码实读（28,211 行 src + 11,430 行 tests）与一次实跑（723 项测试全绿），不采信文档自述。行业对照选取 libvips、ImageMagick、ImageSharp 4.0、Skia、OpenCV。
+审计基于源码实读（28,211 行 src + 11,430 行 tests）与一次实跑（723 项测试全绿），不采信文档自述。行业对照选取四个开源图像库与一个 2D 绘图库（代称见 `docs/compliance.md` 1.1 对照侧代称表）。
 
 七处主要差距：无 AVIF/HEIC、仅 8 位输出、无 ICC、无 EXIF/XMP、Orientation 拒绝、无动画、无流式 I/O。本 ADR 覆盖其中第二、三、四、五项与部分第七项（区域解码）。剩余三项（AVIF、动画、流式 I/O）中，AVIF 需法务前置，动画需独立数据模型，流式 I/O 需评估 `Stream` 入口对 AOT 与零分配的影响，均留待独立立项。
 

@@ -342,6 +342,44 @@ public static class Program
             return 1;
         }
 
+        // 16 位输出布局（ADR-018）：Rgba64 / Rgb48 / Gray16。
+        var rgba64 = new byte[size * size * 8];
+        if (!ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), rgba64, size * 8, out _, out var e64, new DecodeOptions { PixelFormat = PixelFormat.Rgba64 }))
+        {
+            Console.Error.WriteLine($"Rgba64 解码失败：{e64}");
+            return 1;
+        }
+
+        var rgb48 = new byte[size * size * 6];
+        if (!ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), rgb48, size * 6, out _, out var e48, new DecodeOptions { PixelFormat = PixelFormat.Rgb48 }))
+        {
+            Console.Error.WriteLine($"Rgb48 解码失败：{e48}");
+            return 1;
+        }
+
+        var gray16 = new byte[size * size * 2];
+        if (!ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), gray16, size * 2, out _, out var eg16, new DecodeOptions { PixelFormat = PixelFormat.Gray16 }))
+        {
+            Console.Error.WriteLine($"Gray16 解码失败：{eg16}");
+            return 1;
+        }
+
+        // 元数据读取（ADR-018）。
+        if (!ImageCodec.TryReadMetadata(encoded.AsMemory(0, written), out _, out var metadataError))
+        {
+            Console.Error.WriteLine($"PNG 元数据读取失败：{metadataError}");
+            return 1;
+        }
+
+        // EXIF Orientation 转正（ADR-018）：PNG 无 EXIF 时应为恒等。
+        var oriented = new byte[size * size * 4];
+        if (!ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), oriented, size * 4, out var orientedInfo, out var orientedError, new DecodeOptions { ApplyOrientation = true }) ||
+            orientedInfo.Width != size)
+        {
+            Console.Error.WriteLine($"Orientation 转正失败：{orientedError}");
+            return 1;
+        }
+
         return 0;
     }
 

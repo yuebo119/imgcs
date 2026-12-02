@@ -30,6 +30,7 @@
 | M10 | WebP 有损编码可行性 spike（S1） | 最小关键帧 I16 编码器往返正确；三条判据 PSNR 差 ≤1.0 dB 与耗时 ≤3× 达、体积 ≤1.30× 未达（实测 1.47–2.02×）；维持 D-07 | `docs/decisions/ADR-015-webp-lossy-encode.md` |
 | M11 | 能力扩展：解码布局、滤镜/几何、TIFF 平铺与浮点、PNG 有损调色板 | ADR-016 四项逐项落地；新 API 进 AOT 探针；`bash tools/verify.sh` 十步全绿 | `docs/decisions/ADR-016-pixelformat-filters-tiff-ext.md` |
 | M12 | Imaging 通用化：Primitives 层、多布局滤镜、滤镜扩到 17 项 | ADR-017 三项逐项落地；架构测试加 Primitives 边界断言；`bash tools/verify.sh` 十步全绿 | `docs/decisions/ADR-017-imaging-generalization.md` |
+| M13 | 能力面补齐：元数据、16 位输出、Imaging SIMD、PNG 区域解码 | ADR-018 四项逐项落地（JPEG DCT 缩放降级为待立项）；新 API 进 AOT 探针；`bash tools/verify.sh` 十步全绿 | `docs/decisions/ADR-018-metadata-highdepth-region-simd.md` |
 
 M1 出口是 M2 的前置（用 JPEG 验证数据流与内核形态）；M3 与 M4 的编码开发可并行，但基准测量必须同机同批串行，不得跨批比较。
 
@@ -273,8 +274,9 @@ T-M0-13 在轨道 C 里先做，因为 T-M0-05 依赖统一的容差。
 | D-11 | 追赶预算 | 保持 M1 落后 ≤15%、M2 ≤8%、M3 起 1.00× | 提前加码会推迟试点结论并放大 M1 风险；目标不是首次即达标（`performance-plan.md` 1.1 节） | M1、M2 出口 |
 | D-12 | 下一阶段方向 | 格式扩展·低成本线，ICO/CUR/ANI 优先 | 性能已到接受终态（31 键 5 键 >1 已裁决），剩余深挖多为算法层且已反复证伪、ROI 低；范围扩展进入新阶段，由 ADR-012 承载设计与能力矩阵变更 | ADR-012、M6 |
 | D-13 | WebP 有损编码 | 新立里程碑评估，不直接实现 | 是替代对照图像库的硬缺口，但 VP8 编码器为 XL 规模；先评估工作量、风险与对判定体系的影响再决定是否实现，评估由 T-M6-E1 承载；不推翻 D-07 的「首版不做」 | T-M6-E1 |
-| D-14 | DG-05 条件能力重开 | 重开四项：8 位解码布局、Imaging 最小滤镜集、TIFF 平铺编码与浮点、PNG 有损调色板 | 四项均为纯 API 扩展或已有内核复用，不改默认路径产物；动画/ICC/EXIF 字段级/16 位与预乘布局/内嵌 JPEG 维持不做（内嵌 JPEG 撞 C-11 禁止 Codecs 互引） | ADR-016、M11 |
+| D-14 | DG-05 条件能力重开 | 重开四项：8 位解码布局、Imaging 最小滤镜集、TIFF 平铺编码与浮点、PNG 有损调色板 | 四项均为纯 API 扩展或已有内核复用，不改默认路径产物；动画/ICC/EXIF 字段级/16 位与预乘布局/内嵌 JPEG 维持不做（内嵌 JPEG 撞 C-11 禁止 Codecs 互引）。**其中「16 位维持不做」由 D-16 推翻**（16 位输出布局已落地），其余排除项继续有效 | ADR-016、M11 |
 | D-15 | Imaging 通用化与滤镜扩集 | 新建 Primitives 层；滤镜支持 5 种像素布局；滤镜集 7→17 项（含卷积与合成）；旧 RGBA8 签名直接替换 | 通用性是「其他项目也能用」的直接要求：拆层去掉编解码体积负担，多布局让解码输出可直接喂滤镜。不做旧重载是为避免 API 面翻倍；几何操作维持 RGBA8-only，因其重采样内核按 4 通道硬编码，通用化收益低于成本。叠字/元数据/EXIF 自动转正维持不做 | ADR-017、M12 |
+| D-16 | 能力面补齐四项 | 元数据走独立 `TryReadMetadata`（不扩 ImageInfo）；16 位扩展 `PixelFormat` 枚举（supersede D-14 的「16 位维持不做」）；Imaging 卷积与重采样向量化；PNG 整宽区域走按需行窗口。JPEG DCT 缩放降级为待立项，`ScaleDenom` 不落地 | 元数据不扩 ImageInfo 是因后者是纯标量快照，塞 ReadOnlyMemory 会改变其语义（与 ADR-016 §2、ADR-010 DG-05 一致）；16 位扩展枚举而非新增独立入口，是因独立入口会让调用方在两套 API 间判断，而 PixelFormat 已能表达布局意图；DCT 缩放放弃本轮是因缩放 IDCT 会改变分量平面尺寸，上采样/色彩转换/行写出三处按原始尺寸硬编码坐标，需同步改造整条尺寸链，风险高于收益 | ADR-018、M13 |
 
 裁决后仅剩一项待定：D-10 的许可选择，项目完成后由项目负责人确定（法律决策，不由实施者代定）。其余项已可执行。执行中若出现与裁决冲突的证据，按 `AGENTS.md` 的停止条件显式报告，不静默改判。
 
