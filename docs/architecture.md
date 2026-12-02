@@ -244,6 +244,20 @@ internal readonly struct CodecEntry
 - **结构性非法**（取值域错误）：在选项 `init` 抛 `ArgumentOutOfRangeException`，不进入编码器。当前覆盖 `PngEncodeOptions.PaletteColors`（0 或 2 至 256）与 `WebpLossyEncodeOptions.Quality`（0 至 100）。
 - **例外**（既有契约，由编码入口返回错误码）：`JpegEncodeOptions.Quality` 与 `TiffEncodeOptions.TileWidth` 在编码器中返回 `EncodeError.InvalidArgument`。新增选项一律走 `init` 校验。
 
+解码错误分类（`DecodeErrorExtensions`，调用方不必自己写 switch）：
+
+| 错误值 | 分类 | 判据 |
+|---|---|---|
+| `InvalidSignature` | 输入错误 | 魔数不匹配任何已知格式 |
+| `Truncated` | 输入错误 | 输入在结构声明完成前结束 |
+| `InvalidData` | 输入错误 | 结构完整但内容非法 |
+| `Incomplete` | 输入错误 | 头部可读但图像数据缺失或不足 |
+| `DimensionTooLarge` | 资源错误 | 超过边长或像素总量限额 |
+| `DestinationTooSmall` | 资源错误 | 调用方目标缓冲不足 |
+| `UnsupportedFeature` | 能力边界 | 既非输入错误也非资源错误（格式合法但不支持） |
+
+`IsInputError` 覆盖前四行，`IsResourceError` 覆盖第五、六行；`UnsupportedFeature` 与 `None` 两者都为 false。
+
 ## 13. 扩展点：新增一个格式
 
 1. `docs/format-scope.md` 矩阵补行。

@@ -216,3 +216,6 @@ ImgCs.AnimationFrame.Left.get -> int
 ImgCs.AnimationFrame.Top.get -> int
 ImgCs.AnimationFrame.Width.get -> int
 ImgCs.AnimationFrame.Height.get -> int
+ImgCs.DecodeErrorExtensions
+static ImgCs.DecodeErrorExtensions.IsInputError(this ImgCs.DecodeError error) -> bool
+static ImgCs.DecodeErrorExtensions.IsResourceError(this ImgCs.DecodeError error) -> bool
