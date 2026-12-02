@@ -416,7 +416,11 @@ public static class Program
 
         var filtered = new byte[size * size * 4];
         if (!ImageOps.Grayscale(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, out error) ||
+            !ImageOps.Invert(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, out error) ||
+            !ImageOps.Sepia(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, out error) ||
+            !ImageOps.Brightness(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new BrightnessOptions { Percent = 10 }, out error) ||
             !ImageOps.Contrast(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new ContrastOptions { Percent = 10 }, out error) ||
+            !ImageOps.Saturation(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new SaturationOptions { Percent = 10 }, out error) ||
             !ImageOps.Gamma(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new GammaOptions { Gamma = 1.2 }, out error))
         {
             Console.Error.WriteLine($"Imaging 滤镜失败：{error}");
