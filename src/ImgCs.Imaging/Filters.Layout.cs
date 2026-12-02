@@ -1,0 +1,326 @@
+using ImgCs.Primitives.Pixels;
+
+namespace ImgCs.Imaging;
+
+/// <summary>
+/// 逐像素滤镜的通用布局路径（ADR-017）。按 <see cref="PixelFormatInfo.Layout"/> 的偏移取值，
+/// 含 alpha 存在性分支；RGBA8 请走 <c>Filters.cs</c> 的编译期常量快路径。
+/// </summary>
+internal static partial class Filters
+{
+    public static void Grayscale(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, in PixelFormatInfo.Layout layout)
+    {
+        var bpp = layout.BytesPerPixel;
+        var r0 = layout.RedOffset;
+        var g0 = layout.GreenOffset;
+        var b0 = layout.BlueOffset;
+        var a0 = layout.AlphaOffset;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * bpp);
+            var target = destination.Slice(y * destinationStride, width * bpp);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * bpp;
+                var luma = Luma(row[p + r0], row[p + g0], row[p + b0]);
+                target[p + r0] = luma;
+                target[p + g0] = luma;
+                target[p + b0] = luma;
+                if (a0 >= 0) target[p + a0] = row[p + a0];
+            }
+        }
+    }
+
+    public static void Invert(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, in PixelFormatInfo.Layout layout)
+    {
+        var bpp = layout.BytesPerPixel;
+        var r0 = layout.RedOffset;
+        var g0 = layout.GreenOffset;
+        var b0 = layout.BlueOffset;
+        var a0 = layout.AlphaOffset;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * bpp);
+            var target = destination.Slice(y * destinationStride, width * bpp);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * bpp;
+                target[p + r0] = (byte)(255 - row[p + r0]);
+                target[p + g0] = (byte)(255 - row[p + g0]);
+                target[p + b0] = (byte)(255 - row[p + b0]);
+                if (a0 >= 0) target[p + a0] = row[p + a0];
+            }
+        }
+    }
+
+    public static void Brightness(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, int percent, in PixelFormatInfo.Layout layout)
+    {
+        var bpp = layout.BytesPerPixel;
+        var r0 = layout.RedOffset;
+        var g0 = layout.GreenOffset;
+        var b0 = layout.BlueOffset;
+        var a0 = layout.AlphaOffset;
+        var offset = percent * 255 / 100;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * bpp);
+            var target = destination.Slice(y * destinationStride, width * bpp);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * bpp;
+                target[p + r0] = Clamp(row[p + r0] + offset);
+                target[p + g0] = Clamp(row[p + g0] + offset);
+                target[p + b0] = Clamp(row[p + b0] + offset);
+                if (a0 >= 0) target[p + a0] = row[p + a0];
+            }
+        }
+    }
+
+    public static void Contrast(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, int percent, in PixelFormatInfo.Layout layout)
+    {
+        var bpp = layout.BytesPerPixel;
+        var r0 = layout.RedOffset;
+        var g0 = layout.GreenOffset;
+        var b0 = layout.BlueOffset;
+        var a0 = layout.AlphaOffset;
+        var factor = 100 + percent;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * bpp);
+            var target = destination.Slice(y * destinationStride, width * bpp);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * bpp;
+                target[p + r0] = Clamp(128 + (row[p + r0] - 128) * factor / 100);
+                target[p + g0] = Clamp(128 + (row[p + g0] - 128) * factor / 100);
+                target[p + b0] = Clamp(128 + (row[p + b0] - 128) * factor / 100);
+                if (a0 >= 0) target[p + a0] = row[p + a0];
+            }
+        }
+    }
+
+    public static void Saturation(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, int percent, in PixelFormatInfo.Layout layout)
+    {
+        var bpp = layout.BytesPerPixel;
+        var r0 = layout.RedOffset;
+        var g0 = layout.GreenOffset;
+        var b0 = layout.BlueOffset;
+        var a0 = layout.AlphaOffset;
+        var factor = 100 + percent;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * bpp);
+            var target = destination.Slice(y * destinationStride, width * bpp);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * bpp;
+                var gray = Luma(row[p + r0], row[p + g0], row[p + b0]);
+                target[p + r0] = Clamp(gray + (row[p + r0] - gray) * factor / 100);
+                target[p + g0] = Clamp(gray + (row[p + g0] - gray) * factor / 100);
+                target[p + b0] = Clamp(gray + (row[p + b0] - gray) * factor / 100);
+                if (a0 >= 0) target[p + a0] = row[p + a0];
+            }
+        }
+    }
+
+    public static void Gamma(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, double gamma, in PixelFormatInfo.Layout layout)
+    {
+        Span<byte> lut = stackalloc byte[256];
+        var inverse = 1.0 / gamma;
+        for (var value = 0; value < 256; value++)
+        {
+            lut[value] = Clamp((int)Math.Round(255.0 * Math.Pow(value / 255.0, inverse)));
+        }
+
+        var bpp = layout.BytesPerPixel;
+        var r0 = layout.RedOffset;
+        var g0 = layout.GreenOffset;
+        var b0 = layout.BlueOffset;
+        var a0 = layout.AlphaOffset;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * bpp);
+            var target = destination.Slice(y * destinationStride, width * bpp);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * bpp;
+                target[p + r0] = lut[row[p + r0]];
+                target[p + g0] = lut[row[p + g0]];
+                target[p + b0] = lut[row[p + b0]];
+                if (a0 >= 0) target[p + a0] = row[p + a0];
+            }
+        }
+    }
+
+    public static void Sepia(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, in PixelFormatInfo.Layout layout)
+    {
+        var bpp = layout.BytesPerPixel;
+        var r0 = layout.RedOffset;
+        var g0 = layout.GreenOffset;
+        var b0 = layout.BlueOffset;
+        var a0 = layout.AlphaOffset;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * bpp);
+            var target = destination.Slice(y * destinationStride, width * bpp);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * bpp;
+                int r = row[p + r0], g = row[p + g0], b = row[p + b0];
+                target[p + r0] = Clamp((393 * r + 769 * g + 189 * b) >> 10);
+                target[p + g0] = Clamp((349 * r + 686 * g + 168 * b) >> 10);
+                target[p + b0] = Clamp((272 * r + 534 * g + 131 * b) >> 10);
+                if (a0 >= 0) target[p + a0] = row[p + a0];
+            }
+        }
+    }
+
+    /// <summary>色相旋转：RGB→HSV 旋转色相→RGB，饱和度与明度不变。角度归一到 [0,360)。</summary>
+    public static void Hue(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, double degrees, in PixelFormatInfo.Layout layout)
+    {
+        var bpp = layout.BytesPerPixel;
+        var r0 = layout.RedOffset;
+        var g0 = layout.GreenOffset;
+        var b0 = layout.BlueOffset;
+        var a0 = layout.AlphaOffset;
+        var shift = degrees % 360.0;
+        if (shift < 0) shift += 360.0;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * bpp);
+            var target = destination.Slice(y * destinationStride, width * bpp);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * bpp;
+                RgbToHsv(row[p + r0], row[p + g0], row[p + b0], out var hue, out var saturation, out var value);
+                if (saturation > 0)
+                {
+                    hue += shift;
+                    if (hue >= 360.0) hue -= 360.0;
+                    HsvToRgb(hue, saturation, value, out var r, out var g, out var b);
+                    target[p + r0] = r;
+                    target[p + g0] = g;
+                    target[p + b0] = b;
+                }
+                else
+                {
+                    // 无彩色像素旋转色相无意义，直通（也避免浮点往返引入的舍入误差）。
+                    target[p + r0] = row[p + r0];
+                    target[p + g0] = row[p + g0];
+                    target[p + b0] = row[p + b0];
+                }
+
+                if (a0 >= 0) target[p + a0] = row[p + a0];
+            }
+        }
+    }
+
+    /// <summary>三通道增益：每通道按 (100+percent)/100 缩放后钳位。</summary>
+    public static void ColorBalance(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, int redPercent, int greenPercent, int bluePercent, in PixelFormatInfo.Layout layout)
+    {
+        var bpp = layout.BytesPerPixel;
+        var r0 = layout.RedOffset;
+        var g0 = layout.GreenOffset;
+        var b0 = layout.BlueOffset;
+        var a0 = layout.AlphaOffset;
+        var redFactor = 100 + redPercent;
+        var greenFactor = 100 + greenPercent;
+        var blueFactor = 100 + bluePercent;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * bpp);
+            var target = destination.Slice(y * destinationStride, width * bpp);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * bpp;
+                target[p + r0] = Clamp(row[p + r0] * redFactor / 100);
+                target[p + g0] = Clamp(row[p + g0] * greenFactor / 100);
+                target[p + b0] = Clamp(row[p + b0] * blueFactor / 100);
+                if (a0 >= 0) target[p + a0] = row[p + a0];
+            }
+        }
+    }
+
+    /// <summary>着色：先取 BT.601 亮度作明度，再按给定色相与饱和度合成彩色。</summary>
+    public static void Colorize(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, double hue, double saturation, in PixelFormatInfo.Layout layout)
+    {
+        var bpp = layout.BytesPerPixel;
+        var r0 = layout.RedOffset;
+        var g0 = layout.GreenOffset;
+        var b0 = layout.BlueOffset;
+        var a0 = layout.AlphaOffset;
+        var normalizedHue = hue % 360.0;
+        if (normalizedHue < 0) normalizedHue += 360.0;
+        var normalizedSaturation = Math.Clamp(saturation, 0.0, 1.0);
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * bpp);
+            var target = destination.Slice(y * destinationStride, width * bpp);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * bpp;
+                var value = Luma(row[p + r0], row[p + g0], row[p + b0]) / 255.0;
+                HsvToRgb(normalizedHue, normalizedSaturation, value, out var r, out var g, out var b);
+                target[p + r0] = r;
+                target[p + g0] = g;
+                target[p + b0] = b;
+                if (a0 >= 0) target[p + a0] = row[p + a0];
+            }
+        }
+    }
+
+    /// <summary>不透明度：alpha 乘以百分比。无 alpha 存储位的布局由调用方拒绝。</summary>
+    public static void Opacity(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, int percent, in PixelFormatInfo.Layout layout)
+    {
+        var bpp = layout.BytesPerPixel;
+        var a0 = layout.AlphaOffset;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * bpp);
+            var target = destination.Slice(y * destinationStride, width * bpp);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * bpp;
+                for (var c = 0; c < bpp; c++)
+                {
+                    if (c == a0) continue;
+                    target[p + c] = row[p + c];
+                }
+
+                target[p + a0] = (byte)(row[p + a0] * percent / 100);
+            }
+        }
+    }
+
+    /// <summary>S 曲线：contrast 控制陡度，midpoint 控制拐点，256 项 LUT。</summary>
+    public static void Sigmoid(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, double contrast, double midpoint, in PixelFormatInfo.Layout layout)
+    {
+        Span<byte> lut = stackalloc byte[256];
+        var center = Math.Clamp(midpoint, 0.0, 1.0);
+        for (var value = 0; value < 256; value++)
+        {
+            var x = value / 255.0 - center;
+            var y = 1.0 / (1.0 + Math.Exp(-contrast * x));
+            lut[value] = Clamp((int)Math.Round(y * 255.0));
+        }
+
+        var bpp = layout.BytesPerPixel;
+        var r0 = layout.RedOffset;
+        var g0 = layout.GreenOffset;
+        var b0 = layout.BlueOffset;
+        var a0 = layout.AlphaOffset;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.Slice(y * sourceStride, width * bpp);
+            var target = destination.Slice(y * destinationStride, width * bpp);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * bpp;
+                target[p + r0] = lut[row[p + r0]];
+                target[p + g0] = lut[row[p + g0]];
+                target[p + b0] = lut[row[p + b0]];
+                if (a0 >= 0) target[p + a0] = row[p + a0];
+            }
+        }
+    }
+}
