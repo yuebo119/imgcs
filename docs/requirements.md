@@ -92,6 +92,7 @@
 | FR-P-06 | 逐像素滤镜最小集：Grayscale/Invert/Sepia/Brightness/Contrast/Saturation/Gamma，alpha 不变 | 精确值断言与确定性；百分比越界、gamma 越界返回 InvalidArgument；未知采样器返回 UnsupportedFeature |
 | FR-P-07 | 任意角度旋转：顺时针为正、输出为旋转后外接框、框外透明；采样支持 Nearest 与 Bilinear | 0° 逐字节恒等；90° 与 Transform 一致；外接框尺寸；常量图内部不变且四角透明；确定性；非法角度与不支持采样器返回错误 |
 | FR-P-08 | 仿射变换：六参数矩阵前向映射、输出为变换后外接框、框外透明；采样支持 Nearest 与 Bilinear | 默认恒等逐字节一致；缩放偶数位映射正确；90° 矩阵与 Transform 一致；错切扩展外接框；奇异矩阵与不支持采样器返回错误；确定性 |
+| FR-P-09 | 颜色量化：Wu 正交二分生成 ≤ MaxColors 的调色板，可选 Floyd-Steinberg 抖动，输出调色板与逐像素索引 | 颜色数不超上限、索引在范围内；单色与相距很远的纯灰两色精确还原；抖动改变索引且确定性；MaxColors 越界与非法 stride 返回 InvalidArgument |
 
 ### 2.7 EXR（OpenEXR）
 

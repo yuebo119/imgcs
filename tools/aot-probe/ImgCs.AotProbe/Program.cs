@@ -435,6 +435,14 @@ public static class Program
             return 1;
         }
 
+        if (!ImageOps.Quantize(rgba, size, size, size * 4, new QuantizeOptions { MaxColors = 16, Dither = true }, out var quantized, out error) ||
+            quantized.ColorCount is < 1 or > 16 ||
+            quantized.Indices.Length != size * size)
+        {
+            Console.Error.WriteLine($"Imaging 量化失败：{error}");
+            return 1;
+        }
+
         return 0;
     }
 

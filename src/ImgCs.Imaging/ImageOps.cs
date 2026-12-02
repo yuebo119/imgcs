@@ -591,6 +591,33 @@ public static class ImageOps
             out destinationWidth, out destinationHeight, out error);
     }
 
+    /// <summary>
+    /// 颜色量化：Wu 正交二分生成 ≤ MaxColors 的调色板，可选 Floyd-Steinberg 抖动；
+    /// 返回调色板（每 3 字节一色）与逐像素索引。alpha 不参与量化（调用方自行处理透明）。
+    /// </summary>
+    public static bool Quantize(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        in QuantizeOptions options,
+        out QuantizeResult result,
+        out ProcessingError error)
+        => TryQuantize(source, sourceWidth, sourceHeight, sourceStride, options, out result, out error);
+
+    private static bool TryQuantize(
+        ReadOnlySpan<byte> source,
+        int sourceWidth,
+        int sourceHeight,
+        int sourceStride,
+        in QuantizeOptions options,
+        out QuantizeResult result,
+        out ProcessingError error)
+    {
+        result = WuQuantizer.Build(source, sourceWidth, sourceHeight, sourceStride, options.MaxColors, options.Dither, out error);
+        return error == ProcessingError.None;
+    }
+
     private static bool EnsureFilterBuffers(
         ReadOnlySpan<byte> source,
         int width,

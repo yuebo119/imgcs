@@ -104,3 +104,17 @@ ImgCs.Imaging.AffineOptions.Resampler.get -> ImgCs.Imaging.ResamplerKind
 ImgCs.Imaging.AffineOptions.Resampler.init -> void
 static ImgCs.Imaging.ImageOps.GetAffineSize(int sourceWidth, int sourceHeight, in ImgCs.Imaging.AffineOptions options, out int destinationWidth, out int destinationHeight, out ImgCs.Imaging.ProcessingError error) -> bool
 static ImgCs.Imaging.ImageOps.Affine(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.AffineOptions options, out int destinationWidth, out int destinationHeight, out ImgCs.Imaging.ProcessingError error) -> bool
+ImgCs.Imaging.QuantizeOptions
+static ImgCs.Imaging.QuantizeOptions.Default.get -> ImgCs.Imaging.QuantizeOptions
+ImgCs.Imaging.QuantizeOptions.Dither.get -> bool
+ImgCs.Imaging.QuantizeOptions.Dither.init -> void
+ImgCs.Imaging.QuantizeOptions.MaxColors.get -> int
+ImgCs.Imaging.QuantizeOptions.MaxColors.init -> void
+ImgCs.Imaging.QuantizeOptions.QuantizeOptions() -> void
+ImgCs.Imaging.QuantizeResult
+ImgCs.Imaging.QuantizeResult.ColorCount.get -> int
+ImgCs.Imaging.QuantizeResult.Indices.get -> byte[]!
+ImgCs.Imaging.QuantizeResult.Palette.get -> byte[]!
+ImgCs.Imaging.QuantizeResult.QuantizeResult() -> void
+ImgCs.Imaging.QuantizeResult.QuantizeResult(byte[]! palette, byte[]! indices, int colorCount) -> void
+static ImgCs.Imaging.ImageOps.Quantize(System.ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, int sourceStride, in ImgCs.Imaging.QuantizeOptions options, out ImgCs.Imaging.QuantizeResult result, out ImgCs.Imaging.ProcessingError error) -> bool
