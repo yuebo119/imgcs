@@ -11,8 +11,8 @@ namespace ImgCs.Codecs.Png;
 
 internal static partial class PngCodec
 {
-    /// <summary>编码三段耗时（诊断用）：色彩扫描 / 行构建与滤波 / zlib 压缩，供段归因探针读取。</summary>
-    internal static (double ScanMs, double FilterMs, double CompressMs) LastPhaseMs;
+    /// <summary>编码三段耗时（诊断用）：色彩扫描 / 行构建与滤波 / zlib 压缩，供段归因探针读取。按线程隔离。</summary>
+    [ThreadStatic] internal static (double ScanMs, double FilterMs, double CompressMs) LastPhaseMs;
 
     public static int GetMaxEncodedSize(int width, int height)
     {

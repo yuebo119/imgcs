@@ -14,8 +14,8 @@ internal static partial class Vp8lDecoder
     internal static bool Trace;
     internal static readonly List<string> Log = [];
 
-    /// <summary>段归因（诊断用）：主图熵解码与像素拷贝 / 逆变换。</summary>
-    internal static (double EntropyMs, double InverseMs) LastPhaseMs;
+    /// <summary>段归因（诊断用）：主图熵解码与像素拷贝 / 逆变换。按线程隔离。</summary>
+    [ThreadStatic] internal static (double EntropyMs, double InverseMs) LastPhaseMs;
 
     /// <summary>
     /// 诊断开关：把主图熵段拆成 Huffman 符号读取 / LZ77 拷贝 / 其余三段累计。

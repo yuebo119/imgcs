@@ -36,13 +36,12 @@ internal enum DecodeMode
 }
 
 /// <summary>
-/// 输出域（ADR-022 决策 2）。三种域由同一个请求结构承载，不再各开一套入口；
-/// Bytes16 当前只走 8 位解码后升位的兼容路径（16 位源请求由门面显式拒绝）。
+/// 输出域（ADR-022 决策 2）。两种域由同一个请求结构承载，不再各开一套入口；
+/// 16 位布局走 8 位解码后升位的门面路径（16 位源请求由门面显式拒绝），不占用独立输出域。
 /// </summary>
 internal enum OutputDomain : byte
 {
     Bytes8,
-    Bytes16,
     Float32,
 }
 

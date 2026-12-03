@@ -91,13 +91,8 @@ public class JpegEncodeTests
     [Theory]
     [InlineData(0)]
     [InlineData(101)]
-    public void InvalidQuality_IsRejected(int quality)
-    {
-        var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, 8, 8, 66);
-        var buffer = new byte[ImageCodec.GetMaxEncodedSize(8, 8, ImageFormat.Jpeg)];
-        Assert.False(ImageCodec.TryEncodeJpeg(rgba, 8, 8, 32, new JpegEncodeOptions { Quality = quality }, buffer, out _, out var error));
-        Assert.Equal(EncodeError.InvalidArgument, error);
-    }
+    public void InvalidQuality_ThrowsOnInit(int quality)
+        => Assert.Throws<ArgumentOutOfRangeException>(() => new JpegEncodeOptions { Quality = quality });
 
     [Fact]
     public void BufferTooSmall_ReportsRequiredSize()

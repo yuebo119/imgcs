@@ -21,11 +21,16 @@ public readonly struct JpegEncodeOptions
     /// <summary>默认选项（等价于 <c>default</c>）：质量 85、4:2:0 采样。</summary>
     public static JpegEncodeOptions Default => default;
 
-    /// <summary>有损格式的质量，1 至 100，默认 85。</summary>
+    /// <summary>有损格式的质量，1 至 100，默认 85。超出范围在 init 抛 <see cref="ArgumentOutOfRangeException"/>。</summary>
     public int Quality
     {
         get => _quality ?? 85;
-        init => _quality = value;
+        init
+        {
+            if (value is < 1 or > 100)
+                throw new ArgumentOutOfRangeException(nameof(value), "Quality 范围 1 至 100");
+            _quality = value;
+        }
     }
 
     /// <summary>色度采样形态，默认 4:2:0。</summary>
@@ -153,11 +158,16 @@ public readonly struct TiffEncodeOptions
     /// <summary>是否按平铺布局写出（tag 322/323/324/325），默认条带。</summary>
     public bool Tiling { get; init; }
 
-    /// <summary>平铺边长，16 的倍数，范围 16 至 256，默认 256。</summary>
+    /// <summary>平铺边长，16 的倍数，范围 16 至 256，默认 256。超出范围在 init 抛 <see cref="ArgumentOutOfRangeException"/>。</summary>
     public int TileWidth
     {
         get => _tileWidth ?? 256;
-        init => _tileWidth = value;
+        init
+        {
+            if (value is < 16 or > 256 || value % 16 != 0)
+                throw new ArgumentOutOfRangeException(nameof(value), "TileWidth 只支持 16 至 256 的 16 倍数");
+            _tileWidth = value;
+        }
     }
 }
 

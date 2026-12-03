@@ -343,13 +343,8 @@ internal static class TiffCodec
     {
         bytesWritten = 0;
         error = EncodeError.None;
+        // TileWidth 已由 TiffEncodeOptions 的 init 校验（结构性非法在构造时抛，ADR-022）。
         var tileSize = options.TileWidth;
-        if (tileSize < 16 || tileSize > 256 || tileSize % 16 != 0)
-        {
-            error = EncodeError.InvalidArgument;
-            return false;
-        }
-
         if (options.Compression is not (TiffCompression.None or TiffCompression.Deflate or TiffCompression.Lzw))
         {
             error = EncodeError.UnsupportedFeature;

@@ -18,11 +18,11 @@ internal static class LzwDecoder
     /// <summary>每码串长表（BL-100 同技术迁移到 GIF）：root 码长 1，新条目长 = prefix 长 + 1。供直达写预算倒写位置。</summary>
     [ThreadStatic] private static short[]? _sharedLengths;
 
-    /// <summary>诊断：最近一次 LZW 解码耗时（ms），仅 <see cref="ProfileLzw"/> 为 true 时记录。</summary>
-    internal static double LastLzwMs;
+    /// <summary>诊断：最近一次 LZW 解码耗时（ms），仅 <see cref="ProfileLzw"/> 为 true 时记录。按线程隔离。</summary>
+    [ThreadStatic] internal static double LastLzwMs;
 
-    /// <summary>诊断：最近一次索引平面到 RGBA 的展开耗时（ms），仅 <see cref="ProfileLzw"/> 为 true 时记录。</summary>
-    internal static double LastExpandMs;
+    /// <summary>诊断：最近一次索引平面到 RGBA 的展开耗时（ms），仅 <see cref="ProfileLzw"/> 为 true 时记录。按线程隔离。</summary>
+    [ThreadStatic] internal static double LastExpandMs;
 
     /// <summary>诊断开关：是否记录 LZW 段耗时（供 GIF 解码段归因）。</summary>
     internal static bool ProfileLzw;

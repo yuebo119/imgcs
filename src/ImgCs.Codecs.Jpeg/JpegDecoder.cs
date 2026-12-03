@@ -12,14 +12,14 @@ namespace ImgCs.Codecs.Jpeg;
 /// <summary>基线（SOF0）与扩展顺序（SOF1）解码；两者共用本路径，仅段标记与表选择不同。</summary>
 internal static class JpegBaselineDecoder
 {
-    /// <summary>解码各段耗时（诊断用）：解析 / 熵解码 / 反量化与 IDCT / 行写出（含上采样与色彩转换）。</summary>
-    internal static (double ParseMs, double EntropyMs, double TransformMs, double WriteMs) LastPhaseMs;
+    /// <summary>解码各段耗时（诊断用）：解析 / 熵解码 / 反量化与 IDCT / 行写出（含上采样与色彩转换）。按线程隔离。</summary>
+    [ThreadStatic] internal static (double ParseMs, double EntropyMs, double TransformMs, double WriteMs) LastPhaseMs;
 
     /// <summary>诊断：熵段子拆分开关（恒 false；开启后每符号插桩，仅供 --kernel jpeg-entropy-split 归因用）。</summary>
     internal static bool ProfileEntropy;
 
-    /// <summary>诊断：熵段子拆分累计（ms）：块清零 / DC / AC 查表链 / 幅度位读 / 其余（Extend + zigzag + 反量化 + 写系数）。</summary>
-    internal static (double ClearMs, double DcMs, double TableMs, double ReaderMs, double RestMs) LastEntropySplit;
+    /// <summary>诊断：熵段子拆分累计（ms）：块清零 / DC / AC 查表链 / 幅度位读 / 其余（Extend + zigzag + 反量化 + 写系数）。按线程隔离。</summary>
+    [ThreadStatic] internal static (double ClearMs, double DcMs, double TableMs, double ReaderMs, double RestMs) LastEntropySplit;
 
     public static bool TryDecode(JpegFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error)
     {

@@ -338,20 +338,14 @@ public static partial class ImageOps
             return false;
         }
 
-        var scratch = BufferPool.Rent((int)length, out var temporary);
-        try
+        using var scratch = new PooledBuffer((int)length);
+        var temporary = scratch.View;
+        if (!Resize(source, sourceWidth, sourceHeight, sourceStride, temporary, fitWidth, fitHeight, fitWidth * 4, options, out error))
         {
-            if (!Resize(source, sourceWidth, sourceHeight, sourceStride, temporary, fitWidth, fitHeight, fitWidth * 4, options, out error))
-            {
-                return false;
-            }
+            return false;
+        }
 
-            return Pad(temporary, fitWidth, fitHeight, fitWidth * 4, destination, targetWidth, targetHeight, destinationStride, PadOptions.Default, out error);
-        }
-        finally
-        {
-            BufferPool.Return(scratch);
-        }
+        return Pad(temporary, fitWidth, fitHeight, fitWidth * 4, destination, targetWidth, targetHeight, destinationStride, PadOptions.Default, out error);
     }
 
     private static bool FillBox(
@@ -376,21 +370,15 @@ public static partial class ImageOps
             return false;
         }
 
-        var scratch = BufferPool.Rent((int)length, out var temporary);
-        try
+        using var scratch = new PooledBuffer((int)length);
+        var temporary = scratch.View;
+        if (!Resize(source, sourceWidth, sourceHeight, sourceStride, temporary, fillWidth, fillHeight, fillWidth * 4, options, out error))
         {
-            if (!Resize(source, sourceWidth, sourceHeight, sourceStride, temporary, fillWidth, fillHeight, fillWidth * 4, options, out error))
-            {
-                return false;
-            }
+            return false;
+        }
 
-            var x = (fillWidth - targetWidth) / 2;
-            var y = (fillHeight - targetHeight) / 2;
-            return Crop(temporary, fillWidth, fillHeight, fillWidth * 4, x, y, targetWidth, targetHeight, destination, destinationStride, out error);
-        }
-        finally
-        {
-            BufferPool.Return(scratch);
-        }
+        var x = (fillWidth - targetWidth) / 2;
+        var y = (fillHeight - targetHeight) / 2;
+        return Crop(temporary, fillWidth, fillHeight, fillWidth * 4, x, y, targetWidth, targetHeight, destination, destinationStride, out error);
     }
 }

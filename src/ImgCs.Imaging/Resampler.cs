@@ -13,7 +13,10 @@ internal static class Resampler
 {
     private const int MaxCachedTables = 64;
 
-    private static readonly Dictionary<(int Source, int Destination, ResamplerKind Kind), WeightTable> TableCache = new();
+    // LRU：命中移到队首，超限淘汰队尾。旧实现「满 64 后新尺寸不再缓存」会让多尺寸工作集
+    // （如批量缩略图）在饱和后每次都重建权重表。
+    private static readonly Dictionary<(int Source, int Destination, ResamplerKind Kind), LinkedListNode<((int Source, int Destination, ResamplerKind Kind) Key, WeightTable Table)>> TableCache = new();
+    private static readonly LinkedList<((int Source, int Destination, ResamplerKind Kind) Key, WeightTable Table)> TableOrder = new();
     private static readonly object TableLock = new();
 
     public static bool TryResize(
@@ -60,26 +63,20 @@ internal static class Resampler
         var tableX = GetTable(sourceWidth, destinationWidth, kind);
         var tableY = GetTable(sourceHeight, destinationHeight, kind);
         var intermediateLength = (long)destinationWidth * sourceHeight * 4;
-        var scratch = BufferPool.Rent((int)intermediateLength, out var intermediate);
-        try
+        using var scratch = new PooledBuffer((int)intermediateLength);
+        var intermediate = scratch.View;
+        for (var y = 0; y < sourceHeight; y++)
         {
-            for (var y = 0; y < sourceHeight; y++)
-            {
-                var sourceRow = source.Slice(y * sourceStride, sourceWidth * 4);
-                var destinationRow = intermediate.Slice(y * destinationWidth * 4, destinationWidth * 4);
-                ResampleRow(sourceRow, destinationRow, destinationWidth, tableX);
-            }
-
-            var intermediateStride = destinationWidth * 4;
-            for (var y = 0; y < destinationHeight; y++)
-            {
-                var destinationRow = destination.Slice(y * destinationStride, destinationWidth * 4);
-                ResampleColumn(intermediate, intermediateStride, destinationWidth, sourceHeight, destinationRow, tableY, y);
-            }
+            var sourceRow = source.Slice(y * sourceStride, sourceWidth * 4);
+            var destinationRow = intermediate.Slice(y * destinationWidth * 4, destinationWidth * 4);
+            ResampleRow(sourceRow, destinationRow, destinationWidth, tableX);
         }
-        finally
+
+        var intermediateStride = destinationWidth * 4;
+        for (var y = 0; y < destinationHeight; y++)
         {
-            BufferPool.Return(scratch);
+            var destinationRow = destination.Slice(y * destinationStride, destinationWidth * 4);
+            ResampleColumn(intermediate, intermediateStride, destinationWidth, sourceHeight, destinationRow, tableY, y);
         }
 
         error = ProcessingError.None;
@@ -234,20 +231,34 @@ internal static class Resampler
         {
             if (TableCache.TryGetValue(key, out var cached))
             {
-                return cached;
+                TableOrder.Remove(cached);
+                TableOrder.AddFirst(cached);
+                return cached.Value.Table;
             }
         }
 
         var built = WeightTable.Build(sourceSize, destinationSize, kind);
         lock (TableLock)
         {
-            if (TableCache.Count < MaxCachedTables)
+            // 双检：并发构建同一 key 时保留先入表的实例，避免同尺寸在两线程间使用不同表。
+            if (TableCache.TryGetValue(key, out var existing))
             {
-                TableCache[key] = built;
+                TableOrder.Remove(existing);
+                TableOrder.AddFirst(existing);
+                return existing.Value.Table;
             }
-        }
 
-        return built;
+            var node = TableOrder.AddFirst((key, built));
+            TableCache[key] = node;
+            if (TableCache.Count > MaxCachedTables)
+            {
+                var last = TableOrder.Last!;
+                TableOrder.RemoveLast();
+                TableCache.Remove(last.Value.Key);
+            }
+
+            return built;
+        }
     }
 
     private sealed class WeightTable
@@ -360,7 +371,26 @@ internal static class Resampler
             if (absolute >= lobes) return 0;
             if (absolute == 0) return 1;
             var pix = Math.PI * absolute;
-            return lobes * Math.Sin(pix) * Math.Sin(pix / lobes) / (pix * pix);
+            return lobes * SinPi(absolute) * SinPi(absolute / lobes) / (pix * pix);
         }
+    }
+
+    /// <summary>
+    /// sin(πx) 的确定性实现（NFR-06）：只用 +、-、*、/ 与编译期常量，不依赖平台 libm。
+    /// <see cref="Math.Sin"/> 在不同 CRT/libm 上可有末位差异，经 Q16 量化后可能改变权重。
+    /// 参数须非负且落在权重推导的 [0, 3) 区间；[0, π/2] 用 13 阶 Taylor 截断，误差优于 1e-9。
+    /// </summary>
+    internal static double SinPi(double x)
+    {
+        if (x >= 2.0) x -= 2.0;
+        return x >= 1.0 ? -SinPiHalf(x - 1.0) : SinPiHalf(x);
+    }
+
+    private static double SinPiHalf(double t)
+    {
+        if (t > 0.5) t = 1.0 - t;
+        var z = Math.PI * t;
+        var z2 = z * z;
+        return z * (1.0 + z2 * (-1.0 / 6.0 + z2 * (1.0 / 120.0 + z2 * (-1.0 / 5040.0 + z2 * (1.0 / 362880.0 + z2 * (-1.0 / 39916800.0 + z2 * (1.0 / 6227020800.0)))))));
     }
 }

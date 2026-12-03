@@ -33,6 +33,8 @@ internal static class ZlibCompressor
     /// <summary>
     /// 压缩并返回池租借的缓冲与有效长度（调用方负责 <see cref="BufferPool.Return"/>）。
     /// 不可压缩内容走 NoCompression，产物仍是合法 zlib 流（stored blocks）。
+    /// 返回裸数组是有意为之：PNG/TIFF 调用方把压缩结果与 LZW 等编码器的 byte[] 放在同一变量里统一归还，
+    /// PooledBuffer（ref struct）无法与该生命周期共存。
     /// </summary>
     public static byte[] Compress(ReadOnlySpan<byte> raw, out int length, CompressionLevel preferredLevel = CompressionLevel.Optimal)
     {

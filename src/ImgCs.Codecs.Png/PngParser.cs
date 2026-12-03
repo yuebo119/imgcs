@@ -33,10 +33,10 @@ internal readonly ref struct PngPlan
 
 internal static class PngParser
 {
-    /// <summary>诊断：最近一次解析里 CRC 段的累计耗时与校验字节数。</summary>
-    internal static double LastCrcMs;
+    /// <summary>诊断：最近一次解析里 CRC 段的累计耗时与校验字节数。按线程隔离。</summary>
+    [ThreadStatic] internal static double LastCrcMs;
 
-    internal static long LastCrcBytes;
+    [ThreadStatic] internal static long LastCrcBytes;
 
     public static bool TryParse(ReadOnlySpan<byte> data, out PngPlan plan, out DecodeError error)
     {

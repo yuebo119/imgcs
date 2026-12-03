@@ -10,9 +10,10 @@ public static partial class ImageCodec
     /// <summary>
     /// 解码后按 <paramref name="region"/> 输出子区域，布局由 <see cref="DecodeOptions.PixelFormat"/> 决定。
     /// <para>
-    /// 策略按格式分级（ADR-018）：
-    /// PNG 走按需行窗口（反滤波仍须到目标末行，但窗口外的展开与写出跳过）；
-    /// 其余格式为整图解码后裁剪——顺序格式无法跳行，直写格式本身已接近 memcpy。
+    /// 策略按格式分级（ADR-018）：PNG 走按需行窗口（反滤波仍须到目标末行，但窗口外的展开与写出跳过）；
+    /// 其余格式为整图解码后裁剪（顺序格式无法跳行，直写格式本身已接近 memcpy）。
+    /// 注意：整图路径的峰值内存是整幅 W×H×4，受 <see cref="ImageSizeLimits"/> 全局上限约束；
+    /// 请求小区域不会降低该峰值，需要低内存取小区域时应等行窗口能力覆盖到对应格式。
     /// </para>
     /// </summary>
     public static bool TryDecodeRegion(

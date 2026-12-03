@@ -104,9 +104,6 @@ internal static class PixelOps
         return false;
     }
 
-    public static bool HasAlphaVector256(ReadOnlySpan<byte> rgba, int stride, int width, int height) =>
-        HasAlphaVector128(rgba, stride, width, height);
-
     /// <summary>灰度与不透明两项判定，编码侧自适应色彩用。</summary>
     public static (bool AllGray, bool AllOpaque) ScanGrayAndAlpha(ReadOnlySpan<byte> rgba, int stride, int width, int height) =>
         UseSimd ? ScanGrayAndAlphaVector128(rgba, stride, width, height) : ScanGrayAndAlphaScalar(rgba, stride, width, height);
@@ -157,9 +154,6 @@ internal static class PixelOps
 
         return (gray, opaque);
     }
-
-    public static (bool AllGray, bool AllOpaque) ScanGrayAndAlphaVector256(ReadOnlySpan<byte> rgba, int stride, int width, int height) =>
-        ScanGrayAndAlphaVector128(rgba, stride, width, height);
 
     /// <summary>整图 alpha 是否全为 255（只查 alpha，比 ScanGrayAndAlpha 少一组灰度比较）。
     /// 纯字节比较不受「128 位 shuffle 通道粒度」限制，因此这里用 Vector256：32 字节一批（8 像素）。
@@ -299,9 +293,6 @@ internal static class PixelOps
         }
     }
 
-    public static void RgbaToRgbVector256(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, bool swapRedBlue) =>
-        RgbaToRgbVector128(source, sourceStride, destination, destinationStride, width, height, swapRedBlue);
-
     /// <summary>RGBA 转 BGRA（TGA 32 位存储序，alpha 原位保留）。</summary>
     public static void RgbaToBgra(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
     {
@@ -351,9 +342,6 @@ internal static class PixelOps
         }
     }
 
-    public static void RgbaToBgraVector256(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height) =>
-        RgbaToBgraVector128(source, sourceStride, destination, destinationStride, width, height);
-
     /// <summary>RGBA 取 R 通道为 8 位灰度。</summary>
     public static void RgbaToGray(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
     {
@@ -389,9 +377,6 @@ internal static class PixelOps
             for (; x < width; x++) target[x] = row[x * 4];
         }
     }
-
-    public static void RgbaToGrayVector256(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height) =>
-        RgbaToGrayVector128(source, sourceStride, destination, destinationStride, width, height);
 
     /// <summary>8 位灰度展开为 RGBA，alpha 置 255。</summary>
     public static void GrayToRgba(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
@@ -442,9 +427,6 @@ internal static class PixelOps
             }
         }
     }
-
-    public static void GrayToRgbaVector256(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height) =>
-        GrayToRgbaVector128(source, sourceStride, destination, destinationStride, width, height);
 
     /// <summary>24 位像素展开为 RGBA，alpha 置 255；swapRedBlue 交换首末通道。</summary>
     public static void Rgb24ToRgba(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, bool swapRedBlue)
@@ -513,9 +495,6 @@ internal static class PixelOps
         }
     }
 
-    public static void Rgb24ToRgbaVector256(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, bool swapRedBlue) =>
-        Rgb24ToRgbaVector128(source, sourceStride, destination, destinationStride, width, height, swapRedBlue);
-
     /// <summary>P4 位图（高位先出）展开为 RGBA，1 为黑、0 为白。</summary>
     public static void Expand1BitToRgba(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
     {
@@ -578,9 +557,6 @@ internal static class PixelOps
             }
         }
     }
-
-    public static void Expand1BitToRgbaVector256(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height) =>
-        Expand1BitToRgbaVector128(source, sourceStride, destination, destinationStride, width, height);
 
     // ── 16 位输出布局（ADR-018） ──────────────────────────────────────────────
     // 8 位升 16 位用 v * 257（等价 v * 65535 / 255），把 0..255 精确铺满 0..65535；

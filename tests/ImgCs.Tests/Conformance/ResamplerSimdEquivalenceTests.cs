@@ -169,12 +169,13 @@ public class ResamplerSimdEquivalenceTests
                 if (absolute >= 2.0) return 0.0;
                 if (absolute == 0.0) return 1.0;
                 var p2 = Math.PI * absolute;
-                return 2.0 * Math.Sin(p2) * Math.Sin(p2 / 2.0) / (p2 * p2);
+                // 与生产实现共用确定性 SinPi（NFR-06）：本测试锁定的是 SIMD 累加与标量累加的等价性。
+                return 2.0 * ImgCs.Imaging.Resampler.SinPi(absolute) * ImgCs.Imaging.Resampler.SinPi(absolute / 2.0) / (p2 * p2);
             default:
                 if (absolute >= 3.0) return 0.0;
                 if (absolute == 0.0) return 1.0;
                 var p3 = Math.PI * absolute;
-                return 3.0 * Math.Sin(p3) * Math.Sin(p3 / 3.0) / (p3 * p3);
+                return 3.0 * ImgCs.Imaging.Resampler.SinPi(absolute) * ImgCs.Imaging.Resampler.SinPi(absolute / 3.0) / (p3 * p3);
         }
     }
 

@@ -7,6 +7,7 @@
 | 项 | 内容 |
 |---|---|
 | 语言与运行时 | C# / .NET 11（`net11.0`） |
+| 目标框架 | 仅 `net11.0`：不提供 netstandard 或 net8/net9 资产，net8/net9 应用不能直接引用。多目标需重跑 AOT 与性能口径，列入未来评估 |
 | 首版格式 | JPEG、PNG、GIF、BMP、TIFF、WebP、QOI、TGA、PBM、ICO、CUR、ANI、EXR |
 | 性能目标 | 每个格式每个操作都有明确的对照实现与验收线 |
 | 实现方式 | 净室：只读公开规范，不打开任何参考实现源码 |

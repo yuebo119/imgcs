@@ -52,17 +52,21 @@ internal static partial class PngCodec
 }
 internal static class PngDecoder
 {
-    /// <summary>解码三段耗时（诊断用）：解析与 CRC / inflate / 反滤波，供段归因探针读取。</summary>
-    internal static (double ParseMs, double InflateMs, double UnfilterMs) LastPhaseMs;
+    /// <summary>解码三段耗时（诊断用）：解析与 CRC / inflate / 反滤波，供段归因探针读取。按线程隔离。</summary>
+    [ThreadStatic] internal static (double ParseMs, double InflateMs, double UnfilterMs) LastPhaseMs;
 
-    /// <summary>本批各滤波类型的行数分布（诊断用，下标为滤波类型）。</summary>
-    internal static readonly int[] FilterHistogram = new int[5];
+    [ThreadStatic] private static int[]? _filterHistogram;
 
-    /// <summary>最近一次解码里「行展开/散射写入」的累计耗时（诊断用，含在反滤波段内）。</summary>
-    internal static double LastExpandMs;
+    /// <summary>本批各滤波类型的行数分布（诊断用，下标为滤波类型）。按线程隔离。</summary>
+    internal static int[] FilterHistogram => _filterHistogram ??= new int[5];
 
-    /// <summary>最近一次解码里各 pass 的反滤波耗时（诊断用，下标为 pass 序号）。</summary>
-    internal static readonly double[] LastPassUnfilterMs = new double[7];
+    /// <summary>最近一次解码里「行展开/散射写入」的累计耗时（诊断用，含在反滤波段内）。按线程隔离。</summary>
+    [ThreadStatic] internal static double LastExpandMs;
+
+    [ThreadStatic] private static double[]? _lastPassUnfilterMs;
+
+    /// <summary>最近一次解码里各 pass 的反滤波耗时（诊断用，下标为 pass 序号）。按线程隔离。</summary>
+    internal static double[] LastPassUnfilterMs => _lastPassUnfilterMs ??= new double[7];
 
     private static readonly (int X0, int Y0, int XStep, int YStep)[] Adam7 =
     [

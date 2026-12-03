@@ -8,6 +8,7 @@
 // 断言全局计数在单次租还前后不变，与本测试的 8 线程池流量并发时必然互扰。
 // 串行执行是对既有门禁的保护，不是对本测试的放宽。
 using System.Collections.Concurrent;
+using ImgCs.Core;
 using ImgCs.TestKit;
 using Xunit;
 
@@ -119,6 +120,47 @@ public class ParallelDeterminismTests
                         mismatches.Add($"{format} 解码像素在 worker {worker} 第 {iteration} 轮与串行不一致（{DescribeDifference(expected[format].Decoded, actual.Decoded)}）");
                     }
                 }
+            }
+        });
+
+        Assert.Empty(mismatches);
+    }
+
+    /// <summary>
+    /// 诊断开启态的并行解码：Timing 为 [ThreadStatic]，段归因数值与 PNG 直方图也按线程隔离。
+    /// 本用例让每个 worker 各自开启 Timing 后并发解码同一 PNG，输出必须与串行一致且不抛异常。
+    /// </summary>
+    [Fact]
+    public void ConcurrentPngDecode_WithTimingEnabled_MatchesSerial()
+    {
+        var source = TestCorpus.Build(TestCorpusProfile.PhotoLike, Width, Height, 0x71A1);
+        var maxSize = ImageCodec.GetMaxEncodedSize(Width, Height, ImageFormat.Png);
+        var product = new byte[maxSize];
+        Assert.True(ImageCodec.TryEncodePng(source, Width, Height, Width * 4, PngEncodeOptions.Default, product, out var written, out var encodeError), encodeError.ToString());
+        var encoded = product.AsSpan(0, written).ToArray();
+
+        var expected = new byte[Width * Height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(encoded, expected, Width * 4, out _, out var decodeError), decodeError.ToString());
+
+        var mismatches = new ConcurrentBag<string>();
+        Parallel.For(0, Threads, new ParallelOptions { MaxDegreeOfParallelism = Threads }, worker =>
+        {
+            Diagnostics.Timing = true;
+            try
+            {
+                for (var iteration = 0; iteration < IterationsPerThread; iteration++)
+                {
+                    var actual = new byte[Width * Height * 4];
+                    Assert.True(ImageCodec.TryDecodeInto(encoded, actual, Width * 4, out _, out var error), error.ToString());
+                    if (!actual.AsSpan().SequenceEqual(expected))
+                    {
+                        mismatches.Add($"worker {worker} 第 {iteration} 轮像素不一致（{DescribeDifference(expected, actual)}）");
+                    }
+                }
+            }
+            finally
+            {
+                Diagnostics.Timing = false;
             }
         });
 

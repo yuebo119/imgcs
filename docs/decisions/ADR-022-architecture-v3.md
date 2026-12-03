@@ -35,7 +35,7 @@ ADR-016 至 ADR-021 在 2026-12-01 至 2026-12-02 之间向库里加了八组能
 `DecodeRequest` 升级为 `DecodeJob`，由三部分组成：
 
 - `DecodeContext`：从 `DecodeOptions` 解析得到的值类型快照，含命中的能力位。
-- `OutputSink`：`OutputDomain`（Bytes8、Bytes16、Float32）加对应的 span 与 stride。三种域由同一结构承载，不再各开一套入口。
+- `OutputSink`：`OutputDomain`（Bytes8、Float32）加对应的 span 与 stride。两种域由同一结构承载，不再各开一套入口；16 位布局走门面 8 位解码后升位，不占用独立输出域。
 - `JobScope`：`ScopeKind`（Whole、RowWindow、Region、Frame、Page）加行窗口、矩形、帧索引、页索引。
 
 `DecodeJob.TryPrepare` 成为唯一的校验与分配点，承担现在散在六处的输入上限、尺寸上限、目标容量与分配逻辑。`DecodeResult` 的分配字段改为 `AllocatedPixels`（`byte[]?` 与 `float[]?` 两个引用字段的联合），避免装箱。

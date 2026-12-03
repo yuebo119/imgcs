@@ -63,17 +63,8 @@ public class TiffTiledEncodeTests
     [InlineData(8)]
     [InlineData(24)]
     [InlineData(272)]
-    public void InvalidTileWidth_IsRejected(int tileWidth)
-    {
-        const int width = 32;
-        const int height = 32;
-        var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 5);
-        var options = new TiffEncodeOptions { Tiling = true, TileWidth = tileWidth };
-        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tiff);
-        var destination = new byte[bound];
-        Assert.False(ImageCodec.TryEncodeTiff(rgba, width, height, width * 4, options, destination, out _, out var error));
-        Assert.Equal(EncodeError.InvalidArgument, error);
-    }
+    public void InvalidTileWidth_ThrowsOnInit(int tileWidth)
+        => Assert.Throws<ArgumentOutOfRangeException>(() => new TiffEncodeOptions { Tiling = true, TileWidth = tileWidth });
 
     private static byte[] Encode(byte[] rgba, int width, int height, in TiffEncodeOptions options)
     {

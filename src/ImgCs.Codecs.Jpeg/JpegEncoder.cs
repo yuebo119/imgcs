@@ -54,11 +54,7 @@ internal static class JpegEncoder
         var options = request.Options;
         var destination = request.Destination;
 
-        if (options.Quality is < 1 or > 100)
-        {
-            error = EncodeError.InvalidArgument;
-            return false;
-        }
+        // Quality 已由 JpegEncodeOptions 的 init 校验（结构性非法在构造时抛，ADR-022）。
 
         if (options.Sampling is JpegSampling.Ycbcr422)
         {

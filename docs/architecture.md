@@ -154,13 +154,13 @@ internal readonly struct CodecEntry
 
 ## 9. 请求模型
 
-解码请求是 `ImgCs.Core` 的 `DecodeRequest`（内部类型），承载三种输出域与五种范围。
+解码请求是 `ImgCs.Core` 的 `DecodeRequest`（内部类型），承载两种输出域与五种范围。
 
 | 组成 | 成员 | 说明 |
 |---|---|---|
 | 输入 | `Input` | 只读切片，无拷贝 |
 | 模式 | `Mode` | `InfoOnly` / `DecodeInto` / `DecodeAllocate` |
-| 输出域 | `Domain` | `Bytes8` / `Bytes16` / `Float32` |
+| 输出域 | `Domain` | `Bytes8` / `Float32`（16 位布局走门面升位路径） |
 | 目标 | `Destination`、`FloatDestination`、`FloatStride` | byte 与 float 两套视图 |
 | 范围 | `RowStart`、`RowEnd` | 行窗口；区域与帧/页由门面换算 |
 
@@ -241,8 +241,7 @@ internal readonly struct CodecEntry
 
 编码选项的非法值按二分处理：
 
-- **结构性非法**（取值域错误）：在选项 `init` 抛 `ArgumentOutOfRangeException`，不进入编码器。当前覆盖 `PngEncodeOptions.PaletteColors`（0 或 2 至 256）与 `WebpLossyEncodeOptions.Quality`（0 至 100）。
-- **例外**（既有契约，由编码入口返回错误码）：`JpegEncodeOptions.Quality` 与 `TiffEncodeOptions.TileWidth` 在编码器中返回 `EncodeError.InvalidArgument`。新增选项一律走 `init` 校验。
+- **结构性非法**（取值域错误）：在选项 `init` 抛 `ArgumentOutOfRangeException`，不进入编码器。当前覆盖 `PngEncodeOptions.PaletteColors`（0 或 2 至 256）、`JpegEncodeOptions.Quality` 与 `WebpLossyEncodeOptions.Quality`（1 至 100、0 至 100）、`TiffEncodeOptions.TileWidth`（16 至 256 的 16 倍数）。全部选项走同一规则，不保留编码入口返回错误码的例外。
 
 解码错误分类（`DecodeErrorExtensions`，调用方不必自己写 switch）：
 
@@ -321,7 +320,7 @@ V1 的覆盖边界：只用本库编码器产流，验证自洽；外部流与�
 
 原先 `GifCodec` 的 `phaseWatch` 是无条件计时的白名单例外，2026-12-02 随量化代码拆入 `Quantizer.cs` 时改为 `PhaseTrace` 门控，例外已消除。
 
-诊断状态当前仍是静态字段（按职责拆到各格式的独立分片，例如 `Vp8Decoder.Diagnostics.cs`）。改为 ref struct 传递会让所有 codec 方法签名多一个参数，且门禁已能机械拦截无门控用法，代价大于收益。
+段归因数值（各格式的 `LastPhaseMs`、PNG 的滤波直方图与 pass 耗时、CRC 段耗时等）声明为 `[ThreadStatic]`，与 `Timing` 开关同粒度，并行解码开启诊断时互不干扰。探针专用的深层直方图（Vp8 概率/子模式统计、token 分布等）仍为全局字段，只在单线程探针中读写。改为 ref struct 传递会让所有 codec 方法签名多一个参数，代价大于收益。
 
 ## 17. 优化验证一条命令
 

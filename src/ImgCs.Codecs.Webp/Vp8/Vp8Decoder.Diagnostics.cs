@@ -6,8 +6,8 @@ internal sealed partial class Vp8Decoder
     /// <summary>诊断：B_PRED 的 16 个子模式直方图（PhaseTrace 时填充，测真实流的模式分布）。</summary>
     internal static readonly int[] BModeHistogram = new int[10];
 
-    /// <summary>诊断：段归因（诊断用）：宏块头 / 系数解码与逆变换 / 重建 / YUV 输出。</summary>
-    internal static (double HeaderMs, double CoeffMs, double ReconstructMs, double EmitMs) LastPhaseMs;
+    /// <summary>诊断：段归因（诊断用）：宏块头 / 系数解码与逆变换 / 重建 / YUV 输出。按线程隔离。</summary>
+    [ThreadStatic] internal static (double HeaderMs, double CoeffMs, double ReconstructMs, double EmitMs) LastPhaseMs;
 
     /// <summary>
     /// 诊断开关：把系数 token 解码（布尔熵）拆成 token 码字 / 幅度位 / 符号位 / 其余四段累计。

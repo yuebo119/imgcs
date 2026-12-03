@@ -1,7 +1,7 @@
-// 编码选项校验的二分规则（任务 O-13）：
+// 编码选项校验的二分规则（任务 O-13 / ADR-022）：
 // 结构性非法（取值域错误）在 init 校验时抛；环境性失败在编码入口返回错误码。
-// PngEncodeOptions.PaletteColors 与 WebpLossyEncodeOptions.Quality 采用 init 校验；
-// JpegEncodeOptions.Quality 与 TiffEncodeOptions.TileWidth 登记为例外（编码入口返回错误码）。
+// 四类结构性选项（Png PaletteColors、Webp 与 Jpeg 的 Quality、Tiff TileWidth）统一采用 init 校验，
+// 不再保留「编码入口返回错误码」的例外。
 using Xunit;
 
 namespace ImgCs.Tests;
@@ -9,8 +9,6 @@ namespace ImgCs.Tests;
 [Trait("Category", "Core")]
 public class EncodeOptionValidationTests
 {
-    private static readonly byte[] Rgba = new byte[4 * 4 * 4];
-
     [Theory]
     [InlineData(1)]
     [InlineData(257)]
@@ -44,25 +42,37 @@ public class EncodeOptionValidationTests
         Assert.Equal(value, options.Quality);
     }
 
-    // 例外：JpegEncodeOptions.Quality 由编码入口返回错误码，不在 init 抛。
     [Theory]
     [InlineData(0)]
     [InlineData(101)]
-    public void JpegQuality_OutOfRange_ReturnsInvalidArgument(int value)
+    public void JpegQuality_OutOfRange_ThrowsOnInit(int value)
+        => Assert.Throws<ArgumentOutOfRangeException>(() => new JpegEncodeOptions { Quality = value });
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(85)]
+    [InlineData(100)]
+    public void JpegQuality_Valid_Accepted(int value)
     {
-        var dest = new byte[4096];
-        Assert.False(ImageCodec.TryEncodeJpeg(Rgba, 4, 4, 16, new JpegEncodeOptions { Quality = value }, dest, out _, out var error));
-        Assert.Equal(EncodeError.InvalidArgument, error);
+        var options = new JpegEncodeOptions { Quality = value };
+        Assert.Equal(value, options.Quality);
     }
 
-    // 例外：TiffEncodeOptions.TileWidth 由编码入口返回错误码，不在 init 抛。
     [Theory]
+    [InlineData(0)]
     [InlineData(15)]
+    [InlineData(24)]
     [InlineData(272)]
-    public void TiffTileWidth_OutOfRange_ReturnsInvalidArgument(int value)
+    public void TiffTileWidth_OutOfRange_ThrowsOnInit(int value)
+        => Assert.Throws<ArgumentOutOfRangeException>(() => new TiffEncodeOptions { TileWidth = value });
+
+    [Theory]
+    [InlineData(16)]
+    [InlineData(64)]
+    [InlineData(256)]
+    public void TiffTileWidth_Valid_Accepted(int value)
     {
-        var dest = new byte[4096];
-        Assert.False(ImageCodec.TryEncodeTiff(Rgba, 4, 4, 16, new TiffEncodeOptions { Tiling = true, TileWidth = value }, dest, out _, out var error));
-        Assert.Equal(EncodeError.InvalidArgument, error);
+        var options = new TiffEncodeOptions { TileWidth = value };
+        Assert.Equal(value, options.TileWidth);
     }
 }
