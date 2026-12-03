@@ -166,6 +166,46 @@ public class ImagingConvolutionTests
     }
 
     [Fact]
+    public void UnsharpMask_VerticalGradient_MatchesNonInPlaceReference()
+    {
+        // P0-C06：垂直趟曾就地读写，行 y 的输出污染后续行的上邻输入（纵向渐变图上整幅逐步过模糊）。
+        // 参考用 GaussianBlur（水平→中间、垂直→目标，非就地）独立生成模糊图，再按 USM 公式（amount=100、
+        // threshold=0）逐像素计算；两者共享同一 Q16 核，结果应逐字节一致。
+        const int width = 8;
+        const int height = 21;
+        var source = new byte[width * height * 4];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var value = (byte)(y * 12);
+                var p = (y * width + x) * 4;
+                source[p] = value;
+                source[p + 1] = value;
+                source[p + 2] = value;
+                source[p + 3] = 255;
+            }
+        }
+
+        var blurred = new byte[source.Length];
+        Assert.True(ImageOps.GaussianBlur(source, width, height, width * 4, blurred, width * 4, PixelFormat.Rgba32, new GaussianBlurOptions { Sigma = 2.0 }, out var blurError), blurError.ToString());
+
+        var sharpened = new byte[source.Length];
+        Assert.True(ImageOps.UnsharpMask(source, width, height, width * 4, sharpened, width * 4, PixelFormat.Rgba32, new UnsharpMaskOptions { Sigma = 2.0, Amount = 100 }, out var error), error.ToString());
+
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var p = (y * width + x) * 4;
+                var expected = Math.Clamp(2 * source[p] - blurred[p], 0, 255);
+                Assert.Equal(expected, sharpened[p]);
+                Assert.Equal(255, sharpened[p + 3]);
+            }
+        }
+    }
+
+    [Fact]
     public void Convolution_IsDeterministic()
     {
         const int width = 20;

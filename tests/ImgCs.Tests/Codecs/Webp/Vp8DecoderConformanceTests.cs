@@ -95,6 +95,29 @@ public class Vp8DecoderConformanceTests
         Assert.True(summary.Psnr >= 45 && summary.MaxAbsoluteError <= 2, $"子块模式 {mode} 差异过大：PSNR {summary.Psnr:F2}、最大误差 {summary.MaxAbsoluteError}");
     }
 
+    [Fact]
+    public void HugeCoefficients_AreClampedWithoutOverflow()
+    {
+        // P0-C09：cat6 系数（最大约 4095）在最大 quantizer 下反量化后超出 int16，
+        // 原实现在 int32 做 35468/20091 乘法溢出（静默错像素）。钳位后解码成功且结果确定。
+        var y2 = new int[16];
+        y2[0] = 1024;
+        var blocks = EmptyBlocks();
+        for (var b = 0; b < 16; b++)
+        {
+            blocks[b][0] = 2047;
+            for (var i = 1; i < 16; i++) blocks[b][i] = -2047;
+        }
+
+        var webp = Wrap(Vp8TestEncoder.Encode(y2, blocks, EmptyBlocks(), EmptyBlocks(), quantizer: 127));
+        var first = new byte[16 * 16 * 4];
+        Assert.True(ImageCodec.TryDecodeInto(webp, first, 16 * 4, out _, out var error, DecodeOptions.Default), error.ToString());
+
+        var second = new byte[16 * 16 * 4];
+        Assert.True(ImageCodec.TryDecodeInto(webp, second, 16 * 4, out _, out _));
+        Assert.Equal(first, second);
+    }
+
     private static int[][] EmptyBlocks()
     {
         var blocks = new int[16][];

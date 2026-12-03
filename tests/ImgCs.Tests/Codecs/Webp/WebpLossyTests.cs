@@ -45,6 +45,17 @@ public class WebpLossyTests
     // 未写「会通过但不检查该缺陷」的测试，以免造成假绿。
 
     [Fact]
+    public void LoopFilter_RunsOnReferenceEncodedStream()
+    {
+        // P0-B04：环路滤波接入后，对照编码器产出的流应触发非零滤波强度。
+        // 该断言锁定「滤波在解码主流程中被调用」，避免再次退化成死代码。
+        var webp = EncodeLossy(BuildGradient(64, 64), 64, 64, 75);
+        var destination = new byte[64 * 64 * 4];
+        Assert.True(ImageCodec.TryDecodeInto(webp, destination, 64 * 4, out _, out var error, DecodeOptions.Default), error.ToString());
+        Assert.True(ImgCs.Codecs.Webp.Vp8.Vp8Decoder.FilterStats.Active > 0, $"对照编码流未激活滤波：{ImgCs.Codecs.Webp.Vp8.Vp8Decoder.FilterStats}");
+    }
+
+    [Fact]
     public void LossyWebpWithAlpha_KeepsAlpha()
     {
         const int width = 24;

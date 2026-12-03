@@ -141,6 +141,20 @@ public class ImagingTests
     }
 
     [Fact]
+    public void Crop_XNearIntMax_IsInvalidArgument()
+    {
+        // P0-C07：x + width 的 int 加法回绕为负时原校验放行，随后按负偏移 Slice 抛异常。
+        var source = BuildRgba(4, 4);
+        var destination = new byte[4 * 4 * 4];
+
+        Assert.False(ImageOps.Crop(source, 4, 4, 16, int.MaxValue, 0, 1, 1, destination, 4, out var error));
+        Assert.Equal(ProcessingError.InvalidArgument, error);
+
+        Assert.False(ImageOps.Crop(source, 4, 4, 16, 0, int.MaxValue, 1, 1, destination, 4, out error));
+        Assert.Equal(ProcessingError.InvalidArgument, error);
+    }
+
+    [Fact]
     public void Pad_CentersAndFills()
     {
         var source = BuildRgba(2, 2);

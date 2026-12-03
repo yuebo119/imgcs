@@ -103,10 +103,10 @@ public static class Vp8TestEncoder
     ];
 
     /// <summary>编码 16×16 单宏块关键帧；各块系数为自然顺序的 16 个整数。</summary>
-    public static byte[] Encode(int[] y2, int[][] y, int[][] u, int[][] v, int subMode = -1)
+    public static byte[] Encode(int[] y2, int[][] y, int[][] u, int[][] v, int subMode = -1, int quantizer = Quantizer)
     {
         var header = new Vp8BoolEncoder();
-        WriteHeaderFields(header, subMode);
+        WriteHeaderFields(header, subMode, quantizer);
         var headerBytes = header.Flush();
 
         var tokens = new Vp8BoolEncoder();
@@ -172,7 +172,7 @@ public static class Vp8TestEncoder
 
 
     /// <summary>只写帧头与宏块头（不含令牌），供布尔序列对账。</summary>
-    public static void WriteHeaderFields(Vp8BoolEncoder header, int subMode = -1)
+    public static void WriteHeaderFields(Vp8BoolEncoder header, int subMode = -1, int quantizer = Quantizer)
     {
         header.Write(128, 0); // color_space
         header.Write(128, 0); // clamping_type
@@ -182,7 +182,7 @@ public static class Vp8TestEncoder
         header.WriteLiteral(3, 0); // sharpness
         header.Write(128, 0); // loop_filter_adj_enable
         header.WriteLiteral(2, 0); // 1 个令牌分区
-        header.WriteLiteral(7, Quantizer);
+        header.WriteLiteral(7, quantizer);
         for (var i = 0; i < 5; i++) header.Write(128, 0); // 量化增量缺省
         header.Write(128, 1); // refresh_entropy_probs
         for (var i = 0; i < 4; i++)
