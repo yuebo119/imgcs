@@ -515,7 +515,9 @@ internal static class TiffCodec
         BinaryPrimitives.WriteInt32LittleEndian(data[(offset + 4)..], count);
         if (type == 3 && count == 1)
         {
-            BinaryPrimitives.WriteUInt16LittleEndian(data[(offset + 8)..], (ushort)value);
+            // SHORT count=1 内联在 4 字节值字段：必须写满 4 字节（高 2 字节 0），
+            // 否则复用缓冲时残留内容进入产物（NFR-06 确定性）。
+            BinaryPrimitives.WriteInt32LittleEndian(data[(offset + 8)..], (ushort)value);
         }
         else
         {

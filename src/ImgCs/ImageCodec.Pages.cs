@@ -27,13 +27,8 @@ public static partial class ImageCodec
 
         if (!TiffParser.TryParsePage(data, 0, requireSinglePage: false, out _, out error)) return false;
 
-        // 从页 0 起沿 next IFD 链计数。逐页解析失败即以已数到的页数为准。
-        pageCount = 1;
-        while (pageCount < int.MaxValue)
-        {
-            if (!TiffParser.TryParsePage(data, pageCount, requireSinglePage: false, out _, out _)) break;
-            pageCount++;
-        }
+        // 单遍沿链计数：visited 集合防环（P0-A10），逐页重解析在环状链下无界且 O(n²)。
+        if (!TiffParser.TryWalkIfdChain(data, out pageCount, out error)) return false;
 
         return pageCount > 0;
     }

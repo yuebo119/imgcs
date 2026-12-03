@@ -79,9 +79,50 @@ internal static class TiffParser
         TryParsePage(data, pageIndex: 0, requireSinglePage: true, out plan, out error);
 
     /// <summary>
-    /// 解析指定页（ADR-019）。<paramref name="requireSinglePage"/> 为 true 时遇到多页直接拒绝，
-    /// 保持既有入口行为不变；多页入口传 false 并沿 next IFD 链走到 <paramref name="pageIndex"/>。
+    /// <summary>
+    /// 页链遍历（P0-A10）：沿 next IFD 走到链尾返回页数。visited 集合防环，
+    /// 每页只走一次（逐页重解析在环状链下是 O(n²) 且无界）。
     /// </summary>
+    internal static bool TryWalkIfdChain(ReadOnlySpan<byte> data, out int pageCount, out DecodeError error)
+    {
+        pageCount = 0;
+        error = DecodeError.None;
+        if (data.Length < 8) { error = DecodeError.Truncated; return false; }
+
+        var little = data[0] == (byte)'I' && data[1] == (byte)'I';
+        var magic = ReadUInt16(data, 2, little);
+        if (!TiffLayout.TryCreate(little, magic, out var layout)) { error = DecodeError.InvalidData; return false; }
+        if (data.Length < layout.HeaderSize) { error = DecodeError.Truncated; return false; }
+
+        var offset = layout.IsBigTiff ? ReadInt64(data, 8, little) : ReadInt32(data, 4, little);
+        if (offset <= 0 || offset + layout.EntryCountSize > data.Length) { error = DecodeError.Truncated; return false; }
+
+        var visited = new HashSet<long>();
+        while (offset > 0)
+        {
+            if (!visited.Add(offset))
+            {
+                error = DecodeError.InvalidData; // 环状 IFD 链
+                return false;
+            }
+
+            if (pageCount >= MaxPageCount) { error = DecodeError.InvalidData; return false; }
+            if (offset + layout.EntryCountSize > data.Length) { error = DecodeError.Truncated; return false; }
+            var count = layout.IsBigTiff ? ReadInt64(data, (int)offset, little) : ReadUInt16(data, (int)offset, little);
+            if (count <= 0 || count > 1024 * 1024) { error = DecodeError.InvalidData; return false; }
+
+            var nextPosition = offset + layout.EntryCountSize + count * layout.EntrySize;
+            if (nextPosition + layout.NextIfdSize > data.Length) { error = DecodeError.Truncated; return false; }
+            pageCount++;
+            offset = layout.IsBigTiff ? ReadInt64(data, (int)nextPosition, little) : ReadInt32(data, (int)nextPosition, little);
+            if (offset < 0) { error = DecodeError.InvalidData; return false; }
+        }
+
+        return pageCount > 0;
+    }
+
+    private const int MaxPageCount = 65536;
+
     public static bool TryParsePage(
         ReadOnlySpan<byte> data,
         int pageIndex,
@@ -115,6 +156,7 @@ internal static class TiffParser
         if (ifdOffset <= 0 || ifdOffset + layout.EntryCountSize > data.Length) { error = DecodeError.Truncated; return false; }
 
         // 沿 next IFD 链走到目标页。
+        if (pageIndex < 0 || pageIndex >= MaxPageCount) { error = DecodeError.InvalidData; return false; }
         for (var page = 0; page < pageIndex; page++)
         {
             if (ifdOffset <= 0 || ifdOffset + layout.EntryCountSize > data.Length) { error = DecodeError.Truncated; return false; }

@@ -409,6 +409,9 @@ internal static class BmpCodec
     private static bool DecodeRle8(ReadOnlySpan<byte> data, Header header, Span<byte> destination, int stride, out DecodeError error)
     {
         error = DecodeError.None;
+        // RLE 可在位图结束码处提前结束，也可用增量码跳过块：先清零目标，
+        // 保证未覆盖像素是确定值（否则 DecodeAllocate 的未初始化数组泄露堆残留，P0-B01）。
+        destination[..(stride * header.Height)].Clear();
         var position = header.PixelOffset;
         var x = 0;
         var y = header.TopDown ? 0 : header.Height - 1;
@@ -467,6 +470,8 @@ internal static class BmpCodec
     private static bool DecodeRle4(ReadOnlySpan<byte> data, Header header, Span<byte> destination, int stride, out DecodeError error)
     {
         error = DecodeError.None;
+        // 同 DecodeRle8：提前结束或跳过块时，未覆盖像素必须是确定值。
+        destination[..(stride * header.Height)].Clear();
         var position = header.PixelOffset;
         var x = 0;
         var y = header.TopDown ? 0 : header.Height - 1;

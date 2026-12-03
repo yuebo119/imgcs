@@ -79,8 +79,9 @@ internal static class TgaCodec
             return false;
         }
 
-        destination[0] = 0; // 无 ID 字段
-        destination[1] = 0; // 无颜色表
+        // 头 18 字节必须全写：字节 3..11（颜色表规格、原点等保留字段）也要落笔，
+        // 否则复用调用方缓冲时产物会带旧内容（NFR-06 确定性）。
+        destination[..headerSize].Clear();
         destination[2] = options.UseRle ? (byte)10 : (byte)2;
         destination[12] = (byte)width;
         destination[13] = (byte)(width >> 8);
