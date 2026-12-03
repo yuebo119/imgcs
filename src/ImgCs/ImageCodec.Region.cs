@@ -1,6 +1,7 @@
 using ImgCs.Codecs.Jpeg;
 using ImgCs.Core;
 using ImgCs.Core.Capabilities;
+using ImgCs.Primitives.Memory;
 using ImgCs.Primitives.Pixels;
 
 namespace ImgCs;
@@ -75,7 +76,46 @@ public static partial class ImageCodec
             return true;
         }
 
-        // 其余情形：整图解码后裁剪。
+        // 全区请求且为 RGBA8 直写：与 TryDecodeInto 等价，直接写目标，省掉整图中转。
+        if (options.PixelFormat == PixelFormat.Rgba32 && !options.ApplyOrientation &&
+            region.X == 0 && region.Y == 0 && region.Width == outputInfo.Width && region.Height == outputInfo.Height)
+        {
+            if (!TryDecodeCore(data, destination, destinationStride, DecodeMode.DecodeInto, options, out var directResult))
+            {
+                error = directResult.Error;
+                return false;
+            }
+
+            info = directResult.Info;
+            error = DecodeError.None;
+            return true;
+        }
+
+        // 整图 RGBA 且无需转正：解码到池缓冲后裁剪，避免每次区域请求分配整幅 GC 缓冲。
+        // 全写不变量由 DecodeOverwriteTests 锁定，池缓冲的旧内容不会泄漏到输出。
+        if (options.PixelFormat == PixelFormat.Rgba32 && !options.ApplyOrientation)
+        {
+            var fullLength = (long)sourceInfo.Width * sourceInfo.Height * 4;
+            if (fullLength > int.MaxValue)
+            {
+                error = DecodeError.DimensionTooLarge;
+                return false;
+            }
+
+            using var fullOwner = new PooledBuffer((int)fullLength);
+            if (!TryDecodeCore(data, fullOwner.View, sourceInfo.Width * 4, DecodeMode.DecodeInto, options, out var pooledResult))
+            {
+                error = pooledResult.Error;
+                return false;
+            }
+
+            info = pooledResult.Info;
+            FacadePost.CropRegion(fullOwner.View, info.Width * 4, region, bytesPerPixel, destination, destinationStride);
+            error = DecodeError.None;
+            return true;
+        }
+
+        // 非 Rgba32 或需转正：整图解码到独立缓冲后裁剪。
         if (!TryDecode(data, out var full, out var fullInfo, out error, options)) return false;
         info = fullInfo;
 

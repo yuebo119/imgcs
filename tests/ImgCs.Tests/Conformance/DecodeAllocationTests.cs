@@ -245,4 +245,42 @@ public class DecodeAllocationTests
             measured <= limit,
             $"{format} 解码单次分配 {measured} 字节，超中间 RGBA {intermediate} 的 1.15 倍加上限（{limit}）：转换路径出现额外未池化分配");
     }
+
+    /// <summary>
+    /// 区域解码的整图路径（PNG 非整宽区域）改用池缓冲后，单次分配只剩解析残量，
+    /// 不再每次分配整幅 W×H×4。320×240 的整图为 307,200 B，门槛取 100 KB 可明确区分。
+    /// </summary>
+    [Fact]
+    public void DecodeRegion_FullImagePath_DoesNotAllocateWholeImagePerCall()
+    {
+        const int width = 320;
+        const int height = 240;
+        var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 0xBEEF);
+        var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Png);
+        var buffer = new byte[Math.Max(bound, 4096)];
+        Assert.True(
+            ImgCs.ImageCodec.TryEncodePng(rgba, width, height, width * 4, ImgCs.PngEncodeOptions.Default, buffer, out var written, out var encodeError),
+            encodeError.ToString());
+        var encoded = buffer.AsSpan(0, written).ToArray();
+
+        // X > 0 使 PNG 无法走按需行窗口，强制整图解码后裁剪。
+        var region = new ImgCs.PixelRegion(16, 16, 64, 48);
+        var destination = new byte[region.Width * region.Height * 4];
+        const int warmup = 5;
+        const int iterations = 50;
+        for (var i = 0; i < warmup; i++)
+        {
+            Assert.True(ImgCs.ImageCodec.TryDecodeRegion(encoded, region, destination, region.Width * 4, out _, out var warmupError), warmupError.ToString());
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < iterations; i++)
+        {
+            Assert.True(ImgCs.ImageCodec.TryDecodeRegion(encoded, region, destination, region.Width * 4, out _, out var decodeError), decodeError.ToString());
+        }
+
+        var measured = (GC.GetAllocatedBytesForCurrentThread() - before) / iterations;
+        const long limit = 100_000;
+        Assert.True(measured <= limit, $"区域解码单次分配 {measured} 字节，超过 {limit}：整图缓冲未走池");
+    }
 }
