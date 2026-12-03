@@ -132,11 +132,11 @@ internal static class WebpFrameReader
         if (frameWidth <= 0 || frameHeight <= 0) { error = DecodeError.InvalidData; return false; }
 
         // 把该帧的 ALPH / VP8 / VP8L 子块重新包成一个最小 RIFF，交给静态解码器。
-        if (!TryBuildFrameRiff(span, payloadStart + 16, payloadStart + payloadLength, out var riff, out error)) return false;
+        if (!TryBuildFrameRiff(span, payloadStart + 16, payloadStart + payloadLength, out var riff, out var riffLength, out error)) return false;
 
         try
         {
-            var request = new DecodeRequest(riff.AsSpan(0, riff.Length), default, DecodeOptions.Default, DecodeMode.DecodeAllocate);
+            var request = new DecodeRequest(riff.AsSpan(0, riffLength), default, DecodeOptions.Default, DecodeMode.DecodeAllocate);
             if (!WebpCodec.TryDecode(in request, out var result) || result.AllocatedRgba is null)
             {
                 error = result.Error == DecodeError.None ? DecodeError.InvalidData : result.Error;
@@ -169,11 +169,28 @@ internal static class WebpFrameReader
                     }
                     else if (alpha > 0)
                     {
-                        for (var c = 0; c < 4; c++)
+                        // OVER（直通 alpha，WebP 动画规范）：alpha 与颜色分开合成（同 APNG）。
+                        // outA = srcA + dstA·(255-srcA)/255；outC = (srcC·srcA + dstC·dstA·(255-srcA)/255) / outA。
+                        var targetAlpha = canvasRow[targetOffset + 3];
+                        var inverse = 255 - alpha;
+                        var outAlpha = alpha + targetAlpha * inverse / 255;
+                        if (outAlpha == 0)
                         {
-                            var source = subPixels[sourceOffset + c];
-                            var target = canvasRow[targetOffset + c];
-                            canvasRow[targetOffset + c] = (byte)(target + (source - target) * alpha / 255);
+                            canvasRow[targetOffset] = 0;
+                            canvasRow[targetOffset + 1] = 0;
+                            canvasRow[targetOffset + 2] = 0;
+                            canvasRow[targetOffset + 3] = 0;
+                        }
+                        else
+                        {
+                            for (var c = 0; c < 3; c++)
+                            {
+                                var weighted = (subPixels[sourceOffset + c] * alpha)
+                                    + (canvasRow[targetOffset + c] * targetAlpha * inverse / 255);
+                                canvasRow[targetOffset + c] = (byte)(weighted / outAlpha);
+                            }
+
+                            canvasRow[targetOffset + 3] = (byte)outAlpha;
                         }
                     }
                 }
@@ -210,9 +227,11 @@ internal static class WebpFrameReader
         int start,
         int end,
         out byte[] riff,
+        out int riffLength,
         out DecodeError error)
     {
         riff = [];
+        riffLength = 0;
         error = DecodeError.None;
 
         // 先算子块总长。
@@ -262,6 +281,7 @@ internal static class WebpFrameReader
         }
 
         riff = buffer;
+        riffLength = total;
         return true;
     }
 

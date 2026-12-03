@@ -20,8 +20,6 @@ internal static partial class Vp8lEncoder
 
         public byte[] Lengths => _lengths;
 
-        public static CodeTable BuildEmpty(int alphabetSize) => new(new int[alphabetSize], new byte[alphabetSize], alphabetSize);
-
         public static CodeTable Build(int[] frequencies, int maxCodeLength = 15, HuffmanScratch? scratch = null)
         {
             var alphabetSize = frequencies.Length;

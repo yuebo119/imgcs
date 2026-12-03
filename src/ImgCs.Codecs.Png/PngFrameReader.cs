@@ -195,7 +195,7 @@ internal static class PngFrameReader
             if (!TryBuildSubImagePng(
                     frameWidth, frameHeight, bitDepth, colorType, interlace,
                     palette, transparency,
-                    payload.AsSpan(0, totalLength), out var subImage, out error))
+                    payload.AsSpan(0, totalLength), out var subImage, out var subImageLength, out error))
             {
                 return false;
             }
@@ -204,7 +204,7 @@ internal static class PngFrameReader
             try
             {
                 var request = new DecodeRequest(
-                    subImage.AsSpan(0, subImage.Length), default, DecodeOptions.Default, DecodeMode.DecodeAllocate);
+                    subImage.AsSpan(0, subImageLength), default, DecodeOptions.Default, DecodeMode.DecodeAllocate);
                 if (!PngCodec.TryDecode(in request, out var subResult) || subResult.AllocatedRgba is null)
                 {
                     error = subResult.Error == DecodeError.None ? DecodeError.InvalidData : subResult.Error;
@@ -253,11 +253,29 @@ internal static class PngFrameReader
                     }
                     else if (alpha > 0)
                     {
-                        for (var c = 0; c < 4; c++)
+                        // OVER（直通 alpha，APNG 规范）：alpha 与颜色分开合成。
+                        // outA = srcA + dstA·(255-srcA)/255；outC = (srcC·srcA + dstC·dstA·(255-srcA)/255) / outA。
+                        // 原实现把 alpha 当第四通道一起插值，dstA=0 时 outA 变成 srcA²/255、颜色被乘 srcA。
+                        var targetAlpha = canvasRow[targetOffset + 3];
+                        var inverse = 255 - alpha;
+                        var outAlpha = alpha + targetAlpha * inverse / 255;
+                        if (outAlpha == 0)
                         {
-                            var source = subPixels[sourceOffset + c];
-                            var target = canvasRow[targetOffset + c];
-                            canvasRow[targetOffset + c] = (byte)(target + (source - target) * alpha / 255);
+                            canvasRow[targetOffset] = 0;
+                            canvasRow[targetOffset + 1] = 0;
+                            canvasRow[targetOffset + 2] = 0;
+                            canvasRow[targetOffset + 3] = 0;
+                        }
+                        else
+                        {
+                            for (var c = 0; c < 3; c++)
+                            {
+                                var weighted = (subPixels[sourceOffset + c] * alpha)
+                                    + (canvasRow[targetOffset + c] * targetAlpha * inverse / 255);
+                                canvasRow[targetOffset + c] = (byte)(weighted / outAlpha);
+                            }
+
+                            canvasRow[targetOffset + 3] = (byte)outAlpha;
                         }
                     }
                 }
@@ -306,9 +324,11 @@ internal static class PngFrameReader
         byte[] transparency,
         ReadOnlySpan<byte> compressed,
         out byte[] png,
+        out int pngLength,
         out DecodeError error)
     {
         png = [];
+        pngLength = 0;
         error = DecodeError.None;
 
         var paletteBytes = colorType == 3 ? palette.Length : 0;
@@ -336,14 +356,14 @@ internal static class PngFrameReader
         buffer[position + 11] = 0; // 滤波方法
         buffer[position + 12] = (byte)interlace;
         position += 13;
-        position = WriteChunkCrc(buffer, position - 13, 13);
+        position = WriteChunkCrc(buffer, position - 13 - 4, 13);
 
         if (paletteBytes > 0)
         {
             position = WriteChunkHeader(buffer, position, paletteBytes, PlteType);
             palette.CopyTo(buffer.AsSpan(position));
             position += paletteBytes;
-            position = WriteChunkCrc(buffer, position - paletteBytes, paletteBytes);
+            position = WriteChunkCrc(buffer, position - paletteBytes - 4, paletteBytes);
         }
 
         if (transparencyBytes > 0)
@@ -351,18 +371,19 @@ internal static class PngFrameReader
             position = WriteChunkHeader(buffer, position, transparencyBytes, TrnsType);
             transparency.CopyTo(buffer.AsSpan(position));
             position += transparencyBytes;
-            position = WriteChunkCrc(buffer, position - transparencyBytes, transparencyBytes);
+            position = WriteChunkCrc(buffer, position - transparencyBytes - 4, transparencyBytes);
         }
 
         position = WriteChunkHeader(buffer, position, compressed.Length, IdatType);
         compressed.CopyTo(buffer.AsSpan(position));
         position += compressed.Length;
-        position = WriteChunkCrc(buffer, position - compressed.Length, compressed.Length);
+        position = WriteChunkCrc(buffer, position - compressed.Length - 4, compressed.Length);
 
         position = WriteChunkHeader(buffer, position, 0, IendType);
-        position = WriteChunkCrc(buffer, position, 0);
+        position = WriteChunkCrc(buffer, position - 4, 0);
 
         png = buffer;
+        pngLength = total;
         return true;
     }
 

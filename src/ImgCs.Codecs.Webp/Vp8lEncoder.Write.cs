@@ -24,7 +24,9 @@ internal static partial class Vp8lEncoder
         var redCode = CodeTable.Build(redFreq, 15, scratch);
         var blueCode = CodeTable.Build(blueFreq, 15, scratch);
         var alphaCode = CodeTable.Build(alphaFreq, 15, scratch);
-        var distanceCode = CodeTable.BuildEmpty(40);
+        // 子图不用距离码，但这张表仍必须是合法的前缀码：全零码长会被严格实现判为空表
+        // （外部真值解码器报 "Huffman table size is zero"）。Build 对全零频次返回单符号 0 的简单码。
+        var distanceCode = CodeTable.Build(new int[40]);
 
         writer.WriteBits(0, 1); // 无颜色缓存；子图（allowMeta=false）直接读五张码表，不写单组位
 
