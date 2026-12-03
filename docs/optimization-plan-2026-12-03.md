@@ -440,7 +440,13 @@ P0-D06 的 NFR-02 冲突不是产品缺陷，已移入第 8 节裁决表；二�
 | T-C04 目标全写 | done | `4de1340`/`39f761a`：BMP RLE 提前结束清空目标；B02/B03 由 T-C01 覆盖 |
 | T-C08 确定性 | done | `4de1340`：TGA 头 18 字节全写、TIFF SHORT 内联写满 4 字节 |
 | 额外修复（T-V01a 发现） | done | `496dd00`：WebP 无损调色板子图 distance 空码表（全部产物不可互操作）、APNG 子图重建 CRC 起点与池长度、两处动画 OVER 合成 |
-| T-C05 ~ T-C12 | 未开始 | T-C05 的 APNG/C02 部分已在 `496dd00` 完成；其余按 M-B 排期 |
+| T-C05 动画合成 | done | `496dd00`（APNG/动画 WebP OVER 直通 alpha）+ 本轮锁定用例；GIF disposal 逐像素仍属 P1 待取证 |
+| T-C06 JPEG 采样倍率 | done | 4× 采样显式拒绝、Cb/Cr 独立上采样（提交 `e723052` 后续） |
+| T-C07 ScaleDenom 与 Region | done | 窗口条件改用输出宽；实测 TryReadInfo 已应用缩放，组合用例逐像素一致 |
+| T-C09 UnsharpMask 与 Crop | done | 垂直趟独立缓冲（P0-C06）+ Crop 边界安全（P0-C07） |
+| T-C10 WebP 环路滤波 | done | `LoopFilterFrame` 接入（对照流 FilterStats.Active>0 断言）；1920 批 31 键产物门禁全过，WebP-lossy dec 1.448（新锚）、产物 PSNR 57.2 |
+| T-C11 VP8 编码上界 | done | token 预算 256→768 B/宏块 + RangeEncoder 写满保护 |
+| T-C12 VP8 IDCT clamp | done | 反量化后钳到 int16；cat6 大系数样本两次解码一致 |
 | T-O01 ~ T-O08、T-R01 ~ T-R05 | 未开始 | M-B/M-C |
 | T-A01、T-A02 | gated | 门槛「AOT 为第一性能形态」未裁决，未启动 |
 

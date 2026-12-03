@@ -55,3 +55,15 @@ JPEG 420 两键的 30.9 dB 来自色度上采样相位差异（对照实现的 4
 
 - GIF 合成逐像素：现有用例覆盖帧数与尺寸；disposal=2 的背景色语义属 P1 待取证（规范边界），未在本批建立判据。
 - AOT 逐键 A/B（T-A01）：门槛「AOT 为第一性能形态」尚未裁决，未启动。
+
+## 6. 2026-12-04 续（M-B 正确性批）
+
+| 项 | 结果 |
+|---|---|
+| WebP 环路滤波接入（P0-B04） | 对照编码流 `FilterStats.Active > 0` 断言锁定；1920×1080 判定批 `20261204-011731` 31 键产物门禁全过；WebP-lossy dec 比值 1.448（滤波前同机器批 1.359）、产物 PSNR 57.2 / maxErr 6（跨实现口径） |
+| VP8 IDCT 反量化钳位（P0-C09） | cat6 系数（±2047）+ quantizer 127 样本两次解码逐字节一致 |
+| VP8 编码 token 预算（P0-C08） | 256→768 B/宏块，RangeEncoder 写满保护 |
+| UnsharpMask 垂直趟（P0-C06）与 Crop 边界（P0-C07） | 纵向梯度图与「GaussianBlur + 手工锐化」参考逐字节一致；Crop x/y 近 int.MaxValue 返回 InvalidArgument |
+
+判定批口径不变：无损 exact、有损跨实现、编码读回；本批 0 失败。
+
