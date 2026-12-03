@@ -91,6 +91,8 @@ internal static class MatrixRunner
         Console.WriteLine($"matrix width={width} height={height} profiles={Profiles.Length} impls={(threeImpl ? "ours+ref+Sdcb(诊断)" : "ours+ref")} order={string.Join('>', FormatOrder)} fromStreams={effectiveFromStreams} format={formatFilter ?? "all"} filter={filter ?? "-"} quick={quick}");
 
         var rows = new List<ResultRow>();
+        var productFailures = new List<string>();
+        var productGate = Environment.GetEnvironmentVariable("MATRIX_PRODUCT_OBSERVE") != "1";
         var json = new StringBuilder("{\n");
         json.Append("  \"width\": ").Append(width).Append(",\n  \"height\": ").Append(height).Append(",\n");
         AppendMeta(json, effectiveFromStreams);
@@ -119,6 +121,10 @@ internal static class MatrixRunner
                         ? dp.Exact ? " | 产物 exact" : dp.Psnr > 0 ? $" | 产物 PSNR {dp.Psnr:F1} maxErr {dp.MaxError}" : " | 产物不一致"
                         : " | 产物长度不一致"
                     : "";
+                if (productGate && worst.Value.Product is { } dpGate && !ProductPasses(key.Name, dpGate))
+                {
+                    productFailures.Add($"{key.Name} dec：lengthsMatch={dpGate.LengthsMatch} exact={dpGate.Exact} PSNR={dpGate.Psnr:F1} maxErr={dpGate.MaxError}");
+                }
                 var line = $"{key.Name}@{width}x{height} dec | ours {worst.Value.OurMs:F2} ms | ref {worst.Value.RefMs:F2} ms | ratio {worst.Value.Ratio:F3}{sdcbPart}{productPart}";
                 Console.WriteLine(line);
                 groupRows.Add(new ResultRow(format, key.Name, "dec", worst.Value.Ratio, line));
@@ -141,6 +147,10 @@ internal static class MatrixRunner
                 var productPart = worst.Value.Product is { } ep
                     ? $" | sha256 {ep.Sha256[..Math.Min(12, ep.Sha256.Length)]}… 读回 {(ep.ReferenceReadable ? "成功" : "失败")}"
                     : "";
+                if (productGate && worst.Value.Product is { } epGate && (epGate.Sha256.Length == 0 || !epGate.ReferenceReadable))
+                {
+                    productFailures.Add($"{key.Name} enc：sha256={(epGate.Sha256.Length > 0 ? "有" : "缺")} refReadable={epGate.ReferenceReadable}");
+                }
                 var line = $"{key.Name}@{width}x{height} enc | ours {worst.Value.OurMs:F2} ms | ref {worst.Value.RefMs:F2} ms | ratio {worst.Value.Ratio:F3} | oursBytes {worst.Value.OurBytes} refBytes {worst.Value.RefBytes}（体积语料 {worst.Value.SizeWorstProfile}）{sdcbPart}{productPart}";
                 Console.WriteLine(line);
                 groupRows.Add(new ResultRow(format, key.Name, "enc", worst.Value.Ratio, line));
@@ -161,13 +171,19 @@ internal static class MatrixRunner
             }
         }
 
-        AppendTail(json);
+        if (productFailures.Count > 0)
+        {
+            Console.WriteLine($"产物校验 FAIL：{productFailures.Count} 项（MATRIX_PRODUCT_OBSERVE=1 可退回观察模式）");
+            foreach (var failure in productFailures) Console.WriteLine($"  ! {failure}");
+        }
+
+        AppendTail(json, productFailures);
         Directory.CreateDirectory(Path.Combine("bench", "results"));
         var path = Path.Combine("bench", "results", $"{prefix}-{width}x{height}-{DateTime.Now:yyyyMMdd-HHmmss}.json");
         File.WriteAllText(path, json.ToString());
-        Console.WriteLine($"written {path} rows={rows.Count}");
+        Console.WriteLine($"written {path} rows={rows.Count} productFailures={productFailures.Count}");
         WriteDumpManifest(dumpDir, dumpEntries, width, height);
-        return 0;
+        return productFailures.Count == 0 ? 0 : 1;
     }
 
     // 真实图观察口径（GB82/GB82-SC，CC0）：每格式主键 × 每图采集 ours/ref 同批比值。
@@ -561,8 +577,7 @@ internal static class MatrixRunner
     }
 
     /// <summary>解码产物比对：无损键逐字节，有损键记录 PSNR 与最大误差（观察期不设阈值）。</summary>
-    private static ProductInfo CompareDecodedProducts(string name, byte[] ours, byte[] reference)
-    {
+    private static ProductInfo CompareDecodedProducts(string name, byte[] ours, byte[] reference)    {
         if (ours.Length != reference.Length || ours.Length == 0)
         {
             return new ProductInfo(false, false, 0, int.MaxValue, "", 0, true);
@@ -587,6 +602,29 @@ internal static class MatrixRunner
         var mse = sum / (double)ours.Length;
         var psnr = mse == 0 ? double.PositiveInfinity : 10 * Math.Log10(255.0 * 255.0 / mse);
         return new ProductInfo(max == 0, true, psnr, max, "", 0, true);
+    }
+
+    /// <summary>
+    /// 产物判据（T-V01b）：无损解码逐字节、有损解码按跨实现口径、编码可被独立实现读回。
+    /// JPEG 420 两键豁免 PSNR：对照实现的色度上采样相位不同（两实现互差约 27 dB），
+    /// 相位差异不是缺陷，只有长度不一致才判失败。
+    /// </summary>
+    private static bool ProductPasses(string name, ProductInfo product)
+    {
+        if (!product.LengthsMatch) return false;
+        if (product.Sha256.Length > 0)
+        {
+            // 编码键：产物必须能被执行独立实现读回。
+            return product.ReferenceReadable;
+        }
+
+        if (!name.StartsWith("JPEG", StringComparison.Ordinal) && name != "WebP-lossy")
+        {
+            return product.Exact;
+        }
+
+        if (name is "JPEG-baseline" or "JPEG-progressive") return true;
+        return product.Psnr >= 38 && product.MaxError <= 8;
     }
 
     /// <summary>编码产物检查：记录 SHA-256，并用独立实现读回验证容器与尺寸。</summary>
@@ -731,11 +769,24 @@ internal static class MatrixRunner
             .Append("  },\n  \"keys\": [\n");
     }
 
-    private static void AppendTail(StringBuilder json)
+    private static void AppendTail(StringBuilder json, List<string>? productFailures = null)
     {
         var bandwidth = FillReferenceBandwidth();
         Console.WriteLine($"meta fillBandwidthEnd={bandwidth:F1} GB/s");
-        json.Append("\n  ],\n  \"fillBandwidthGBpsEnd\": ").Append(bandwidth.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)).Append("\n}\n");
+        json.Append("\n  ],\n  \"fillBandwidthGBpsEnd\": ").Append(bandwidth.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+        if (productFailures is not null)
+        {
+            json.Append(",\n  \"productCheckFailures\": [");
+            for (var i = 0; i < productFailures.Count; i++)
+            {
+                if (i > 0) json.Append(", ");
+                json.Append('"').Append(productFailures[i].Replace("\\", "\\\\").Replace("\"", "\\\"")).Append('"');
+            }
+
+            json.Append(']');
+        }
+
+        json.Append("\n}\n");
     }
 
     private static double FillReferenceBandwidth()
