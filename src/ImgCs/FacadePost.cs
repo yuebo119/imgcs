@@ -77,7 +77,8 @@ internal static class FacadePost
     public static byte[] ConvertAllocate(ReadOnlySpan<byte> rgba, ImageInfo info, PixelFormat format)
     {
         var bpp = PixelFormatInfo.BytesPerPixel(format);
-        var target = new byte[(long)info.Width * info.Height * bpp];
+        // ConvertLayout 写满目标（全写不变量由 DecodeOverwriteTests 锁定），免去零初始化。
+        var target = GC.AllocateUninitializedArray<byte>((int)((long)info.Width * info.Height * bpp));
         if (!ConvertLayout(rgba, info, target, info.Width * bpp, format, out var error))
         {
             // 缓冲由本方法按精确尺寸分配；失败只可能是布局不受支持，属调用方不变量破坏（§12）。
@@ -103,7 +104,8 @@ internal static class FacadePost
         var destinationWidth = swaps ? height : width;
         var destinationHeight = swaps ? width : height;
 
-        var rotated = new byte[(long)destinationWidth * destinationHeight * 4];
+        // OrientationTransform.Apply 写满目标（见 DecodeOverwriteTests），免去零初始化。
+        var rotated = GC.AllocateUninitializedArray<byte>((int)((long)destinationWidth * destinationHeight * 4));
         OrientationTransform.Apply(pixels, width * 4, rotated, destinationWidth * 4, width, height, 4, orientation);
 
         pixels = rotated;

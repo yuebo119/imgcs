@@ -142,7 +142,8 @@ internal readonly ref struct DecodeRequest
                 return false;
             }
 
-            allocatedRgba = new byte[(int)byteCount];
+            // 解码器写满整幅 RGBA（全写不变量由 DecodeOverwriteTests 锁定），免去零初始化。
+            allocatedRgba = GC.AllocateUninitializedArray<byte>((int)byteCount);
             destination = new PixelDestination(allocatedRgba, info.Width * 4);
         }
 
@@ -188,7 +189,8 @@ internal readonly ref struct DecodeRequest
                 return false;
             }
 
-            allocatedFloats = new float[(int)floatCount];
+            // 浮点解码器写满整幅 RGBA float（见 DecodeOverwriteTests），免去零初始化。
+            allocatedFloats = GC.AllocateUninitializedArray<float>((int)floatCount);
             destination = allocatedFloats;
             strideFloats = info.Width * 4;
         }
