@@ -1,0 +1,260 @@
+# 2026-12-03 全库审计优化方案与任务清单
+
+> 定位：本轮审计（全库重新通读）产出的缺陷清单与执行计划。不替代 `docs/performance-plan.md`（性能路线）、`perf-thresholds.md`（逐项验收线）、`.ai/perf-ledger.md`（已用特性与勿重开）、`docs/task-plan.md`（M0 计划），只承载本轮新增的修复与优化任务。
+> 行号锚点：2026-12-03 HEAD `04c15f5`，工作树干净。修复前先 `git log -1` 核对锚点，行号漂移时以符号名定位。
+> 证据等级：`[事实]` 源码可直接证明；`[推断]` 需实测或外部行为确认；`[冲突]` 与既有台账/裁决不一致，需先复测再决定。
+
+## 1. 审计方法与覆盖
+
+| 项 | 内容 |
+|---|---|
+| 范围 | `src/` 全部 175 个文件 32.4K 行；`tests/` 97 个文件 14.9K 行；`bench/` 52 个文件 10.4K 行；`tools/` 关键门禁脚本 |
+| 方法 | 门面、Core、Primitives、Abstractions 由主审计逐行通读；11 个格式域、Imaging、测试与基准设施由 7 个只读审计并行逐行通读，主审计对每条 P0 与高风险 P1 抽查源码确认 |
+| 交叉验证 | 有外部 oracle 的格式（EXR、JPEG 有损、无损 PNG）先用 oracle 用例反证审计结论；与既有台账冲突的候选先查台账再决定是否纳入 |
+| 不覆盖 | ARM64 运行环境、AOT 产物实测、真实外部语料的完整回归；这些列入任务清单的门禁项 |
+
+## 2. 结论
+
+1. 微形态优化已到硬件上限。熵段、反滤波、调色板展开、布尔解码均有实测下界（`perf-ledger` 表 4），继续在指令级找收益的回报接近零。
+2. 当前风险最高的是正确性与安全欠账。容器边界缺尺寸与偏移守卫、若干解码器在未写满目标时返回成功、两处动画合成公式错误、WebP 缺规范环路滤波。这些均可由畸形输入触发。
+3. 验收体系存在结构性空洞。基准判定不带产物校验，每批哨兵从未执行，已建门禁不在 `verify.sh` 主入口。性能判定批只证明耗时，未证明产物正确。
+4. 剩余性能空间集中在三类结构性位置：数据流边界（整图中转与整图驻留）、AOT 发布形态、算法层替换（查表结构、SIMD 装载统一）。这三类之外不建议再投点。
+
+## 3. 缺陷清单
+
+### 3.1 P0（按根因四族）
+
+#### 族 A：容器偏移与尺寸守卫缺失
+
+| ID | 位置 | 机制 | 触发与影响 | 证据 |
+|---|---|---|---|---|
+| P0-A01 | `PngParser.cs:122`、`PngDecoder.cs:436` | PLTE 只校验长度 3..768 与整除 3，不校验条目数覆盖索引域 | 索引色 PNG 声明 1 条目、像素索引 255，`palette[765]` 越界，`TryDecode` 无 catch，异常直达调用方 | [事实] |
+| P0-A02 | `GifCodec.Decode.cs:89` | 索引平面用图像描述符宽高，未过 `ImageSizeLimits` | 画布 1×1 加描述符 65535×65535，`BufferPool.Rent` 收到溢出后的负值抛异常 | [事实] |
+| P0-A03 | `GifFrameReader.cs:109` | 帧缓冲 `new byte[frameWidth*frameHeight]` 未过上限 | 同上，`OverflowException` 逃出 `TryEnumerateFrames` | [事实] |
+| P0-A04 | `PngFrameReader.cs:103-104` | fcTL 帧宽高来自 4 字节，只校验大于 0 | 负值或超大值进入 `EmitFrame`，分配溢出或越界 | [事实] |
+| P0-A05 | `WebpFrameReader.cs:70` | VP8X 画布 24 位尺寸只校验大于 0 | 画布乘积溢出，随后 `AsSpan` 抛 `ArgumentOutOfRangeException` 或巨额分配 | [事实] |
+| P0-A06 | `WebpFrameReader.cs:159-160` | 子帧偏移按 ANMF 声明宽高计算，不校验子图实际宽高 | 声明 1000×1000 内嵌 2×2 码流，`subPixels[sourceOffset+3]` 越界 | [事实] |
+| P0-A07 | `WebpFrameReader.cs:225-230` | `size + (size & 1)` 在 int 域溢出 | 子块 size=0x7FFFFFFF 时 `padded` 变负，`Slice` 抛异常或 `Rent` 收到负值 | [事实] |
+| P0-A08 | `TiffParser.cs:259-263`、`TiffDecoder.cs:70-122` | 条带数量不校验覆盖 `ceil(height/RowsPerStrip)` | 声明 10000 行只给 1 条带，解码成功且底部保持未初始化 | [事实] |
+| P0-A09 | `TiffParser.cs:115-160` | BigTIFF 64 位 IFD 偏移与 entryCount 在加乘、负值判定处缺守卫 | 畸形 BigTIFF 使 `(int)` 转换得到负偏移，`ReadInt64` 负索引抛异常 | [事实] |
+| P0-A10 | `ImageCodec.Pages.cs:32-36`、`TiffParser.cs:118-138` | 页链无环检测，计数逐页重走 | 环状 IFD 使 `TryReadPageCount` 无界循环，每次 O(页数) | [事实] |
+| P0-A11 | `ExrParser.cs:77` | `position + size` 是 int 加法 | 属性 size=0x7FFFFFFF 时和为负，长度检查被绕过，随后负数索引抛异常 | [事实] |
+| P0-A12 | `ExrParser.cs:197-203` | `offset + 8` 是 long 加法 | 偏移表项近 `long.MaxValue` 时溢出为负，检查通过后 `(int)` 得负偏移 | [事实] |
+| P0-A13 | `ExrDecoder.cs:17-70` | 块表 y 覆盖与唯一性不校验 | 重复或跳空的块 y 使部分行未写，仍返回成功 | [事实] |
+| P0-A14 | `ExifReader.cs:34` | `ifd + 2 > tiff.Length` 是 int 加法 | IFD 偏移 0x7FFFFFFF 时和为负绕过守卫，越界读抛异常，JPEG/PNG/WebP 元数据入口均可触发 | [事实] |
+| P0-A15 | `JpegMetadata.cs:63-67` | ICC 分支要求 `payload.Length > 12`，随后取 `payload[14..]` | APP2 载荷恰 13 字节时切片越界，`TryReadMetadata` 抛异常 | [事实] |
+| P0-A16 | `JpegParser.cs` 的 SOF 分支与 `JpegProgressiveDecoder.cs:160,179` | 第二个 SOF 整体替换 frame，已收集的 Scans 仍持旧 `ComponentIndex` | 3 分量 SOF 后接 1 分量 SOF，`frame.Components[2]` 越界 | [事实] |
+| P0-A17 | `JpegParser.cs:44,490-500` | 空熵段时 `position = entropyEnd` 不推进 | 构造 SOS 后紧跟 SOS，解析器在同一位置无限循环 | [事实] |
+
+#### 族 B：目标全写不成立
+
+| ID | 位置 | 机制 | 触发与影响 | 证据 |
+|---|---|---|---|---|
+| P0-B01 | `BmpCodec.cs:409-464` | RLE4/RLE8 流结束或跳过块时直接成功，未写满目标；`DecodeAllocate` 用 `AllocateUninitializedArray` | 未覆盖像素是堆残留，输出不确定并泄露进程内存 | [事实] |
+| P0-B02 | 同 P0-A08 | 缺条带的行保持未初始化或池缓冲旧内容 | 与 P0-A08 同一根因，修复时一并覆盖 | [事实] |
+| P0-B03 | `Vp8lBitReader.cs:83,110-125`、`Vp8lDecoder.Entropy.cs:85-243` | `ReadBits`/`ReadBit` 在 EOF 返回 0，解码结束不检查位流耗尽 | 截断点落在码表之后时，剩余像素按 0 符号填充，`TryDecodeInto` 仍返回 true；ALPH 路径同理 | [事实] |
+| P0-B04 | `Vp8Decoder.Frame.cs:155`、`Vp8LoopFilter.cs:6` | `LoopFilterFrame` 从未被调用 | 有损解码缺规范后处理，实测最大误差 10 LSB，超过需求 2.4 的 3 LSB | [事实] |
+
+#### 族 C：边界组合语义错误
+
+| ID | 位置 | 机制 | 触发与影响 | 证据 |
+|---|---|---|---|---|
+| P0-C01 | `PngFrameReader.cs:247-262` | OVER 合成对 RGBA 四通道统一做 `dst+(src-dst)*srcA/255` | dstA=0 时 alpha 变成 `srcA²/255`、颜色被乘 `srcA`，APNG 半透明叠加系统性错误 | [事实] |
+| P0-C02 | `WebpFrameReader.cs:170-178` | 同一公式用于动画 WebP 混合 | 半透明帧叠加到半透明画布时 RGB 被压暗 | [事实] |
+| P0-C03 | `JpegRowWriter.cs:22-60` | 色度行缓冲固定 `Width+16`，水平上采样只按 `MaxH != Cb.H` 做固定 2 倍，Cb/Cr 不对称时也对两个分量都做 | T.81 允许 Y=4、色度 H=1 时需 4 倍上采样，代码只做 2 倍后按 `Width` 切片越界；不对称采样向不需上采样的分量写入 2 倍数据，越界写 | [事实] |
+| P0-C04 | `ImageCodec.Region.cs:49-123`、`ResolveOutputInfo` | 输出坐标系不应用 `ScaleDenom`；池路径的 stride 用源宽，裁剪用缩放后宽 | `ScaleDenom` 与 `TryDecodeRegion` 组合时静默错像素或 `Slice` 越界 | [事实] |
+| P0-C05 | `TgaCodec.cs:82-90` | 18 字节头只写 0/1/2/12..17，字节 3..11 从不写 | 复用目标缓冲时产物含旧内容，违反 NFR-06 确定性并泄露调用方缓冲 | [事实] |
+| P0-C06 | `Convolution.cs:104-105` | UnsharpMask 垂直趟 `BlurVertical(blurred, ..., blurred, ...)` 就地读写 | 顶部 radius 行之外全部用已模糊值再模糊，锐化结果随行递进过模糊 | [事实] |
+| P0-C07 | `ImageOps.cs:75-83` | Crop 用 `x + width > sourceWidth` 做 int 校验 | x 接近 `int.MaxValue` 时回绕放行，静默读错像素或抛异常 | [事实] |
+| P0-C08 | `Vp8Encoder.cs:57`、`Vp8RangeEncoder.cs:58` | token 缓冲按每宏块 256 字节预算，`WriteBit` 裸写无边界检查 | 每宏块最坏约 550 字节，高熵高质量大图使合法输入抛 `IndexOutOfRangeException` | [事实] 结构 / [推断] 触发阈值 |
+| P0-C09 | `Vp8Decoder.Idct.cs:106-111` | 反量化系数未 clamp 到 16 位，乘 35468 用 int32 | 恶意流给大系数时溢出，IDCT 静默错像素 | [推断]，需先按 RFC 6386 14.1 造样本取证 |
+
+#### 族 D：验收体系空洞
+
+| ID | 位置 | 机制 | 后果 | 证据 |
+|---|---|---|---|---|
+| P0-D01 | `MatrixRunner.cs:415-421,505-535` | 解码侧丢弃产物，编码侧只取 `Length`；JSON 无产物哈希 | 快但解错像素、编出非法码流的实现可通过全部判定 | [事实] |
+| P0-D02 | `OracleKit.cs:27`、`SelfChecks.cs:41-59` | `Sentinel.Validate` 只在合成自检调用 | ADR-004 决策 3 的每批哨兵从未执行 | [事实] |
+| P0-D03 | `FormatCases.cs:109-110` | 产物切片只在 `Length` 变化时重建 | 同长度内容变化不可见，哨兵哈希会被缓存掩盖 | [事实] |
+| P0-D04 | `verify.sh` | 不调用 mutation-replay、compare-batches、ab-verify、fuzz | 已建门禁不在主入口；防回潮线没有机械执行者 | [事实] |
+| P0-D05 | `WebpLossyTests.cs:31`、`RoundTripInvariantTests.cs:73-74` | 有损判据只断言 PSNR，断言名却含误差界 | 需求 2.4 的 maxErr ≤3 实际未执行 | [事实] |
+| P0-D06 | `DecodeAllocationTests.cs:35-52` | 基线 PNG 10.4 KB、JPEG 12.1 KB、WebP 27.6 KB、TIFF 2.1 KB | NFR-02 的 1 KB 上限被放宽 10 到 27 倍 | [事实] |
+| P0-D07 | `TiffTests.cs:200-240` | `BuildMinimalTiff` 丢弃 `nextIfdOffset`，orientation 写进 next-IFD 字段 | 多页与 Orientation 两个用例实际测同一条件（实现本身正确，测试名不副实） | [事实] |
+| P0-D08 | `StreamIoTests.cs:100-107`、`HighDepthOutputTests.cs:118-132` | 计数窗口内含 `MemoryStream` 构造；Rgb48 只断长度与值域 | 恒真断言，无法证明流入口分配与通道顺序 | [事实] |
+
+### 3.2 P1（按域选列，完整项见各域审计记录）
+
+| 域 | 条目 |
+|---|---|
+| PNG | ancillary chunk 强制 CRC 且与元数据路径相反；块顺序与未知 critical chunk 不校验；解压超长静默截断；zTXt/iTXt 先解压后限流；帧枚举不收 `DecodeOptions`；Auto 从不选 CT4；`Crc32.Compute(first,second)` 先拼接数组 |
+| GIF/QOI/BMP/TGA/PBM/Icon | 无图像块 GIF 两条入口语义相反；disposal=2 清透明而非背景色；LZW 截断倒写链尾仍成功；QOI 不校验结束标记、3 通道流接受 RGBA 操作码；BMP 16bpp 位域 alpha 掩码偏移、5-6-5 固定按 5-5-5、32bpp alpha 元数据与像素矛盾；TGA 按 `ColorMapLength` 而非 `ColorMapType` 跳调色板、16bpp 属性位丢失、RLE 快慢路径 alpha 不一致；ICO 32bpp alpha 全 0 无回退、单条坏条目使整文件失败、DIB 高度严格加倍；PBM 编码先写后失败 |
+| Imaging/Core/Primitives | `PixelFormatInfo.Describe` 不覆盖 16 位；几何族不查 `MaxEdge`/`MaxPixels`；`OrientationTransform` 注释声称可原地而实现不可；`ZlibCompressor.Compress` 异常时池泄漏；`BufferPool` 档位满时记账漂移；`DestinationGuard` 对 `height<=0` 放行；`ImageMetadata` 哈希只用长度；`DecodeOptions` 显式默认值与 `default` 不等 |
+| TIFF/EXR | BigTIFF 标量一律按 8 字节读；`TiffValues` 8 字节项 `(int)` 截断；无压缩路径忽略 `StripByteCounts`；必需标签缺失时 `error=None`；SHORT count=1 只写 2 字节；`TiffMetadata` 只认魔数 42；浮点 TIFF 先分配后拒绝；associated alpha 无反预乘；`PhaseTrace` 非 `ThreadStatic`；EXR 混合通道位深取 32；平铺编码双遍压缩 |
+| JPEG | 末遍重建用量化表末态而非扫描期快照；每个 SOS 新建扫描与四张表且无上限（10 MB 输入可放大到约 1 GB 分配）；16 位 DQT、零量化值、AC size 15 无校验；RST 前合法 `0xFF` 填充不跳过；不识别 APP14 Adobe transform，3 分量 RGB 按 YCbCr 静默错色；不强制交错扫描 ΣH·V≤10；缩放 IDCT 矩阵用 `Math.Cos` 运行时生成；`PairSums` 直调 `Ssse3.HorizontalAdd` 无门控，ARM64 必抛 |
+| WebP | 空码表被静默当成 0 或距离 1（本库编码器自己写空 distance 表）；`ReadGroup` 置错后成功路径不回滚；Huffman 不校验 Kraft 完备性；meta 组数可达 65536，小输入放大到约 400 MB；`MapDistance` 把非法距离夹到 1 而非拒绝；`Vp8BoolDecoder` range=0 时下溢；构造抛异常时池泄漏两处；有损编码不读 alpha 不写 ALPH；VP8X flags 不解析；`WebpMetadata` 边界 `>6` 应为 `>=6`；`SkipMacroblockFastPath` 两个诊断开关组合读到残留系数；无损编码稀疏遍 `step=2` 时 `leftPixel` 未按采样列更新 |
+| 测试与基准 | 截断与畸形矩阵不足（多格式仅 1 个截断、QOI/ANI/CUR 为零）；无 GIF disposal、APNG、ANMF 合成用例；元数据只测 PNG/JPEG；Orientation 仅 6 逐像素；Region 无组合覆盖；TIFF 16 位阶梯缺失；多页无环样本；EXR 拒绝清单不全；有损产物无独立解码；PngSuite 176 张已入库未引用；GIF 大图、PBM ASCII、ICO 多尺寸不验像素；17 项滤镜未覆盖 5 布局；并发确定性缺 8 个格式；`CaseRunner` 对大于 20 ms 的键只预热 3 次；`MeasurePaired` 两侧轮数不等时 ABBA 失效；`mutation-replay` 仅 6 个变异且任何非零退出都记 killed |
+
+### 3.3 已排除的误报（交叉验证记录）
+
+| 审计结论 | 反证 | 处置 |
+|---|---|---|
+| EXR RLE 缺 even/odd 重排与水平差分，合规文件会解出噪声 | `ExrTests.cs:57-67` 对 RLE 产物用外部 EXR 真值工具读取并逐像素比较，当前绿 | 不成立。EXR RLE 互操作已被外部 oracle 覆盖 |
+| EXR 按 chlist 顺序取像素而规范要求字母序 | 本库 chlist 写出顺序即 `A,B,G,R`；同一 oracle 用例对四种压缩逐值通过 | 不成立 |
+| JPEG 熵读取器 `Position` 重扫是 O(n²) | 每次重启重建切片，重扫范围限于当前段，总体 O(n) | 不成立 |
+| WebP 无损 `MapDistance` 返回 0 导致读未写像素 | `ReadPrefixValue` 保证前缀值 ≥1，`MapDistance` 再夹到 ≥1 | 不成立 |
+| 渐进式系数组改 int16 存储可省 25-35% | 既有实测记录：系数存储 int16 已判净负 | 不进方案，除非重做全量取证 |
+
+## 4. 性能方案
+
+### 4.1 判断依据
+
+`perf-ledger.md` 表 4 已登记的下界覆盖：JPEG 熵段（符号级串行，0.6 周期/符号，IPC≈5）、WebP 有损布尔解码（每系数 15.8M 次读位，四路并行 0.48×）、PNG 反滤波（4 通道依赖链，14 周期/像素）、GIF/TIFF LZW（符号级串行）、WebP 无损熵段（快表全覆盖）。在这些段上继续做指令级改造，实测均低于 1.3× 准入线。剩余可取收益只在数据流边界与发布形态。
+
+### 4.2 分档方案
+
+#### 第 0 档：验收可信（先做，不碰 `src/`）
+
+| 项 | 内容 | 预期 | 验证 |
+|---|---|---|---|
+| 产物校验进判定 | 每个解码键对 ours/ref 逐像素比较；每个编码键记录 SHA-256 并验证可被独立实现读回；失败整批作废 | 判定从“耗时可信”变为“耗时与产物同时可信” | 注入“快但错”的变异，判定必须红 |
+| 哨兵接入每批 | 两个固定键，比值 2% 与产物哈希双判据 | 机器漂移与坏批可被机械拒绝 | 注入 10% 漂移，批次判无效 |
+| 门禁接主入口 | `verify.sh` 调用 `mutation-replay` 与 `compare-batches`，失败退出非零；变异清单补熵解码、IDCT、边界判断 | 防回潮线与测试强度进入主验证 | `verify.sh` 在注入变异时退出非零 |
+| 恒真断言替换 | TiffTests、StreamIoTests、Rgb48、Resampler 溢出断言改为具体值或结构判据 | 消除一批假绿 | 修复前红、修复后绿 |
+
+#### 第 1 档：结构性低风险收益（1 到 2 周）
+
+| 项 | 机制与证据 | 预期 | 验证 |
+|---|---|---|---|
+| PNG 解码展开层统一 | `PngDecoder.cs:391-486` 逐样本 switch 与逐像素 4 次字节写，`PixelOps.cs:362-429,456-496` 已有 SIMD 内核未被调用；CT3 加 256×4 LUT；16 位归一化向量化 | 8 位 RGB/灰度/调色板与 16 位展开 2 到 3×；1080p 展开段 6 到 8 ms | `--kernel png-dec` 段级 + 五语料像素对拍 |
+| CRC 与 inflate 融合 | `PngParser.cs:86-100` 在 inflate 前整遍算 IDAT CRC；InfoOnly 也付全流成本；`Crc32.cs:167-197` 单累加器 16B/轮 | InfoOnly 从 O(文件) 降到 O(头部)；热态省约 2.3 ms（ledger 口径） | `--kernel crc-fold` 等价对拍 + PNG 判定两批 |
+| PNG 编码直写与行流式 | `PngEncoder.cs:62-81` 先租 2×raw 再整产物拷到目标；`92-95,143-159` filtered raw 全图驻留 | 省一次全产物拷贝；1080p 省 8.3 MB 驻留，4K 避开池档上限 | `--kernel png-enc-idat-ab` + 产物字节不变 |
+| 门面池化 | `ImageCodec.cs:66`、`Region.cs:119` 非 Rgba32 与方向重排走整图 GC 分配；`FacadePost.cs:139-142` Rgba32 方向路径两遍整图写 | `TryDecodeInto` 任意布局回到池租借，NFR-02 的整图分配消失 | 分配门禁补布局矩阵（Bgra32/Bgr24/Rgba64/Rgb48/Gray16） |
+| 16 位升位向量化 | `PixelOps.cs:566-612` 逐字节 ushort 写 | 4 到 8×（16 位布局解码） | 逐值对拍 + `--kernel pixelops` |
+| JPEG 量化表向量缓存 | `ForwardDct.cs:251-265` 单槽按引用比较，亮/色表交替必重建，4:2:0 每 MCU 两次 64 项 | 编码 5 到 10% 段级 [推断] | `--kernel jpeg-fdct-ab` + 产物字节不变 |
+| JPEG 缩放去除法 | `JpegScaledDecoder.cs:195-200` 每输出像素一次整数除法，1/2 档 12 MP 约 900 万次 | 15 到 25 ms/12MP [推断] | `--kernel` 缩放段 + 像素对拍 |
+
+#### 第 2 档：数据流重构（2 到 4 周）
+
+| 项 | 机制与证据 | 预期 | 验证 |
+|---|---|---|---|
+| strip 执行器统一 | `Resampler.cs:63-80` 整幅中间缓冲（4000×3000→8000×6000 约 96 MB）、`Convolution.cs:70-79`、`ImageOps.cs:341,373` 各自发明 | 峰值降到 O(strip)；同时消除 UnsharpMask 就地污染 | 现有 Imaging 用例 + 大图峰值探针 |
+| 重采样/卷积装载统一 | 六处同构的 `Vector128.Create(4 个带边界检查字节)` 改为装载加宽加 Q16 乘加原语 | 六处同收益，2 到 4× [推断] | 各滤镜逐值对拍 |
+| EXR 块管线融合 | `ExrDecoder.cs:59-64,88-149` 每块 5 到 6 遍往返；`ExrCompression.cs:123-149` 去重排回拷 | 降到 2 到 3 遍 | EXR 四种压缩 × 两种像素类型 + oracle 对拍 |
+| TIFF 平铺单遍 | `TiffCodec.cs:388-392,432-444` 双遍压缩；`457-481` 内部 tile 也逐像素裁剪 | 平铺 Deflate/LZW 的 CPU 约减半 [推断] | 平铺产物逐字节一致 + 段级计时 |
+| VP8L 解码零中转 | `Vp8lDecoder.cs:197,271` 整帧 work 缓冲加末尾独立换序 | 省 1 到 2 遍整帧读写（1080p 约 16 到 32 MB） | `--kernel webp-pred-ab` + oracle 逐字节 |
+| JPEG 444 FDCT 交错 | `JpegEncoder.cs:190-198` 三块顺序调用，方法间无 ILP | 段级 10 到 20%，端到端 3 到 6% [推断]，未测候选 | `--kernel jpeg-fdct-ab`，未达 1.3× 不接入 |
+
+#### 第 3 档：体系级（需裁决）
+
+| 项 | 内容 | 前提 |
+|---|---|---|
+| AOT A/B 工具 | 扩展 `aot-probe --timing` 为逐键、同程序前后交替，形成 AOT 侧可比数据 | 裁决“AOT 是否为性能第一形态” |
+| AOT 定向优化 | 针对台账已记录的 ILC 弱项（PNG enc 慢 50%、TGA dec 慢 2.4×、循环整体弱 1.85×）做 Span 化与手写展开 | 上一项就位；无对照基线时只做前后 A/B |
+
+### 4.3 明确不做
+
+| 项 | 依据 |
+|---|---|
+| 熵段与算术解码指令级改造 | `perf-ledger` BL-68/79/119/120 等实测低于门槛 |
+| 渐进系数 int16 存储 | 既有实测净负 |
+| 4:2:0 行写出融合 | 台账已评估为净负 |
+| AVX-512 | BL-136，Zen4 双泵无收益 |
+| 自研 zlib | BL-135，跨度入口慢 6.4× 且产物不同 |
+| 多线程 | C-13 |
+| 按图像内容生成量化表 | 专利排除清单 |
+
+## 5. 任务清单
+
+### 5.1 S0 验收可信（不碰 `src/`）
+
+| ID | 任务 | 涉及文件 | 验收标准 | 依赖 |
+|---|---|---|---|---|
+| T-V01 | 基准产物校验：解码逐像素、编码哈希加独立可解性 | `bench/ImgCs.Benchmarks/MatrixRunner.cs`、`FormatCases.cs` | 注入“快但错”的编码器变异，判定必须整批作废 | 无 |
+| T-V02 | 哨兵接入每批 | `OracleKit.cs`、`MatrixRunner.cs` | 注入 10% 漂移，批次判无效；正常批不误红 | T-V01 |
+| T-V03 | 门禁接主入口 | `tools/verify.sh`、`tools/mutation-replay.mjs`、`tools/compare-batches.mjs` | 变异清单命中时 `verify.sh` 退出非零；正常时代码 0 且耗时不显著增加 | 无 |
+| T-V04 | 变异清单扩充 | `tools/mutation-replay.json` | 覆盖熵解码符号、IDCT 输出、反滤波选择、条带/块边界四类，任一变异必须 killed | T-V03 |
+| T-V05 | 恒真断言替换 | `TiffTests.cs`、`StreamIoTests.cs`、`HighDepthOutputTests.cs`、`ResamplerSimdEquivalenceTests.cs` | 四个用例在对应实现改坏时转红 | 无 |
+| T-V06 | 缺失判据补齐 | `WebpLossyTests.cs`、`RoundTripInvariantTests.cs`、`AnimationTests.cs` | 有损路径断言 maxErr ≤3；APNG/GIF/ANMF 合成逐像素；当前实现下 APNG OVER 用例先红 | 无 |
+
+### 5.2 S1 正确性修复（按族批量，逐项锁定测试）
+
+| ID | 任务 | 覆盖缺陷 | 验收标准 |
+|---|---|---|---|
+| T-C01 | 尺寸守卫单一入口 | P0-A02 至 A06 | 帧枚举与容器路径全部复用 `ImageSizeLimits`；四类超大/负尺寸样本返回 `DimensionTooLarge` 或 `InvalidData`，无异常逃逸 |
+| T-C02 | 偏移守卫单一入口（long 双判据后收窄） | P0-A01、A09、A11、A12、A14、A15 | 各格式构造最大偏移样本返回失败；`Try*` 全路径无越界异常 |
+| T-C03 | 容器推进断言 | P0-A17、A10 | 空熵段样本快速返回 `InvalidData`；环状 IFD 的页计数在有限步内失败 |
+| T-C04 | 目标全写保证 | P0-B01、B02、B03 | RLE 跳过块、缺条带、截断 VP8L 三类样本要么写默认值要么失败；`DecodeOverwriteTests` 补三类样本 |
+| T-C05 | 动画合成公式 | P0-C01、C02 | APNG/ANMF 半透明叠加与手工期望逐像素一致；现有实现先红 |
+| T-C06 | JPEG 采样倍率与不对称 | P0-C03 | Y=4/C=1 与 Cb≠Cr 样本逐像素与全解一致或显式拒绝；不再越界 |
+| T-C07 | ScaleDenom 与 Region 组合 | P0-C04 | `ResolveOutputInfo` 应用缩放；区域坐标按输出坐标系校验；组合样本逐像素一致 |
+| T-C08 | 确定性修复 | P0-C05、P1 的 TIFF 内联值 | TGA 头 18 字节全写；TIFF SHORT 内联写满 4 字节；复用脏缓冲两次编码产物哈希相同 |
+| T-C09 | UnsharpMask 与 Crop 边界 | P0-C06、C07 | 纵向有变化的边缘图锐化与参考一致；Crop 超大坐标返回 `InvalidArgument` 不静默 |
+| T-C10 | WebP 环路滤波 | P0-B04 | 接入后五语料 PSNR 与 maxErr 同时达标；判定批与产物哈希按新基线登记 |
+| T-C11 | VP8 编码上界 | P0-C08 | 高熵 1920×1080 编码不抛异常；产物可被独立实现读回；上界公式补文档 |
+| T-C12 | VP8 IDCT clamp | P0-C09 | 先按 RFC 6386 14.1 构造大系数样本取证，再决定 clamp 或拒绝 |
+
+### 5.3 S2 结构性收益
+
+| ID | 任务 | 验收标准 |
+|---|---|---|
+| T-O01 | PNG 解码展开层统一 | 五语料与 PngSuite 抽样逐像素一致；`--kernel png-dec` 展开段 ≥1.3×；判定批两批同向 |
+| T-O02 | PNG CRC/inflate 融合 | InfoOnly 耗时与文件长度脱钩；CRC 等价对拍零失配；PNG 判定不退化 |
+| T-O03 | PNG 编码直写与行流式 | 产物逐字节一致；1080p 编码分配与峰值下降；`--kernel` 不退化 |
+| T-O04 | 门面池化 | 五种非 Rgba32 布局与方向重排的 `TryDecodeInto` 分配进入分配门禁；零整图 GC 分配 |
+| T-O05 | 16 位升位向量化 | 逐值对拍；`--kernel pixelops` ≥2× |
+| T-O06 | JPEG 量化表缓存 | 产物字节不变；`--kernel jpeg-fdct-ab` 有方向且出噪声带才接入 |
+| T-O07 | JPEG 缩放去除法 | 缩放像素逐字节一致；缩放键段级 ≥1.3× |
+| T-O08 | Imaging strip 执行器 | UnsharpMask 与 Convolution 现有用例全绿；大图峰值下降；六处内核逐值一致 |
+
+### 5.4 S3 数据流重构
+
+| ID | 任务 | 验收标准 |
+|---|---|---|
+| T-R01 | 重采样/卷积装载原语 | 六处逐值对拍；段级 ≥1.5× 才接入 |
+| T-R02 | EXR 块管线融合 | 四种压缩 × 两种像素类型逐值一致；块段往返次数下降可观测 |
+| T-R03 | TIFF 平铺单遍 | 平铺产物逐字节一致；Deflate/LZW 平铺段级 ≥1.3× |
+| T-R04 | VP8L 解码零中转 | oracle 逐字节一致；`--kernel webp-pred-ab` 出带 |
+| T-R05 | JPEG 444 FDCT 交错 | 产物字节不变；段级 ≥1.3× 才接入，否则登记证伪 |
+
+### 5.5 S4 体系级（gated）
+
+| ID | 任务 | 门槛 |
+|---|---|---|
+| T-A01 | AOT 逐键 A/B 工具 | 用户裁决 AOT 为第一形态 |
+| T-A02 | AOT 定向优化 | T-A01 就位且至少一个键有可复现的前后差异 |
+
+## 6. 执行顺序与里程碑
+
+| 里程碑 | 内容 | 出口判据 |
+|---|---|---|
+| M-A | T-V01 至 T-V06、T-C01 至 T-C04、T-C08 | `verify.sh` 全绿；三类全写样本与四类尺寸/偏移样本全红后转绿；判定批带产物校验仍可运行 |
+| M-B | T-C05 至 T-C07、T-C09 至 T-C12、T-O01 至 T-O04 | P0 清单清零；PNG 判定两批不退化；分配门禁覆盖布局矩阵 |
+| M-C | T-O05 至 T-O08、T-R01 至 T-R05 | 各性能项按“段级 ≥1.3× 且判定两批同向”逐项裁决，未达门槛登记证伪 |
+| M-D | T-A01、T-A02 | 仅在前置裁决通过后启动 |
+
+每完成一个里程碑做一次 `checkpoint:` 提交；`src/` 改动与 `bench/tests/tools` 改动分开提交，架构级改动与微形态改动不得同提交。
+
+## 7. 验收与门禁
+
+| 层 | 规则 |
+|---|---|
+| P0 修复 | 先写红测试再修；每个 P0 至少一个锁定用例，修复前红修复后绿；三态验证（修复前、修复后、回退因子后） |
+| 性能项 | `node tools/ab-verify.mjs` 段级 ≥1.3× 且往返 24 轮末 6 轮出噪声带；判定批两批同向；产物字节或哈希不变；全量测试与 `verify.sh` 全绿 |
+| 产物变更 | 任何预期会改变产物的修复（TGA 头、TIFF 内联、WebP 滤波）先登记新基线，再更新 `perf-budgets.md` 防回潮锚 |
+| 文档同步 | 新增或改变行为同步 `docs/format-scope.md`、`docs/requirements.md` 对应条目；能力位变化同步 `CodecCapabilityTable` 与 `capability-matrix.md` |
+| 台账 | 新证伪登记 `perf-falsified-index.json` 与 `perf-ledger.md` 表 3；判定翻转更新表 4 |
+
+## 8. 风险与裁决点
+
+| 项 | 说明 | 建议 |
+|---|---|---|
+| NFR-02 与分配门禁冲突 | 需求写 1 KB/次，门禁基线为实测值加 10%（PNG 10.4 KB、JPEG 12.1 KB、WebP 27.6 KB） | 二选一并同步文档：改需求为“无整图分配、稳态不随尺寸增长”，或按任务 T-O04 把解析对象图与行缓冲全面池化到 1 KB |
+| WebP 环路滤波接入 | 会让 WebP 有损判定比值再退约 20%，但需求 2.4 要求 maxErr ≤3 | 正确性优先，接入并把滤波 SIMD 化列为后续独立性能项 |
+| WebP 有损编码的 alpha | 当前静默丢弃透明像素 | 在 `WebpLossyEncodeOptions` 入口拒绝含透明像素输入，或补 ALPH 编码后恢复接受 |
+| AOT 是否第一形态 | 判定体系目前用 JIT，发布形态是 AOT | 若确认，启动 T-A01/T-A02，并在 AOT 下重测 JPEG 跨程序集内联这类既有相反结论 |
+
+## 9. 维护
+
+- 本文件随任务推进更新状态列，不复制 `perf-thresholds.md` 的阈值与 `.ai/perf-ledger.md` 的明细。
+- 每条任务完成后在对应缺陷行标注 `已修复（提交哈希）`；未完成项保留 ID，禁止静默删除。
+- 季度复核时把本文件与 `docs/performance-plan.md` 第 5 节的阶段划分对齐，避免两套路线。
