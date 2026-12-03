@@ -68,6 +68,8 @@
 | P0-C07 | `ImageOps.cs:75-83` | Crop 用 `x + width > sourceWidth` 做 int 校验 | x 接近 `int.MaxValue` 时回绕放行，静默读错像素或抛异常 | [事实] |
 | P0-C08 | `Vp8Encoder.cs:57`、`Vp8RangeEncoder.cs:58` | token 缓冲按每宏块 256 字节预算，`WriteBit` 裸写无边界检查 | 每宏块最坏约 550 字节，高熵高质量大图使合法输入抛 `IndexOutOfRangeException` | [事实] 结构 / [推断] 触发阈值 |
 | P0-C09 | `Vp8Decoder.Idct.cs:106-111` | 反量化系数未 clamp 到 16 位，乘 35468 用 int32 | 恶意流给大系数时溢出，IDCT 静默错像素 | [推断]，需先按 RFC 6386 14.1 造样本取证 |
+| P0-C10 | `JpegScaledDecoder.cs:42-57,112-135` | 缩放路径只校验分量数/表，忽略单扫描渐进文件的 Ah/Al/Ss/Se，直接按顺序块解码 | 单扫描渐进文件（Ah>0 或 Ss>0）返回成功但像素错误 | [事实] |
+| P0-C11 | `JpegProgressiveDecoder.cs:221-259` | 渐进路径不拒绝 Ss=0 且 Se>0 的扫描，AC 解码从 k=0 起 | T.81 G.1.1.1.1 要求 DC 与 AC 分离；此类扫描使 block[0] 被 AC 覆盖，后续块位流失步，静默错像素 | [事实] |
 
 #### 族 D：验收体系空洞
 
@@ -143,6 +145,8 @@
 | TIFF 平铺单遍 | `TiffCodec.cs:388-392,432-444` 双遍压缩；`457-481` 内部 tile 也逐像素裁剪 | 平铺 Deflate/LZW 的 CPU 约减半 [推断] | 平铺产物逐字节一致 + 段级计时 |
 | VP8L 解码零中转 | `Vp8lDecoder.cs:197,271` 整帧 work 缓冲加末尾独立换序 | 省 1 到 2 遍整帧读写（1080p 约 16 到 32 MB） | `--kernel webp-pred-ab` + oracle 逐字节 |
 | JPEG 444 FDCT 交错 | `JpegEncoder.cs:190-198` 三块顺序调用，方法间无 ILP | 段级 10 到 20%，端到端 3 到 6% [推断]，未测候选 | `--kernel jpeg-fdct-ab`，未达 1.3× 不接入 |
+| EXR 编码单遍直写 | `ExrEncoder.cs:46,84-88,117-129` 每块 `new byte[8+payload]` 进 List 再整块拷进目标，NONE 档两次全图拷贝 | 省两次全图拷贝与每块分配 [推断]，非判定键 | 四种压缩 × 两种像素类型产物逐字节一致 |
+| WuQuantizer 最近色 LUT | `WuQuantizer.cs:385-402` 每像素线性扫 ≤256 色；`75-79` 每次新建 4×1.15 MB long[] | 10 到 30×（PNG 有损调色板，非判定键）[推断] | 产物颜色数不超上限 + 逐值对拍 |
 
 #### 第 3 档：体系级（需裁决）
 
@@ -258,3 +262,114 @@
 - 本文件随任务推进更新状态列，不复制 `perf-thresholds.md` 的阈值与 `.ai/perf-ledger.md` 的明细。
 - 每条任务完成后在对应缺陷行标注 `已修复（提交哈希）`；未完成项保留 ID，禁止静默删除。
 - 季度复核时把本文件与 `docs/performance-plan.md` 第 5 节的阶段划分对齐，避免两套路线。
+
+## 附录 A：各域审计建议全表与处置
+
+正文只纳入结构性、可验证、与既有台账不冲突的项。本附录保留其余建议与处置，避免审计记录丢失。处置四类：已纳入（给任务 ID 或节号）、待取证（需实测或外部行为确认）、低优先（非判定键、收益低于门槛或已停投）、不重开（与既有台账或裁决冲突）、范围外。
+
+### A.1 PNG
+
+| 建议 | 处置 |
+|---|---|
+| 反滤波 filter 1/3/4 与 bpp≠4 走标量 | 待取证：判定语料全为 Paeth，需外部语料统计滤波分布 |
+| 编码 `BuildRow` 与 `current→previous` 整行双拷贝 | 并入 T-O03 |
+| 4K 编码上界越过 16 MB 池档后直分配 | 并入 T-O03 |
+| 显式 ColorType 仍先跑全图扫描、`ContainsKey` 双哈希 | 低优先 |
+| 五种滤波整行算完才比较，无 early-out | 低优先（上限约 2.7%） |
+| 解码 inflate 写满整幅 raw 后再反滤波，可改行环 | 低优先（速度中性，内存项） |
+| APNG 每帧压缩数据两次拷贝、重建合成 PNG、整画布 `ToArray` | 并入 T-C01 与 T-C05 的后续清理 |
+| APNG 帧数与总字节无预算 | 并入 T-C01 |
+| dispose/blend 越界值静默按 none/source、fdAT 序号不校验 | 待取证（规范边界） |
+| delay 用 `Math.Round` 转毫秒造成累计漂移 | 低优先 |
+| zlib 试压探针在回退路径重复执行 | 低优先 |
+
+### A.2 GIF / QOI / BMP / TGA / PBM / Icon
+
+| 建议 | 处置 |
+|---|---|
+| GIF 编码 alpha 扫描与量化统计两次全图读，可单遍化 | 低优先（GIF enc 判定已 stop） |
+| MedianCut 用 `Comparer<int>.Create` 委托排序、每轮全量 `LargestRange` | 低优先（同上） |
+| GIF 产物直写、LZW 输出缓冲从 2N 收到 1.5N、minCodeSize 自适应 | 低优先 |
+| 调色板展开统一 256 项 LUT 加单次 32 位写（BMP 1/4/8bpp、RLE、ICO、TGA） | 低优先（BMP/TGA 已到内存带宽级） |
+| BMP 16bpp 65536 项 LUT、RLE 整段 `Fill` | 低优先 |
+| PBM `ScaleToByte` 每样本真实除法、ASCII 每样本切片 | 低优先 |
+| QOI 每次解码 `new (byte,byte,byte,byte)[64]` | 低优先 |
+| TGA `SamePixel` 每像素 2 到 3 次比较、24bpp 短段回退标量 | 低优先 |
+| GIF 帧枚举每帧三次分配、`paletteTable` 死代码 | 并入 T-C01 修复时清理 |
+| ICO 编码每帧 PNG 独立数组再拷贝 | 低优先 |
+| BMP `Extract` 对重叠位域无校验、ICO 调色板索引越界整图失败、AND 掩码缺失静默跳过 | 待取证（需先按规范确认期望行为） |
+
+### A.3 Imaging / Core / Primitives
+
+| 建议 | 处置 |
+|---|---|
+| WuQuantizer 改 32³ 最近色 LUT | 已纳入第 2 档候选 |
+| 卷积利用高斯核对称性（tap 减半） | 并入 T-O08 |
+| Pad 先整幅填背景、Fit/Fill 额外整图 pass | 并入 T-O08 |
+| Hue/Colorize 每像素 double HSV 往返 | 低优先（非判定键） |
+| Compositing 每像素每通道 switch | 低优先 |
+| Rotator/Affine 逐像素乘改增量步进、90/180/270 未短路 | 低优先 |
+| BufferPool 档位上限、锁竞争与分档重设 | 待立项（需先改分配门禁口径） |
+| `Filters.Layout` 对 a0=-1 无防御、`PooledBuffer` 释放后抛 NullReference、`AnimationFrame` 负尺寸不归一、`ZlibCompressor` 失败分支部分写入、Wu 尺寸校验 | 低优先（内部契约） |
+| 16 位布局进入 Imaging | 范围外（ADR-017 只声明 5 种 8 位布局） |
+
+### A.4 TIFF / EXR
+
+| 建议 | 处置 |
+|---|---|
+| EXR 编码单遍直写 | 已纳入第 2 档 |
+| TIFF 16 位与灰度按 (Photometric, SamplesPerPixel, 端序) 分层专用行循环 | 待立项（非判定键） |
+| Predictor 16 位按端序双循环、TiffLzw 改开放寻址、Deflate 条带行级融合、LZW 二级前缀跳表 | 低优先 |
+| TIFF 单条带导致解码整图条带缓冲、浮点编码整图 raw、流式入口整读 | 低优先（内存项，判定键不涉及） |
+| TIFF 条带区间重叠/唯一性、标签数组计数上限、TileLength 校验、平铺与条带双标签优先级 | 待取证 |
+| EXR 通道数无上限、混合 HALF/FLOAT 位深取 32、编码上界 int.Max 与 0 不一致、`TryEncodeFloat` 不校验 span 长度 | 低优先（非判定键，含一处契约不一致） |
+
+### A.5 JPEG
+
+| 建议 | 处置 |
+|---|---|
+| 缩放路径忽略扫描参数 | 已纳入 P0-C10 |
+| 不拒绝 Ss=0 且 Se>0 | 已纳入 P0-C11 |
+| 直写上界 6 B/px 的最坏余量约 18% | 待取证（若不足是堆破坏，优先于大多数性能项） |
+| DHT 接受短码全 1（两个 1 位码） | 低优先（规范边界） |
+| 每块先 Clear 64 个 int | 低优先（3 到 5%） |
+| 系数条带先写 int 数组再读回做 IDCT、缩放仍反量化全部 64 系数、解析期与解码期各扫一遍熵段 | 低优先（非判定键或收益低于门槛） |
+| SIMD 内核每次调用重建常量索引向量 | 低优先 |
+| 约 120 行不可达的色度分支死代码 | 清理项，随下次拆分 |
+| 两段式容量查询按 6 B/px 租缓冲，100 MP 约 600 MB | 低优先（大图两段式） |
+
+### A.6 WebP
+
+| 建议 | 处置 |
+|---|---|
+| `ConfigureDequant` 在 skip 判定前执行 | 并入 T-C10 同批（零风险小收益） |
+| meta 组每符号两次整数除法、码表构建 15×N 排序、ColorIndex 与 SubtractGreen 标量、熵循环内读诊断开关 | 待立项（非判定键或外部流专属） |
+| payload 全量拷贝、`_mbSubModes` 小数组、行缓冲每次租借、token 缓冲池化、编码两次全量拷贝、CodeTable 委托排序、BitWriter 合并写、hashHead 每遍 Fill、调色板也按 6 B/px 租缓冲、Predict16 的 V/H/TM 标量、距离 2 到 7 批量 | 低优先（判定键已到串行下界） |
+| 有损编码不读 alpha | 裁决点，见第 8 节 |
+
+### A.7 测试与基准设施
+
+| 建议 | 处置 |
+|---|---|
+| capability-matrix 只查非空、可单向少行 | 并入 T-V03 |
+| `ab-verify` 不跑正确性、band>5% 仍 exit 0、quick 档与判定档共用退出码、校准锚硬编码 | 并入 T-V03 |
+| GC 屏障位于两侧之间而非每样本前、`MeasurePaired` 两侧轮数不等、`LastWarmupCount` 跨用例累积 | 并入 T-V01/T-V02 |
+| JSON 缺 warmup/iteration/产物哈希/分配/ tier 证据 | 并入 T-V01 |
+| `BufferTooSmall` 时双倍编码、`MemoryProbe` 忽略返回值、`ProductHashProbe` 缺四格式、有损 parity 测试内计时 | 并入 T-V01 |
+| threshold-tally 未接、compare-batches 无退出码、verify 无超时 | 并入 T-V03 |
+| BufferPool 守卫用例在 `#if DEBUG`、验证以 Release 跑 | 并入 T-V05 |
+| WebP 测试全局开关不复位、xunit 无并行/超时配置、fuzz 无迭代超时与分配上限、ExternalCorpus 缺目录静默跳过、DependencyDirection 的 SIMD 判据可被 private 豁免、AnimationTests 用 0x2C 计数、mutation 任何非零退出都记 killed | 附录待办，随 T-V03 至 T-V06 分批处理 |
+
+## 附录 B：冲突项与待取证清单
+
+| 项 | 现状 | 需要的证据 |
+|---|---|---|
+| JPEG 渐进系数 int16 存储 | 与既有实测冲突，已判净负 | 若要重开，按既有口径复测并说明旧数据失效条件 |
+| 4:2:0 行写出融合 | 台账已评估为净负 | AOT 形态下重测，或色彩转换批宽提升到 16 |
+| JPEG 直写上界 6 B/px | 模拟最坏约 5.08 B/px，余量 18% | 用真实极端图构造超界样本，确认是否可能堆破坏 |
+| JPEG 缩放忽略扫描参数、Ss/Se 组合 | 已列为 P0，未构造样本 | 单扫描渐进文件与 Ss=0/Se>0 两个最小样本 |
+| VP8 IDCT 反量化溢出 | [推断]，未构造大系数流 | 按 RFC 6386 14.1 造样本，确认静默错像素或需 clamp |
+| EXR RLE 与通道顺序 | 审计提出，外部 oracle 用例已反证为误报 | 无需动作；保留记录防止重复提案 |
+| WebP 无损 m12 的 `Sse2.AndNot` 语义 | 审计认为与提交记录矛盾 | 汇编级复核或针对性 lane0 用例；产物对拍当前为一致 |
+| NFR-02 的 1 KB 上限 | 需求与门禁基线冲突 | 用户裁决，见第 8 节 |
+
