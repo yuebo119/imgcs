@@ -61,6 +61,43 @@ public class WebpLosslessTests
         Assert.NotEqual(DecodeError.None, error);
     }
 
+    [Theory]
+    [InlineData(16, 16)]
+    [InlineData(37, 21)]
+    [InlineData(64, 64)]
+    public void OursLosslessProduct_DecodesWithIndependentImplementations(int width, int height)
+    {
+        // 编码键此前只验长度（P0-D01），产物合法性没有跨实现证据：调色板子图的 distance 码表
+        // 曾写出 40 个零码长（空表），本库解码器容忍、ImageSharp 与 libwebp 都拒绝。
+        // 这里用两个独立实现读回本库产物并逐像素比对，锁定「产物必须是合法无损 WebP」。
+        var rgba = MakeRgba(width, height);
+        var webp = EncodeOursLossless(rgba, width, height);
+
+        using (var image = Image.Load<Rgba32>(new MemoryStream(webp)))
+        {
+            Assert.Equal(width, image.Width);
+            Assert.Equal(height, image.Height);
+            var pixels = new byte[width * height * 4];
+            image.CopyPixelDataTo(pixels);
+            Assert.Equal(rgba, pixels);
+        }
+
+        Assert.Equal(rgba, DecodeWithSdcb(webp));
+    }
+
+    private static byte[] DecodeWithSdcb(byte[] webp)
+    {
+        using var decoded = ImageCodecs.Decode(webp, Sdcb.SimdCodecs.Abstractions.PixelFormat.Rgba32);
+        return decoded.Pixels.ToArray();
+    }
+
+    private static byte[] EncodeOursLossless(byte[] rgba, int width, int height)
+    {
+        var buffer = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp)];
+        Assert.True(ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, buffer, out var written, out var error), error.ToString());
+        return buffer.AsSpan(0, written).ToArray();
+    }
+
     private static byte[] MakeRgba(int width, int height)
     {
         // 使用低熵语料（少量颜色），同时覆盖字面量/回溯/颜色缓存路径。

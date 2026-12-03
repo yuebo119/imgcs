@@ -72,6 +72,12 @@ public class RoundTripInvariantTests
         };
         Assert.True(summary.LengthsMatch && summary.Psnr >= minPsnr,
             $"{format} PSNR {summary.Psnr:F2} dB（门槛 {minPsnr}）、最大误差 {summary.MaxAbsoluteError}、长度一致 {summary.LengthsMatch}");
+
+        // 断言消息里的「最大误差」必须是真判据：编码质量验收除 PSNR 外还要求局部误差有界，
+        // 否则单点大误差可被 PSNR 平均掉（requirements 2.5 的质量约束）。
+        var maxErrorLimit = format == ImageFormat.Jpeg ? 24 : 30;
+        Assert.True(summary.MaxAbsoluteError <= maxErrorLimit,
+            $"{format} 最大误差 {summary.MaxAbsoluteError} 超过编码质量上界 {maxErrorLimit} LSB");
     }
 
     /// <summary>平滑三通道渐变，alpha 恒 255（有损格式不保 alpha，输入必须不透明）。</summary>

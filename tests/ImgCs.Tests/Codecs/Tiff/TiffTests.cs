@@ -199,7 +199,7 @@ public class TiffTests
     /// <summary>手工构造 1×1 RGB 未压缩 TIFF，指定 next IFD 与 Orientation。</summary>
     private static byte[] BuildMinimalTiff(int nextIfdOffset = 0, int orientation = 1)
     {
-        const int entryCount = 9;
+        const int entryCount = 10;
         var ifdOffset = 8;
         var ifdBytes = 2 + entryCount * 12 + 4;
         var pixelOffset = ifdOffset + ifdBytes;
@@ -220,17 +220,15 @@ public class TiffTests
         cursor = Entry(data, cursor, 273, 4, 1, pixelOffset);
         cursor = Entry(data, cursor, 277, 3, 1, 3);   // samples
         cursor = Entry(data, cursor, 278, 3, 1, 1);   // rows per strip
-        _ = Entry(data, cursor + 0, 279, 4, 1, 3);    // byte counts（与下一项共享位置会覆盖，末尾重写）
+        cursor = Entry(data, cursor, 279, 4, 1, 3);   // byte counts
+        cursor = Entry(data, cursor, 274, 3, 1, orientation); // orientation
 
-        // 重写最后一项到正确位置并补 next 指针
-        var lastEntry = ifdOffset + 2 + 8 * 12;
-        _ = Entry(data, lastEntry, 279, 4, 1, 3);
-        BitConverter.GetBytes(lastEntry + 12 < data.Length ? orientation : 0).CopyTo(data, lastEntry + 12);
+        // next IFD 指针紧跟条目区（两个用例分别锁定「多页拒绝」与「Orientation 拒绝」，不得混用同一条件）
+        BitConverter.GetBytes(nextIfdOffset).CopyTo(data, cursor);
 
         data[pixelOffset] = 200;
         data[pixelOffset + 1] = 100;
         data[pixelOffset + 2] = 50;
-        _ = nextIfdOffset;
         return data;
     }
 

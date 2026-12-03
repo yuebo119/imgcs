@@ -1,4 +1,6 @@
 // 动画帧枚举（ADR-019）：GIF / 动画 WebP / APNG，以及静态图退化为单帧。
+using System.Buffers.Binary;
+using System.IO.Compression;
 using ImgCs.TestKit;
 using Xunit;
 
@@ -240,9 +242,261 @@ public class AnimationTests
         Assert.Equal(height, frames[0].Height);
     }
 
+    // ── APNG 合成（P0-C01 / P0-C02 的锁定用例） ─────────────────────────────
+    // 两个用例成对：透明画布上的 OVER 是畸形边界，不透明画布上的 OVER 是合法反例。
+    // 期望值按 APNG/PNG 直通 alpha 合成公式手算，不复制生产实现的分支结构。
+
     [Fact]
-    public void StaticPng_ReturnsSingleFrame()
+    public void Apng_OverOnTransparentCanvas_PassesSourceThrough()
     {
+        const int width = 2;
+        const int height = 2;
+        var first = SolidFrame(width, height, 0, 0, 255, 0);   // 透明蓝，dstA = 0
+        var second = SolidFrame(width, height, 255, 0, 0, 128); // 半透明红，OVER
+
+        var apng = BuildApng(width, height, [first, second], blendOps: [0, 1], disposeOps: [0, 0]);
+        var frames = new List<AnimationFrame>();
+        Assert.True(ImageCodec.TryEnumerateFrames(apng, frames, out _, out var error), error.ToString());
+        Assert.Equal(2, frames.Count);
+        Assert.Equal(first, frames[0].Pixels.ToArray());
+
+        // dstA = 0 时 outA = srcA，outC = srcC：半透明源必须原样写出，
+        // 不能被 srcA 预乘（当前实现对四通道统一做 dst+(src-dst)*srcA/255，会把 alpha 变成 srcA²/255）。
+        Assert.Equal(second, frames[1].Pixels.ToArray());
+    }
+
+    [Fact]
+    public void Apng_OverOnOpaqueCanvas_UsesSourceAlphaForColorOnly()
+    {
+        const int width = 2;
+        const int height = 2;
+        var first = SolidFrame(width, height, 0, 0, 255, 255);  // 不透明蓝
+        var second = SolidFrame(width, height, 255, 0, 0, 128); // 半透明红，OVER
+
+        var apng = BuildApng(width, height, [first, second], blendOps: [0, 1], disposeOps: [0, 0]);
+        var frames = new List<AnimationFrame>();
+        Assert.True(ImageCodec.TryEnumerateFrames(apng, frames, out _, out var error), error.ToString());
+        Assert.Equal(2, frames.Count);
+
+        // outA = 255；outR = 255*128/255 = 128；outB = 255*127/255 = 127（整数直通 alpha）
+        var expected = SolidFrame(width, height, 128, 0, 127, 255);
+        Assert.Equal(expected, frames[1].Pixels.ToArray());
+    }
+
+    private static byte[] SolidFrame(int width, int height, byte r, byte g, byte b, byte a)
+    {
+        var pixels = new byte[width * height * 4];
+        for (var i = 0; i < width * height; i++)
+        {
+            pixels[i * 4] = r;
+            pixels[i * 4 + 1] = g;
+            pixels[i * 4 + 2] = b;
+            pixels[i * 4 + 3] = a;
+        }
+
+        return pixels;
+    }
+
+    /// <summary>手工构造 APNG：画布与帧同尺寸、每帧独立重编码，帧数据为 None 滤波的 RGBA8。</summary>
+    private static byte[] BuildApng(int canvasWidth, int canvasHeight, byte[][] frames, byte[] blendOps, byte[] disposeOps)
+    {
+        Assert.Equal(frames.Length, blendOps.Length);
+        Assert.Equal(frames.Length, disposeOps.Length);
+
+        using var stream = new MemoryStream();
+        stream.Write(PngTestWriter.Signature);
+
+        var ihdr = new byte[13];
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr, (uint)canvasWidth);
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr.AsSpan(4), (uint)canvasHeight);
+        ihdr[8] = 8;  // bit depth
+        ihdr[9] = 6;  // RGBA
+        PngTestWriter.WriteChunk(stream, "IHDR"u8, ihdr);
+
+        var actl = new byte[8];
+        BinaryPrimitives.WriteUInt32BigEndian(actl, (uint)frames.Length);
+        BinaryPrimitives.WriteUInt32BigEndian(actl.AsSpan(4), 0); // 无限循环
+        PngTestWriter.WriteChunk(stream, "acTL"u8, actl);
+
+        var sequence = 0;
+        for (var i = 0; i < frames.Length; i++)
+        {
+            var compressed = CompressFrame(canvasWidth, canvasHeight, frames[i]);
+            var fctl = new byte[26];
+            BinaryPrimitives.WriteUInt32BigEndian(fctl, (uint)sequence++);
+            BinaryPrimitives.WriteUInt32BigEndian(fctl.AsSpan(4), (uint)canvasWidth);
+            BinaryPrimitives.WriteUInt32BigEndian(fctl.AsSpan(8), (uint)canvasHeight);
+            BinaryPrimitives.WriteUInt32BigEndian(fctl.AsSpan(12), 0);
+            BinaryPrimitives.WriteUInt32BigEndian(fctl.AsSpan(16), 0);
+            BinaryPrimitives.WriteUInt16BigEndian(fctl.AsSpan(20), 1);  // delay num
+            BinaryPrimitives.WriteUInt16BigEndian(fctl.AsSpan(22), 10); // delay den → 100 ms
+            fctl[24] = disposeOps[i];
+            fctl[25] = blendOps[i];
+            PngTestWriter.WriteChunk(stream, "fcTL"u8, fctl);
+
+            if (i == 0)
+            {
+                PngTestWriter.WriteChunk(stream, "IDAT"u8, compressed);
+            }
+            else
+            {
+                var fdat = new byte[4 + compressed.Length];
+                BinaryPrimitives.WriteUInt32BigEndian(fdat, (uint)sequence++);
+                compressed.CopyTo(fdat.AsSpan(4));
+                PngTestWriter.WriteChunk(stream, "fdAT"u8, fdat);
+            }
+        }
+
+        PngTestWriter.WriteChunk(stream, "IEND"u8, ReadOnlySpan<byte>.Empty);
+        return stream.ToArray();
+    }
+
+    /// <summary>RGBA8 帧 → None 滤波行 + zlib 压缩（APNG 帧数据与 IDAT 同格式）。</summary>
+    private static byte[] CompressFrame(int width, int height, byte[] pixels)
+    {
+        Assert.Equal(width * height * 4, pixels.Length);
+        var rowBytes = 1 + width * 4;
+        var raw = new byte[height * rowBytes];
+        for (var y = 0; y < height; y++)
+        {
+            raw[y * rowBytes] = 0; // filter: None
+            pixels.AsSpan(y * width * 4, width * 4).CopyTo(raw.AsSpan(y * rowBytes + 1));
+        }
+
+        using var output = new MemoryStream();
+        using (var zlib = new ZLibStream(output, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            zlib.Write(raw);
+        }
+
+        return output.ToArray();
+    }
+
+    // ── 动画 WebP 合成（P0-C02） ─────────────────────────────────────────────
+    // 帧数据由本库无损编码器产出（合法的 VP8L 子图），容器按 RIFF 手工封装；
+    // 合成期望与 APNG 同一套直通 alpha 公式，验证两条动画路径不会各自漂移。
+
+    [Fact]
+    public void AnimatedWebp_OverOnTransparentCanvas_PassesSourceThrough()
+    {
+        const int width = 2;
+        const int height = 2;
+        var first = SolidFrame(width, height, 0, 0, 255, 0);
+        var second = SolidFrame(width, height, 255, 0, 0, 128);
+
+        var webp = BuildAnimatedWebp(width, height, [first, second], blendFlags: [1, 0]);
+        var frames = new List<AnimationFrame>();
+        Assert.True(ImageCodec.TryEnumerateFrames(webp, frames, out var canvas, out var error), error.ToString());
+        Assert.Equal(width, canvas.Width);
+        Assert.Equal(height, canvas.Height);
+        Assert.Equal(2, frames.Count);
+        Assert.Equal(first, frames[0].Pixels.ToArray());
+        Assert.Equal(second, frames[1].Pixels.ToArray());
+    }
+
+    [Fact]
+    public void AnimatedWebp_OverOnOpaqueCanvas_UsesSourceAlphaForColorOnly()
+    {
+        const int width = 2;
+        const int height = 2;
+        var first = SolidFrame(width, height, 0, 0, 255, 255);
+        var second = SolidFrame(width, height, 255, 0, 0, 128);
+
+        var webp = BuildAnimatedWebp(width, height, [first, second], blendFlags: [1, 0]);
+        var frames = new List<AnimationFrame>();
+        Assert.True(ImageCodec.TryEnumerateFrames(webp, frames, out _, out var error), error.ToString());
+        Assert.Equal(2, frames.Count);
+        Assert.Equal(SolidFrame(width, height, 128, 0, 127, 255), frames[1].Pixels.ToArray());
+    }
+
+    /// <summary>手工封装动画 WebP：VP8X + ANIM + ANMF（帧数据为本库无损编码产出的 VP8L 子块）。</summary>
+    private static byte[] BuildAnimatedWebp(int width, int height, byte[][] frames, byte[] blendFlags)
+    {
+        Assert.Equal(frames.Length, blendFlags.Length);
+
+        var body = new MemoryStream();
+        var vp8x = new byte[10];
+        vp8x[0] = 0x02; // animation；alpha 位由各帧 VP8L 自带
+        WriteUInt24(vp8x, 4, width - 1);
+        WriteUInt24(vp8x, 7, height - 1);
+        WriteRiffChunk(body, "VP8X"u8, vp8x);
+
+        var anim = new byte[6]; // 背景色 BGRA = 全 0（透明），循环 0（无限）
+        WriteRiffChunk(body, "ANIM"u8, anim);
+
+        for (var i = 0; i < frames.Length; i++)
+        {
+            var frameWebp = EncodeWebpFrame(frames[i], width, height);
+            var frameChunk = ExtractVp8lChunk(frameWebp);
+
+            var anmf = new byte[16 + frameChunk.Length + (frameChunk.Length & 1)];
+            WriteUInt24(anmf, 0, 0); // X
+            WriteUInt24(anmf, 3, 0); // Y
+            WriteUInt24(anmf, 6, width - 1);
+            WriteUInt24(anmf, 9, height - 1);
+            WriteUInt24(anmf, 12, 10); // duration ms
+            // bit0 dispose-to-background=0；bit1 blend：0 表示与画布混合，1 表示直接覆盖
+            anmf[15] = (byte)(blendFlags[i] != 0 ? 0x02 : 0x00);
+            frameChunk.CopyTo(anmf.AsSpan(16));
+            WriteRiffChunk(body, "ANMF"u8, anmf);
+        }
+
+        var bodyBytes = body.ToArray();
+        using var output = new MemoryStream();
+        output.Write("RIFF"u8);
+        Span<byte> size = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(size, (uint)(4 + bodyBytes.Length));
+        output.Write(size);
+        output.Write("WEBP"u8);
+        output.Write(bodyBytes);
+        return output.ToArray();
+    }
+
+    private static byte[] EncodeWebpFrame(byte[] rgba, int width, int height)
+    {
+        var buffer = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp)];
+        Assert.True(ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, buffer, out var written, out var error), error.ToString());
+        return buffer.AsSpan(0, written).ToArray();
+    }
+
+    /// <summary>从静态 WebP 产物中取出完整的 VP8L 子块（8 字节 chunk 头 + 载荷 + 必要补齐）。</summary>
+    private static byte[] ExtractVp8lChunk(byte[] webp)
+    {
+        var position = 12;
+        while (position + 8 <= webp.Length)
+        {
+            var size = BinaryPrimitives.ReadUInt32LittleEndian(webp.AsSpan(position + 4));
+            if (webp.AsSpan(position, 4).SequenceEqual("VP8L"u8))
+            {
+                var padded = (int)size + ((int)size & 1);
+                return webp.AsSpan(position, 8 + padded).ToArray();
+            }
+
+            position += 8 + (int)size + ((int)size & 1);
+        }
+
+        throw new InvalidOperationException("编码产物里没有 VP8L 子块");
+    }
+
+    private static void WriteRiffChunk(Stream stream, ReadOnlySpan<byte> fourCc, byte[] payload)
+    {
+        stream.Write(fourCc);
+        Span<byte> size = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(size, (uint)payload.Length);
+        stream.Write(size);
+        stream.Write(payload);
+        if ((payload.Length & 1) != 0) stream.WriteByte(0);
+    }
+
+    private static void WriteUInt24(byte[] buffer, int offset, int value)
+    {
+        buffer[offset] = (byte)value;
+        buffer[offset + 1] = (byte)(value >> 8);
+        buffer[offset + 2] = (byte)(value >> 16);
+    }
+
+    [Fact]
+    public void StaticPng_ReturnsSingleFrame()    {
         const int width = 12;
         const int height = 9;
         var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 71);

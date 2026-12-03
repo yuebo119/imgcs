@@ -97,12 +97,10 @@ public class StreamIoTests
             ImageCodec.TryDecodeStream(warmup, out _, out _, out _);
         }
 
+        // 计数窗口只含库调用：MemoryStream 构造放在窗口外，否则恒有分配，断言无法证明流入口的行为。
+        using var stream = new MemoryStream(png);
         var before = GC.GetAllocatedBytesForCurrentThread();
-        using (var stream = new MemoryStream(png))
-        {
-            ImageCodec.TryDecodeStream(stream, out _, out _, out _);
-        }
-
+        ImageCodec.TryDecodeStream(stream, out _, out _, out _);
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.True(allocated > 0, "流式入口应当有分配，若为零说明测量方式有误");
     }

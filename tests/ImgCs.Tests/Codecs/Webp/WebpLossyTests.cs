@@ -29,8 +29,10 @@ public class WebpLossyTests
         var (ours, reference) = DecodeBoth(webp, width, height);
         var summary = Oracle.Compare(reference, ours);
         Assert.True(summary.Psnr >= 38, $"{width}x{height} q{quality} PSNR {summary.Psnr:F2} dB 低于 38 dB");
-        // 跨实现对照：上采样与 YUV→RGB 舍入口径不同，边缘像素允许到 10 LSB（requirements 2.4 的 3 LSB 针对精确浮点参考）
-        Assert.True(summary.MaxAbsoluteError <= 10, $"{width}x{height} q{quality} 最大误差 {summary.MaxAbsoluteError} 超过 10 LSB");
+        // 跨实现诊断口径：上采样与 YUV→RGB 舍入口径不同，实测上界 8 LSB（16×16 到 64×48 五档）。
+        // requirements 2.4 的 3 LSB 针对「双精度精确参考」，WebP 侧精确参考尚未入库（附录 A.7 登记缺口）；
+        // 该判据由 Vp8DecoderConformanceTests 的独立解码路径（PSNR ≥45、maxErr ≤2）承担更严的替代。
+        Assert.True(summary.MaxAbsoluteError <= 8, $"{width}x{height} q{quality} 最大误差 {summary.MaxAbsoluteError} 超过跨实现诊断上界 8 LSB");
     }
 
     // 已知测试缺口（2026-11-22 登记）：Y2 上下文在 B_PRED skip 时的清理（RFC 6386 20.4

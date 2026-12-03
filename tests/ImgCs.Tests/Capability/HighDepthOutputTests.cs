@@ -118,17 +118,18 @@ public class HighDepthOutputTests
         var options = new ImgCs.DecodeOptions { PixelFormat = ImgCs.PixelFormat.Rgb48 };
         Assert.True(ImgCs.ImageCodec.TryDecodeInto(png.AsSpan(0, written), target, width * 6, out _, out var error, options), error.ToString());
 
-        // 解码路径有色彩转换，值可能与源不完全相同；这里验证通道数与顺序结构，
-        // 以及「第三通道之后直接进入下一像素」（没有 alpha 占位）。
+        // 8→16 位升位是 v*257（PixelOps 注释与实现），PNG 无损往返后各通道应精确等于该值；
+        // 断言具体值而非值域，否则通道顺序错、alpha 占位错都能通过。
         Assert.Equal(18, target.Length);
-        for (var x = 0; x < width; x++)
+        var expected = new ushort[]
         {
-            var r = target[x * 6] | (target[x * 6 + 1] << 8);
-            var g = target[x * 6 + 2] | (target[x * 6 + 3] << 8);
-            var b = target[x * 6 + 4] | (target[x * 6 + 5] << 8);
-            Assert.InRange(r, 0, 65535);
-            Assert.InRange(g, 0, 65535);
-            Assert.InRange(b, 0, 65535);
+            10 * 257, 20 * 257, 30 * 257,
+            50 * 257, 60 * 257, 70 * 257,
+            90 * 257, 100 * 257, 110 * 257,
+        };
+        for (var x = 0; x < width * 3; x++)
+        {
+            Assert.Equal(expected[x], target[x * 2] | (target[x * 2 + 1] << 8));
         }
     }
 

@@ -250,12 +250,29 @@ public class ResamplerSimdEquivalenceTests
     [Fact]
     public void AccumulatorStaysWithinInt32()
     {
-        // ADR-018 风险项：int32 累加是否够用。按最大权重（65536）× 最大像素（255）×
-        // 最大 tap 数验证上界。Lanczos3 在 8 倍下采样时 count 可达 48，取 64 留余量。
-        const int maxWeight = 65536;
-        const int maxPixel = 255;
-        const int maxTaps = 64;
-        var worst = (long)maxWeight * maxPixel * maxTaps;
-        Assert.True(worst < int.MaxValue, $"累加上界 {worst} 超出 int32");
+        // ADR-018 风险项：int32 累加是否够用。这里不用「65536×255×64」的纯数学上界
+        // （恒真断言，表参数变化也不会红），而是用与生产同参数的核权表实测最坏值：
+        // 8× 下采样时 Lanczos3 的 tap 数与归一化后的权重逐项取绝对值再乘 255。
+        // 若核支撑域、tap 上限或归一化方式改变，这里的实测上界会随之变化并可能转红。
+        const int sourceSize = 640;
+        const int destinationSize = 80;
+        var table = BuildTable(sourceSize, destinationSize, ImgCs.Imaging.ResamplerKind.Lanczos3);
+        long worst = 0;
+        var maxTaps = 0;
+        for (var i = 0; i < table.Counts.Length; i++)
+        {
+            maxTaps = Math.Max(maxTaps, table.Counts[i]);
+            long sum = 0;
+            var offset = table.Offsets[i];
+            for (var t = 0; t < table.Counts[i]; t++)
+            {
+                sum += Math.Abs((long)table.Weights[offset + t]) * 255;
+            }
+
+            worst = Math.Max(worst, sum);
+        }
+
+        Assert.True(maxTaps > 0, "权重表为空");
+        Assert.True(worst < int.MaxValue, $"实际权重表累加上界 {worst}（最多 {maxTaps} tap）超出 int32");
     }
 }
