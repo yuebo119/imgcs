@@ -370,6 +370,22 @@ internal static class JpegParser
 
         frame.MaxHorizontalSampling = maxH;
         frame.MaxVerticalSampling = maxV;
+
+        // 上采样实现只支持 1×/2×（P0-C03）：4 倍采样与不整除的倍率在水平/垂直上采样处
+        // 会按固定 2 倍上采样后越界或静默错像素，按显式拒绝处理。
+        if (componentCount > 1)
+        {
+            foreach (var component in frame.Components)
+            {
+                if (component.HorizontalSampling > 2 || component.VerticalSampling > 2 ||
+                    maxH % component.HorizontalSampling != 0 || maxV % component.VerticalSampling != 0)
+                {
+                    error = DecodeError.UnsupportedFeature;
+                    return false;
+                }
+            }
+        }
+
         frame.McuWidth = maxH * 8;
         frame.McuHeight = maxV * 8;
         frame.McuColumns = (width + frame.McuWidth - 1) / frame.McuWidth;

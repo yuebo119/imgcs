@@ -74,7 +74,9 @@ internal static class ExrParser
 
             var size = BinaryPrimitives.ReadInt32LittleEndian(data[position..]);
             position += 4;
-            if (size < 0 || position + size > data.Length)
+            // position + size 的 int 加法在 size 接近 int.MaxValue 时回绕为负，绕过长度检查后
+            // Slice 负数索引抛异常（P0-A11）。改为与剩余长度直接比较。
+            if (size < 0 || size > data.Length - position)
             {
                 error = DecodeError.Truncated;
                 return false;
@@ -200,7 +202,8 @@ internal static class ExrParser
         for (var i = 0; i < blockCount; i++)
         {
             var offset = BinaryPrimitives.ReadInt64LittleEndian(data[(position + i * 8)..]);
-            if (offset < position + tableLength || offset + 8 > data.Length)
+            // offset + 8 的 long 加法在 offset 接近 long.MaxValue 时回绕为负（P0-A12）。
+            if (offset < position + tableLength || offset > (long)data.Length - 8)
             {
                 error = DecodeError.InvalidData;
                 return false;

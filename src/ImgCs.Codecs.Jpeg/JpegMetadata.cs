@@ -60,7 +60,9 @@ internal static class JpegMetadata
             else if (marker == 0xE2 && payloadLength > 0)
             {
                 var payload = span.Slice(payloadStart, payloadLength);
-                if (payload.Length > IccIdentifier.Length && payload.StartsWith(IccIdentifier))
+                // 识别符之后还需要段序号与段总数各 1 字节；原条件 > 12 在载荷恰 13 字节时通过，
+                // 随后的 payload[14..] 越界（P0-A15）。
+                if (payload.Length >= IccIdentifier.Length + 2 && payload.StartsWith(IccIdentifier))
                 {
                     // ICC_PROFILE\0 + 段序号(1) + 段总数(1) + 数据
                     var sequence = payload[IccIdentifier.Length];

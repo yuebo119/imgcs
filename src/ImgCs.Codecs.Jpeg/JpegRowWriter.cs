@@ -49,11 +49,17 @@ internal sealed class JpegRowWriter
             var cbRow = ChromaRow(_planes[1], mcuRow, row, _chromaVerticalA!);
             var crRow = ChromaRow(_planes[2], mcuRow, row, _chromaVerticalB!);
 
+            // 水平上采样按各分量自身的采样率判断（P0-C03）：Cb 与 Cr 采样率可以不同，
+            // 原实现只按 Cb 判断并对两者都做 2 倍上采样。
             if (_frame.MaxHorizontalSampling != _planes[1].Component.HorizontalSampling)
             {
                 Upsample.Horizontal2(cbRow, _chromaFullA!);
-                Upsample.Horizontal2(crRow, _chromaFullB!);
                 cbRow = _chromaFullA!.AsSpan(0, _frame.Width);
+            }
+
+            if (_frame.MaxHorizontalSampling != _planes[2].Component.HorizontalSampling)
+            {
+                Upsample.Horizontal2(crRow, _chromaFullB!);
                 crRow = _chromaFullB!.AsSpan(0, _frame.Width);
             }
 

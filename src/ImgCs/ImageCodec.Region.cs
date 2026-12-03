@@ -61,7 +61,7 @@ public static partial class ImageCodec
                               options.PixelFormat == PixelFormat.Rgba32 &&
                               !options.ApplyOrientation &&
                               region.X == 0 &&
-                              region.Width == sourceInfo.Width;
+                              region.Width == outputInfo.Width;
 
         if (canUseRowWindow)
         {
@@ -125,22 +125,24 @@ public static partial class ImageCodec
     }
 
     /// <summary>
-    /// 输出坐标系下的头信息。ApplyOrientation 只对 JPEG 生效（TIFF 的 Orientation 2..8 在解析阶段
-    /// 即被拒绝），Orientation 5..8 时宽高互换。region 坐标按该坐标系解释。
+    /// 输出坐标系下的头信息。ScaleDenom 已由各 codec 的 InfoOnly 分支应用（JpegCodec 返回缩放尺寸），
+    /// 这里只处理 ApplyOrientation：只对 JPEG 生效（TIFF 的 Orientation 2..8 在解析阶段即被拒绝），
+    /// Orientation 5..8 时宽高互换。region 坐标按该坐标系解释。
     /// </summary>
     private static ImageInfo ResolveOutputInfo(ReadOnlySpan<byte> data, ImageInfo sourceInfo, in DecodeOptions options)
     {
-        if (!options.ApplyOrientation || sourceInfo.Format != ImageFormat.Jpeg) return sourceInfo;
+        var info = sourceInfo;
+        if (!options.ApplyOrientation || info.Format != ImageFormat.Jpeg) return info;
 
         var orientation = JpegMetadata.ReadOrientation(data);
-        if (orientation is < 2 or > 8 || !OrientationTransform.SwapsAxes(orientation)) return sourceInfo;
+        if (orientation is < 2 or > 8 || !OrientationTransform.SwapsAxes(orientation)) return info;
 
         return new ImageInfo(
-            sourceInfo.Format,
-            sourceInfo.Height,
-            sourceInfo.Width,
-            sourceInfo.BitsPerChannel,
-            sourceInfo.HasAlpha,
-            sourceInfo.IsInterlaced);
+            info.Format,
+            info.Height,
+            info.Width,
+            info.BitsPerChannel,
+            info.HasAlpha,
+            info.IsInterlaced);
     }
 }

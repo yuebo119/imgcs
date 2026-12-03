@@ -31,7 +31,8 @@ internal static class ExifReader
         var ifdOffset = ReadUInt32(tiff, 4, little);
         if (ifdOffset > int.MaxValue) return 1;
         var ifd = (int)ifdOffset;
-        if (ifd < 0 || ifd + 2 > tiff.Length) return 1;
+        // ifd + 2 的 int 加法在 ifd 接近 int.MaxValue 时回绕为负，绕过守卫（P0-A14）。
+        if (ifd < 0 || ifd > tiff.Length - 2) return 1;
 
         var count = ReadUInt16(tiff, ifd, little);
         var entry = ifd + 2;
