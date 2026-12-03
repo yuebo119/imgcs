@@ -96,6 +96,36 @@ public class DecodeRegionTests
         Assert.Equal(DecodeError.DestinationTooSmall, error);
     }
 
+    [Fact]
+    public void ScaleDenomWithRegion_MatchesScaledFullDecode()
+    {
+        // P0-C04：输出坐标系必须应用 ScaleDenom。区域坐标按缩放后坐标系解释，
+        // 与整图缩放解码的同区域逐像素一致（原实现按源尺寸校验与裁剪）。
+        var jpeg = JpegFixtures.Encode(64, 48, quality: 90);
+        var options = new DecodeOptions { ScaleDenom = 2 };
+
+        Assert.True(ImageCodec.TryReadInfo(jpeg, out var info, out var infoError, options), infoError.ToString());
+        // TryReadInfo 在 ScaleDenom 生效时返回输出坐标系尺寸（JpegCodec 的 InfoOnly 分支）。
+        var outputWidth = info.Width;
+        var outputHeight = info.Height;
+        Assert.Equal(32, outputWidth);
+        Assert.Equal(24, outputHeight);
+        var full = new byte[outputWidth * outputHeight * 4];
+        Assert.True(ImageCodec.TryDecodeInto(jpeg, full, outputWidth * 4, out var fullInfo, out var fullError, options), fullError.ToString());
+        Assert.Equal(outputWidth, fullInfo.Width);
+
+        var region = new PixelRegion(4, 3, 8, 6);
+        var cropped = new byte[region.Width * region.Height * 4];
+        Assert.True(ImageCodec.TryDecodeRegion(jpeg, region, cropped, region.Width * 4, out _, out var regionError, options), regionError.ToString());
+
+        for (var row = 0; row < region.Height; row++)
+        {
+            var expected = full.AsSpan(((region.Y + row) * outputWidth + region.X) * 4, region.Width * 4);
+            var actual = cropped.AsSpan(row * region.Width * 4, region.Width * 4);
+            Assert.True(expected.SequenceEqual(actual), $"缩放区域行 {row} 不一致");
+        }
+    }
+
     private static byte[] EncodePng(byte[] rgba, int width, int height)
     {
         var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png);

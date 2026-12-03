@@ -177,6 +177,19 @@ public class JpegParserTests
         Assert.True(stopwatch.ElapsedMilliseconds < 5000, $"空熵段样本未在有限步内失败（{stopwatch.ElapsedMilliseconds} ms）");
     }
 
+    [Fact]
+    public void FourTimesHorizontalSampling_ReturnsUnsupported()
+    {
+        // P0-C03：上采样实现只支持 1×/2×，4 倍采样必须显式拒绝而不是按 2 倍处理造成越界。
+        var jpeg = JpegFixtures.Encode(16, 16, subsampling: Sdcb.SimdCodecs.Jpeg.JpegSubsampling.Chroma444);
+        var sof = FindMarker(jpeg, 0xC0, 0xC1, 0xC2);
+        Assert.True(sof > 0, "找不到 SOF 标记");
+        jpeg[sof + 11] = 0x41; // Y 分量：H=4, V=1
+
+        Assert.False(JpegParser.TryParse(jpeg, out _, out var error));
+        Assert.Equal(DecodeError.UnsupportedFeature, error);
+    }
+
     private static int FindMarker(byte[] data, byte first, byte second, byte third)
     {
         for (var i = 0; i + 1 < data.Length; i++)

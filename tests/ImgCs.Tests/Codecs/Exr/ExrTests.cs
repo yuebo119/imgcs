@@ -159,6 +159,39 @@ public class ExrTests
     }
 
     [Fact]
+    public void AttributeSizeNearIntMax_ReturnsTruncatedWithoutException()
+    {
+        // P0-A11：position + size 的 int 加法在 size 接近 int.MaxValue 时回绕为负，
+        // 长度检查被绕过，随后负数索引抛异常。
+        var exr = new byte[]
+        {
+            0x76, 0x2F, 0x31, 0x01, 0x02, 0x00, 0x00, 0x00, // magic + version
+            (byte)'c', (byte)'h', (byte)'a', (byte)'n', (byte)'n', (byte)'e', (byte)'l', (byte)'s', 0,
+            (byte)'c', (byte)'h', (byte)'l', (byte)'i', (byte)'s', (byte)'t', 0,
+            0xFF, 0xFF, 0xFF, 0x7F, // size = int.MaxValue
+        };
+        var destination = new float[4];
+
+        Assert.False(ImageCodec.TryDecodeFloatInto(exr, destination, 8, out _, out var error), "属性 size=int.MaxValue 必须失败");
+        Assert.Equal(DecodeError.Truncated, error);
+    }
+
+    [Fact]
+    public void AttributeSizeNearIntMax_ReturnsTruncatedWithoutException_DecodeFloat()
+    {
+        var exr = new byte[]
+        {
+            0x76, 0x2F, 0x31, 0x01, 0x02, 0x00, 0x00, 0x00,
+            (byte)'c', (byte)'h', (byte)'a', (byte)'n', (byte)'n', (byte)'e', (byte)'l', (byte)'s', 0,
+            (byte)'c', (byte)'h', (byte)'l', (byte)'i', (byte)'s', (byte)'t', 0,
+            0xFF, 0xFF, 0xFF, 0x7F,
+        };
+
+        Assert.False(ImageCodec.TryDecodeFloat(exr, out _, out _, out var error));
+        Assert.Equal(DecodeError.Truncated, error);
+    }
+
+    [Fact]
     public void DecodeFloatInto_MatchesAllocated()
     {
         var source = BuildSource();

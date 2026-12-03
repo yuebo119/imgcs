@@ -435,4 +435,28 @@ public class MetadataTests
             new[] { "BitsPerChannel", "Format", "HasAlpha", "Height", "IsInterlaced", "RgbaByteCount", "Width" },
             names);
     }
+
+    [Fact]
+    public void JpegIccPayloadOfThirteenBytes_IsIgnoredWithoutException()
+    {
+        // P0-A15：APP2 载荷恰 13 字节时，原条件 payload.Length > 12 通过，
+        // 随后的 payload[14..] 切片越界，TryReadMetadata 抛异常。
+        var payload = "ICC_PROFILE\0"u8.ToArray().Concat(new byte[] { 1 }).ToArray();
+        Assert.Equal(13, payload.Length);
+        var jpeg = new List<byte> { 0xFF, 0xD8 };
+        jpeg.AddRange([0xFF, 0xE2, 0x00, (byte)(payload.Length + 2)]);
+        jpeg.AddRange(payload);
+        jpeg.AddRange([0xFF, 0xD9]);
+
+        Assert.True(ImgCs.ImageCodec.TryReadMetadata(jpeg.ToArray(), out var metadata, out var error), error.ToString());
+        Assert.Equal(0, metadata.IccProfile.Length);
+    }
+
+    [Fact]
+    public void ExifIfdOffsetNearIntMax_ReturnsDefaultOrientation()
+    {
+        // P0-A14：ifd + 2 的 int 加法在 ifd 接近 int.MaxValue 时回绕为负，绕过守卫。
+        var tiff = new byte[] { 0x49, 0x49, 0x2A, 0x00, 0xFF, 0xFF, 0xFF, 0x7F };
+        Assert.Equal(1, ImgCs.Primitives.Metadata.ExifReader.ReadOrientation(tiff));
+    }
 }
