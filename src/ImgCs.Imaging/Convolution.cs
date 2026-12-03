@@ -99,10 +99,13 @@ internal static class Convolution
         var bpp = layout.BytesPerPixel;
         var intermediateStride = width * bpp;
         var scratch = BufferPool.Rent(intermediateStride * height, out var blurred);
+        // 垂直趟必须写到独立缓冲（P0-C06）：原实现就地读写，行 y 的输出会污染后续行的
+        // 上邻输入，顶部 radius 行之外全部用「已模糊值再模糊」。
+        var verticalScratch = BufferPool.Rent(intermediateStride * height, out var blurredVertical);
         try
         {
             BlurHorizontal(source, stride, blurred, intermediateStride, width, height, bpp, radius, weights);
-            BlurVertical(blurred, intermediateStride, blurred, intermediateStride, width, height, bpp, radius, weights);
+            BlurVertical(blurred, intermediateStride, blurredVertical, intermediateStride, width, height, bpp, radius, weights);
 
             var r0 = layout.RedOffset;
             var g0 = layout.GreenOffset;
@@ -111,7 +114,7 @@ internal static class Convolution
             for (var y = 0; y < height; y++)
             {
                 var row = source.Slice(y * stride, width * bpp);
-                var blurRow = blurred.Slice(y * intermediateStride, width * bpp);
+                var blurRow = blurredVertical.Slice(y * intermediateStride, width * bpp);
                 var target = destination.Slice(y * destinationStride, width * bpp);
                 for (var x = 0; x < width; x++)
                 {
@@ -125,6 +128,7 @@ internal static class Convolution
         }
         finally
         {
+            BufferPool.Return(verticalScratch);
             BufferPool.Return(scratch);
         }
     }

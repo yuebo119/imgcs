@@ -14,24 +14,31 @@ internal sealed partial class Vp8Decoder
     /// </summary>
     internal static void DequantizeBlock(ReadOnlySpan<int> coefficients, int dcFactor, int acFactor, Span<int> destination)
     {
+        // P0-C09：VP8 token 的 cat6 系数最大约 4095，乘最大反量化因子可超过 short 范围，
+        // Loeffler 蝶形的 35468/20091 乘法在 int32 下溢出（静默错像素）。IDCT 输入钳到 int16；
+        // 合法流的反量化系数本就在该范围内，钳位对正常码流无影响。
+        const int min = short.MinValue;
+        const int max = short.MaxValue;
         if (!Vector256.IsHardwareAccelerated)
         {
-            destination[0] = coefficients[0] * dcFactor;
-            for (var i = 1; i < 16; i++) destination[i] = coefficients[i] * acFactor;
+            destination[0] = Math.Clamp(coefficients[0] * dcFactor, min, max);
+            for (var i = 1; i < 16; i++) destination[i] = Math.Clamp(coefficients[i] * acFactor, min, max);
             return;
         }
 
         ref var sourceRef = ref MemoryMarshal.GetReference(coefficients);
         ref var targetRef = ref MemoryMarshal.GetReference(destination);
         var ac = Vector256.Create(acFactor);
+        var minVector = Vector256.Create(min);
+        var maxVector = Vector256.Create(max);
 
-        var low = Vector256.Multiply(Vector256.LoadUnsafe(ref sourceRef), ac);
-        var high = Vector256.Multiply(Vector256.LoadUnsafe(ref sourceRef, 8), ac);
+        var low = Vector256.Min(Vector256.Max(Vector256.Multiply(Vector256.LoadUnsafe(ref sourceRef), ac), minVector), maxVector);
+        var high = Vector256.Min(Vector256.Max(Vector256.Multiply(Vector256.LoadUnsafe(ref sourceRef, 8), ac), minVector), maxVector);
 
         // 元素 0 换成 dcFactor 的结果：掩码只保留最低 lane。
         // 注意 AndNot(left, right) 是 left & ~right（.NET 语义），不是 Intel andnot 的 ~a & b
         var dcMask = Vector256.Create(-1, 0, 0, 0, 0, 0, 0, 0);
-        var dcValue = Vector256.Create(coefficients[0] * dcFactor);
+        var dcValue = Vector256.Create(Math.Clamp(coefficients[0] * dcFactor, min, max));
         low = Vector256.BitwiseOr(Vector256.BitwiseAnd(dcMask, dcValue), Vector256.AndNot(low, dcMask));
 
         Vector256.StoreUnsafe(low, ref targetRef);

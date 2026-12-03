@@ -54,7 +54,9 @@ internal static partial class Vp8Encoder
         using var uOwner = new PooledBuffer((uvHeight + 2) * uvStride);
         using var vOwner = new PooledBuffer((uvHeight + 2) * uvStride);
         var headerBytes = new byte[4096];
-        var tokenBytes = new byte[mbCount * 256 + 16384];
+        // 每宏块最坏约 550 字节（25 块 × 非零系数与符号位），原 256 预算在高熵高质量大图上溢出。
+        // 768 留余量；RangeEncoder 的写满保护把剩余情况转成显式失败而不是越界写。
+        var tokenBytes = new byte[mbCount * 768 + 16384];
         var y = yOwner.View;
         var u = uOwner.View;
         var v = vOwner.View;
@@ -230,6 +232,14 @@ internal static partial class Vp8Encoder
 
         var headerLength = header.Flush();
         var tokenLength = tokens.Flush();
+        if (header.Overflowed || tokens.Overflowed)
+        {
+            // 内部预算不足（理论不发生：768 B/宏块 > 最坏 550 B）：产物不完整，不得悄悄截断后继续写容器。
+            written = output.Length;
+            error = EncodeError.BufferTooSmall;
+            return false;
+        }
+
         var total = 10 + headerLength + tokenLength;
         if (output.Length < total)
         {

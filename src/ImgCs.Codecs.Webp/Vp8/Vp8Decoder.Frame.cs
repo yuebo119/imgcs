@@ -152,7 +152,9 @@ internal sealed partial class Vp8Decoder
             }
         }
 
-        // 环路滤波实现保留，当前不接入解码主流程（边界处理尚有越界风险，实测耗时不降）。
+        // 环路滤波（RFC 6386 第 15 节）：规范要求的后处理，缺失时与独立解码器的
+        // 最大误差约 10 LSB（需求 2.4 上限 3 LSB）。在所有宏块重建完成后、输出前执行。
+        LoopFilterFrame();
 
         var ticksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         if (trace) LastPhaseMs = (headerTicks * ticksToMs, coeffTicks * ticksToMs, reconstructTicks * ticksToMs, LastPhaseMs.EmitMs);

@@ -25,6 +25,11 @@ internal sealed class Vp8RangeEncoder
     /// <summary>已写出字节数（不含尚未刷出的尾部）。</summary>
     public int Position => _position;
 
+    /// <summary>写出缓冲耗尽（调用方的容量预算不足，编码产物不完整）。</summary>
+    public bool Overflowed => _overflow;
+
+    private bool _overflow;
+
     public void WriteBit(int probability, int bit)
     {
         var range = _range;
@@ -55,7 +60,15 @@ internal sealed class Vp8RangeEncoder
 
             if (--bitCount == 0)
             {
-                _output[_position++] = (byte)(bottom >> 24);
+                if (_position < _output.Length)
+                {
+                    _output[_position++] = (byte)(bottom >> 24);
+                }
+                else
+                {
+                    _overflow = true;
+                }
+
                 bottom &= 0x00FFFFFFu;
                 bitCount = 8;
             }
@@ -134,7 +147,15 @@ internal sealed class Vp8RangeEncoder
         c = 4;
         while (--c >= 0)
         {
-            _output[_position++] = (byte)(v >> 24);
+            if (_position < _output.Length)
+            {
+                _output[_position++] = (byte)(v >> 24);
+            }
+            else
+            {
+                _overflow = true;
+            }
+
             v <<= 8;
         }
 

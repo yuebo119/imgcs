@@ -72,7 +72,10 @@ public static partial class ImageOps
             return false;
         }
 
-        if (x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > sourceWidth || y + height > sourceHeight)
+        // x + width 的 int 加法在 x 接近 int.MaxValue 时回绕为负而放行（P0-C07），
+        // 改为与「允许的最大起点」比较。
+        if (x < 0 || y < 0 || width <= 0 || height <= 0 ||
+            x > sourceWidth - width || y > sourceHeight - height)
         {
             error = ProcessingError.InvalidArgument;
             return false;
