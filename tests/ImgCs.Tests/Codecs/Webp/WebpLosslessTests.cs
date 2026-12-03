@@ -61,6 +61,22 @@ public class WebpLosslessTests
         Assert.NotEqual(DecodeError.None, error);
     }
 
+    [Fact]
+    public void TruncatedAfterCodeTables_Fails()
+    {
+        // P0-B03：截断点落在码表之后时，位读器在 EOF 返回 0，解码器曾把剩余像素按 0 符号
+        // 填充并返回成功。尾部 1..4 字节逐字节截断都必须失败（末尾若只剩补齐位，说明该流本身可疑）。
+        var rgba = MakeRgba(32, 32);
+        var webp = EncodeOursLossless(rgba, 32, 32);
+        for (var cut = 1; cut <= 4; cut++)
+        {
+            var truncated = webp.AsSpan(0, webp.Length - cut).ToArray();
+            var destination = new byte[32 * 32 * 4];
+            Assert.False(ImageCodec.TryDecodeInto(truncated, destination, 32 * 4, out _, out var error, DecodeOptions.Default), $"尾部截断 {cut} 字节仍解码成功");
+            Assert.NotEqual(DecodeError.None, error);
+        }
+    }
+
     [Theory]
     [InlineData(16, 16)]
     [InlineData(37, 21)]

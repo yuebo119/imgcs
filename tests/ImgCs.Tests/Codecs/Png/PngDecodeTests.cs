@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using ImgCs.Codecs.Png.Kernels;
 using ImgCs.Core;
+using ImgCs.TestKit;
 using SixLabors.ImageSharp.Formats.Png;
 using IpColorType = SixLabors.ImageSharp.Formats.Png.PngColorType;
 using Xunit;
@@ -176,5 +177,59 @@ public class PngDecodeTests
         Assert.Equal(48, info.Width);
         Assert.Equal(20, info.Height);
         Assert.Equal(ImageFormat.Png, info.Format);
+    }
+
+    // P0-A01：PLTE 只校验长度与整除，不校验条目数覆盖实际像素索引。
+    // 畸形样本（1 条目 + 索引 255）与合法反例（1 条目 + 索引 0）成对，防止守卫过严。
+
+    [Fact]
+    public void PaletteIndexBeyondPlte_ReturnsInvalidData()
+    {
+        var png = BuildPalettePng(width: 2, height: 1, palette: [10, 20, 30], index: 255);
+        var destination = new byte[2 * 4];
+
+        Assert.False(ImageCodec.TryDecodeInto(png, destination, 8, out _, out var error, DecodeOptions.Default), "越界索引必须失败而不是抛异常");
+        Assert.Equal(DecodeError.InvalidData, error);
+    }
+
+    [Fact]
+    public void PaletteIndexWithinPlte_Decodes()
+    {
+        var png = BuildPalettePng(width: 2, height: 1, palette: [10, 20, 30], index: 0);
+        var destination = new byte[2 * 4];
+
+        Assert.True(ImageCodec.TryDecodeInto(png, destination, 8, out _, out var error, DecodeOptions.Default), error.ToString());
+        Assert.Equal(new byte[] { 10, 20, 30, 255, 10, 20, 30, 255 }, destination);
+    }
+
+    /// <summary>手工构造调色板 PNG：每像素同一索引、None 滤波，用于索引边界样本。</summary>
+    private static byte[] BuildPalettePng(int width, int height, byte[] palette, byte index)
+    {
+        var rowBytes = 1 + width;
+        var raw = new byte[height * rowBytes];
+        for (var y = 0; y < height; y++)
+        {
+            raw[y * rowBytes] = 0; // filter: None
+            for (var x = 0; x < width; x++) raw[y * rowBytes + 1 + x] = index;
+        }
+
+        using var compressed = new MemoryStream();
+        using (var zlib = new System.IO.Compression.ZLibStream(compressed, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+        {
+            zlib.Write(raw);
+        }
+
+        using var png = new MemoryStream();
+        png.Write(PngTestWriter.Signature);
+        var ihdr = new byte[13];
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr, (uint)width);
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr.AsSpan(4), (uint)height);
+        ihdr[8] = 8; // bit depth
+        ihdr[9] = 3; // palette
+        PngTestWriter.WriteChunk(png, "IHDR"u8, ihdr);
+        PngTestWriter.WriteChunk(png, "PLTE"u8, palette);
+        PngTestWriter.WriteChunk(png, "IDAT"u8, compressed.ToArray());
+        PngTestWriter.WriteChunk(png, "IEND"u8, ReadOnlySpan<byte>.Empty);
+        return png.ToArray();
     }
 }

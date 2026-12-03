@@ -198,6 +198,71 @@ public class GifTests
         Assert.NotEqual(DecodeError.None, error);
     }
 
+    // P0-A02/A03：图像描述符宽高来自 2 字节字段，原实现只校验大于 0；
+    // 画布 1×1 + 描述符 65535×65535 会让索引平面分配（宽×高）溢出。
+    // 合法反例：描述符大于画布按裁剪成功。
+
+    [Fact]
+    public void FrameDescriptorBeyondSizeLimit_ReturnsDimensionTooLarge()
+    {
+        var gif = BuildGifWithFrameDescriptor(canvasWidth: 1, canvasHeight: 1, frameWidth: 65535, frameHeight: 65535);
+        var destination = new byte[4];
+
+        Assert.False(ImageCodec.TryDecodeInto(gif, destination, 4, out _, out var error, DecodeOptions.Default));
+        Assert.Equal(DecodeError.DimensionTooLarge, error);
+    }
+
+    [Fact]
+    public void FrameDescriptorLargerThanCanvas_ClipsAndDecodes()
+    {
+        // 4×4 单色图编码后把逻辑屏幕改小到 2×2：描述符仍为 4×4，超出画布的部分必须裁掉。
+        const int encodedSize = 4;
+        const int canvasSize = 2;
+        var rgba = new byte[encodedSize * encodedSize * 4];
+        for (var i = 0; i < encodedSize * encodedSize; i++)
+        {
+            rgba[i * 4] = 10;
+            rgba[i * 4 + 1] = 20;
+            rgba[i * 4 + 2] = 30;
+            rgba[i * 4 + 3] = 255;
+        }
+
+        var bound = ImageCodec.GetMaxEncodedSize(encodedSize, encodedSize, ImageFormat.Gif);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncodeGif(rgba, encodedSize, encodedSize, encodedSize * 4, GifEncodeOptions.Default, encoded, out var written, out var encodeError), encodeError.ToString());
+        var gif = encoded.AsSpan(0, written).ToArray();
+        gif[6] = canvasSize;
+        gif[7] = 0;
+        gif[8] = canvasSize;
+        gif[9] = 0;
+
+        var destination = new byte[canvasSize * canvasSize * 4];
+        Assert.True(ImageCodec.TryDecodeInto(gif, destination, canvasSize * 4, out var info, out var error, DecodeOptions.Default), error.ToString());
+        Assert.Equal(canvasSize, info.Width);
+        for (var i = 0; i < canvasSize * canvasSize; i++)
+        {
+            Assert.Equal(10, destination[i * 4]);
+            Assert.Equal(20, destination[i * 4 + 1]);
+            Assert.Equal(30, destination[i * 4 + 2]);
+            Assert.Equal(255, destination[i * 4 + 3]);
+        }
+    }
+
+    /// <summary>手工构造只含一个图像描述符头的 GIF：逻辑屏幕与描述符尺寸可分别指定。</summary>
+    private static byte[] BuildGifWithFrameDescriptor(int canvasWidth, int canvasHeight, int frameWidth, int frameHeight)
+    {
+        var gif = new List<byte>();
+        gif.AddRange("GIF89a"u8.ToArray());
+        gif.AddRange([(byte)canvasWidth, (byte)(canvasWidth >> 8), (byte)canvasHeight, (byte)(canvasHeight >> 8)]);
+        gif.AddRange([0x00, 0, 0]); // 无全局表
+        gif.Add(0x2C);
+        gif.AddRange([0, 0, 0, 0]); // left/top
+        gif.AddRange([(byte)frameWidth, (byte)(frameWidth >> 8), (byte)frameHeight, (byte)(frameHeight >> 8)]);
+        gif.Add(0x81); // 局部调色板 4 项
+        gif.AddRange([0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 255, 0]);
+        return gif.ToArray();
+    }
+
     private static byte[] MakePaletteFriendly(int width, int height)
     {
         // 用少量颜色，保证调色板量化往返无损。

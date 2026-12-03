@@ -143,6 +143,84 @@ public class TiffTests
         Assert.Equal(DecodeError.UnsupportedFeature, error);
     }
 
+    // P0-A08：条带数不足时原实现解码成功、底部行保持未写。
+    // 畸形样本（高 10000 / RowsPerStrip=1 / 只给 1 条带）与合法反例（条带多于所需仍成功）成对。
+
+    [Fact]
+    public void MissingStrips_ReturnsInvalidData()
+    {
+        const int height = 10000;
+        var tiff = BuildStripTiff(height, rowsPerStrip: 1, stripCount: 1);
+        var destination = new byte[height * 4];
+
+        Assert.False(ImageCodec.TryDecodeInto(tiff, destination, 4, out _, out var error, DecodeOptions.Default));
+        Assert.Equal(DecodeError.InvalidData, error);
+    }
+
+    [Fact]
+    public void ExtraStrips_AreAllowed()
+    {
+        // 合法边界：条带数多于 ceil(height / RowsPerStrip) 不报错（多出的条带不被读取）。
+        const int height = 4;
+        var tiff = BuildStripTiff(height, rowsPerStrip: 2, stripCount: 3);
+        var destination = new byte[height * 4];
+
+        Assert.True(ImageCodec.TryDecodeInto(tiff, destination, 4, out _, out var error, DecodeOptions.Default), error.ToString());
+        Assert.Equal(255, destination[3]); // 首像素 alpha
+    }
+
+    /// <summary>手工构造 1×height RGB 未压缩 TIFF：条带数与 RowsPerStrip 可独立指定。</summary>
+    private static byte[] BuildStripTiff(int height, int rowsPerStrip, int stripCount)
+    {
+        const int entryCount = 9;
+        const int ifdOffset = 8;
+        var entryBytes = 2 + entryCount * 12 + 4;
+        var pixelOffset = ifdOffset + entryBytes;
+        var pixelBytes = 3 * height;
+        var data = new byte[pixelOffset + pixelBytes];
+        data[0] = (byte)'I';
+        data[1] = (byte)'I';
+        data[2] = 42;
+        data[3] = 0;
+        BitConverter.GetBytes(ifdOffset).CopyTo(data, 4);
+
+        // 每条带偏移指向同一段像素数据：条带数校验只关心数量与偏移合法性。
+        var offsetsStart = pixelOffset + pixelBytes;
+        data = new byte[offsetsStart + stripCount * 4];
+        data[0] = (byte)'I';
+        data[1] = (byte)'I';
+        data[2] = 42;
+        data[3] = 0;
+        BitConverter.GetBytes(ifdOffset).CopyTo(data, 4);
+
+        BitConverter.GetBytes((ushort)entryCount).CopyTo(data, ifdOffset);
+        var cursor = ifdOffset + 2;
+        cursor = Entry(data, cursor, 256, 3, 1, 1);            // width
+        cursor = Entry(data, cursor, 257, 3, 1, height);       // height
+        cursor = Entry(data, cursor, 258, 3, 1, 8);            // bits
+        cursor = Entry(data, cursor, 259, 3, 1, 1);            // none
+        cursor = Entry(data, cursor, 262, 3, 1, 2);            // RGB
+        cursor = Entry(data, cursor, 273, 4, stripCount, offsetsStart); // strip offsets（数组在像素之后）
+        cursor = Entry(data, cursor, 277, 3, 1, 3);            // samples
+        cursor = Entry(data, cursor, 278, 4, 1, rowsPerStrip); // rows per strip
+        cursor = Entry(data, cursor, 279, 4, stripCount, offsetsStart); // byte counts（数组共用位置，仅数量参与校验）
+        BitConverter.GetBytes(0).CopyTo(data, cursor);
+
+        for (var i = 0; i < stripCount; i++)
+        {
+            BitConverter.GetBytes(pixelOffset).CopyTo(data, offsetsStart + i * 4);
+        }
+
+        for (var i = 0; i < height; i++)
+        {
+            data[pixelOffset + i * 3] = 200;
+            data[pixelOffset + i * 3 + 1] = 100;
+            data[pixelOffset + i * 3 + 2] = 50;
+        }
+
+        return data;
+    }
+
     [Theory]
     [InlineData(64, 64)] // 单 tile，边缘裁剪
     [InlineData(300, 200)] // 多 tile 非整除边缘

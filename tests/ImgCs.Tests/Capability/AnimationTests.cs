@@ -283,6 +283,68 @@ public class AnimationTests
         Assert.Equal(expected, frames[1].Pixels.ToArray());
     }
 
+    // P0-A04：fcTL 帧宽高原实现只校验大于 0。畸形样本（声明 70000、数据 2×2）与
+    // 合法反例（声明尺寸等于数据尺寸）成对。
+
+    [Fact]
+    public void Apng_FrameSizeBeyondLimit_ReturnsDimensionTooLarge()
+    {
+        var apng = BuildApngWithDeclaredFrameSize(canvasSize: 2, declaredSize: 70000);
+        var frames = new List<AnimationFrame>();
+
+        Assert.False(ImageCodec.TryEnumerateFrames(apng, frames, out _, out var error), "超出边长上限的 fcTL 必须失败");
+        Assert.Equal(DecodeError.DimensionTooLarge, error);
+    }
+
+    [Fact]
+    public void Apng_FrameDataSmallerThanDeclared_Fails()
+    {
+        var apng = BuildApngWithDeclaredFrameSize(canvasSize: 2, declaredSize: 1000);
+        var frames = new List<AnimationFrame>();
+
+        Assert.False(ImageCodec.TryEnumerateFrames(apng, frames, out _, out var error), "声明 1000×1000 但只给 2×2 数据必须失败");
+        Assert.NotEqual(DecodeError.None, error);
+    }
+
+    [Fact]
+    public void Apng_DeclaredFrameSizeMatchesData_Succeeds()
+    {
+        var apng = BuildApngWithDeclaredFrameSize(canvasSize: 2, declaredSize: 2);
+        var frames = new List<AnimationFrame>();
+
+        Assert.True(ImageCodec.TryEnumerateFrames(apng, frames, out _, out var error), error.ToString());
+        Assert.Single(frames);
+    }
+
+    /// <summary>构造单帧 APNG：fcTL 声明尺寸可与实际 2×2 数据不同（画布为 canvasSize×canvasSize）。</summary>
+    private static byte[] BuildApngWithDeclaredFrameSize(int canvasSize, int declaredSize)
+    {
+        using var stream = new MemoryStream();
+        stream.Write(PngTestWriter.Signature);
+
+        var ihdr = new byte[13];
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr, (uint)canvasSize);
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr.AsSpan(4), (uint)canvasSize);
+        ihdr[8] = 8;
+        ihdr[9] = 6;
+        PngTestWriter.WriteChunk(stream, "IHDR"u8, ihdr);
+
+        var actl = new byte[8];
+        BinaryPrimitives.WriteUInt32BigEndian(actl, 1);
+        PngTestWriter.WriteChunk(stream, "acTL"u8, actl);
+
+        var fctl = new byte[26];
+        BinaryPrimitives.WriteUInt32BigEndian(fctl.AsSpan(4), (uint)declaredSize);
+        BinaryPrimitives.WriteUInt32BigEndian(fctl.AsSpan(8), (uint)declaredSize);
+        BinaryPrimitives.WriteUInt16BigEndian(fctl.AsSpan(20), 1);
+        BinaryPrimitives.WriteUInt16BigEndian(fctl.AsSpan(22), 10);
+        PngTestWriter.WriteChunk(stream, "fcTL"u8, fctl);
+
+        PngTestWriter.WriteChunk(stream, "IDAT"u8, CompressFrame(canvasSize, canvasSize, SolidFrame(canvasSize, canvasSize, 1, 2, 3, 255)));
+        PngTestWriter.WriteChunk(stream, "IEND"u8, ReadOnlySpan<byte>.Empty);
+        return stream.ToArray();
+    }
+
     private static byte[] SolidFrame(int width, int height, byte r, byte g, byte b, byte a)
     {
         var pixels = new byte[width * height * 4];
