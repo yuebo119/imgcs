@@ -121,5 +121,8 @@ internal ref struct Vp8lBitReader
 
     public int ReadBit() => TryReadBit(out var bit) ? bit : 0;
 
+    /// <summary>位流与缓冲均已耗尽。解码主循环在像素未满时据此判截断（P0-B03）。</summary>
+    public bool AtEnd => _bytePosition >= _data.Length && _bitCount == 0;
+
     public int BitPosition => (_bytePosition * 8) - _bitCount;
 }

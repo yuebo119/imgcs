@@ -84,6 +84,10 @@ internal static partial class Vp8lDecoder
 
         while (position < total)
         {
+            // 位流耗尽而像素未满 = 截断流。Huffman/前缀读取在 EOF 返回 0，
+            // 不检查会把剩余像素按 0 符号填充并返回成功（P0-B03）。
+            if (reader.AtEnd) { Error = Vp8lDecodeError.InvalidData; return false; }
+
             var group = singleGroup;
             if (groups is not null)
             {

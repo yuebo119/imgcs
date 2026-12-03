@@ -65,6 +65,13 @@ internal static class WebpFrameReader
             return false;
         }
 
+        // VP8X 画布是 24 位字段（最大 16777216），乘积必须过全库尺寸上限，否则分配溢出。
+        if (!ImageSizeLimits.IsValid(canvasWidth, canvasHeight))
+        {
+            error = DecodeError.DimensionTooLarge;
+            return false;
+        }
+
         canvasInfo = new ImageInfo(ImageFormat.Webp, canvasWidth, canvasHeight, 8, hasAlpha: true, isInterlaced: false);
 
         var canvas = new byte[canvasWidth * canvasHeight * 4];
@@ -130,6 +137,11 @@ internal static class WebpFrameReader
         var disposeToBackground = (flags & 0x01) != 0;
 
         if (frameWidth <= 0 || frameHeight <= 0) { error = DecodeError.InvalidData; return false; }
+        if (!ImageSizeLimits.IsValid(frameWidth, frameHeight))
+        {
+            error = DecodeError.DimensionTooLarge;
+            return false;
+        }
 
         // 把该帧的 ALPH / VP8 / VP8L 子块重新包成一个最小 RIFF，交给静态解码器。
         if (!TryBuildFrameRiff(span, payloadStart + 16, payloadStart + payloadLength, out var riff, out var riffLength, out error)) return false;
@@ -140,6 +152,14 @@ internal static class WebpFrameReader
             if (!WebpCodec.TryDecode(in request, out var result) || result.AllocatedRgba is null)
             {
                 error = result.Error == DecodeError.None ? DecodeError.InvalidData : result.Error;
+                return false;
+            }
+
+            // 子图实际尺寸必须与 ANMF 声明一致：声明 1000×1000 内嵌 2×2 码流时，
+            // 按声明宽高计算子像素偏移会越界读。
+            if (result.Info.Width != frameWidth || result.Info.Height != frameHeight)
+            {
+                error = DecodeError.InvalidData;
                 return false;
             }
 

@@ -265,6 +265,15 @@ internal static class TiffParser
             }
 
             plan.RowsPerStrip = TryGetInt(data, tags, 278, layout, out var rows, out _) && rows > 0 ? Math.Min(rows, plan.Height) : plan.Height;
+
+            // 条带数必须覆盖 ceil(height / RowsPerStrip)：声明高 10000 只给 1 条带时，
+            // 解码器会解码成功但底部保持未初始化（目标全写不成立）。多于所需是合法边界。
+            var requiredStrips = (plan.Height + plan.RowsPerStrip - 1) / plan.RowsPerStrip;
+            if (plan.StripOffsets.Length < requiredStrips)
+            {
+                error = DecodeError.InvalidData;
+                return false;
+            }
         }
 
         for (var i = 0; i < plan.StripOffsets.Length; i++)

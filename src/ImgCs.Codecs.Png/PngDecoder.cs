@@ -212,7 +212,12 @@ internal static class PngDecoder
                             var expandWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
                             // 区域模式下目标第 0 行对应源图第 rowStart 行。
                             var targetRow = fullImage ? sourceY : sourceY - rowStart;
-                            ExpandRow(file, current, passWidth, pass.X0, pass.XStep, targetRow, destination, stride, bitsPerPixel);
+                            if (!ExpandRow(file, current, passWidth, pass.X0, pass.XStep, targetRow, destination, stride, bitsPerPixel))
+                            {
+                                error = DecodeError.InvalidData;
+                                return false;
+                            }
+
                             expandWatch?.Stop();
                             if (timing) LastExpandMs += expandWatch!.Elapsed.TotalMilliseconds;
                         }
@@ -310,7 +315,7 @@ internal static class PngDecoder
         }
     }
 
-    private static void ExpandRow(PngPlan file, ReadOnlySpan<byte> row, int passWidth, int x0, int xStep, int y, Span<byte> destination, int stride, int bitsPerPixel)
+    private static bool ExpandRow(PngPlan file, ReadOnlySpan<byte> row, int passWidth, int x0, int xStep, int y, Span<byte> destination, int stride, int bitsPerPixel)
     {
         var destinationRow = destination.Slice(y * stride, file.Width * 4);
         var transparency = file.Transparency;
@@ -321,7 +326,7 @@ internal static class PngDecoder
             if (file.ColorType == 6)
             {
                 row[..(passWidth * 4)].CopyTo(destinationRow.Slice(x0 * 4, passWidth * 4));
-                return;
+                return true;
             }
 
             if (file.ColorType == 2 && !file.HasTransparency)
@@ -339,7 +344,7 @@ internal static class PngDecoder
                     targetOffset += 4;
                 }
 
-                return;
+                return true;
             }
 
             if (file.ColorType == 0 && !file.HasTransparency)
@@ -356,7 +361,7 @@ internal static class PngDecoder
                     targetOffset += 4;
                 }
 
-                return;
+                return true;
             }
 
             if (file.ColorType == 4)
@@ -375,7 +380,7 @@ internal static class PngDecoder
                     targetOffset += 4;
                 }
 
-                return;
+                return true;
             }
         }
 
@@ -385,7 +390,7 @@ internal static class PngDecoder
             var source = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(row[..(passWidth * 4)]);
             var target = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(destinationRow[(x0 * 4)..]);
             for (var i = 0; i < passWidth; i++) target[i * xStep] = source[i];
-            return;
+            return true;
         }
 
         for (var i = 0; i < passWidth; i++)
@@ -436,6 +441,13 @@ internal static class PngDecoder
                     var index = ReadSample(row, i, file.BitDepth);
                     var palette = file.Palette!;
                     var paletteIndex = index * 3;
+                    // PLTE 条目数可以少于 2^bitDepth，但像素索引必须落在条目范围内；
+                    // 越界读会直达调用方（TryDecode 不 catch）。
+                    if ((uint)(paletteIndex + 2) >= (uint)palette.Length)
+                    {
+                        return false;
+                    }
+
                     destinationRow[offset] = palette[paletteIndex];
                     destinationRow[offset + 1] = palette[paletteIndex + 1];
                     destinationRow[offset + 2] = palette[paletteIndex + 2];
@@ -463,6 +475,8 @@ internal static class PngDecoder
                 }
             }
         }
+
+        return true;
     }
 
     /// <summary>按位深读取第 index 个样本（1/2/4/8/16 位）。</summary>

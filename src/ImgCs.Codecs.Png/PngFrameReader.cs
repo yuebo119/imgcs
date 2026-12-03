@@ -102,6 +102,12 @@ internal static class PngFrameReader
                 if (length < 26) { error = DecodeError.InvalidData; return false; }
                 frameWidth = (int)ReadUInt32(span, payloadStart + 4);
                 frameHeight = (int)ReadUInt32(span, payloadStart + 8);
+                if (!ImageSizeLimits.IsValid(frameWidth, frameHeight))
+                {
+                    error = frameWidth <= 0 || frameHeight <= 0 ? DecodeError.InvalidData : DecodeError.DimensionTooLarge;
+                    return false;
+                }
+
                 frameLeft = (int)ReadUInt32(span, payloadStart + 12);
                 frameTop = (int)ReadUInt32(span, payloadStart + 16);
                 var delayNum = (int)ReadUInt16(span, payloadStart + 20);

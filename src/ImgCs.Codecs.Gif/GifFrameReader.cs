@@ -88,7 +88,12 @@ internal static class GifFrameReader
                 position += bytes;
             }
 
-            if (frameWidth <= 0 || frameHeight <= 0) { error = DecodeError.InvalidData; return false; }
+            if (!ImageSizeLimits.IsValid(frameWidth, frameHeight))
+            {
+                error = frameWidth <= 0 || frameHeight <= 0 ? DecodeError.InvalidData : DecodeError.DimensionTooLarge;
+                return false;
+            }
+
             if (position >= data.Length) { error = DecodeError.Truncated; return false; }
 
             var minCodeSize = data[position++];
