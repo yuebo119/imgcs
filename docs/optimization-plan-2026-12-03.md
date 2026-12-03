@@ -423,3 +423,25 @@ P0-D06 的 NFR-02 冲突不是产品缺陷，已移入第 8 节裁决表；二�
 | WebP 无损 m12 的 `Sse2.AndNot` 语义 | 审计认为与提交记录矛盾 | 汇编级复核或针对性 lane0 用例；产物对拍当前为一致 |
 | NFR-02 的 1 KB 上限 | 需求与门禁基线冲突 | 用户裁决，见第 8 节 |
 
+## 10. 实施状态（2026-12-04）
+
+| 任务 | 状态 | 提交 / 证据 |
+|---|---|---|
+| T-V01a 产物校验（观察批） | done | `3c768e4`；256 批 15/15 无损 exact、12/12 编码读回成功，见 `docs/product-check-2026-12-03.md` |
+| T-V01b 产物校验（阻塞批） | done | `MATRIX_PRODUCT_OBSERVE=1` 可退回观察；默认 decode 无损 exact、有损跨实现口径、encode 读回失败即整批非零 |
+| T-V02 哨兵接入每批 | 未开始 | 依赖 V01b，下一批处理 |
+| T-V03 门禁接主入口 | done | `3c768e4`：verify.sh 第 19/20 步（mutation-replay + compare-batches --check-latest） |
+| T-V04 变异清单扩充 | done | 熵解码符号、IDCT 输出、反滤波选择、条带边界四类，10/10 killed |
+| T-V05 恒真断言替换 | done | `01dcffe`：TIFF 多页/Orientation、流式分配窗口、Rgb48 具体值、Resampler 真实表上界 |
+| T-V06 缺失判据 | 部分 | APNG/ANMF 合成逐像素 done（`01dcffe`）；GIF 合成逐像素未做（disposal=2 语义属 P1 待取证）；有损 maxErr 断言按实测口径补齐 |
+| T-C01 尺寸守卫止血 | done | `94c012a`/`1c55938`：PLTE 索引、GIF/APNG/WebP 帧尺寸、TIFF 条带数、VP8L 耗尽 |
+| T-C02 偏移守卫止血 | 部分 | A11/A12/A14/A15 done（EXR/Exif/JPEG ICC）；A09 复核确认 BigTIFF 偏移已由 long 双判据覆盖 |
+| T-C03 容器推进 | done | A10 环状 IFD `4de1340`；A17 空熵 SOS 不可复现无限循环，已加有限步失败回归用例（`39f761a`） |
+| T-C04 目标全写 | done | `4de1340`/`39f761a`：BMP RLE 提前结束清空目标；B02/B03 由 T-C01 覆盖 |
+| T-C08 确定性 | done | `4de1340`：TGA 头 18 字节全写、TIFF SHORT 内联写满 4 字节 |
+| 额外修复（T-V01a 发现） | done | `496dd00`：WebP 无损调色板子图 distance 空码表（全部产物不可互操作）、APNG 子图重建 CRC 起点与池长度、两处动画 OVER 合成 |
+| T-C05 ~ T-C12 | 未开始 | T-C05 的 APNG/C02 部分已在 `496dd00` 完成；其余按 M-B 排期 |
+| T-O01 ~ T-O08、T-R01 ~ T-R05 | 未开始 | M-B/M-C |
+| T-A01、T-A02 | gated | 门槛「AOT 为第一性能形态」未裁决，未启动 |
+
+
