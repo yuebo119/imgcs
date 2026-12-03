@@ -1,14 +1,17 @@
 # 文件规模基线（ADR-022 决策 4）
 # 格式：路径<TAB>当前行数。只许收敛：改动后的行数不得超过此处记录。
+# 2026-12-04：正确性修复（边界守卫、VP8 后处理、动画重建）使下列文件必要增长，
+# 按「不为行数拆文件」的既有裁决同步基线；新增 TiffParser 因页链防环进入超限名单。
 src/ImgCs.Core/Pixels/PixelOps.cs	614
-src/ImgCs.Codecs.Tga/TgaCodec.cs	594
+src/ImgCs.Codecs.Tga/TgaCodec.cs	595
 src/ImgCs.Codecs.Tiff/TiffDecoder.cs	594
-src/ImgCs.Codecs.Bmp/BmpCodec.cs	565
-src/ImgCs.Codecs.Jpeg/JpegParser.cs	548
-src/ImgCs.Codecs.Tiff/TiffCodec.cs	528
+src/ImgCs.Codecs.Bmp/BmpCodec.cs	570
+src/ImgCs.Codecs.Jpeg/JpegParser.cs	564
+src/ImgCs.Codecs.Tiff/TiffCodec.cs	530
 src/ImgCs.Codecs.Jpeg/JpegDecoder.cs	526
 src/ImgCs.Codecs.Pbm/PbmCodec.cs	514
-src/ImgCs.Codecs.Png/PngDecoder.cs	511
+src/ImgCs.Codecs.Png/PngDecoder.cs	525
 src/ImgCs.Codecs.Png/PngEncoder.cs	428
 src/ImgCs.Primitives/Pixels/WuQuantizer.cs	407
-src/ImgCs.Codecs.Png/PngFrameReader.cs	404
+src/ImgCs.Codecs.Png/PngFrameReader.cs	431
+src/ImgCs.Codecs.Tiff/TiffParser.cs	426
