@@ -270,6 +270,39 @@ public class TgaTests
         Assert.Equal((byte)40, destination[28]);
     }
 
+    // P0-C05：头 18 字节原实现只写 0/1/2 与 12..17，字节 3..11 从不写，
+    // 复用调用方缓冲时产物带旧内容。用例把缓冲填脏两次编码，产物必须逐字节相同。
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EncodingIntoDirtyBuffer_IsDeterministic(bool useRle)
+    {
+        const int width = 5;
+        const int height = 3;
+        var rgba = new byte[width * height * 4];
+        for (var i = 0; i < width * height; i++)
+        {
+            rgba[i * 4] = (byte)(i * 7);
+            rgba[i * 4 + 1] = (byte)(i * 13);
+            rgba[i * 4 + 2] = (byte)(i * 29);
+            rgba[i * 4 + 3] = 255;
+        }
+
+        var options = new ImgCs.TgaEncodeOptions { UseRle = useRle };
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tga);
+        var buffer = new byte[bound];
+
+        Array.Fill(buffer, (byte)0xAA);
+        Assert.True(ImageCodec.TryEncodeTga(rgba, width, height, width * 4, options, buffer, out var firstWritten, out var error), error.ToString());
+        var first = buffer.AsSpan(0, firstWritten).ToArray();
+
+        Array.Fill(buffer, (byte)0x5A);
+        Assert.True(ImageCodec.TryEncodeTga(rgba, width, height, width * 4, options, buffer, out var secondWritten, out _));
+        Assert.Equal(firstWritten, secondWritten);
+        Assert.Equal(first, buffer.AsSpan(0, secondWritten).ToArray());
+    }
+
     private static byte[] DecodeWithImageSharp(byte[] data)
     {
         using var image = Image.Load<Rgba32>(data);

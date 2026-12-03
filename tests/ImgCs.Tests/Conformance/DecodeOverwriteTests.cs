@@ -90,8 +90,7 @@ public class DecodeOverwriteTests
     [InlineData(ImgCs.ImageFormat.Tiff)]
     [InlineData(ImgCs.ImageFormat.Exr)]
     public void DecodeFloatInto_OverwritesPrefilledDestination(ImgCs.ImageFormat format)
-    {
-        var rgba = new float[Width * Height * 4];
+    {        var rgba = new float[Width * Height * 4];
         for (var i = 0; i < rgba.Length; i++) rgba[i] = (i % 255) / 255f;
 
         var bound = ImgCs.ImageCodec.GetMaxEncodedSizeFloat(Width, Height, format);
@@ -117,5 +116,60 @@ public class DecodeOverwriteTests
         Assert.True(ImgCs.ImageCodec.TryDecodeFloatInto(stream, zeroed, Width * 4, out _, out var firstError), firstError.ToString());
         Assert.True(ImgCs.ImageCodec.TryDecodeFloatInto(stream, prefilled, Width * 4, out _, out var secondError), secondError.ToString());
         Assert.Equal(zeroed, prefilled);
+    }
+
+    [Fact]
+    public void BmpRle8_EarlyEnd_LeavesDeterministicZeros()
+    {
+        // P0-B01：RLE8 在只编码 2 个像素后写位图结束码，剩余像素必须清空为确定值，
+        // 不能保留 DecodeAllocate 未初始化数组的堆残留。
+        const int width = 4;
+        const int height = 4;
+        var bmp = BuildRle8Bmp(width, height);
+        var zeroed = new byte[width * height * 4];
+        var prefilled = new byte[width * height * 4];
+        Array.Fill(prefilled, (byte)0xCC);
+
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(bmp, zeroed, width * 4, out _, out var firstError), firstError.ToString());
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(bmp, prefilled, width * 4, out _, out var secondError), secondError.ToString());
+        Assert.Equal(zeroed, prefilled);
+
+        // bottom-up：首批像素写到第 3 行前两列（白色，索引 1），其余为 0。
+        Assert.Equal(255, zeroed[(3 * width) * 4]);
+        Assert.Equal(255, zeroed[(3 * width + 1) * 4]);
+        Assert.Equal(0, zeroed[(3 * width + 2) * 4 + 3]);
+        Assert.Equal(0, zeroed[3]);
+    }
+
+    /// <summary>手工构造 8bpp BI_RLE8 BMP：只写 2 个像素后立即 EOI。</summary>
+    private static byte[] BuildRle8Bmp(int width, int height)
+    {
+        const int headerSize = 14 + 40;
+        const int paletteSize = 2 * 4;
+        var pixelOffset = headerSize + paletteSize;
+        var data = new byte[pixelOffset + 4];
+        data[0] = (byte)'B';
+        data[1] = (byte)'M';
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(2), data.Length);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(10), pixelOffset);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(14), 40);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(18), width);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(22), height);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(26), 1);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(28), 8);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(30), 1); // BI_RLE8
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(34), 4);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(46), 2);
+        // 调色板：索引 0 黑、索引 1 白（BGR + 保留）
+        data[headerSize + 3] = 0;
+        data[headerSize + 4] = 255;
+        data[headerSize + 5] = 255;
+        data[headerSize + 6] = 255;
+        // RLE8：run 2 个索引 1，然后 EOI
+        data[pixelOffset] = 2;
+        data[pixelOffset + 1] = 1;
+        data[pixelOffset + 2] = 0;
+        data[pixelOffset + 3] = 1;
+        return data;
     }
 }

@@ -148,6 +148,35 @@ public class JpegParserTests
         Assert.Equal(DecodeError.DimensionTooLarge, error);
     }
 
+    [Fact]
+    public void SosWithEmptyEntropy_FailsWithoutHanging()
+    {
+        // P0-A17 审计样本：在完整 JPEG 的熵段起点插入一个空熵段的 SOS。
+        // 当前解析器快速返回 InvalidData（position 由 entropyEnd 推进）；若将来该处退回同一位置，
+        // 本用例会挂起或超时，锁定「空熵段必须推进或失败」。
+        var jpeg = JpegFixtures.Encode(8, 8);
+        var sos = -1;
+        for (var i = 0; i + 1 < jpeg.Length; i++)
+        {
+            if (jpeg[i] == 0xFF && jpeg[i + 1] == 0xDA) { sos = i; break; }
+        }
+
+        Assert.True(sos > 0, "样本里没有 SOS");
+        var segmentLength = (jpeg[sos + 2] << 8) | jpeg[sos + 3];
+        var entropyStart = sos + 2 + segmentLength;
+        var extra = new byte[] { 0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00 };
+        var mutated = jpeg.AsSpan(0, entropyStart).ToArray()
+            .Concat(extra)
+            .Concat(jpeg.AsSpan(entropyStart).ToArray())
+            .ToArray();
+
+        var destination = new byte[8 * 8 * 4];
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.False(ImageCodec.TryDecodeInto(mutated, destination, 8 * 4, out _, out var error, DecodeOptions.Default));
+        Assert.NotEqual(DecodeError.None, error);
+        Assert.True(stopwatch.ElapsedMilliseconds < 5000, $"空熵段样本未在有限步内失败（{stopwatch.ElapsedMilliseconds} ms）");
+    }
+
     private static int FindMarker(byte[] data, byte first, byte second, byte third)
     {
         for (var i = 0; i + 1 < data.Length; i++)

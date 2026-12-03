@@ -104,6 +104,27 @@ public class TiffTests
     }
 
     [Fact]
+    public void EncodingIntoDirtyBuffer_IsDeterministic()
+    {
+        // P0-C08：SHORT count=1 的内联值字段原实现只写 2 字节，剩余 2 字节保留调用方缓冲的旧内容。
+        const int width = 5;
+        const int height = 3;
+        var rgba = MakeOpaqueRgba(width, height);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tiff);
+        var buffer = new byte[bound];
+        var options = new TiffEncodeOptions { Compression = TiffCompression.Deflate };
+
+        Array.Fill(buffer, (byte)0xAA);
+        Assert.True(ImageCodec.TryEncodeTiff(rgba, width, height, width * 4, options, buffer, out var firstWritten, out var error), error.ToString());
+        var first = buffer.AsSpan(0, firstWritten).ToArray();
+
+        Array.Fill(buffer, (byte)0x5A);
+        Assert.True(ImageCodec.TryEncodeTiff(rgba, width, height, width * 4, options, buffer, out var secondWritten, out _));
+        Assert.Equal(firstWritten, secondWritten);
+        Assert.Equal(first, buffer.AsSpan(0, secondWritten).ToArray());
+    }
+
+    [Fact]
     public void DeflateEncode_WhiteNoise_FitsMaxEncodedSize()
     {
         // 回归（2026-11-19）：Deflate 档白噪膨胀（1920×1080 实测产物 7.78 MB 曾超旧上界 w×h×3+常数 6.22 MB，靠池桶对齐掩盖）。
@@ -133,6 +154,32 @@ public class TiffTests
         var tiff = BuildMinimalTiff(nextIfdOffset: 200);
         Assert.False(ImageCodec.TryDecodeInto(tiff, new byte[4 * 4], 16, out _, out var error, DecodeOptions.Default));
         Assert.Equal(DecodeError.UnsupportedFeature, error);
+    }
+
+    [Fact]
+    public void CyclicIfdChain_FailsInBoundedSteps()
+    {
+        // P0-A10：环状 IFD 链会让页计数无界循环（逐页重解析 O(n²)）。
+        var tiff = BuildCyclicTiff();
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.False(ImageCodec.TryReadPageCount(tiff, out _, out var error));
+        Assert.Equal(DecodeError.InvalidData, error);
+        Assert.True(stopwatch.ElapsedMilliseconds < 5000, $"环状 IFD 未在有限步内失败（{stopwatch.ElapsedMilliseconds} ms）");
+    }
+
+    /// <summary>构造首 IFD 的 next 指向 IFD1、IFD1 的 next 指回首 IFD 的环状流。</summary>
+    private static byte[] BuildCyclicTiff()
+    {
+        const int ifd1Offset = 140;
+        var minimal = BuildMinimalTiff();
+        var tiff = new byte[ifd1Offset + 2 + 12 + 4];
+        minimal.CopyTo(tiff, 0);
+        // BuildMinimalTiff 为 10 项：next 指针位于 8 + 2 + 10*12
+        BitConverter.GetBytes(ifd1Offset).CopyTo(tiff, 8 + 2 + 10 * 12);
+        BitConverter.GetBytes((ushort)1).CopyTo(tiff, ifd1Offset);
+        _ = Entry(tiff, ifd1Offset + 2, 256, 3, 1, 1);
+        BitConverter.GetBytes(8).CopyTo(tiff, ifd1Offset + 2 + 12);
+        return tiff;
     }
 
     [Fact]
