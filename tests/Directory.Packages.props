@@ -4,8 +4,9 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Packages.props', '$(MSBuildThisFileDirectory)../'))" />
   <ItemGroup>
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+    <!-- 无法升到最新：3.2.x 起改商业许可，无 license 即构建失败。3.1.12 是最后一个 MIT 版本。 -->
     <PackageVersion Include="SixLabors.ImageSharp" Version="3.1.12" />
-    <PackageVersion Include="Sdcb.SimdCodecs" Version="2.0.0" />
+    <PackageVersion Include="Sdcb.SimdCodecs" Version="2.1.0" />
     <PackageVersion Include="TinyEXR.NET" Version="1.3.0" />
   </ItemGroup>
 </Project>

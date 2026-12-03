@@ -3,6 +3,8 @@ bin/
 obj/
 artifacts/
 *.binlog
+# Stryker.NET 变异报告（每次运行重新生成，可再生）
+StrykerOutput/
 
 # 测试与覆盖率输出（dotnet test / coverlet）
 TestResults/
