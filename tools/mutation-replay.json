@@ -46,5 +46,37 @@
     "replace": "            if (value != 0 && value is < 1 or > 256)",
     "reason": "调色板色数下限从 2 放宽到 1：单色被当作合法值",
     "testFilter": "FullyQualifiedName~EncodeOptionValidationTests"
+  },
+  {
+    "id": "jpeg-entropy-quant-omitted",
+    "file": "src/ImgCs.Codecs.Jpeg/JpegDecoder.cs",
+    "find": "            coefficients[ZigZag.ToNatural[k]] = Extend(bits, size) * quant.Values[k];",
+    "replace": "            coefficients[ZigZag.ToNatural[k]] = Extend(bits, size);",
+    "reason": "熵解码符号漏乘量化步长：AC 系数幅值错误，重建像素整体偏差",
+    "testFilter": "FullyQualifiedName~JpegDecodeTests"
+  },
+  {
+    "id": "jpeg-idct-output-shift",
+    "file": "src/ImgCs.Codecs.Jpeg/Kernels/IdctVector.cs",
+    "find": "    private const int OutputShift = ConstBits + Pass1Bits + 3;",
+    "replace": "    private const int OutputShift = ConstBits + Pass1Bits + 4;",
+    "reason": "IDCT 出口移位多 1 位：输出亮度整体减半",
+    "testFilter": "FullyQualifiedName~JpegDecodeTests"
+  },
+  {
+    "id": "png-paeth-omits-previous",
+    "file": "src/ImgCs.Codecs.Png/Kernels/Unfilter.cs",
+    "find": "        var p = a + b - c;",
+    "replace": "        var p = a + b;",
+    "reason": "Paeth 选择器漏减 c：预测方向选错，Paeth 行解码错误",
+    "testFilter": "FullyQualifiedName~PngDecodeTests"
+  },
+  {
+    "id": "tiff-strip-loop-drops-last",
+    "file": "src/ImgCs.Codecs.Tiff/TiffDecoder.cs",
+    "find": "            for (var strip = 0; strip < strips; strip++)",
+    "replace": "            for (var strip = 0; strip < strips - 1; strip++)",
+    "reason": "条带循环少一条：最后一条带保持未写（目标全写判据失效）",
+    "testFilter": "FullyQualifiedName~TiffTests"
   }
 ]

@@ -287,6 +287,33 @@ else
     step_end FAIL
 fi
 
+# 19) 变异回放（任务 O-24，T-V03 接入）：测试强度门禁。
+# 清单覆盖尺寸上限、池记账、错误分类、调色板范围、熵解码符号、IDCT 输出、反滤波选择、条带边界。
+# 任一变异体存活 = 对应判据未被测试锁定，fail-closed。
+step_start "变异回放（mutation-replay）"
+node tools/mutation-replay.mjs >"$LOG_DIR/verify-mutation-$STAMP.log" 2>&1
+MU_EXIT=$?
+if [ $MU_EXIT -eq 0 ]; then
+    grep -E "^变异体" "$LOG_DIR/verify-mutation-$STAMP.log" | tail -1
+    step_end OK
+else
+    grep -E "SURVIVED|恢复失败|基线测试" "$LOG_DIR/verify-mutation-$STAMP.log" | tail -10
+    step_end FAIL
+fi
+
+# 20) 判定批有效性（T-V03）：最近两批入库判定批的结构完整性（fromStreams/quick/键集合/带宽塌陷）。
+# 不比较耗时数值（跨批漂移下不构成判据）；不足两批时 SKIP 退出 0。
+step_start "判定批有效性（compare-batches）"
+node tools/compare-batches.mjs --check-latest >"$LOG_DIR/verify-batches-$STAMP.log" 2>&1
+CB_EXIT=$?
+if [ $CB_EXIT -eq 0 ]; then
+    grep -E "批有效性" "$LOG_DIR/verify-batches-$STAMP.log" | tail -1
+    step_end OK
+else
+    cat "$LOG_DIR/verify-batches-$STAMP.log"
+    step_end FAIL
+fi
+
 echo
 echo "================ 汇总 ================"
 for line in "${SUMMARY[@]}"; do echo "$line"; done

@@ -34,6 +34,12 @@ internal static class MatrixRunner
 
     private sealed record ResultRow(string Format, string Key, string Op, double Ratio, string Line);
 
+    /// <summary>
+    /// 产物校验（T-V01）：解码键比较 ours/ref 像素，编码键记录哈希并验证独立实现可读回。
+    /// 观察期只记录不阻塞（V01a）；转阻塞后在失败时整批作废（V01b）。
+    /// </summary>
+    private sealed record ProductInfo(bool Exact, bool LengthsMatch, double Psnr, int MaxError, string Sha256, int Bytes, bool ReferenceReadable);
+
     public static int Run(int width, int height, string? filter = null, string? formatFilter = null, bool fromStreams = false, bool quick = false)
     {
         // MATRIX_IMPLS=3：加测 Sdcb 第三侧（诊断口径：数据入库，不进判定与报告呈现）
@@ -108,12 +114,17 @@ internal static class MatrixRunner
                 }
 
                 var sdcbPart = worst.Value.SdcbMs is { } sdcbMs ? $" | sdcb {sdcbMs:F2} ms" : threeImpl ? " | sdcb 不支持" : "";
-                var line = $"{key.Name}@{width}x{height} dec | ours {worst.Value.OurMs:F2} ms | ref {worst.Value.RefMs:F2} ms | ratio {worst.Value.Ratio:F3}{sdcbPart}";
+                var productPart = worst.Value.Product is { } dp
+                    ? dp.LengthsMatch
+                        ? dp.Exact ? " | 产物 exact" : dp.Psnr > 0 ? $" | 产物 PSNR {dp.Psnr:F1} maxErr {dp.MaxError}" : " | 产物不一致"
+                        : " | 产物长度不一致"
+                    : "";
+                var line = $"{key.Name}@{width}x{height} dec | ours {worst.Value.OurMs:F2} ms | ref {worst.Value.RefMs:F2} ms | ratio {worst.Value.Ratio:F3}{sdcbPart}{productPart}";
                 Console.WriteLine(line);
                 groupRows.Add(new ResultRow(format, key.Name, "dec", worst.Value.Ratio, line));
                 json.Append(first ? "" : ",\n");
                 first = false;
-                json.Append($"    {{ \"key\": \"{key.Name}@{width}x{height}\", \"op\": \"dec\", \"format\": \"{format}\", \"oursMs\": {worst.Value.OurMs:F4}, \"refMs\": {worst.Value.RefMs:F4}, \"ratio\": {worst.Value.Ratio:F4}, \"worstProfile\": \"{worst.Value.WorstProfile}\", \"reference\": \"{worst.Value.Reference}\"{(worst.Value.SdcbMs is { } sm ? $", \"sdcbMs\": {sm:F4}" : "")} }}");
+                json.Append($"    {{ \"key\": \"{key.Name}@{width}x{height}\", \"op\": \"dec\", \"format\": \"{format}\", \"oursMs\": {worst.Value.OurMs:F4}, \"refMs\": {worst.Value.RefMs:F4}, \"ratio\": {worst.Value.Ratio:F4}, \"worstProfile\": \"{worst.Value.WorstProfile}\", \"reference\": \"{worst.Value.Reference}\"{(worst.Value.SdcbMs is { } sm ? $", \"sdcbMs\": {sm:F4}" : "")}{ProductJson(worst.Value.Product)} }}");
             }
 
             foreach (var key in groupEnc)
@@ -127,12 +138,15 @@ internal static class MatrixRunner
                 }
 
                 var sdcbPart = worst.Value.SdcbMs is { } sdcbMs2 ? $" | sdcb {sdcbMs2:F2} ms" : threeImpl ? " | sdcb 不支持" : "";
-                var line = $"{key.Name}@{width}x{height} enc | ours {worst.Value.OurMs:F2} ms | ref {worst.Value.RefMs:F2} ms | ratio {worst.Value.Ratio:F3} | oursBytes {worst.Value.OurBytes} refBytes {worst.Value.RefBytes}（体积语料 {worst.Value.SizeWorstProfile}）{sdcbPart}";
+                var productPart = worst.Value.Product is { } ep
+                    ? $" | sha256 {ep.Sha256[..Math.Min(12, ep.Sha256.Length)]}… 读回 {(ep.ReferenceReadable ? "成功" : "失败")}"
+                    : "";
+                var line = $"{key.Name}@{width}x{height} enc | ours {worst.Value.OurMs:F2} ms | ref {worst.Value.RefMs:F2} ms | ratio {worst.Value.Ratio:F3} | oursBytes {worst.Value.OurBytes} refBytes {worst.Value.RefBytes}（体积语料 {worst.Value.SizeWorstProfile}）{sdcbPart}{productPart}";
                 Console.WriteLine(line);
                 groupRows.Add(new ResultRow(format, key.Name, "enc", worst.Value.Ratio, line));
                 json.Append(first ? "" : ",\n");
                 first = false;
-                json.Append($"    {{ \"key\": \"{key.Name}@{width}x{height}\", \"op\": \"enc\", \"format\": \"{format}\", \"oursMs\": {worst.Value.OurMs:F4}, \"refMs\": {worst.Value.RefMs:F4}, \"ratio\": {worst.Value.Ratio:F4}, \"worstProfile\": \"{worst.Value.WorstProfile}\", \"oursBytes\": {worst.Value.OurBytes}, \"refBytes\": {worst.Value.RefBytes}, \"sizeWorstProfile\": \"{worst.Value.SizeWorstProfile}\", \"reference\": \"{worst.Value.Reference}\"{(worst.Value.SdcbMs is { } sm2 ? $", \"sdcbMs\": {sm2:F4}" : "")} }}");
+                json.Append($"    {{ \"key\": \"{key.Name}@{width}x{height}\", \"op\": \"enc\", \"format\": \"{format}\", \"oursMs\": {worst.Value.OurMs:F4}, \"refMs\": {worst.Value.RefMs:F4}, \"ratio\": {worst.Value.Ratio:F4}, \"worstProfile\": \"{worst.Value.WorstProfile}\", \"oursBytes\": {worst.Value.OurBytes}, \"refBytes\": {worst.Value.RefBytes}, \"sizeWorstProfile\": \"{worst.Value.SizeWorstProfile}\", \"reference\": \"{worst.Value.Reference}\"{(worst.Value.SdcbMs is { } sm2 ? $", \"sdcbMs\": {sm2:F4}" : "")}{ProductJson(worst.Value.Product)} }}");
             }
 
             if (groupRows.Count > 0)
@@ -328,7 +342,7 @@ internal static class MatrixRunner
         return store;
     }
 
-    private static (double OurMs, double RefMs, double Ratio, string Reference, double? SdcbMs, string WorstProfile)? MeasureDecode(
+    private static (double OurMs, double RefMs, double Ratio, string Reference, double? SdcbMs, string WorstProfile, ProductInfo? Product)? MeasureDecode(
         string name, Func<byte[], int, int, (byte[] Encoded, string Reference)?> encode, int width, int height, bool threeImpl,
         StreamStore? streams, string? dumpDir, List<DumpEntry> dumpEntries)
     {
@@ -336,6 +350,7 @@ internal static class MatrixRunner
         double worstOurs = 0;
         double worstRef = 0;
         double? worstSdcb = null;
+        ProductInfo? worstProduct = null;
         var sdcbBroken = false; // 首个语料解码抛异常即视为该格式整键不支持，后续语料不再尝试
         var referenceName = "ImageSharp";
         var worstProfile = string.Empty;
@@ -404,22 +419,24 @@ internal static class MatrixRunner
             }
 
             double ourMedian, refMedian;
+            byte[] ourProduct = [];
+            byte[] refProduct = [];
             if (Environment.GetEnvironmentVariable("MATRIX_LEGACY_ORDER") == "1")
             {
                 if (oursFirst)
                 {
-                    (ourMedian, _) = CaseRunner.Measure(ourCase);
-                    (refMedian, _) = CaseRunner.Measure(refCase);
+                    (ourMedian, ourProduct) = CaseRunner.Measure(ourCase);
+                    (refMedian, refProduct) = CaseRunner.Measure(refCase);
                 }
                 else
                 {
-                    (refMedian, _) = CaseRunner.Measure(refCase);
-                    (ourMedian, _) = CaseRunner.Measure(ourCase);
+                    (refMedian, refProduct) = CaseRunner.Measure(refCase);
+                    (ourMedian, ourProduct) = CaseRunner.Measure(ourCase);
                 }
             }
             else
             {
-                (ourMedian, refMedian, _, _) = CaseRunner.MeasurePaired(ourCase, refCase);
+                (ourMedian, refMedian, ourProduct, refProduct) = CaseRunner.MeasurePaired(ourCase, refCase);
             }
 
             var ratio = ourMedian / refMedian;
@@ -435,13 +452,14 @@ internal static class MatrixRunner
                 worstRef = refMedian;
                 worstSdcb = sdcbMedian;
                 worstProfile = profile.ToString();
+                worstProduct = CompareDecodedProducts(name, ourProduct, refProduct);
             }
         }
 
-        return (worstOurs, worstRef, worstRatio, referenceName, sdcbBroken ? null : worstSdcb, worstProfile);
+        return (worstOurs, worstRef, worstRatio, referenceName, sdcbBroken ? null : worstSdcb, worstProfile, worstProduct);
     }
 
-    private static (double OurMs, double RefMs, double Ratio, int OurBytes, int RefBytes, string Reference, double? SdcbMs, string WorstProfile, string SizeWorstProfile)? MeasureEncode(
+    private static (double OurMs, double RefMs, double Ratio, int OurBytes, int RefBytes, string Reference, double? SdcbMs, string WorstProfile, string SizeWorstProfile, ProductInfo? Product)? MeasureEncode(
         string name, ImgCs.ImageFormat format, ImgCs.JpegEncodeOptions jpegOptions, ImgCs.TiffEncodeOptions tiffOptions,
         ImgCs.TgaEncodeOptions tgaOptions, Func<SixLabors.ImageSharp.Formats.IImageEncoder> referenceEncoder, int width, int height,
         Func<(Sdcb.SimdCodecs.Abstractions.ImageFormat Format, Sdcb.SimdCodecs.Abstractions.EncodeOptions? Options)>? sdcb)
@@ -451,6 +469,7 @@ internal static class MatrixRunner
         double worstRef = 0;
         double worstSizeRatio = 0;
         double? worstSdcb = null;
+        ProductInfo? worstProduct = null;
         var sdcbBroken = false;
         var worstProfile = string.Empty;
         var ourBytes = 0;
@@ -523,6 +542,7 @@ internal static class MatrixRunner
                 worstRef = refMedian;
                 worstSdcb = sdcbMedian;
                 worstProfile = profile.ToString();
+                worstProduct = InspectEncodedProduct(name, ourProduct, width, height);
             }
 
             // 体积是确定性量，按「体积比最差语料」独立记录：绑定耗时最差语料会因耗时抖动
@@ -537,7 +557,64 @@ internal static class MatrixRunner
             }
         }
 
-        return (worstOurs, worstRef, worstRatio, ourBytes, refBytes, "ImageSharp", sdcbBroken ? null : worstSdcb, worstProfile, worstSizeProfile);
+        return (worstOurs, worstRef, worstRatio, ourBytes, refBytes, "ImageSharp", sdcbBroken ? null : worstSdcb, worstProfile, worstSizeProfile, worstProduct);
+    }
+
+    /// <summary>解码产物比对：无损键逐字节，有损键记录 PSNR 与最大误差（观察期不设阈值）。</summary>
+    private static ProductInfo CompareDecodedProducts(string name, byte[] ours, byte[] reference)
+    {
+        if (ours.Length != reference.Length || ours.Length == 0)
+        {
+            return new ProductInfo(false, false, 0, int.MaxValue, "", 0, true);
+        }
+
+        var lossy = name.StartsWith("JPEG", StringComparison.Ordinal) || name == "WebP-lossy";
+        if (!lossy)
+        {
+            var exact = ours.AsSpan().SequenceEqual(reference);
+            return new ProductInfo(exact, true, exact ? double.PositiveInfinity : 0, exact ? 0 : 255, "", 0, true);
+        }
+
+        long sum = 0;
+        var max = 0;
+        for (var i = 0; i < ours.Length; i++)
+        {
+            var difference = ours[i] - reference[i];
+            sum += (long)difference * difference;
+            if (Math.Abs(difference) > max) max = Math.Abs(difference);
+        }
+
+        var mse = sum / (double)ours.Length;
+        var psnr = mse == 0 ? double.PositiveInfinity : 10 * Math.Log10(255.0 * 255.0 / mse);
+        return new ProductInfo(max == 0, true, psnr, max, "", 0, true);
+    }
+
+    /// <summary>编码产物检查：记录 SHA-256，并用独立实现读回验证容器与尺寸。</summary>
+    private static ProductInfo InspectEncodedProduct(string name, byte[] product, int width, int height)
+    {
+        var sha = Convert.ToHexString(SHA256.HashData(product));
+        var readable = false;
+        try
+        {
+            using var stream = new MemoryStream(product);
+            using var image = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(stream);
+            readable = image.Width == width && image.Height == height;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"  [{name}] 独立实现读回失败：{ex.GetType().Name}: {ex.Message.Split('\n')[0]}");
+        }
+
+        return new ProductInfo(false, true, 0, 0, sha, product.Length, readable);
+    }
+
+    /// <summary>产物校验的 JSON 片段（dec 与 enc 共用字段名，语义不同）。</summary>
+    private static string ProductJson(ProductInfo? product)
+    {
+        if (product is not { } p) return "";
+        return p.Sha256.Length > 0
+            ? $", \"product\": {{ \"sha256\": \"{p.Sha256}\", \"bytes\": {p.Bytes}, \"refReadable\": {(p.ReferenceReadable ? "true" : "false")} }}"
+            : $", \"product\": {{ \"lengthsMatch\": {(p.LengthsMatch ? "true" : "false")}, \"exact\": {(p.Exact ? "true" : "false")}, \"psnr\": {(double.IsFinite(p.Psnr) ? p.Psnr.ToString("F2") : "null")}, \"maxErr\": {p.MaxError} }}";
     }
 
     private sealed record ExternalImage(string Dataset, string File, int Width, int Height, byte[] Rgba);

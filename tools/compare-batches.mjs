@@ -1,23 +1,116 @@
-// 批有效性核对：新批 vs 上一入库批逐键对比（±0.15 门）+ 带宽起止 + fromStreams + worst 语料翻转统计。
-// 用法：node tools/compare-batches.mjs <新批.json> <旧批.json>
-import { readFileSync } from 'node:fs';
+#!/usr/bin/env node
+// 批有效性核对：
+//   node tools/compare-batches.mjs <新批.json> <旧批.json>   逐键对比（±0.15 门 + 带宽 + fromStreams + worst 翻转）
+//   node tools/compare-batches.mjs --check-latest            门禁形态：取最近两批入库判定批，校验结构完整性
+//
+// 门禁形态只检查「这一批能不能作为判定依据」，不比较耗时数值（跨批漂移 2.6× 下比值差异不构成判据）。
+// 检查项：fromStreams=true、非 quick、键集合一致、每键 ratio/worstProfile/耗时字段有效、
+// 带宽起止未塌陷（末值 ≥ 起值 50%）。不足两批时 SKIP（退出 0），坏批退出 1。
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const RESULTS = join(ROOT, 'bench', 'results');
+
+function load(file) {
+  return JSON.parse(readFileSync(file, 'utf8'));
+}
+
+function keyMap(batch) {
+  const map = new Map();
+  for (const key of batch.keys) map.set(`${key.key}:${key.op}`, key);
+  return map;
+}
+
+function batchProblems(name, batch) {
+  const problems = [];
+  if (!batch.meta) return [`${name}: 缺 meta`];
+  if (batch.meta.fromStreams !== true) problems.push(`${name}: fromStreams=${batch.meta.fromStreams}（判定批要求 true）`);
+  if (batch.meta.quick === true) problems.push(`${name}: quick 批不得入判定`);
+  const start = Number(batch.meta.fillBandwidthGBpsStart);
+  const end = Number(batch.fillBandwidthGBpsEnd);
+  if (!(start > 0) || !(end > 0)) problems.push(`${name}: 带宽起止缺失（${batch.meta.fillBandwidthGBpsStart}/${batch.fillBandwidthGBpsEnd}）`);
+  else if (end < start * 0.5) problems.push(`${name}: 带宽末值塌陷 ${start} → ${end} GB/s（批已失效）`);
+  if (!Array.isArray(batch.keys) || batch.keys.length === 0) problems.push(`${name}: 无键`);
+  for (const key of batch.keys ?? []) {
+    const id = `${key.key}:${key.op}`;
+    if (!(key.ratio > 0) || !Number.isFinite(key.ratio)) problems.push(`${name}: ${id} ratio 无效（${key.ratio}）`);
+    if (!(key.oursMs >= 0) || !(key.refMs > 0)) problems.push(`${name}: ${id} 耗时字段无效`);
+    if (typeof key.worstProfile !== 'string' || key.worstProfile.length === 0) problems.push(`${name}: ${id} worstProfile 缺失`);
+  }
+  return problems;
+}
+
+/** 找最近两批可比的入库判定批：文件名时间戳倒序、fromStreams=true、非 quick、键集合相同。 */
+function pickLatestPair() {
+  if (!existsSync(RESULTS)) return null;
+  const files = readdirSync(RESULTS)
+    .filter((name) => name.endsWith('.json') && name.startsWith('matrix-') && !name.includes('-quick-'))
+    .sort()
+    .reverse();
+  const loaded = [];
+  for (const name of files) {
+    try {
+      const batch = load(join(RESULTS, name));
+      if (batch.meta?.fromStreams !== true || batch.meta?.quick === true) continue;
+      loaded.push({ name, batch, keys: keyMap(batch) });
+    } catch (error) {
+      console.error(`跳过不可读批 ${name}：${error.message}`);
+    }
+  }
+  for (let i = 0; i < loaded.length; i++) {
+    for (let j = i + 1; j < loaded.length; j++) {
+      if (loaded[i].keys.size !== loaded[j].keys.size) continue;
+      let same = true;
+      for (const id of loaded[i].keys.keys()) {
+        if (!loaded[j].keys.has(id)) { same = false; break; }
+      }
+      if (same) return [loaded[i], loaded[j]];
+    }
+  }
+  return null;
+}
+
+if (process.argv.includes('--check-latest')) {
+  const pair = pickLatestPair();
+  if (pair === null) {
+    console.log('批有效性：SKIP（bench/results 中没有两批键集合相同的入库判定批）');
+    process.exit(0);
+  }
+  const [a, b] = pair;
+  const problems = [...batchProblems(a.name, a.batch), ...batchProblems(b.name, b.batch)];
+  for (const [id, key] of a.keys) {
+    const other = b.keys.get(id);
+    if (!other) problems.push(`${a.name} 独有键 ${id}`);
+    else if (key.op !== other.op) problems.push(`${id}: op 不一致`);
+  }
+  console.log(`批有效性：${a.name} vs ${b.name}（各 ${a.keys.size} 键）`);
+  if (problems.length === 0) {
+    console.log('批有效性：PASS');
+    process.exit(0);
+  }
+  for (const problem of problems) console.log(`  ! ${problem}`);
+  console.log(`批有效性：FAIL（${problems.length} 项）`);
+  process.exit(1);
+}
 
 const [, , newF, oldF] = process.argv;
 if (!newF || !oldF) {
-  console.error('用法: node tools/compare-batches.mjs <新批.json> <旧批.json>');
+  console.error('用法: node tools/compare-batches.mjs <新批.json> <旧批.json> | --check-latest');
   process.exit(2);
 }
-const load = (f) => JSON.parse(readFileSync(f, 'utf8'));
+
 const a = load(newF); // 新
 const b = load(oldF); // 旧
 
-console.log(`新批 ${newF.split('/').pop()}`);
+console.log(`新批 ${newF.split(/[\\/]/).pop()}`);
 console.log(`  fromStreams=${a.meta.fromStreams} quick=${a.meta.quick} fill ${a.meta.fillBandwidthGBpsStart} -> ${a.fillBandwidthGBpsEnd} GB/s 内存负载 ${a.meta.memoryLoadPct}%`);
-console.log(`旧批 ${oldF.split('/').pop()}`);
+console.log(`旧批 ${oldF.split(/[\\/]/).pop()}`);
 console.log(`  fromStreams=${b.meta.fromStreams} quick=${b.meta.quick} fill ${b.meta.fillBandwidthGBpsStart} -> ${b.fillBandwidthGBpsEnd} GB/s 内存负载 ${b.meta.memoryLoadPct}%`);
 
-const amap = new Map(a.keys.map((k) => [k.key + ':' + k.op, k]));
-const bmap = new Map(b.keys.map((k) => [k.key + ':' + k.op, k]));
+const amap = keyMap(a);
+const bmap = keyMap(b);
 if (amap.size !== bmap.size) console.log(`!! 键数不同：新 ${amap.size} 旧 ${bmap.size}`);
 
 let within = 0, out = [], flipped = 0, oursShift = [];
