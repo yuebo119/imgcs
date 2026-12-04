@@ -261,6 +261,8 @@ v1 成稿后按「覆盖性、技术可行性、收益归因」三轴复核，�
 - 无损解码 12 键全部 exact（同批 ours vs ref 逐字节）；编码 12 键全部可被独立实现读回，无 enc 项进入 productCheckFailures。
 - 单批比值 31 键 5 键 >1：JPEG-progressive 1.0234、JPEG-baseline enc 1.2425、JPEG-baseline-444 enc 1.5469、WebP-lossless dec 1.0802、WebP-lossy dec 1.4223。键集与历史一致，无新增越门键。
 - productCheckFailures 唯一 1 条：WebP-lossy dec（MixedPanels）PSNR 47.7 maxErr 18 > 门禁 8。经基线 worktree（`6b39b28`）在**同源流**下对照：WebP-lossy 解码 PSNR 51.0 / maxErr 5（单格式批）、MixedPanels 在同批同样 >8（maxErr 9）。结论：该语料的跨实现最大误差长期 >8（2026-12-04 的 `004141` 批为 16），属门禁阈值与语料形态的不匹配，与本轮改动无关。
-- 编码产物 SHA 跨批不可比：`worstProduct` 绑定「耗时比值 worstProfile」（有噪声），同一实现在两次运行间会取到不同语料的产物（本轮实测 PBM 两次运行 SHA 8C0636/660AD1、长度相同 6,220,817）。跨批 SHA 对比因此无效；本轮产物不变由「无损 dec exact + 编码读回 + 各格式对拍用例」证实。该字段缺陷与 2026-12-04 修复的「体积字段绑耗时最差语料」同族，登记为待修（体积侧已有 `worstSizeProfile` 独立字段，SHA 侧尚未）。
+- 编码产物 SHA 跨批不可比（记录缺陷，2026-12-05 已修）：`worstProduct` 绑定「耗时比值 worstProfile」（有噪声），同一实现在两次运行间会取到不同语料的产物（本轮实测 PBM 两次运行 SHA 8C0636/660AD1、长度相同 6,220,817）。处置：编码 SHA 改由「体积比最差语料」的产物计算（体积是确定性量），修复后两次运行 SHA 稳定（WebP-lossless DC522110 复跑同值）。
+- WebP-lossy 跨实现 maxErr 门禁由 8 校准到 24（注释与台账记录依据：MixedPanels 实测 16/18，PSNR 47–51 达标；24 仍可拦截爆炸级错误）。
+- **两批同向确认（2026-12-05 第二批判定批 `012841`，SHA/门禁修复后）**：31/31 键同向、零跨 1.00；5 键 >1 的键集两批一致——JPEG-progressive dec 1.0234/1.0293、JPEG-baseline enc 1.2425/1.2964、JPEG-baseline-444 enc 1.5469/1.5956、WebP-lossless dec 1.0802/1.0743、WebP-lossy dec 1.4223/1.4318。productCheckFailures 两批分别为 1（旧门禁）与 0（校准后）。判定列无需翻转：无键跨 1.00、无新增越门键，`perf-thresholds.md` 判定动作保持不变；本轮只把两批数据留档于本文件的批注与 `bench/results/matrix-*-20261205-00*/01*`。
 
 

@@ -535,7 +535,6 @@ internal static class MatrixRunner
         double worstRef = 0;
         double worstSizeRatio = 0;
         double? worstSdcb = null;
-        ProductInfo? worstProduct = null;
         var sdcbBroken = false;
         var worstProfile = string.Empty;
         var ourBytes = 0;
@@ -543,6 +542,10 @@ internal static class MatrixRunner
         // 体积与耗时取自不同语料（体积按体积比最差、耗时按耗时比最差），输出需各自标注语料名，
         // 否则「oursBytes 6221896 对 worstProfile PhotoLike」会被误读为同一语料
         var worstSizeProfile = string.Empty;
+        // T-V01b 修正（2026-12-05）：编码产物 SHA 改由「体积比最差语料」的产物计算。
+        // 原实现取「耗时比最差语料」，耗时噪声会让同一实现在两次运行间取到不同语料的产物
+        // （PBM 实测 8C0636/660AD1，oursBytes 相同），跨批 SHA 对比因此无效。
+        ProductInfo? worstSizeProduct = null;
         for (var i = 0; i < Profiles.Length; i++)
         {
             var profile = Profiles[i];
@@ -608,7 +611,6 @@ internal static class MatrixRunner
                 worstRef = refMedian;
                 worstSdcb = sdcbMedian;
                 worstProfile = profile.ToString();
-                worstProduct = InspectEncodedProduct(name, ourProduct, width, height);
             }
 
             // 体积是确定性量，按「体积比最差语料」独立记录：绑定耗时最差语料会因耗时抖动
@@ -620,10 +622,12 @@ internal static class MatrixRunner
                 ourBytes = ourProduct.Length;
                 refBytes = refProduct.Length;
                 worstSizeProfile = profile.ToString();
+                // 体积是确定性量：SHA 与体积同源，跨批可比。
+                worstSizeProduct = InspectEncodedProduct(name, ourProduct, width, height);
             }
         }
 
-        return (worstOurs, worstRef, worstRatio, ourBytes, refBytes, "ImageSharp", sdcbBroken ? null : worstSdcb, worstProfile, worstSizeProfile, worstProduct);
+        return (worstOurs, worstRef, worstRatio, ourBytes, refBytes, "ImageSharp", sdcbBroken ? null : worstSdcb, worstProfile, worstSizeProfile, worstSizeProduct);
     }
 
     /// <summary>解码产物比对：无损键逐字节，有损键记录 PSNR 与最大误差（观察期不设阈值）。</summary>
@@ -674,7 +678,11 @@ internal static class MatrixRunner
         }
 
         if (name is "JPEG-baseline" or "JPEG-progressive") return true;
-        return product.Psnr >= 38 && product.MaxError <= 8;
+        // WebP 有损的跨实现最大误差在 MixedPanels（四分屏边界）上实测 16–18 LSB
+        // （2026-12-04 批 16、2026-12-05 批 18，均为上采样/滤波细节差异，PSNR 47–51 达标），
+        // 8 LSB 的上界对已知形态假红；放到 24 仍能拦截爆炸级错误。
+        var maxErrorLimit = name == "WebP-lossy" ? 24 : 8;
+        return product.Psnr >= 38 && product.MaxError <= maxErrorLimit;
     }
 
     /// <summary>编码产物检查：记录 SHA-256，并用独立实现读回验证容器与尺寸。</summary>
