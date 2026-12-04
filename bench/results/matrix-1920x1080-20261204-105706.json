@@ -1,0 +1,23 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "meta": {
+    "collectedAt": "2026-12-04T10:56:23",
+    "quick": false,
+    "fromStreams": true,
+    "cpuCount": 32,
+    "os": "Microsoft Windows NT 10.0.19045.0",
+    "memoryLoadPct": 45,
+    "availPhysicalMb": 17472,
+    "fillBandwidthGBpsStart": 36.8
+  },
+  "keys": [
+    { "key": "JPEG-baseline@1920x1080", "op": "dec", "format": "JPEG", "oursMs": 13.0417, "refMs": 20.3685, "ratio": 0.6403, "worstProfile": "WhiteNoise", "reference": "ImageSharp", "product": { "lengthsMatch": true, "exact": false, "psnr": 24.48, "maxErr": 103 } },
+    { "key": "JPEG-progressive@1920x1080", "op": "dec", "format": "JPEG", "oursMs": 9.2564, "refMs": 9.5567, "ratio": 0.9686, "worstProfile": "Gradient", "reference": "Sdcb", "product": { "lengthsMatch": true, "exact": false, "psnr": 41.89, "maxErr": 35 } },
+    { "key": "JPEG-baseline-444@1920x1080", "op": "dec", "format": "JPEG", "oursMs": 25.3615, "refMs": 38.9508, "ratio": 0.6511, "worstProfile": "WhiteNoise", "reference": "ImageSharp", "product": { "lengthsMatch": true, "exact": false, "psnr": 57.43, "maxErr": 3 } },
+    { "key": "JPEG-baseline@1920x1080", "op": "enc", "format": "JPEG", "oursMs": 9.1982, "refMs": 7.2717, "ratio": 1.2649, "worstProfile": "Gradient", "oursBytes": 1068013, "refBytes": 1057207, "sizeWorstProfile": "UiLowEntropy", "reference": "ImageSharp", "product": { "sha256": "58C39814F13E6B8A2D41E50B6C31AB970A143465D14816E5E816CFE5619FD633", "bytes": 464123, "refReadable": true } },
+    { "key": "JPEG-baseline-444@1920x1080", "op": "enc", "format": "JPEG", "oursMs": 17.2275, "refMs": 10.4062, "ratio": 1.6555, "worstProfile": "Gradient", "oursBytes": 1028122, "refBytes": 1010973, "sizeWorstProfile": "PhotoLike", "reference": "ImageSharp", "product": { "sha256": "1A000046120C7E6E831C15C8708D42DECC715CB0D3DDA23530B6C933BDE7FFB7", "bytes": 1051760, "refReadable": true } }
+  ],
+  "fillBandwidthGBpsEnd": 32.4,
+  "productCheckFailures": []
+}
