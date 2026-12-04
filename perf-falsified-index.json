@@ -2197,6 +2197,22 @@
    "baselineKey": "",
    "shareAtRound": "",
    "source": "2026-12-04 bench/ImgCs.Benchmarks/TiffTiledProbe.cs，--kernel tiff-tiled-enc"
+  },
+  {
+   "id": "BL-141",
+   "class": "falsified",
+   "module": "jpeg",
+   "segment": "encode.fdct-444",
+   "technique": "interleave",
+   "variant": "把 4:4:4 MCU 的三块 FDCT（Y/Cb/Cr，当前 TryEncodeMcu444Triple 内顺序调用 ForwardDct.Transform）改为三块交错并行以补 ILP",
+   "verdict": "negative",
+   "reason": "分析级判定（未实现）：三块 8 列并行需要 3×8=24 个 Vector256（int32 系数）同时驻留，超过 Zen4 的 16 个 YMM 寄存器，必然 spill 到栈；与 BL-134（FDCT 8 列并行蝶形 0.069×、慢 14.5×，根因 4-5 级串行依赖链与寄存器压力）同族。方案 T-R05 自身预期段级 10-20%（1.11-1.25×）低于 1.3× 准入门槛，按「不先投入预期低于门槛的重构」不立项。",
+   "revival": "寄存器数翻倍的目标（AVX-512 32 个 zmm，但 BL-136 已证 Zen4 双泵无收益）；或 AOT 形态下重测；或 ForwardDct 改为蝶形并解决奇偶缩放统一（BL-134 复活条件）。",
+   "type": "optimization",
+   "proofType": "analysis",
+   "baselineKey": "",
+   "shareAtRound": "",
+   "source": "2026-12-04 方案 T-R05 评估（未实现；依据 BL-134 实测与寄存器预算）"
   }
  ]
 }

@@ -450,12 +450,14 @@ P0-D06 的 NFR-02 冲突不是产品缺陷，已移入第 8 节裁决表；二�
 | T-O05 16 位升位向量化 | done | `ea5d770`；`--kernel pixelops` Rgba64 5.05×/Rgb48 5.60×（Rgb48 先字节域 Shuffle 压 alpha；Gray16 为步长 4 gather 实测 0.20× 保留纯标量）；956 测试全绿 |
 | T-O06 JPEG 量化表 4 槽缓存 | done | `ea5d770`；`--kernel jpeg-quant-cache` 4 槽/1 槽 1.81×（段内省 44.6%，真实 4:2:0 切换更稀疏约 1/3）；产物不变 |
 | T-O01 PNG 展开层统一 | 部分 | `0c58152` CT2/CT0 接入 PixelOps SIMD（RGB 展开 8.03→1.95 ms，4.1×）；`817559c` CT3 帧级 256×4 LUT（调色板展开 7.515→3.140 ms，2.39×，ThreadStatic 复用零分配）；16 位归一化需精确除法向量化，待续 |
-| T-O02 CRC/inflate 融合 | 部分 | `292588e`：InfoOnly 在首个 IDAT 停止（O(文件)→O(头部)，完整解码仍校验全流 CRC），968 测试全绿；完整解码的 CRC 与 inflate 融合待续，需先定「inflate 提前结束仍校验后续 IDAT」的语义 |
+| T-O02 CRC/inflate 融合 | 完成 | `292588e` InfoOnly 首个 IDAT 停止（O(文件)→O(头部)）；`7c02870` 完整解码的 IDAT CRC 与 inflate 融合（inflate 提前结束后仍遍历剩余 IDAT 校验，等价性由 CRC 损坏/截断用例锁定）；实测总耗时 0.9996 不可判定（2.3 ms 预期未复现，CRC 与 inflate 各自顺序读），保留因语义等价且不退化 |
 | T-O03 PNG 编码直写 | 待续 | .NET 无把 Span\<byte\> 包成可写 Stream 的公开 API（Span 不能作非 ref struct 类的字段、取底层数组无公开 API），06dc70a 直写与 SpanWritableStream 尝试均编译不可行，已回退；需压缩层改用 Unsafe 取数组或重写压缩流，风险高，暂不投入。filtered raw 行流式同待 zlib 流式接口 |
 | T-O07 JPEG 缩放去除法 | 证伪 | `6bb8620` 新增 `--kernel jpeg-scaled`；FillRow 除法→右移段级 11.437→10.294 ms（1.11×，出 ±3.89% 噪声带但低于 1.3× 门槛），按门槛不接入，登记 BL-139 |
 | T-O04 门面池化 | 部分 | `7ab56e8`：非 Rgba32 且无方向重排时 RGBA8 中转缓冲改池租借 + DecodeInto（零整图 GC 分配），分配门禁扩到 7 布局、阈值从「中间 RGBA×1.15」收紧到 16 KB 常数；Orientation 路径需解码整图与重排整图两块同时存活，池默认单块时会 GC 分配，保留 DecodeAllocate（O-20 既有形态） |
 | T-R03 TIFF 平铺单遍 | 证伪 | `0f7675a` 新增 `--kernel tiff-tiled-enc`；双遍 31.196 ms vs 单遍 31.395 ms（1.0064，噪声带 ±2.55% 内不可判定），产物逐字节一致但未达 1.3× 门槛，回退并登记 BL-140（FillTile 与 Deflate 不是该段瓶颈） |
-| T-O08、T-R01、T-R02、T-R04、T-R05 | 未开始 | M-B/M-C；每项需逐值对拍 + 段级 A/B + 判定批两批同向 |
+| T-O08 Imaging strip | 部分 | `153c110` Resampler 垂直趟改滑动窗口 strip（96 MB→O(窗口×destWidth)）；`31cb54a` Blur/UnsharpMask strip 化，UnsharpMask 融合合成省两块整幅缓冲；167+160 项 Imaging 测试逐值全绿。ImageOps Fit/Fill 的整幅临时需改 Resize 目标偏移接口，待续 |
+| T-R05 JPEG 444 FDCT 交错 | 不立项 | BL-141（分析级）：三块 8 列并行需 24 个 Vector256 同时驻留，超 Zen4 的 16 个 YMM（必 spill），与 BL-134（8 列并行蝶形慢 14.5×）同族；方案自身预期 10-20% 段级低于 1.3× 门槛 |
+| T-R01、T-R02、T-R04 | 未开始 | L 级重构（重采样/卷积装载原语、EXR 块管线、VP8L 零中转），需独立会话按里程碑推进 |
 | T-A01、T-A02 | gated | 门槛「AOT 为第一性能形态」未裁决，未启动 |
 
 
