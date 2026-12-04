@@ -96,6 +96,9 @@ internal static class WebpLLMetaSplitProbe
             $"  缓存分配 {cacheMs,6:F2} | 熵图像子图 {subMs,6:F2} | 码表组 {groupMs,6:F2}（其中 Build {buildMs,6:F2} = {buildMs * 100 / Math.Max(groupMs, 0.001),4:F1}% of 组段，读码长 {groupMs - buildMs,6:F2}）");
         Console.WriteLine(
             $"  Build {buildCalls} 次（均 {buildMs * 1000 / Math.Max(buildCalls, 1),6:F1} us/次）| meta 组 读取 {groupsRead} / 使用 {groupsUsed}（maxCode {maxCode}）| 循环外占整链 {outer * 100 / best,4:F1}%");
+        // ASCII 指标行：供 ab-verify 的 metric-regex 抓取（中文输出经 node 管道会乱码）。
+        Console.WriteLine(
+            $"KPI buildms={buildMs:F4} percall={buildMs * 1000 / Math.Max(buildCalls, 1):F4}us calls={buildCalls} entropy={entropyMs:F4}ms outer={outer:F4}ms best={best:F4}ms");
         Console.WriteLine(
             $"  逆变换 {inverseMs,7:F2}（占整链 {inverseMs * 100 / best,4:F1}%）：预测 {predMs,6:F2} / 色彩 {colorMs,6:F2} / 减绿 {greenMs,6:F2} / 索引 {otherMs,6:F2}");
         var m12Total = ImgCs.Codecs.Webp.Vp8lDecoder.M12Total;
