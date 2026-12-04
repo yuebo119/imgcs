@@ -2181,6 +2181,22 @@
    "baselineKey": "",
    "shareAtRound": "",
    "source": "2026-12-04 bench/ImgCs.Benchmarks/JpegScaledProbe.cs，--kernel jpeg-scaled"
+  },
+  {
+   "id": "BL-140",
+   "class": "falsified",
+   "module": "tiff",
+   "segment": "encode.tiled",
+   "technique": "single-pass",
+   "variant": "平铺编码双遍（第一遍只累计压缩长度、第二遍重做 FillTile + Compress）改为单遍压缩直写数据区并回填偏移/长度表",
+   "verdict": "neutral",
+   "reason": "1920x1080 PhotoLike、256×256 平铺、Deflate：双遍 31.196 ms、单遍 31.395 ms（B/A 1.0064，噪声带 ±2.55% 内，不可判定）。产物逐字节一致、71 TIFF 测试全绿，但段级未出带，说明 FillTile 与 Deflate 压缩不是该段瓶颈，双遍冗余不构成可观开销。",
+   "revival": "平铺尺寸或压缩级别使压缩占比显著上升（更高级别 zlib、更大 tile、LZW 慢路径）；或换到压缩 CPU 更贵的目标。",
+   "type": "optimization",
+   "proofType": "ab-sandbox",
+   "baselineKey": "",
+   "shareAtRound": "",
+   "source": "2026-12-04 bench/ImgCs.Benchmarks/TiffTiledProbe.cs，--kernel tiff-tiled-enc"
   }
  ]
 }
