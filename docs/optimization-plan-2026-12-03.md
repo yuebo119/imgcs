@@ -429,7 +429,7 @@ P0-D06 的 NFR-02 冲突不是产品缺陷，已移入第 8 节裁决表；二�
 |---|---|---|
 | T-V01a 产物校验（观察批） | done | `3c768e4`；256 批 15/15 无损 exact、12/12 编码读回成功，见 `docs/product-check-2026-12-03.md` |
 | T-V01b 产物校验（阻塞批） | done | `MATRIX_PRODUCT_OBSERVE=1` 可退回观察；默认 decode 无损 exact、有损跨实现口径、encode 读回失败即整批非零 |
-| T-V02 哨兵接入每批 | 未开始 | 依赖 V01b，下一批处理 |
+| T-V02 哨兵接入每批 | done | `9839553`；判定批（≥1920×1080 非 quick）批末对 PNG-noninterlaced/JPEG-baseline dec 在固定语料 Profiles[0] 上连续两次测量，Sentinel.Validate 比对同批漂移 ≤2% + 产物哈希；小尺寸/quick 跳过（亚毫秒键噪声）。selfcheck 注入 10% 判红、1920 PNG/JPEG 批哨兵 OK |
 | T-V03 门禁接主入口 | done | `3c768e4`：verify.sh 第 19/20 步（mutation-replay + compare-batches --check-latest） |
 | T-V04 变异清单扩充 | done | 熵解码符号、IDCT 输出、反滤波选择、条带边界四类，10/10 killed |
 | T-V05 恒真断言替换 | done | `01dcffe`：TIFF 多页/Orientation、流式分配窗口、Rgb48 具体值、Resampler 真实表上界 |
@@ -447,7 +447,9 @@ P0-D06 的 NFR-02 冲突不是产品缺陷，已移入第 8 节裁决表；二�
 | T-C10 WebP 环路滤波 | done | `LoopFilterFrame` 接入（对照流 FilterStats.Active>0 断言）；1920 批 31 键产物门禁全过，WebP-lossy dec 1.448（新锚）、产物 PSNR 57.2 |
 | T-C11 VP8 编码上界 | done | token 预算 256→768 B/宏块 + RangeEncoder 写满保护 |
 | T-C12 VP8 IDCT clamp | done | 反量化后钳到 int16；cat6 大系数样本两次解码一致 |
-| T-O01 ~ T-O08、T-R01 ~ T-R05 | 未开始 | M-B/M-C |
+| T-O05 16 位升位向量化 | done | `ea5d770`；`--kernel pixelops` Rgba64 5.05×/Rgb48 5.60×（Rgb48 先字节域 Shuffle 压 alpha；Gray16 为步长 4 gather 实测 0.20× 保留纯标量）；956 测试全绿 |
+| T-O06 JPEG 量化表 4 槽缓存 | done | `ea5d770`；`--kernel jpeg-quant-cache` 4 槽/1 槽 1.81×（段内省 44.6%，真实 4:2:0 切换更稀疏约 1/3）；产物不变 |
+| T-O01~T-O04、T-O07、T-O08、T-R01~T-R05 | 未开始 | M-B/M-C；T-O01 改造点已定位（ExpandRow 非交错 8 位 RGB/灰度/调色板逐像素 switch → PixelOps 内核），每项需逐值对拍 + 段级 A/B（`--kernel` 沙盒）+ 判定批两批同向 |
 | T-A01、T-A02 | gated | 门槛「AOT 为第一性能形态」未裁决，未启动 |
 
 
