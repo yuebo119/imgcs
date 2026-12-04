@@ -13,7 +13,7 @@ internal static partial class PngCodec
     {
         var timing = Diagnostics.Timing;
         var parseWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
-        if (!PngParser.TryParse(request.Input, out var file, out var error))
+        if (!PngParser.TryParse(request.Input, out var file, out var error, stopAtIdat: request.Mode == DecodeMode.InfoOnly))
         {
             result = DecodeResult.Failure(error);
             return false;

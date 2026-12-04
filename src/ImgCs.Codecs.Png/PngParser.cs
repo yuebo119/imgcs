@@ -38,7 +38,7 @@ internal static class PngParser
 
     [ThreadStatic] internal static long LastCrcBytes;
 
-    public static bool TryParse(ReadOnlySpan<byte> data, out PngPlan plan, out DecodeError error)
+    public static bool TryParse(ReadOnlySpan<byte> data, out PngPlan plan, out DecodeError error, bool stopAtIdat = false)
     {
         LastCrcMs = 0;
         LastCrcBytes = 0;
@@ -83,6 +83,13 @@ internal static class PngParser
             }
 
             var type = ChunkId(data.Slice(position + 4, 4));
+            if (stopAtIdat && type == Idat)
+            {
+                // T-O02（InfoOnly）：头部已解析完毕（IHDR/PLTE/tRNS 均在首个 IDAT 前），
+                // IDAT 及后续 chunk 不解码也不校验 CRC，InfoOnly 成本从 O(文件) 降到 O(头部)。
+                break;
+            }
+
             var payload = data.Slice(position + 8, length);
             var crc = ReadUInt32(data, position + 8 + length);
             var crcWatch = Diagnostics.Timing ? System.Diagnostics.Stopwatch.StartNew() : null;
@@ -156,7 +163,7 @@ internal static class PngParser
             return false;
         }
 
-        if (idatCount == 0)
+        if (!stopAtIdat && idatCount == 0)
         {
             error = DecodeError.InvalidData;
             return false;
