@@ -2,6 +2,7 @@
 using System.IO.Compression;
 using ImgCs.Codecs.Png.Kernels;
 using ImgCs.Core;
+using ImgCs.Core.Pixels;
 using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Codecs.Png;
@@ -331,36 +332,16 @@ internal static class PngDecoder
 
             if (file.ColorType == 2 && !file.HasTransparency)
             {
-                var target = destinationRow.Slice(x0 * 4, passWidth * 4);
-                var sourceOffset = 0;
-                var targetOffset = 0;
-                for (var i = 0; i < passWidth; i++)
-                {
-                    target[targetOffset] = row[sourceOffset];
-                    target[targetOffset + 1] = row[sourceOffset + 1];
-                    target[targetOffset + 2] = row[sourceOffset + 2];
-                    target[targetOffset + 3] = 255;
-                    sourceOffset += 3;
-                    targetOffset += 4;
-                }
-
+                // 8 位 RGB 整行展开：PixelOps.Rgb24ToRgba 已 SIMD（shuffle 压通道 + 合并写），
+                // 替代逐像素 3 读 + 4 写（T-O01）。
+                PixelOps.Rgb24ToRgba(row[..(passWidth * 3)], passWidth * 3, destinationRow[(x0 * 4)..], stride, passWidth, 1, false);
                 return true;
             }
 
             if (file.ColorType == 0 && !file.HasTransparency)
             {
-                var target = destinationRow.Slice(x0 * 4, passWidth * 4);
-                var targetOffset = 0;
-                for (var i = 0; i < passWidth; i++)
-                {
-                    var gray = row[i];
-                    target[targetOffset] = gray;
-                    target[targetOffset + 1] = gray;
-                    target[targetOffset + 2] = gray;
-                    target[targetOffset + 3] = 255;
-                    targetOffset += 4;
-                }
-
+                // 8 位灰度整行展开：PixelOps.GrayToRgba 已 SIMD（广播 + shuffle + 合并写，T-O01）。
+                PixelOps.GrayToRgba(row[..passWidth], passWidth, destinationRow[(x0 * 4)..], stride, passWidth, 1);
                 return true;
             }
 
