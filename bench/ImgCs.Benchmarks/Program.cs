@@ -319,6 +319,12 @@ public static class Program
             return JpegQuantCacheProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "jpeg-scaled", StringComparison.Ordinal))
+        {
+            // JPEG 缩放解码段级（T-O07，2026-12-04）
+            return JpegScaledProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "lz77-prefetch-ab", StringComparison.Ordinal))
         {
             // VP8L LZ77 大距离拷贝 prefetch A/B（/goal 2026-11-30 V-N18）
