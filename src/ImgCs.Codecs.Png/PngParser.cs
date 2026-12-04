@@ -91,19 +91,25 @@ internal static class PngParser
             }
 
             var payload = data.Slice(position + 8, length);
-            var crc = ReadUInt32(data, position + 8 + length);
-            var crcWatch = Diagnostics.Timing ? System.Diagnostics.Stopwatch.StartNew() : null;
-            var expected = Crc32.Compute(data.Slice(position + 4, 4 + length));
-            crcWatch?.Stop();
-            if (Diagnostics.Timing)
+            if (type != Idat)
             {
-                LastCrcMs += crcWatch!.Elapsed.TotalMilliseconds;
-                LastCrcBytes += length + 4;
-            }
-            if (crc != expected)
-            {
-                error = DecodeError.InvalidData; // CRC 不符
-                return false;
+                // T-O02：IDAT 的 CRC 延到解码期与 inflate 连续计算（数据在缓存中），解析期跳过；
+                // 其余 chunk 仍在解析期校验。InfoOnly 在首个 IDAT 前已 break，不受影响。
+                var crc = ReadUInt32(data, position + 8 + length);
+                var crcWatch = Diagnostics.Timing ? System.Diagnostics.Stopwatch.StartNew() : null;
+                var expected = Crc32.Compute(data.Slice(position + 4, 4 + length));
+                crcWatch?.Stop();
+                if (Diagnostics.Timing)
+                {
+                    LastCrcMs += crcWatch!.Elapsed.TotalMilliseconds;
+                    LastCrcBytes += length + 4;
+                }
+
+                if (crc != expected)
+                {
+                    error = DecodeError.InvalidData; // CRC 不符
+                    return false;
+                }
             }
 
             switch (type)

@@ -294,6 +294,7 @@ internal static class PngDecoder
             var output = destination;
             var total = 0;
             var cursor = idatStart - 8;
+            var inflateDone = false;
             while (cursor < idatEnd)
             {
                 if (cursor < 0 || cursor + 12 > data.Length)
@@ -313,30 +314,51 @@ internal static class PngDecoder
                 if (data[cursor + 4] == (byte)'I' && data[cursor + 5] == (byte)'D' &&
                     data[cursor + 6] == (byte)'A' && data[cursor + 7] == (byte)'T')
                 {
-                    var input = data.Slice(payloadStart, length);
-                    while (!input.IsEmpty)
+                    // T-O02：IDAT CRC 在解码期与 inflate 连续校验（解析期已跳过）；
+                    // inflate 提前结束后仍遍历剩余 IDAT 块做 CRC，保持与解析期等价的完整性检查。
+                    var storedCrc = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(data.Slice(cursor + 8 + length, 4));
+                    var computedCrc = Crc32.Compute(data.Slice(cursor + 4, 4 + length));
+                    if (storedCrc != computedCrc)
                     {
-                        var status = decoder.Decompress(input, output, out var consumed, out var written);
-                        input = input[consumed..];
-                        output = output[written..];
-                        total += written;
+                        error = DecodeError.InvalidData;
+                        return false;
+                    }
 
-                        if (status == System.Buffers.OperationStatus.Done) goto finished;
-                        if (status == System.Buffers.OperationStatus.InvalidData)
+                    if (!inflateDone)
+                    {
+                        var input = data.Slice(payloadStart, length);
+                        while (!input.IsEmpty)
                         {
-                            error = DecodeError.InvalidData;
-                            return false;
-                        }
+                            var status = decoder.Decompress(input, output, out var consumed, out var written);
+                            input = input[consumed..];
+                            output = output[written..];
+                            total += written;
 
-                        // 输出已满：与流式路径一致，多余输出丢弃，由调用方按 rawSize 判定
-                        if (status == System.Buffers.OperationStatus.DestinationTooSmall) goto finished;
+                            if (status == System.Buffers.OperationStatus.Done)
+                            {
+                                inflateDone = true;
+                                break;
+                            }
+
+                            if (status == System.Buffers.OperationStatus.InvalidData)
+                            {
+                                error = DecodeError.InvalidData;
+                                return false;
+                            }
+
+                            // 输出已满：与流式路径一致，多余输出丢弃，由调用方按 rawSize 判定
+                            if (status == System.Buffers.OperationStatus.DestinationTooSmall)
+                            {
+                                inflateDone = true;
+                                break;
+                            }
+                        }
                     }
                 }
 
                 cursor += 12 + length;
             }
 
-        finished:
             produced = total;
             return true;
         }
