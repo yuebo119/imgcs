@@ -331,6 +331,12 @@ public static class Program
             return TiffTiledProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "webp-lossless-dec", StringComparison.Ordinal))
+        {
+            // WebP 无损解码段级（T-R04，2026-12-04）
+            return WebpLosslessProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "lz77-prefetch-ab", StringComparison.Ordinal))
         {
             // VP8L LZ77 大距离拷贝 prefetch A/B（/goal 2026-11-30 V-N18）
