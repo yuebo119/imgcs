@@ -453,7 +453,8 @@ P0-D06 的 NFR-02 冲突不是产品缺陷，已移入第 8 节裁决表；二�
 | T-O02 CRC/inflate 融合 | 部分 | `292588e`：InfoOnly 在首个 IDAT 停止（O(文件)→O(头部)，完整解码仍校验全流 CRC），968 测试全绿；完整解码的 CRC 与 inflate 融合待续，需先定「inflate 提前结束仍校验后续 IDAT」的语义 |
 | T-O03 PNG 编码直写 | 待续 | .NET 无把 Span\<byte\> 包成可写 Stream 的公开 API（Span 不能作非 ref struct 类的字段、取底层数组无公开 API），06dc70a 直写与 SpanWritableStream 尝试均编译不可行，已回退；需压缩层改用 Unsafe 取数组或重写压缩流，风险高，暂不投入。filtered raw 行流式同待 zlib 流式接口 |
 | T-O07 JPEG 缩放去除法 | 证伪 | `6bb8620` 新增 `--kernel jpeg-scaled`；FillRow 除法→右移段级 11.437→10.294 ms（1.11×，出 ±3.89% 噪声带但低于 1.3× 门槛），按门槛不接入，登记 BL-139 |
-| T-O04、T-O08、T-R01~T-R05 | 未开始 | M-B/M-C；每项需逐值对拍 + 段级 A/B + 判定批两批同向 |
+| T-O04 门面池化 | 部分 | `7ab56e8`：非 Rgba32 且无方向重排时 RGBA8 中转缓冲改池租借 + DecodeInto（零整图 GC 分配），分配门禁扩到 7 布局、阈值从「中间 RGBA×1.15」收紧到 16 KB 常数；Orientation 路径需解码整图与重排整图两块同时存活，池默认单块时会 GC 分配，保留 DecodeAllocate（O-20 既有形态） |
+| T-O08、T-R01~T-R05 | 未开始 | M-B/M-C；每项需逐值对拍 + 段级 A/B + 判定批两批同向 |
 | T-A01、T-A02 | gated | 门槛「AOT 为第一性能形态」未裁决，未启动 |
 
 
