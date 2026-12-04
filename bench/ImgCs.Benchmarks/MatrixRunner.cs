@@ -92,6 +92,11 @@ internal static class MatrixRunner
 
         var rows = new List<ResultRow>();
         var productFailures = new List<string>();
+        // T-V02 每批哨兵：两个固定基准键（未改动格式）。批末对每个哨兵键连续做两次独立测量，
+        // 同热态下比值漂移 >2% 或产物哈希变更即判整批不可信。用同批连续比对规避跨批 2.6× 漂移
+        // （state 未决 14）；不用主循环首次测量做基准——批首冷态与批末热态有 3% 级系统差异（非坏批）。
+        // 仅判定尺寸（≥1920×1080）且非 quick 时执行：小尺寸观察批的亚毫秒键计时噪声会超 2% 容差。
+        var sentinelNames = new HashSet<string>(StringComparer.Ordinal) { "PNG-noninterlaced", "JPEG-baseline" };
         var productGate = Environment.GetEnvironmentVariable("MATRIX_PRODUCT_OBSERVE") != "1";
         var json = new StringBuilder("{\n");
         json.Append("  \"width\": ").Append(width).Append(",\n  \"height\": ").Append(height).Append(",\n");
@@ -177,13 +182,58 @@ internal static class MatrixRunner
             foreach (var failure in productFailures) Console.WriteLine($"  ! {failure}");
         }
 
-        AppendTail(json, productFailures);
+        // T-V02：批末对每个哨兵键在固定语料（Profiles[0]）上连续两次独立测量。不复用整键 worst-of-5
+        // 口径——其 worst profile 会在两次之间跳变（同流不同语料 1.96 与 6.8 ms 级伪影），造成 40% 级
+        // 虚假漂移。固定语料单协议测量稳定，同热态比值 ≤2% 且产物哈希一致即视为本批可信。
+        var sentinelProblems = new List<string>();
+        var sentinelCount = 0;
+        if (!quick && width >= 1920 && height >= 1080)
+        {
+            foreach (var key in decodeKeys)
+            {
+                if (!sentinelNames.Contains(key.Name)) continue;
+                if (formatFilter is not null && !FormatOf(key.Name).Equals(formatFilter, StringComparison.OrdinalIgnoreCase)) continue;
+                var profileName = Profiles[0].ToString();
+                byte[] encodedBytes;
+                if (streams is not null)
+                {
+                    encodedBytes = streams.Get(key.Name, profileName, width, height).Encoded;
+                }
+                else
+                {
+                    var rgba = TestCorpus.Build(Profiles[0], width, height, 0xBEEF);
+                    var enc = key.Encode(rgba, width, height);
+                    if (enc is null) continue;
+                    encodedBytes = enc.Value.Encoded;
+                }
+
+                var caseName = $"{key.Name}@{width}x{height}";
+                var (m1, prod1) = CaseRunner.Measure(new OurDecodeCase(key.Name, encodedBytes, width, height));
+                var (m2, prod2) = CaseRunner.Measure(new OurDecodeCase(key.Name, encodedBytes, width, height));
+                sentinelCount++;
+                sentinelProblems.AddRange(Sentinel.Validate(
+                    [new PerfSample(caseName, m1, OracleKit.Sha256Hex(prod1))],
+                    [new PerfSample(caseName, m2, OracleKit.Sha256Hex(prod2))]));
+            }
+
+            if (sentinelProblems.Count > 0)
+            {
+                Console.WriteLine($"哨兵 FAIL：{sentinelProblems.Count} 项，本批测量不可信");
+                foreach (var problem in sentinelProblems) Console.WriteLine($"  ! {problem}");
+            }
+            else if (sentinelCount > 0)
+            {
+                Console.WriteLine($"哨兵 OK：{sentinelCount} 项（同批漂移 ≤2%、产物哈希一致）");
+            }
+        }
+
+        AppendTail(json, productFailures, sentinelProblems);
         Directory.CreateDirectory(Path.Combine("bench", "results"));
         var path = Path.Combine("bench", "results", $"{prefix}-{width}x{height}-{DateTime.Now:yyyyMMdd-HHmmss}.json");
         File.WriteAllText(path, json.ToString());
         Console.WriteLine($"written {path} rows={rows.Count} productFailures={productFailures.Count}");
         WriteDumpManifest(dumpDir, dumpEntries, width, height);
-        return productFailures.Count == 0 ? 0 : 1;
+        return productFailures.Count == 0 && sentinelProblems.Count == 0 ? 0 : 1;
     }
 
     // 真实图观察口径（GB82/GB82-SC，CC0）：每格式主键 × 每图采集 ours/ref 同批比值。
@@ -769,7 +819,7 @@ internal static class MatrixRunner
             .Append("  },\n  \"keys\": [\n");
     }
 
-    private static void AppendTail(StringBuilder json, List<string>? productFailures = null)
+    private static void AppendTail(StringBuilder json, List<string>? productFailures = null, List<string>? sentinelProblems = null)
     {
         var bandwidth = FillReferenceBandwidth();
         Console.WriteLine($"meta fillBandwidthEnd={bandwidth:F1} GB/s");
@@ -781,6 +831,18 @@ internal static class MatrixRunner
             {
                 if (i > 0) json.Append(", ");
                 json.Append('"').Append(productFailures[i].Replace("\\", "\\\\").Replace("\"", "\\\"")).Append('"');
+            }
+
+            json.Append(']');
+        }
+
+        if (sentinelProblems is not null && sentinelProblems.Count > 0)
+        {
+            json.Append(",\n  \"sentinelFailures\": [");
+            for (var i = 0; i < sentinelProblems.Count; i++)
+            {
+                if (i > 0) json.Append(", ");
+                json.Append('"').Append(sentinelProblems[i].Replace("\\", "\\\\").Replace("\"", "\\\"")).Append('"');
             }
 
             json.Append(']');
