@@ -455,11 +455,12 @@ P0-D06 的 NFR-02 冲突不是产品缺陷，已移入第 8 节裁决表；二�
 | T-O07 JPEG 缩放去除法 | 证伪 | `6bb8620` 新增 `--kernel jpeg-scaled`；FillRow 除法→右移段级 11.437→10.294 ms（1.11×，出 ±3.89% 噪声带但低于 1.3× 门槛），按门槛不接入，登记 BL-139 |
 | T-O04 门面池化 | 完成 | `7ab56e8` 非 Rgba32 池化 + 分配门禁 7 布局 16 KB；`ba17eaa` Orientation 也统一池租借（ArrayPool 对 307200 级保留多块，双整图同时存活时两次 Rent 均命中，O-20 通过），中转路径零整图 GC 分配 |
 | T-R03 TIFF 平铺单遍 | 证伪 | `0f7675a` 新增 `--kernel tiff-tiled-enc`；双遍 31.196 ms vs 单遍 31.395 ms（1.0064，噪声带 ±2.55% 内不可判定），产物逐字节一致但未达 1.3× 门槛，回退并登记 BL-140（FillTile 与 Deflate 不是该段瓶颈） |
-| T-O08 Imaging strip | 部分 | `153c110` Resampler 垂直趟改滑动窗口 strip（96 MB→O(窗口×destWidth)）；`31cb54a` Blur/UnsharpMask strip 化，UnsharpMask 融合合成省两块整幅缓冲；167+160 项 Imaging 测试逐值全绿。ImageOps Fit/Fill 的整幅临时需改 Resize 目标偏移接口，待续 |
+| T-O08 Imaging strip | 部分 | `153c110` Resampler 滑动窗口 strip（96 MB→O(窗口×destWidth)）；`31cb54a` Blur/UnsharpMask strip 化（UnsharpMask 融合合成省两块整幅）；`9eca4af` FitBox 缩放直写目标中央区域（省整幅临时）。FillBox 需 Resize 子区域输出（含 Nearest 分支），保留 fill 尺寸临时，未做 |
 | T-R05 JPEG 444 FDCT 交错 | 不立项 | BL-141（分析级）：三块 8 列并行需 24 个 Vector256 同时驻留，超 Zen4 的 16 个 YMM（必 spill），与 BL-134（8 列并行蝶形慢 14.5×）同族；方案自身预期 10-20% 段级低于 1.3× 门槛 |
 | T-R01 重采样/卷积装载原语 | 证伪 | 共享 4 字节装载原语（uint + 两次 WidenLower）段级 GaussianBlur 1.0045 / UnsharpMask 0.9885（噪声带内不可判定），低于 T-R01 的 1.5× 门槛；JIT 已合并标量字节装载，回退并登记 BL-142 |
 | T-R02 EXR 块管线融合 | 部分 | `a46856b`：ZIP 反变换免回拷，ScatterBlock 直读重排缓冲（每块省一遍 rawSize 写），24 EXR 测试逐值全绿；解压/反重排/反差分/散射的完整 2-3 遍融合待续 |
 | T-R04 VP8L 零中转 | 证伪 | `25ba064` 新增 `--kernel webp-lossless-dec`；SubtractGreen 与末尾换序融合段级 9.449→9.601 ms（1.0160，噪声带内不可判定），标量散写抵消 SIMD 批量写，回退并登记 BL-143 |
-| T-A01、T-A02 | gated | 门槛「AOT 为第一性能形态」未裁决，未启动 |
+| T-A01 AOT 逐键工具 | 完成 | `aot-probe --timing-keys`（9 格式 × dec/enc × 5 语料，同程序两轮交替）；AOT 发布成功并产出 1920 逐键数据（90 键，`bench/logs/aot-timing-keys-1920.log`） |
+| T-A02 AOT 定向优化 | 数据结论 | AOT 数据：PNG enc WhiteNoise 207.9 ms（JIT 约 20 ms）根因在 BCL zlib 的 ILC 编译形态（自研 zlib 已被 BL-135 否决）；其余键 AOT 与 JIT 相当（TGA dec 0.24~4.45 ms 等），无本库可行的定向优化 |
 
 
