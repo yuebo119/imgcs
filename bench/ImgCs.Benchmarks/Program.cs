@@ -325,6 +325,12 @@ public static class Program
             return JpegScaledProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "tiff-tiled-enc", StringComparison.Ordinal))
+        {
+            // TIFF 平铺编码段级（T-R03，2026-12-04）
+            return TiffTiledProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "lz77-prefetch-ab", StringComparison.Ordinal))
         {
             // VP8L LZ77 大距离拷贝 prefetch A/B（/goal 2026-11-30 V-N18）
