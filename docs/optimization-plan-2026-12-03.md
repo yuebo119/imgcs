@@ -449,7 +449,7 @@ P0-D06 的 NFR-02 冲突不是产品缺陷，已移入第 8 节裁决表；二�
 | T-C12 VP8 IDCT clamp | done | 反量化后钳到 int16；cat6 大系数样本两次解码一致 |
 | T-O05 16 位升位向量化 | done | `ea5d770`；`--kernel pixelops` Rgba64 5.05×/Rgb48 5.60×（Rgb48 先字节域 Shuffle 压 alpha；Gray16 为步长 4 gather 实测 0.20× 保留纯标量）；956 测试全绿 |
 | T-O06 JPEG 量化表 4 槽缓存 | done | `ea5d770`；`--kernel jpeg-quant-cache` 4 槽/1 槽 1.81×（段内省 44.6%，真实 4:2:0 切换更稀疏约 1/3）；产物不变 |
-| T-O01 PNG 展开层统一 | 部分 | `0c58152` CT2/CT0 接入 PixelOps SIMD（RGB 展开 8.03→1.95 ms，4.1×）；`817559c` CT3 帧级 256×4 LUT（调色板展开 7.515→3.140 ms，2.39×，ThreadStatic 复用零分配）；16 位归一化需精确除法向量化，待续 |
+| T-O01 PNG 展开层统一 | 部分 | `0c58152` CT2/CT0 接入 PixelOps SIMD（RGB 展开 8.03→1.95 ms，4.1×）；`817559c` CT3 帧级 256×4 LUT（调色板展开 7.515→3.140 ms，2.39×，ThreadStatic 复用零分配）；16 位 LUT 实测 1.0610 不可判定（瓶颈在逐字节 ReadSample 与 4 通道写），BL-144 |
 | T-O02 CRC/inflate 融合 | 完成 | `292588e` InfoOnly 首个 IDAT 停止（O(文件)→O(头部)）；`7c02870` 完整解码的 IDAT CRC 与 inflate 融合（inflate 提前结束后仍遍历剩余 IDAT 校验，等价性由 CRC 损坏/截断用例锁定）；实测总耗时 0.9996 不可判定（2.3 ms 预期未复现，CRC 与 inflate 各自顺序读），保留因语义等价且不退化 |
 | T-O03 PNG 编码直写 | 待续 | .NET 无把 Span\<byte\> 包成可写 Stream 的公开 API（Span 不能作非 ref struct 类的字段、取底层数组无公开 API），06dc70a 直写与 SpanWritableStream 尝试均编译不可行，已回退；需压缩层改用 Unsafe 取数组或重写压缩流，风险高，暂不投入。filtered raw 行流式同待 zlib 流式接口 |
 | T-O07 JPEG 缩放去除法 | 证伪 | `6bb8620` 新增 `--kernel jpeg-scaled`；FillRow 除法→右移段级 11.437→10.294 ms（1.11×，出 ±3.89% 噪声带但低于 1.3× 门槛），按门槛不接入，登记 BL-139 |
