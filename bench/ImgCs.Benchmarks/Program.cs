@@ -493,6 +493,12 @@ public static class Program
             return WebpLLMetaSplitProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "webp-dec-ab", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // WebP 无损解码开关同进程 A/B（极致形态重做轮）
+            return WebpDecodeSwitchAbProbe.Run(streamPath, Environment.GetEnvironmentVariable("IMGCS_WEBP_SWITCH"));
+        }
+
         if (string.Equals(kernel, "webp-ll-subgreen-ab", StringComparison.Ordinal) && streamPath is not null)
         {
             // 减绿逆变换向量化同进程 A/B（T-F18）

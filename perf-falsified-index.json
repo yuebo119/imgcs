@@ -39,6 +39,22 @@
  },
  "entries": [
  {
+  "id": "BL-150",
+  "class": "falsified",
+  "module": "png",
+  "segment": "decode.expand-16bit",
+  "technique": "vectorized-batch",
+  "variant": "16 位展开极致形态：8 像素批 ushort 装载（Ssse3 bswap）→ 移位归一化 (n + (n>>16) + 1) >> 16 → pshufb 通道交错 → 双 store（无 transparency 的 CT 0/2 整行内核，尾像素标量）",
+  "verdict": "positive",
+  "reason": "1920×1080 RGB48 流（12.4 MB raw）解码 30.8→7.7 ms（4.0×）、展开段 28.3→4.85 ms（5.8×）。归一化移位式对全部 65536 个输入与整数除法精确等价（测试覆盖全值域）；随机行逐字节对拍通过；993 测试全绿。替代 BL-144 的 LUT 形态（1.0610 不可判定）。",
+  "revival": "CT=4/6 与带 transparency 的 16 位形态仍在通用逐像素路径，可按同一内核扩展。",
+  "type": "optimization",
+  "proofType": "measured_faster",
+  "baselineKey": "png-dec rgb48",
+  "shareAtRound": "",
+  "source": "2026-12-05 --kernel png-dec tmp/rgb48-1920.png（Expand16EquivalenceTests 锁定）与 BL-144 证据互补"
+  },
+ {
   "id": "BL-149",
   "class": "falsified",
   "module": "webp",
@@ -2318,6 +2334,7 @@
    "technique": "lookup-table",
    "variant": "16 位展开的 NormalizeGray(16) 用 64 KB LUT（(v*255+32767)/65535 预计算）替代逐样本整数除法",
    "verdict": "neutral",
+  "supersededBy": "BL-150",
    "reason": "1920×1080 RGB48 流（12.4 MB raw）24 轮末 6 轮：改前 30.075 ms、改后 31.910 ms（B/A 1.0610，噪声带 ±7.91% 内不可判定，机器不安静）。16 位展开的瓶颈在 ReadSample 的逐字节组装与每像素 4 通道写，不在除法；LUT 反而多一次表访问。回退。",
    "revival": "展开层整体向量化（ushort 装载 + Widen + 归一化乘加，绕过逐字节 ReadSample）后再评估除法是否仍有占比。",
    "type": "optimization",
