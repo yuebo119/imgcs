@@ -334,21 +334,17 @@ public static partial class ImageOps
             return Resize(source, sourceWidth, sourceHeight, sourceStride, destination, targetWidth, targetHeight, destinationStride, options, out error);
         }
 
-        var length = (long)fitWidth * fitHeight * 4;
-        if (length > int.MaxValue)
+        // T-O08：先按 Pad 背景（Default 全 0）填满目标，再把缩放直接写入中央区域，
+        // 省 fitWidth×fitHeight 整幅临时缓冲。居中偏移与 Pad 一致：(target - fit) / 2。
+        for (var row = 0; row < targetHeight; row++)
         {
-            error = ProcessingError.DimensionTooLarge;
-            return false;
+            destination.Slice(row * destinationStride, targetWidth * 4).Clear();
         }
 
-        using var scratch = new PooledBuffer((int)length);
-        var temporary = scratch.View;
-        if (!Resize(source, sourceWidth, sourceHeight, sourceStride, temporary, fitWidth, fitHeight, fitWidth * 4, options, out error))
-        {
-            return false;
-        }
-
-        return Pad(temporary, fitWidth, fitHeight, fitWidth * 4, destination, targetWidth, targetHeight, destinationStride, PadOptions.Default, out error);
+        var offsetX = (targetWidth - fitWidth) / 2;
+        var offsetY = (targetHeight - fitHeight) / 2;
+        var slice = destination.Slice(offsetY * destinationStride + offsetX * 4);
+        return Resize(source, sourceWidth, sourceHeight, sourceStride, slice, fitWidth, fitHeight, destinationStride, options, out error);
     }
 
     private static bool FillBox(
