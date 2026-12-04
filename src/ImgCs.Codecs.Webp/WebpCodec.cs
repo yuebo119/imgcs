@@ -215,43 +215,51 @@ internal static class WebpCodec
         var stride = request.Source.Stride;
         var destination = request.Destination;
 
+        // T-F07：容器层上界（width×height×8 + 1 KB）超过共享池 16 MB 档，改局部池复用。
         var bound = GetMaxEncodedSize(width, height);
-        using var rentedOwner = new PooledBuffer(bound);
-        var rented = rentedOwner.View;
-        if (!Vp8lEncoder.TryEncode(rgba, width, height, stride, rented, out var payloadLength, out error))
+        var rentedBuffer = Vp8lEncoder.RentLarge(bound);
+        var rented = rentedBuffer.AsSpan(0, bound);
+        try
         {
-            bytesWritten = payloadLength;
-            return false;
-        }
+            if (!Vp8lEncoder.TryEncode(rgba, width, height, stride, rented, out var payloadLength, out error))
+            {
+                bytesWritten = payloadLength;
+                return false;
+            }
 
-        var riffSize = 4 + 8 + payloadLength + (payloadLength & 1);
-        var total = 8 + riffSize;
-        if (destination.Length < total)
-        {
+            var riffSize = 4 + 8 + payloadLength + (payloadLength & 1);
+            var total = 8 + riffSize;
+            if (destination.Length < total)
+            {
+                bytesWritten = total;
+                error = EncodeError.BufferTooSmall;
+                return false;
+            }
+
+            destination[0] = (byte)'R';
+            destination[1] = (byte)'I';
+            destination[2] = (byte)'F';
+            destination[3] = (byte)'F';
+            WriteInt32(destination, 4, riffSize);
+            destination[8] = (byte)'W';
+            destination[9] = (byte)'E';
+            destination[10] = (byte)'B';
+            destination[11] = (byte)'P';
+            destination[12] = (byte)'V';
+            destination[13] = (byte)'P';
+            destination[14] = (byte)'8';
+            destination[15] = (byte)'L';
+            WriteInt32(destination, 16, payloadLength);
+            rented[..payloadLength].CopyTo(destination[20..]);
+            if ((payloadLength & 1) != 0) destination[20 + payloadLength] = 0;
+
             bytesWritten = total;
-            error = EncodeError.BufferTooSmall;
-            return false;
+            return true;
         }
-
-        destination[0] = (byte)'R';
-        destination[1] = (byte)'I';
-        destination[2] = (byte)'F';
-        destination[3] = (byte)'F';
-        WriteInt32(destination, 4, riffSize);
-        destination[8] = (byte)'W';
-        destination[9] = (byte)'E';
-        destination[10] = (byte)'B';
-        destination[11] = (byte)'P';
-        destination[12] = (byte)'V';
-        destination[13] = (byte)'P';
-        destination[14] = (byte)'8';
-        destination[15] = (byte)'L';
-        WriteInt32(destination, 16, payloadLength);
-        rented[..payloadLength].CopyTo(destination[20..]);
-        if ((payloadLength & 1) != 0) destination[20 + payloadLength] = 0;
-
-        bytesWritten = total;
-        return true;
+        finally
+        {
+            Vp8lEncoder.LargePool.Return(rentedBuffer);
+        }
     }
 
     public static bool TryEncodeLossy(in EncodeRequest<WebpLossyEncodeOptions> request, out EncodeResult result)

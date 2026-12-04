@@ -12,6 +12,30 @@ namespace ImgCs.Codecs.Webp;
 internal static partial class Vp8lEncoder
 {
     /// <summary>
+    /// T-F07：编码顶层缓冲的局部池。共享两级池最高 16 MB 档；1080p 无损载荷上界
+    /// （width×height×6 + 1 KB ≈ 12.4 MB）在档内，但容器层上界（×8 + 1 KB ≈ 16.6 MB）
+    /// 超过 16 MB 档、每轮直分配；4K 两者均超档。局部池 64 MiB × 2 块覆盖 4K，
+    /// 溢出请求直分配并计数。
+    /// </summary>
+    internal static readonly ArrayPool<byte> LargePool = ArrayPool<byte>.Create(64 << 20, 2);
+
+    private static long _largePoolOverflow;
+
+    /// <summary>局部池溢出计数（超过 64 MiB 上限、走了直分配的请求数；测试用）。</summary>
+    internal static long LargePoolOverflow => Interlocked.Read(ref _largePoolOverflow);
+
+    internal static byte[] RentLarge(int size)
+    {
+        if (size > 64 << 20)
+        {
+            Interlocked.Increment(ref _largePoolOverflow);
+            return new byte[size];
+        }
+
+        return LargePool.Rent(size);
+    }
+
+    /// <summary>
     /// 诊断开关：模式选择的代价累加（4 通道 abs 和）走 16 位 SIMD 累加器时置 false 回到标量，
     /// 仅供 <c>--kernel webp-cost-ab</c> 同进程交替对比。生产恒为 true。
     /// 依据：模式选择段占 WebP-lossless enc 43-58%（--kernel webp-stat），其内循环每像素的
@@ -146,7 +170,7 @@ internal static partial class Vp8lEncoder
         // 而非按假设选择。palette 路径与判据无关，第一遍命中即短路。
         var grid = LastPredictorModeGrid;
         LastPredictorModeGrid = null;
-        var buffer = BufferPool.Rent(checked(width * height * 6) + 1024);
+        var buffer = RentLarge(checked(width * height * 6) + 1024);
         var allocStart = AllocNow();
         var scratch = ReuseScratch ? _scratchCache ??= new EncodeScratch() : null;
         if (scratch is not null)
@@ -201,7 +225,7 @@ internal static partial class Vp8lEncoder
         finally
         {
             LastPredictorModeGrid = grid;
-            BufferPool.Return(buffer);
+            LargePool.Return(buffer);
         }
     }
 

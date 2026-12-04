@@ -262,6 +262,9 @@ internal static class PngFrameReader
                         // OVER（直通 alpha，APNG 规范）：alpha 与颜色分开合成。
                         // outA = srcA + dstA·(255-srcA)/255；outC = (srcC·srcA + dstC·dstA·(255-srcA)/255) / outA。
                         // 原实现把 alpha 当第四通道一起插值，dstA=0 时 outA 变成 srcA²/255、颜色被乘 srcA。
+                        // 舍入口径（T-F17，2026-12-04 取证后保留）：dstC·dstA·(255-srcA)/255 先整除截断再参与
+                        // 分子，与一次舍入的浮点参考逐通道差 ≤1 LSB；APNG 无可用对照黑盒，不做重舍入，
+                        // 口径以本注释与动画用例的锁定期望为准。
                         var targetAlpha = canvasRow[targetOffset + 3];
                         var inverse = 255 - alpha;
                         var outAlpha = alpha + targetAlpha * inverse / 255;

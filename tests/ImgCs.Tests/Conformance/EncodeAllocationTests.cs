@@ -1,4 +1,4 @@
-// 编码侧与池化路径的分配门禁（T-F03/F04/F05/F06，2026-12-04 优化方案第二批）。
+// 编码侧与池化路径的分配门禁（T-F03/F04/F05/F06 与 T-F07，2026-12-04 优化方案）。
 // 口径与 DecodeAllocationTests 一致：预热后按 GC.GetAllocatedBytesForCurrentThread 差分；
 // 目标缓冲与输出缓冲在测量窗口外预分配。阈值是方案建议值，实测后按真实下限校准。
 using ImgCs.TestKit;
@@ -11,6 +11,71 @@ public class EncodeAllocationTests
 {
     private const int Width = 1920;
     private const int Height = 1080;
+
+    [Fact]
+    public void Png_Encode4K_AllocationEntersLocalPool()
+    {
+        // T-F07：4K 上界 63.3 MiB 超过共享池 16 MB 档，必须命中编码局部池（64 MiB × 2）。
+        const int width = 3840;
+        const int height = 2160;
+        var rgba = TestCorpus.Build(TestCorpusProfile.UiLowEntropy, width, height, 0xBEEF);
+        var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Png);
+        var destination = new byte[bound];
+
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.True(
+                ImgCs.ImageCodec.TryEncodePng(rgba, width, height, width * 4, ImgCs.PngEncodeOptions.Default, destination, out _, out var warmError),
+                warmError.ToString());
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.True(
+            ImgCs.ImageCodec.TryEncodePng(rgba, width, height, width * 4, ImgCs.PngEncodeOptions.Default, destination, out _, out var error),
+            error.ToString());
+        var measured = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(measured < 64 * 1024, $"PNG 4K 编码单次分配 {measured} B（局部池未命中）");
+    }
+
+    [Fact]
+    public void Webp_Encode_ContainerAndPayloadBuffersUseLocalPool()
+    {
+        // T-F07：WebP 容器层上界（1080p 为 16.6 MB）超过共享池 16 MB 档，两处大缓冲须走局部池。
+        var rgba = TestCorpus.Build(TestCorpusProfile.UiLowEntropy, Width, Height, 0xBEEF);
+        var bound = ImgCs.ImageCodec.GetMaxEncodedSize(Width, Height, ImgCs.ImageFormat.Webp);
+        var destination = new byte[bound];
+
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.True(
+                ImgCs.ImageCodec.TryEncodeWebp(rgba, Width, Height, Width * 4, destination, out _, out var warmError),
+                warmError.ToString());
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.True(
+            ImgCs.ImageCodec.TryEncodeWebp(rgba, Width, Height, Width * 4, destination, out _, out var error),
+            error.ToString());
+        var measured = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(measured < 128 * 1024, $"WebP 1080p 编码单次分配 {measured} B（局部池未命中）");
+    }
+
+    [Fact]
+    public void LocalEncodePools_OverflowIsCounted()
+    {
+        // T-F07 验收：超过局部池上限的请求直分配并计入溢出（两个池各自计数）。
+        var pngBefore = ImgCs.Codecs.Png.PngCodec.LargePoolOverflow;
+        var pngBuffer = ImgCs.Codecs.Png.PngCodec.RentLarge(65 << 20);
+        Assert.Equal(65 << 20, pngBuffer.Length);
+        Assert.True(ImgCs.Codecs.Png.PngCodec.LargePoolOverflow > pngBefore);
+
+        var webpBefore = ImgCs.Codecs.Webp.Vp8lEncoder.LargePoolOverflow;
+        var webpBuffer = ImgCs.Codecs.Webp.Vp8lEncoder.RentLarge(65 << 20);
+        Assert.Equal(65 << 20, webpBuffer.Length);
+        Assert.True(ImgCs.Codecs.Webp.Vp8lEncoder.LargePoolOverflow > webpBefore);
+    }
 
     [Fact]
     public void Png_Encode_Allocation_StaysWithinBudget()

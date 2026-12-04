@@ -191,6 +191,8 @@ internal static class WebpFrameReader
                     {
                         // OVER（直通 alpha，WebP 动画规范）：alpha 与颜色分开合成（同 APNG）。
                         // outA = srcA + dstA·(255-srcA)/255；outC = (srcC·srcA + dstC·dstA·(255-srcA)/255) / outA。
+                        // 舍入口径（T-F17，2026-12-04 取证后保留）：dstC·dstA·(255-srcA)/255 先整除截断再参与
+                        // 分子，与一次舍入的浮点参考逐通道差 ≤1 LSB；与 APNG 侧同一口径，不做重舍入。
                         var targetAlpha = canvasRow[targetOffset + 3];
                         var inverse = 255 - alpha;
                         var outAlpha = alpha + targetAlpha * inverse / 255;
