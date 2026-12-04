@@ -206,12 +206,18 @@ public class DecodeAllocationTests
     }
 
     /// <summary>
-    /// 非 Rgba32 布局的解码分配上界（ADR-016 §2）：按现有路径解到 RGBA8 后转换，
-    /// 因此单次分配约为 width*height*4 的中间缓冲加常数；超出 1.15 倍视为新增未池化分配的回归。
+    /// 非 Rgba32 布局的解码分配上界（ADR-016 §2）：2026-12-04 T-O04 起中间 RGBA8 缓冲改为
+    /// 池租借（此前 DecodeAllocate 每次整图 GC 分配），稳态分配只剩解析残量（PNG 约 10 KB）。
+    /// 阈值取 16 KB 常数，用于捕捉整图 GC 分配回归；16 位布局（Rgba64/Rgb48/Gray16）同口径。
     /// </summary>
     [Theory]
     [InlineData(ImgCs.PixelFormat.Gray8, 1)]
     [InlineData(ImgCs.PixelFormat.Rgb24, 3)]
+    [InlineData(ImgCs.PixelFormat.Bgra32, 4)]
+    [InlineData(ImgCs.PixelFormat.Bgr24, 3)]
+    [InlineData(ImgCs.PixelFormat.Rgba64, 8)]
+    [InlineData(ImgCs.PixelFormat.Rgb48, 6)]
+    [InlineData(ImgCs.PixelFormat.Gray16, 2)]
     public void DecodeInto_NonRgba32_AllocationBoundedByIntermediateRgba(ImgCs.PixelFormat format, int bytesPerPixel)
     {
         const int width = 320;
@@ -239,11 +245,10 @@ public class DecodeAllocationTests
         }
 
         var measured = (GC.GetAllocatedBytesForCurrentThread() - before) / iterations;
-        var intermediate = (long)width * height * 4;
-        var limit = intermediate * 115 / 100 + 4096;
+        const long limit = 16 * 1024;
         Assert.True(
             measured <= limit,
-            $"{format} 解码单次分配 {measured} 字节，超中间 RGBA {intermediate} 的 1.15 倍加上限（{limit}）：转换路径出现额外未池化分配");
+            $"{format} 解码单次分配 {measured} 字节，超 {limit} 上限：非 Rgba32 中转缓冲未走池（出现整图 GC 分配）");
     }
 
     /// <summary>

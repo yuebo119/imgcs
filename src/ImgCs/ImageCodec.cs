@@ -4,6 +4,7 @@ using ImgCs.Codecs.Png;
 using ImgCs.Codecs.Qoi;
 using ImgCs.Core;
 using ImgCs.Core.Capabilities;
+using ImgCs.Primitives.Memory;
 using ImgCs.Primitives.Pixels;
 using ImgCs.Codecs.Pbm;
 using ImgCs.Codecs.Bmp;
@@ -61,28 +62,67 @@ public static partial class ImageCodec
             return false;
         }
 
-        // 需要中转的情形（非 Rgba32 布局，或需按 EXIF Orientation 重排，见 ADR-016 / ADR-018）：
-        // 先解到 RGBA8 独立缓冲，再做布局转换与/或方向变换。
-        if (!TryDecodeCore(data, default, 0, DecodeMode.DecodeAllocate, options, out var allocResult)) return Fail(allocResult, out info, out error);
-        var allocated = allocResult.AllocatedRgba!;
-        var sourceInfo = allocResult.Info;
-
-        // 后置复检：预检与解码所见位深不一致时仍显式拒绝，不静默降质。
-        if (PixelFormatInfo.Is16Bit(options.PixelFormat) && sourceInfo.BitsPerChannel > 8)
-        {
-            info = default;
-            error = DecodeError.UnsupportedFeature;
-            return false;
-        }
-
-        info = sourceInfo;
+        // 需要中转的情形（非 Rgba32 布局，或需按 EXIF Orientation 重排，见 ADR-016 / ADR-018）。
         if (options.ApplyOrientation)
         {
-            // 池化中间缓冲：结果直写调用方 destination，中间物即时归还（O-20）。
+            // Orientation 需「解码整图 + 重排整图」两块同时存活；池默认只保留单块时第二块会
+            // 直接 GC 分配。沿用 DecodeAllocate（整图 GC）+ ApplyOrientationInto 的池 scratch（O-20）。
+            if (!TryDecodeCore(data, default, 0, DecodeMode.DecodeAllocate, options, out var allocResult)) return Fail(allocResult, out info, out error);
+            var allocated = allocResult.AllocatedRgba!;
+            var sourceInfo = allocResult.Info;
+            if (PixelFormatInfo.Is16Bit(options.PixelFormat) && sourceInfo.BitsPerChannel > 8)
+            {
+                info = default;
+                error = DecodeError.UnsupportedFeature;
+                return false;
+            }
+
+            info = sourceInfo;
             return FacadePost.ApplyOrientationInto(allocated, ref info, data, destination, destinationStride, options.PixelFormat, out error);
         }
 
-        return FacadePost.ConvertLayout(allocated, sourceInfo, destination, destinationStride, options.PixelFormat, out error);
+        // T-O04：非 Rgba32 且无需方向重排时，RGBA8 中转缓冲改为池租借 + DecodeInto
+        // （此前 DecodeAllocate 每次整图 GC 分配，1080p 约 8.3 MB/次）。输出直写调用方缓冲，
+        // 中间物在 finally 归还。
+        if (!TryReadInfo(data, out var headerInfo, out error, options))
+        {
+            info = default;
+            return false;
+        }
+
+        var temporaryBytes = (long)headerInfo.Width * headerInfo.Height * 4;
+        if (temporaryBytes > int.MaxValue)
+        {
+            info = default;
+            error = DecodeError.DimensionTooLarge;
+            return false;
+        }
+
+        var temporary = BufferPool.Rent((int)temporaryBytes);
+        try
+        {
+            if (!TryDecodeCore(data, temporary, headerInfo.Width * 4, DecodeMode.DecodeInto, options, out var decoded))
+            {
+                return Fail(decoded, out info, out error);
+            }
+
+            var decodedInfo = decoded.Info;
+
+            // 后置复检：预检与解码所见位深不一致时仍显式拒绝，不静默降质。
+            if (PixelFormatInfo.Is16Bit(options.PixelFormat) && decodedInfo.BitsPerChannel > 8)
+            {
+                info = default;
+                error = DecodeError.UnsupportedFeature;
+                return false;
+            }
+
+            info = decodedInfo;
+            return FacadePost.ConvertLayout(temporary, decodedInfo, destination, destinationStride, options.PixelFormat, out error);
+        }
+        finally
+        {
+            BufferPool.Return(temporary);
+        }
     }
 
     /// <summary>解码为新建缓冲；默认 RGBA8，<see cref="DecodeOptions.PixelFormat"/> 指定其它布局时按该布局分配。</summary>
