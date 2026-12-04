@@ -116,6 +116,9 @@ internal static partial class Vp8lDecoder
     /// <summary>诊断开关：false 时逆色彩变换退回逐像素标量，用于同进程交替对照。</summary>
     internal static bool ColorSimdEnabled = true;
 
+    /// <summary>诊断开关：false 时减绿逆变换退回纯标量（T-F18 A/B 对照用）。</summary>
+    internal static bool SubtractGreenSimdEnabled = true;
+
     /// <summary>诊断开关：false 时 m2（上邻预测）退回逐像素，用于同进程交替对照。</summary>
     internal static bool M2VectorEnabled = true;
 

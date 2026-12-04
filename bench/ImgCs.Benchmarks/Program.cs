@@ -493,6 +493,12 @@ public static class Program
             return WebpLLMetaSplitProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "webp-ll-subgreen-ab", StringComparison.Ordinal) && streamPath is not null)
+        {
+            // 减绿逆变换向量化同进程 A/B（T-F18）
+            return WebpLLSubtractGreenAbProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "webp-ll-palette-ab", StringComparison.Ordinal))
         {
             // 调色板打包索引预生成同进程 A/B（T-F09）
