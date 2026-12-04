@@ -7,7 +7,7 @@
   "maintenance": "每轮收尾新增条目；条目只增不改，结论翻转时新增一条并给原条目加 supersededBy。"
  },
  "project": "imgcs",
- "updated": "2026-12-01",
+ "updated": "2026-12-04",
  "modules": [
   "jpeg",
   "png",
@@ -38,6 +38,22 @@
   "supersededBy": "结论翻转时指向新条目 id，无则省略"
  },
  "entries": [
+ {
+  "id": "BL-146",
+  "class": "falsified",
+  "module": "webp",
+  "segment": "decode.vp8l-entropy-group-select",
+  "technique": "row-cursor",
+  "variant": "meta 组选择由每符号 position % width 与 position / width（两处整数除法）改行游标：literal/缓存命中纯增量推进，copy 按 min(剩余, width-x) 分段，跨前缀行时熵图行基址前移",
+  "verdict": "neutral",
+  "reason": "同进程 ABBA 24 轮末 6 轮中位，六语料 A/B（游标/整除法）：Gradient 0.9945、UiLowEntropy 0.9980、PhotoLike 0.9573、TextLike 0.9935、WhiteNoise 1.0071、MixedPanels 0.9660。最大收益 4.3%（PhotoLike），远低于 1.3x 段级门槛；产物逐字节一致。JIT 已把两处除法合并为一次 idiv，32 位除法在 Zen4 吞吐约 6 周期，每像素占比仅 1-2 ns。按方案门槛不接入。",
+  "revival": "游标形态与真正热点合并时（例如把组选择折叠进 copy 分段循环或与反变换链融合），或在除法吞吐更低的平台上重估。",
+  "type": "optimization",
+  "proofType": "ab-sandbox",
+  "baselineKey": "",
+  "shareAtRound": "",
+  "source": "2026-12-04 临时探针 webp-ll-meta-ab（随证伪删除；形态与 BL-143 的 WebpLossless 探针同构）"
+  },
   {
    "id": "BL-1",
    "class": "bound",

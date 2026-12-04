@@ -39,12 +39,21 @@ internal sealed class Vp8lHuffman
 
         if (_single) return;
 
-        for (var raw = 0; raw < 256; raw++)
+        // T-F13：快表按码长直填。码长 L 的符号其码字（LSB 序）低 L 位固定、高位任意，
+        // 把该码字作为起点按 1<<L 步进写满快表；替代对 256 个 raw 各跑一遍 DecodeUpTo8
+        // （每项最多 8 次循环）。条目语义不变：symbol | (L << 16)，0 仍表示未命中。
+        for (var length = 1; length <= 8; length++)
         {
-            var (symbol, length) = DecodeUpTo8(Reverse8(raw));
-            if (length is > 0 and <= 8)
+            var count = counts[length];
+            if (count == 0) continue;
+            var firstSymbol = _firstSymbol[length];
+            var firstCode = _firstCode[length];
+            var step = 1 << length;
+            for (var i = 0; i < count; i++)
             {
-                _fast[raw] = (uint)symbol | ((uint)length << 16);
+                var entry = (uint)symbols[firstSymbol + i] | ((uint)length << 16);
+                var raw = ReverseBits(firstCode + i, length);
+                for (var slot = raw; slot < 256; slot += step) _fast[slot] = entry;
             }
         }
     }
@@ -67,13 +76,22 @@ internal sealed class Vp8lHuffman
 
         if (nonzero == 0) return null;
         var symbols = new int[nonzero];
-        var index = 0;
+
+        // T-F13：符号收集改计数排序（一次遍历 + 桶偏移），替代 15×N 双层遍历；
+        // 同码长内仍按符号升序，码字分配与旧版一致。
+        Span<int> offsets = stackalloc int[16];
+        var offset = 0;
         for (var length = 1; length <= 15; length++)
         {
-            for (var symbol = 0; symbol < codeLengths.Length; symbol++)
-            {
-                if (codeLengths[symbol] == length) symbols[index++] = symbol;
-            }
+            offsets[length] = offset;
+            offset += counts[length];
+        }
+
+        for (var symbol = 0; symbol < codeLengths.Length; symbol++)
+        {
+            var length = codeLengths[symbol];
+            if (length == 0) continue;
+            symbols[offsets[length]++] = symbol;
         }
 
         var table = new Vp8lHuffman(symbols, counts, nonzero == 1 ? singleSymbol : -1);
@@ -94,23 +112,17 @@ internal sealed class Vp8lHuffman
         return value;
     }
 
-    /// <summary>按 MSB 序解释 8 位 look，返回命中的符号与码长；未命中返回 (0, 0)。</summary>
-    private (int Symbol, int Length) DecodeUpTo8(int look)
+    /// <summary>把长度 <paramref name="length"/> 的 MSB 序码字反转为 LSB 序（快表按 LSB 原始值索引）。</summary>
+    private static int ReverseBits(int value, int length)
     {
-        var code = 0;
-        for (var length = 1; length <= 8; length++)
+        var result = 0;
+        for (var i = 0; i < length; i++)
         {
-            var bit = (look >> (8 - length)) & 1;
-            code = (code << 1) | bit;
-            var limit = _firstCode[length] + _counts[length];
-            if (code < limit)
-            {
-                var index = _firstSymbol[length] + code - _firstCode[length];
-                return (index < _symbols.Length ? _symbols[index] : 0, length);
-            }
+            result = (result << 1) | (value & 1);
+            value >>= 1;
         }
 
-        return (0, 0);
+        return result;
     }
 
     /// <summary>

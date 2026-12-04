@@ -202,14 +202,17 @@ internal static partial class Vp8lDecoder
         {
             var current = MemoryMarshal.Cast<byte, uint>(work);
 
-            var stageStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            // T-F08：三次 GetTimestamp 改 Diagnostics.Timing 门控（生产默认关闭，
+            // bench --kernel 入口统一开启以保段归因输出）。
+            var timing = ImgCs.Core.Diagnostics.Timing;
+            var stageStart = timing ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
             if (!DecodeImage(ref reader, workWidth, workHeight, allowMeta: true, current))
             {
                 Error = Vp8lDecodeError.InvalidData;
                 return false;
             }
 
-            var stageMid = System.Diagnostics.Stopwatch.GetTimestamp();
+            var stageMid = timing ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
             var currentWidth = workWidth;
             for (var i = state.Transforms.Count - 1; i >= 0; i--)
             {
@@ -264,9 +267,12 @@ internal static partial class Vp8lDecoder
 
             if (currentWidth != width) { Error = Vp8lDecodeError.InvalidData; return false; }
             LastDims = (workWidth, workHeight, currentWidth);
-            var stageEnd = System.Diagnostics.Stopwatch.GetTimestamp();
-            var ticksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            LastPhaseMs = ((stageMid - stageStart) * ticksToMs, (stageEnd - stageMid) * ticksToMs);
+            if (timing)
+            {
+                var stageEnd = System.Diagnostics.Stopwatch.GetTimestamp();
+                var ticksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                LastPhaseMs = ((stageMid - stageStart) * ticksToMs, (stageEnd - stageMid) * ticksToMs);
+            }
 
             PixelOps.RgbaToBgra(MemoryMarshal.AsBytes(current), width * 4, destination, stride, width, height);
             return true;
