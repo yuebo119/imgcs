@@ -15,8 +15,15 @@ src/ImgCs.Codecs.Tiff/TiffCodec.cs	530
 src/ImgCs.Codecs.Jpeg/JpegDecoder.cs	526
 src/ImgCs.Codecs.Pbm/PbmCodec.cs	514
 src/ImgCs.Codecs.Png/PngDecoder.cs	579
-src/ImgCs.Codecs.Png/PngEncoder.cs	428
+src/ImgCs.Codecs.Png/PngEncoder.cs	457
 src/ImgCs.Primitives/Pixels/WuQuantizer.cs	407
-src/ImgCs.Codecs.Png/PngFrameReader.cs	431
+src/ImgCs.Codecs.Png/PngFrameReader.cs	434
 src/ImgCs.Codecs.Tiff/TiffParser.cs	426
 src/ImgCs.Imaging/Resampler.cs	411
+src/ImgCs.Codecs.Webp/Vp8lEncoder.Core.cs	447
+src/ImgCs.Codecs.Webp/Vp8lDecoder.Entropy.cs	424
+src/ImgCs.Codecs.Webp/Vp8lDecoder.cs	403
+#
+# 2026-12-05 优化方案 v2：T-F06/F07 编码池化（PngEncoder 428→457）、T-F17 舍入口径注释（PngFrameReader 431→434）、
+# T-F09 调色板打包四条循环（Vp8lEncoder.Core 447，新入名单）、T-F01/F02 码表校验（Vp8lDecoder.Entropy 424，新入名单）、
+# T-F18 开关与 T-F08 计时门控（Vp8lDecoder 403，新入名单）。按「不为行数拆文件」既有裁决同步基线。

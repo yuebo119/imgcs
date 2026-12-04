@@ -226,3 +226,33 @@ v1 成稿后按「覆盖性、技术可行性、收益归因」三轴复核，�
 - 本文件的任务状态在下一次审计或每批完成后追加为第 11 节，12-03 第 10 节继续作为其任务的状态源。
 - 新增证伪登记到 `perf-falsified-index.json` 与 `.ai/perf-ledger.md` 表 3，本文件只引用编号。
 - 判定口径变化时同步 `perf-thresholds.md` 与 `perf-budgets.md`，不在本文件复制阈值。
+
+## 11. 实施状态（2026-12-05 回填）
+
+逐项对照 §5 任务清单。状态取值：done（已接入并验证）/ dropped（未达门槛或验收不成立，已证伪并回退）/ partial（部分实现）。
+
+| ID | 状态 | 证据 |
+|---|---|---|
+| T-F01 | done | 五表任一非法即整组失败 + 五表解构为局部变量；5 个新用例（非首表非法、合法反例、超限分配前失败、位预算不足、合法两组）；985 测试 + verify.sh 20 步全绿 |
+| T-F02 | done | 组数硬上限 4096（语料实测 maxCode ≤1）+ 每组 20 位剩余位预算；65535 组流在分配前失败（分配断言 <1 MB） |
+| T-F03 | done | 自定义 `ArrayPool<int>`（4 M 元素 × 4 块）；渐进解码本体 9.7 KB（门禁 16 KB），解析结构外置（25.5 KB，门面回归线 64 KB） |
+| T-F04 | done | TIFF raw 改 BufferPool；TIFF 1920 编码分配过 64 KB 门禁 |
+| T-F05 | done | EXR 块 inflate 改 ZLibDecoder 跨度入口；EXR 解码分配过 64 KB 门禁 |
+| T-F06 | done | PNG 滤波 raw 与四行缓冲池化（该文件顶层缓冲与 raw 后续在 T-F07 一并改局部池）；PNG 1920 编码分配过 64 KB 门禁 |
+| T-F07 | done | PNG/WebP 编码局部 `ArrayPool<byte>`（64 MiB × 2），溢出计数；PNG 4K 与 WebP 1080p 池命中断言 |
+| T-F08 | dropped | 行游标六语料 A/B 0.957–1.007（最大 4.3%），低于 1.3×；回退，登记 BL-146。附带的 `TryDecodeInto` 计时门控已保留 |
+| T-F09 | done | 索引前移 + 四条打包循环：200/10/2 色 A/B 0.7535/0.6659/0.6796，三档产物逐字节一致 |
+| T-F10 | dropped | 可得 ALPH 流为「VP8L 压缩 + 滤波 0」，反滤波不触发；alpha 合成 A/B 0.9995/1.0014；判定语料六流无 ALPH；BL-147 |
+| T-F11 | dropped | 垂直趟散射沙盒 12 tap 1.23×、6 tap 1.19×，低于 1.5×；BL-148 |
+| T-F12 | dropped | 线程静态表 1.11× 慢（两批同向），热栈优于堆数组；BL-145 |
+| T-F13 | done | 快表直填 + 计数排序：Build 段 0.211→0.0367 ms（5.76×/5.57× 两批同向），整链 1.11× |
+| T-F14 | done | PNG 签名改静态 `ReadOnlySpan<byte>` |
+| T-F15 | dropped | 整帧扁平子模式数组使 B_PRED 占比低的流分配 163,000→218,720 B，违反「每帧分配减少」；BL-149 |
+| T-F16 | done | 死条件简化为 `_segmentationEnabled`，行为不变 |
+| T-F17 | done（保留口径） | OVER 舍入取证：先截断再参与分子，与浮点参考差 ≤1 LSB；APNG 无对照黑盒，不改；口径写入两侧注释 |
+| T-F18 | done | 减绿 8 像素批：PhotoLike 0.7326（1.36×），其余三语料噪声内，产物逐字节一致 |
+| T-F19 | done | 计数排序 + 8 位反序表；WebP 63 项产物对拍全绿 |
+| T-F20 | partial | 2/3/4 行级重排已接入（八方向逐像素一致）；5..8 块转置按方案「可延后」未做 |
+
+新增证伪编号：BL-145（TIFF LZW 线程静态）、BL-146（VP8L meta 行游标）、BL-147（ALPH 反滤波批处理）、BL-148（垂直趟散射）、BL-149（VP8 子模式扁平分配）。均已登记 `perf-falsified-index.json`，`.ai/perf-ledger.md` 表 3 计数同步。
+
