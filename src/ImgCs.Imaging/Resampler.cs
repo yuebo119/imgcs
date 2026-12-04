@@ -62,21 +62,35 @@ internal static class Resampler
 
         var tableX = GetTable(sourceWidth, destinationWidth, kind);
         var tableY = GetTable(sourceHeight, destinationHeight, kind);
-        var intermediateLength = (long)destinationWidth * sourceHeight * 4;
-        using var scratch = new PooledBuffer((int)intermediateLength);
-        var intermediate = scratch.View;
-        for (var y = 0; y < sourceHeight; y++)
+        // T-O08：垂直趟改为滑动窗口 strip。原实现整幅中间缓冲 destinationWidth×sourceHeight×4
+        // （4000×3000→8000×6000 约 96 MB）；strip 只保留「垂直核最大跨度」向上取 2 的幂的行，
+        // 输出行按需生成源行（Starts 随 y 单调，窗口以 2 的幂掩码环绕），峰值降到 O(窗口×destWidth)。
+        var maxCount = 0;
+        for (var i = 0; i < destinationHeight; i++)
         {
-            var sourceRow = source.Slice(y * sourceStride, sourceWidth * 4);
-            var destinationRow = intermediate.Slice(y * destinationWidth * 4, destinationWidth * 4);
-            ResampleRow(sourceRow, destinationRow, destinationWidth, tableX);
+            if (tableY.Counts[i] > maxCount) maxCount = tableY.Counts[i];
         }
 
-        var intermediateStride = destinationWidth * 4;
+        var windowSize = 1;
+        while (windowSize < maxCount) windowSize <<= 1;
+        var windowMask = windowSize - 1;
+        var stripStride = destinationWidth * 4;
+        using var stripOwner = new PooledBuffer(windowSize * stripStride);
+        var strip = stripOwner.View;
+        var generated = 0;
         for (var y = 0; y < destinationHeight; y++)
         {
+            var required = tableY.Starts[y] + tableY.Counts[y];
+            while (generated < required)
+            {
+                var sourceRow = source.Slice(generated * sourceStride, sourceWidth * 4);
+                var targetRow = strip.Slice((generated & windowMask) * stripStride, stripStride);
+                ResampleRow(sourceRow, targetRow, destinationWidth, tableX);
+                generated++;
+            }
+
             var destinationRow = destination.Slice(y * destinationStride, destinationWidth * 4);
-            ResampleColumn(intermediate, intermediateStride, destinationWidth, sourceHeight, destinationRow, tableY, y);
+            ResampleColumnWindow(strip, stripStride, windowMask, destinationWidth, destinationRow, tableY, y);
         }
 
         error = ProcessingError.None;
@@ -173,33 +187,33 @@ internal static class Resampler
         }
     }
 
-    private static void ResampleColumn(ReadOnlySpan<byte> intermediate, int intermediateStride, int width, int sourceHeight, Span<byte> destinationRow, WeightTable table, int y)
+    private static void ResampleColumnWindow(ReadOnlySpan<byte> strip, int stripStride, int windowMask, int width, Span<byte> destinationRow, WeightTable table, int y)
     {
         var offset = table.Offsets[y];
         var count = table.Counts[y];
         var start = table.Starts[y];
 
-        // 逐目标像素向量化：4 通道装进一个 Vector128<int>，逐 tap 乘权重累加。
-        // 曾试「按 tap 外提整行累加」（访存更连续），实测 40.7 ms 对 37.5 ms 更慢——
-        // 每行一次 BufferPool 租借与 int32 缓冲清零的开销超过了连续访存的收益，已回退。
+        // 与整幅版同一累加形态（两个 acc 打断依赖链）；行访问经 2 的幂掩码环绕到 strip 槽。
         for (var x = 0; x < width; x++)
         {
             var acc0 = Vector128<int>.Zero;
             var acc1 = Vector128<int>.Zero;
-            var p = start * intermediateStride + x * 4;
+            var col = x * 4;
             var t = 0;
-            for (; t + 1 < count; t += 2, p += intermediateStride * 2)
+            for (; t + 1 < count; t += 2)
             {
-                acc0 += Vector128.Create((int)intermediate[p], (int)intermediate[p + 1], (int)intermediate[p + 2], (int)intermediate[p + 3])
+                var p0 = ((start + t) & windowMask) * stripStride + col;
+                var p1 = ((start + t + 1) & windowMask) * stripStride + col;
+                acc0 += Vector128.Create((int)strip[p0], (int)strip[p0 + 1], (int)strip[p0 + 2], (int)strip[p0 + 3])
                         * Vector128.Create(table.Weights[offset + t]);
-                var q = p + intermediateStride;
-                acc1 += Vector128.Create((int)intermediate[q], (int)intermediate[q + 1], (int)intermediate[q + 2], (int)intermediate[q + 3])
+                acc1 += Vector128.Create((int)strip[p1], (int)strip[p1 + 1], (int)strip[p1 + 2], (int)strip[p1 + 3])
                         * Vector128.Create(table.Weights[offset + t + 1]);
             }
 
             if (t < count)
             {
-                acc0 += Vector128.Create((int)intermediate[p], (int)intermediate[p + 1], (int)intermediate[p + 2], (int)intermediate[p + 3])
+                var p = ((start + t) & windowMask) * stripStride + col;
+                acc0 += Vector128.Create((int)strip[p], (int)strip[p + 1], (int)strip[p + 2], (int)strip[p + 3])
                         * Vector128.Create(table.Weights[offset + t]);
             }
 
