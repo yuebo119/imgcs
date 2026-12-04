@@ -60,14 +60,6 @@ internal static partial class PngCodec
         }
 
         var bound = GetMaxEncodedSize(width, height);
-        // T-O03：两段式调用（先 GetMaxEncodedSize 再分配目标）时目标缓冲已足够，直接写入目标，
-        // 省一次池租借与整产物拷贝（1080p 约 8.3 MB 驻留 + 一次全量 memcpy）。
-        if (destination.Length >= bound)
-        {
-            bytesWritten = Encode(rgba, width, height, sourceStride, format, timing ? scanWatch!.Elapsed.TotalMilliseconds : 0, zlibLevel, destination);
-            return true;
-        }
-
         var buffer = BufferPool.Rent(bound);
         try
         {

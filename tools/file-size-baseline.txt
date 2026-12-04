@@ -2,7 +2,8 @@
 # 格式：路径<TAB>当前行数。只许收敛：改动后的行数不得超过此处记录。
 # 2026-12-04：正确性修复（边界守卫、VP8 后处理、动画重建）使下列文件必要增长，
 # 按「不为行数拆文件」的既有裁决同步基线；新增 TiffParser 因页链防环进入超限名单。
-src/ImgCs.Core/Pixels/PixelOps.cs	614
+# 2026-12-04 T-O05：16 位升位向量化使 PixelOps 必要增长（614→690，新增 Rgba64/Rgb48 向量路径）。
+src/ImgCs.Core/Pixels/PixelOps.cs	690
 src/ImgCs.Codecs.Tga/TgaCodec.cs	595
 src/ImgCs.Codecs.Tiff/TiffDecoder.cs	594
 src/ImgCs.Codecs.Bmp/BmpCodec.cs	570
