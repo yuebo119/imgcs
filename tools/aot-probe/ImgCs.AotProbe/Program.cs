@@ -245,12 +245,25 @@ public static class Program
 
         foreach (var format in Formats)
         {
+            // PBM 只接受不透明输入（灰度位图），用 alpha 置 255 的副本编码。
+            var encCorpora = corpora;
+            if (format == ImageFormat.Pbm)
+            {
+                encCorpora = new byte[TimingProfiles.Length][];
+                for (var p = 0; p < TimingProfiles.Length; p++)
+                {
+                    var opaque = (byte[])corpora[p].Clone();
+                    for (var i = 3; i < opaque.Length; i += 4) opaque[i] = 255;
+                    encCorpora[p] = opaque;
+                }
+            }
+
             var streams = new (byte[] Encoded, int Written)[TimingProfiles.Length];
             for (var p = 0; p < TimingProfiles.Length; p++)
             {
                 var bound = ImageCodec.GetMaxEncodedSize(width, height, format);
                 var encoded = new byte[bound];
-                if (!TryEncode(corpora[p], width, height, format, encoded, out var written, out var error))
+                if (!TryEncode(encCorpora[p], width, height, format, encoded, out var written, out var error))
                 {
                     Console.Error.WriteLine($"{format}/{TimingProfiles[p]} 预编码失败：{error}");
                     return 1;
@@ -262,7 +275,7 @@ public static class Program
             var destination = new byte[width * height * 4];
             for (var p = 0; p < TimingProfiles.Length; p++)
             {
-                var corpus = corpora[p];
+                var corpus = encCorpora[p];
                 var stream = streams[p];
                 var enc = MeasureTwice(() =>
                 {
