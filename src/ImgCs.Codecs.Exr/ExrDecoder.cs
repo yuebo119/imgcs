@@ -58,13 +58,12 @@ internal static class ExrDecoder
 
             using var rawOwner = new PooledBuffer(rawSize);
             var raw = rawOwner.View;
-            using var temporaryOwner = new PooledBuffer(rawSize);
-            if (!DecompressBlock(payload, raw, temporaryOwner.View, rawSize, header.Compression, dataSize, out var effectiveRaw, out error))
+            if (!DecompressBlock(payload, raw, rawSize, header.Compression, dataSize, out var zipMapped, out error))
             {
                 return false;
             }
 
-            if (!ScatterBlock(header, effectiveRaw, rowOffset, rows, destination, stride, out error))
+            if (!ScatterBlock(header, raw, rowOffset, rows, destination, stride, zipMapped, rawSize, out error))
             {
                 return false;
             }
@@ -89,14 +88,13 @@ internal static class ExrDecoder
     private static bool DecompressBlock(
         ReadOnlySpan<byte> payload,
         Span<byte> raw,
-        Span<byte> temporary,
         int rawSize,
         int compression,
         int dataSize,
-        out Span<byte> result,
+        out bool zipMapped,
         out DecodeError error)
     {
-        result = raw;
+        zipMapped = false;
         if (compression == ExrConstants.CompressionNone)
         {
             if (dataSize != rawSize)
@@ -142,14 +140,9 @@ internal static class ExrDecoder
             return false;
         }
 
-        // T-R02：去重排结果留在 temporary，不回拷 raw，ScatterBlock 直接消费。
-        if (!ExrBlockCodec.TryZipInverse(raw, temporary))
-        {
-            error = DecodeError.InvalidData;
-            return false;
-        }
-
-        result = temporary[..rawSize];
+        // T-R02：只做反差分（就地），去重排由散射期按映射读取，省整帧 temporary 写 + 读。
+        ExrBlockCodec.UnzipDifferenceInPlace(raw);
+        zipMapped = true;
         error = DecodeError.None;
         return true;
     }
@@ -161,9 +154,14 @@ internal static class ExrDecoder
         int rows,
         Span<float> destination,
         int stride,
+        bool zipMapped,
+        int rawSize,
         out DecodeError error)
     {
         var rawOffset = 0;
+        // T-R02：ZIP 重排映射（k 偶数→k/2、k 奇数→firstHalf+k/2）；样本最多 4 字节。
+        var firstHalf = (rawSize + 1) / 2;
+        Span<byte> sample = stackalloc byte[8];
         for (var row = 0; row < rows; row++)
         {
             var destinationRow = (rowOffset + row) * stride;
@@ -191,7 +189,20 @@ internal static class ExrDecoder
 
                     if (component >= 0)
                     {
-                        destination[destinationRow + x * 4 + component] = ReadSample(raw[rawOffset..], channel.PixelType);
+                        if (zipMapped)
+                        {
+                            for (var b = 0; b < channel.BytesPerSample; b++)
+                            {
+                                var k = rawOffset + b;
+                                sample[b] = raw[(k & 1) == 0 ? k >> 1 : firstHalf + (k >> 1)];
+                            }
+
+                            destination[destinationRow + x * 4 + component] = ReadSample(sample[..channel.BytesPerSample], channel.PixelType);
+                        }
+                        else
+                        {
+                            destination[destinationRow + x * 4 + component] = ReadSample(raw[rawOffset..], channel.PixelType);
+                        }
                     }
 
                     rawOffset += channel.BytesPerSample;

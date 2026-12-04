@@ -120,33 +120,14 @@ internal static class ExrBlockCodec
         }
     }
 
-    /// <summary>T-R02：ZIP 反变换（反差分 + 去重排），结果留在 <paramref name="temporary"/>，
-    /// 不回拷 <paramref name="data"/>，由调用方直接消费（省每块一遍 raw 写）。</summary>
-    public static bool TryZipInverse(Span<byte> data, Span<byte> temporary)
+    /// <summary>T-R02：ZIP 反差分（就地）。去重排不再生成整帧 temporary，由散射期按
+    /// <c>k 偶数→k/2、k 奇数→firstHalf+k/2</c> 的映射直接读取 raw。</summary>
+    public static void UnzipDifferenceInPlace(Span<byte> data)
     {
-        if (temporary.Length < data.Length)
-        {
-            return false;
-        }
-
         for (var i = 1; i < data.Length; i++)
         {
             data[i] = (byte)(data[i] + data[i - 1] - 128);
         }
-
-        var n = data.Length;
-        var firstHalf = (n + 1) / 2;
-        for (var i = 0; i < firstHalf; i++)
-        {
-            temporary[i * 2] = data[i];
-        }
-
-        for (var i = 0; i < n - firstHalf; i++)
-        {
-            temporary[i * 2 + 1] = data[firstHalf + i];
-        }
-
-        return true;
     }
 
     public static bool TryInflate(ReadOnlySpan<byte> input, Span<byte> output)
