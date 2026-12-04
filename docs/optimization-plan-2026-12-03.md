@@ -457,7 +457,9 @@ P0-D06 的 NFR-02 冲突不是产品缺陷，已移入第 8 节裁决表；二�
 | T-R03 TIFF 平铺单遍 | 证伪 | `0f7675a` 新增 `--kernel tiff-tiled-enc`；双遍 31.196 ms vs 单遍 31.395 ms（1.0064，噪声带 ±2.55% 内不可判定），产物逐字节一致但未达 1.3× 门槛，回退并登记 BL-140（FillTile 与 Deflate 不是该段瓶颈） |
 | T-O08 Imaging strip | 部分 | `153c110` Resampler 垂直趟改滑动窗口 strip（96 MB→O(窗口×destWidth)）；`31cb54a` Blur/UnsharpMask strip 化，UnsharpMask 融合合成省两块整幅缓冲；167+160 项 Imaging 测试逐值全绿。ImageOps Fit/Fill 的整幅临时需改 Resize 目标偏移接口，待续 |
 | T-R05 JPEG 444 FDCT 交错 | 不立项 | BL-141（分析级）：三块 8 列并行需 24 个 Vector256 同时驻留，超 Zen4 的 16 个 YMM（必 spill），与 BL-134（8 列并行蝶形慢 14.5×）同族；方案自身预期 10-20% 段级低于 1.3× 门槛 |
-| T-R01、T-R02、T-R04 | 未开始 | L 级重构（重采样/卷积装载原语、EXR 块管线、VP8L 零中转），需独立会话按里程碑推进 |
+| T-R01 重采样/卷积装载原语 | 证伪 | 共享 4 字节装载原语（uint + 两次 WidenLower）段级 GaussianBlur 1.0045 / UnsharpMask 0.9885（噪声带内不可判定），低于 T-R01 的 1.5× 门槛；JIT 已合并标量字节装载，回退并登记 BL-142 |
+| T-R02 EXR 块管线融合 | 部分 | `a46856b`：ZIP 反变换免回拷，ScatterBlock 直读重排缓冲（每块省一遍 rawSize 写），24 EXR 测试逐值全绿；解压/反重排/反差分/散射的完整 2-3 遍融合待续 |
+| T-R04 VP8L 零中转 | 未开始 | 逆变换按流序逆序应用、最后变换类型依流而定；需改解码输出布局与整条逆变换链（L） |
 | T-A01、T-A02 | gated | 门槛「AOT 为第一性能形态」未裁决，未启动 |
 
 

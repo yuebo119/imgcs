@@ -2213,6 +2213,22 @@
    "baselineKey": "",
    "shareAtRound": "",
    "source": "2026-12-04 方案 T-R05 评估（未实现；依据 BL-134 实测与寄存器预算）"
+  },
+  {
+   "id": "BL-142",
+   "class": "falsified",
+   "module": "imaging",
+   "segment": "filter.blur / filter.unsharp",
+   "technique": "load-primitive",
+   "variant": "重采样与卷积内核的 Vector128.Create((int)s[p],(int)s[p+1],(int)s[p+2],(int)s[p+3]) 改为一次 uint 装载 + 两次 WidenLower 的共享原语（PixelLoad.FourBytesAsInt32）",
+   "verdict": "neutral",
+   "reason": "1920×1080 交替 24 轮末 6 轮：GaussianBlur 4.1965 → 4.2155 ms（1.0045）、UnsharpMask 4.2595 → 4.2105 ms（0.9885），噪声带 ±2.00%/±2.76% 内均不可判定。低于 T-R01 的 1.5× 准入门槛，回退不接入；JIT 已把逐字节装载与插入合并到与 uint 装载 + 加宽相当的水平。",
+   "revival": "内层循环改为按 tap 外提或跨行批处理使装载占比上升；或换到未做该合并的 JIT 版本/AOT 形态重测。",
+   "type": "optimization",
+   "proofType": "ab-sandbox",
+   "baselineKey": "",
+   "shareAtRound": "",
+   "source": "2026-12-04 bench/ImgCs.Benchmarks/ImagingFiltersProbe.cs，--kernel imaging-filters GaussianBlur/UnsharpMask"
   }
  ]
 }
