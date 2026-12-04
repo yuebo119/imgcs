@@ -23,6 +23,12 @@ public static class Program
             return RunTiming(args.Length > 1 ? int.Parse(args[1]) : 1920);
         }
 
+        if (args.Length > 0 && string.Equals(args[0], "--timing-keys", StringComparison.Ordinal))
+        {
+            // T-A01：逐键 AOT 计时（9 格式 × dec/enc × 5 语料），同程序两轮交替。
+            return RunTimingKeys(args.Length > 1 ? int.Parse(args[1]) : 1920);
+        }
+
         if (args.Length > 0 && string.Equals(args[0], "--matrix", StringComparison.Ordinal))
         {
             return RunMatrix(args.Length > 1 ? int.Parse(args[1]) : 1920);
@@ -220,6 +226,76 @@ public static class Program
         }
 
         return 0;
+    }
+
+    private static readonly TestCorpusProfile[] TimingProfiles =
+    [
+        TestCorpusProfile.WhiteNoise, TestCorpusProfile.UiLowEntropy, TestCorpusProfile.PhotoLike,
+        TestCorpusProfile.Gradient, TestCorpusProfile.TextLike,
+    ];
+
+    /// <summary>T-A01：逐键 AOT 计时（9 格式 × dec/enc × 5 语料）。同程序两轮交替（各 warmup 1 + 5 采样中位），
+    /// 每键取两轮较小值抑制调度抖动；输出键名与 bench 判定键同形（格式@尺寸 op），供 AOT 与 JIT 同键对比。</summary>
+    private static int RunTimingKeys(int width)
+    {
+        var height = width * 9 / 16;
+        Console.WriteLine($"timing-keys {width}x{height} profiles={TimingProfiles.Length} rounds=2");
+        var corpora = new byte[TimingProfiles.Length][];
+        for (var i = 0; i < TimingProfiles.Length; i++) corpora[i] = TestCorpus.Build(TimingProfiles[i], width, height, 0xBEEF);
+
+        foreach (var format in Formats)
+        {
+            var streams = new (byte[] Encoded, int Written)[TimingProfiles.Length];
+            for (var p = 0; p < TimingProfiles.Length; p++)
+            {
+                var bound = ImageCodec.GetMaxEncodedSize(width, height, format);
+                var encoded = new byte[bound];
+                if (!TryEncode(corpora[p], width, height, format, encoded, out var written, out var error))
+                {
+                    Console.Error.WriteLine($"{format}/{TimingProfiles[p]} 预编码失败：{error}");
+                    return 1;
+                }
+
+                streams[p] = (encoded, written);
+            }
+
+            var destination = new byte[width * height * 4];
+            for (var p = 0; p < TimingProfiles.Length; p++)
+            {
+                var corpus = corpora[p];
+                var stream = streams[p];
+                var enc = MeasureTwice(() =>
+                {
+                    TryEncode(corpus, width, height, format, stream.Encoded, out _, out _);
+                });
+                var dec = MeasureTwice(() =>
+                {
+                    ImageCodec.TryDecodeInto(stream.Encoded.AsSpan(0, stream.Written), destination, width * 4, out _, out _, DecodeOptions.Default);
+                });
+                Console.WriteLine($"{format}@{width}x{height} enc {TimingProfiles[p]} {enc:F3} ms");
+                Console.WriteLine($"{format}@{width}x{height} dec {TimingProfiles[p]} {dec:F3} ms");
+            }
+        }
+
+        return 0;
+    }
+
+    private static double MeasureTwice(Action action) => Math.Min(MeasureOnce(action), MeasureOnce(action));
+
+    private static double MeasureOnce(Action action)
+    {
+        action();
+        var samples = new double[5];
+        for (var i = 0; i < 5; i++)
+        {
+            var watch = Stopwatch.StartNew();
+            action();
+            watch.Stop();
+            samples[i] = watch.Elapsed.TotalMilliseconds;
+        }
+
+        Array.Sort(samples);
+        return samples[2];
     }
 
     private static int RunCases()
