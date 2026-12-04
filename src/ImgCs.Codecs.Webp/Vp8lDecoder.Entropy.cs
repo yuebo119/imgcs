@@ -27,8 +27,8 @@ internal static partial class Vp8lDecoder
         }
         if (metaProf) { MetaCacheMs += EntropyTick(outerStamp); outerStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
 
-        Vp8lHuffman?[] singleGroup = [];
-        Vp8lHuffman?[][]? groups = null;
+        Vp8lHuffman[] singleGroup = [];
+        Vp8lHuffman[][]? groups = null;
         var prefixBits = 0;
         uint[]? entropyImage = null;
         var entropyWidth = 0;
@@ -51,28 +51,39 @@ internal static partial class Vp8lDecoder
                     if (code > maxCode) maxCode = code;
                 }
 
+                // 组数安全上限（P0-F02）：meta 熵图每像素的 code 字段是 16 位，上限 65535，
+                // 逐组读表会放大成 65536 组 × 5 表的分配（每表含 256 项码长数组与快表）。
+                // 现有语料实测组数 ≤ 2（maxCode ≤ 1），4096 留有四个数量级余量。
+                // 位流前置校验：每张 simple 码表至少 4 位（simple 标志 1 + 符号数 1 + 位宽 1 + 符号 1），
+                // 五张表至少 20 位，剩余位数不足即必失败，先于任何组分配返回。
+                if (maxCode >= MaxMetaGroups) { Error = Vp8lDecodeError.InvalidData; return false; }
+                if ((long)(maxCode + 1) * 20 > reader.RemainingBits) { Error = Vp8lDecodeError.InvalidData; return false; }
+
                 if (metaProf) { MetaMaxCode = maxCode; MetaSubMs += EntropyTick(outerStamp); outerStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
-                groups = new Vp8lHuffman?[maxCode + 1][];
+                groups = new Vp8lHuffman[maxCode + 1][];
                 if (metaProf) _usedGroups = new bool[maxCode + 1];
                 for (var i = 0; i < groups.Length; i++)
                 {
-                    groups[i] = ReadGroup(ref reader, cache.Length);
+                    var group = ReadGroup(ref reader, cache.Length);
+                    if (group is null) { Error = Vp8lDecodeError.InvalidData; return false; }
+                    groups[i] = group;
                     if (metaProf) MetaGroupsRead++;
-                    if (groups[i][0] is null) { Error = Vp8lDecodeError.InvalidData; return false; }
                 }
             }
             else
             {
-                singleGroup = ReadGroup(ref reader, cache.Length);
+                var group = ReadGroup(ref reader, cache.Length);
+                if (group is null) { Error = Vp8lDecodeError.InvalidData; return false; }
+                singleGroup = group;
                 if (metaProf) MetaGroupsRead++;
-                if (singleGroup[0] is null) { Error = Vp8lDecodeError.InvalidData; return false; }
             }
         }
         else
         {
-            singleGroup = ReadGroup(ref reader, cache.Length);
+            var group = ReadGroup(ref reader, cache.Length);
+            if (group is null) { Error = Vp8lDecodeError.InvalidData; return false; }
+            singleGroup = group;
             if (metaProf) MetaGroupsRead++;
-            if (singleGroup[0] is null) { Error = Vp8lDecodeError.InvalidData; return false; }
         }
         if (metaProf) { MetaGroupMs += EntropyTick(outerStamp); }
 
@@ -82,13 +93,25 @@ internal static partial class Vp8lDecoder
         var position = 0;
         var total = width * height;
 
+        // 组表五张全部非空（ReadGroup 的失败判据），解构为局部变量：
+        // 主循环每像素省 5 次数组索引与 null 检查；组切换时才重新解构。
+        // 走 meta 组时 singleGroup 为空数组，初值在循环首轮由 groups[meta] 覆盖。
+        Vp8lHuffman greenTable = null!, redTable = null!, blueTable = null!, alphaTable = null!, distanceTable = null!;
+        if (groups is null)
+        {
+            greenTable = singleGroup[0];
+            redTable = singleGroup[1];
+            blueTable = singleGroup[2];
+            alphaTable = singleGroup[3];
+            distanceTable = singleGroup[4];
+        }
+
         while (position < total)
         {
             // 位流耗尽而像素未满 = 截断流。Huffman/前缀读取在 EOF 返回 0，
             // 不检查会把剩余像素按 0 符号填充并返回成功（P0-B03）。
             if (reader.AtEnd) { Error = Vp8lDecodeError.InvalidData; return false; }
 
-            var group = singleGroup;
             if (groups is not null)
             {
                 var x = position % width;
@@ -97,20 +120,25 @@ internal static partial class Vp8lDecoder
                 var meta = entropyIndex < entropyImage!.Length ? (int)((entropyImage[entropyIndex] >> 8) & 0xFFFF) : 0;
                 if (meta >= groups.Length) { Error = Vp8lDecodeError.InvalidData; return false; }
                 if (metaProf && _usedGroups is not null) _usedGroups[meta] = true;
-                group = groups[meta];
+                var group = groups[meta];
+                greenTable = group[0];
+                redTable = group[1];
+                blueTable = group[2];
+                alphaTable = group[3];
+                distanceTable = group[4];
             }
 
             if (prof) { LastEntropySplit.RestMs += EntropyTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
 
-            var green = group[0]?.Decode(ref reader) ?? 0;
+            var green = greenTable.Decode(ref reader);
             if (PhaseTrace) SymbolCounts.Green++;
             if (Trace && position < 12) Log.Add($"pos={position} s={green}");
 
             if (green < 256)
             {
-                var red = group[1]?.Decode(ref reader) ?? 0;
-                var blue = group[2]?.Decode(ref reader) ?? 0;
-                var alpha = group[3]?.Decode(ref reader) ?? 0;
+                var red = redTable.Decode(ref reader);
+                var blue = blueTable.Decode(ref reader);
+                var alpha = alphaTable.Decode(ref reader);
                 if (PhaseTrace) SymbolCounts.OtherComponents += 3;
                 if (Trace && position < 6) Log.Add($"  rgba=({red},{green},{blue},{alpha})");
                 var pixel = (uint)(alpha << 24 | red << 16 | green << 8 | blue);
@@ -127,7 +155,7 @@ internal static partial class Vp8lDecoder
             {
                 var lengthCode = green - 256;
                 var length = ReadPrefixValue(ref reader, lengthCode);
-                var distanceCode = group[4]?.Decode(ref reader) ?? 0;
+                var distanceCode = distanceTable.Decode(ref reader);
                 var distance = ReadPrefixValue(ref reader, distanceCode);
                 distance = Vp8lDistance.MapDistance(distance, width);
 
@@ -257,19 +285,33 @@ internal static partial class Vp8lDecoder
         }
     }
 
-    private static Vp8lHuffman?[] ReadGroup(ref Vp8lBitReader reader, int cacheSize)
+    /// <summary>meta 码表组数上限（P0-F02）；现有语料实测组数 ≤ 2。</summary>
+    private const int MaxMetaGroups = 4096;
+
+    /// <summary>
+    /// 读一组前缀码（绿 / 红 / 蓝 / 透明度 / 距离五张表）。
+    /// 任一表非法即整组失败（P0-F01）：全零码长表不是合法编码形态（规范要求码树为满二叉树，
+    /// 单叶子表以「单个码长 1」表达，空前缀码写为含单符号 0 的表），把缺失通道按符号 0 继续解
+    /// 会静默产出错误像素。五张表全部非空是调用方省略 null 检查的前提。
+    /// </summary>
+    private static Vp8lHuffman[]? ReadGroup(ref Vp8lBitReader reader, int cacheSize)
     {
-        var group = new Vp8lHuffman?[5];
-        group[0] = ReadPrefixCode(ref reader, 256 + 24 + cacheSize);
-        if (group[0] is null) { Error = Vp8lDecodeError.InvalidData; return group; }
-        group[1] = ReadPrefixCode(ref reader, 256);
-        if (group[1] is null) { Error = Vp8lDecodeError.InvalidData; return group; }
-        group[2] = ReadPrefixCode(ref reader, 256);
-        if (group[2] is null) { Error = Vp8lDecodeError.InvalidData; return group; }
-        group[3] = ReadPrefixCode(ref reader, 256);
-        if (group[3] is null) { Error = Vp8lDecodeError.InvalidData; return group; }
-        group[4] = ReadPrefixCode(ref reader, 40);
-        if (group[4] is null) { Error = Vp8lDecodeError.InvalidData; return group; }
+        var group = new Vp8lHuffman[5];
+        var green = ReadPrefixCode(ref reader, 256 + 24 + cacheSize);
+        if (green is null) { Error = Vp8lDecodeError.InvalidData; return null; }
+        group[0] = green;
+        var red = ReadPrefixCode(ref reader, 256);
+        if (red is null) { Error = Vp8lDecodeError.InvalidData; return null; }
+        group[1] = red;
+        var blue = ReadPrefixCode(ref reader, 256);
+        if (blue is null) { Error = Vp8lDecodeError.InvalidData; return null; }
+        group[2] = blue;
+        var alpha = ReadPrefixCode(ref reader, 256);
+        if (alpha is null) { Error = Vp8lDecodeError.InvalidData; return null; }
+        group[3] = alpha;
+        var distance = ReadPrefixCode(ref reader, 40);
+        if (distance is null) { Error = Vp8lDecodeError.InvalidData; return null; }
+        group[4] = distance;
         return group;
     }
 

@@ -124,5 +124,8 @@ internal ref struct Vp8lBitReader
     /// <summary>位流与缓冲均已耗尽。解码主循环在像素未满时据此判截断（P0-B03）。</summary>
     public bool AtEnd => _bytePosition >= _data.Length && _bitCount == 0;
 
+    /// <summary>尚未消费的位数（缓冲内 + 未读字节）；用于位流前置校验（P0-F02 组数上限）。</summary>
+    public long RemainingBits => (long)(_data.Length - _bytePosition) * 8 + _bitCount;
+
     public int BitPosition => (_bytePosition * 8) - _bitCount;
 }
