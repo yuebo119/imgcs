@@ -67,15 +67,23 @@ internal static class Convolution
     {
         var bpp = layout.BytesPerPixel;
         var intermediateStride = width * bpp;
-        var scratch = BufferPool.Rent(intermediateStride * height, out var intermediate);
-        try
+        // T-O08：滑动窗口 strip（原实现水平趟写整幅 intermediateStride×height，4000×3000 约 48 MB）。
+        var windowSize = 1;
+        while (windowSize < radius * 2 + 1) windowSize <<= 1;
+        var windowMask = windowSize - 1;
+        using var stripOwner = new PooledBuffer(windowSize * intermediateStride);
+        var strip = stripOwner.View;
+        var generated = 0;
+        for (var y = 0; y < height; y++)
         {
-            BlurHorizontal(source, stride, intermediate, intermediateStride, width, height, bpp, radius, weights);
-            BlurVertical(intermediate, intermediateStride, destination, destinationStride, width, height, bpp, radius, weights);
-        }
-        finally
-        {
-            BufferPool.Return(scratch);
+            var needEnd = Math.Min(y + radius + 1, height);
+            while (generated < needEnd)
+            {
+                BlurHorizontalRow(source.Slice(generated * stride, width * bpp), strip.Slice((generated & windowMask) * intermediateStride, intermediateStride), width, bpp, radius, weights);
+                generated++;
+            }
+
+            BlurVerticalRowStrip(strip, intermediateStride, windowMask, width, height, y, bpp, radius, weights, destination.Slice(y * destinationStride, width * bpp));
         }
     }
 
@@ -98,38 +106,40 @@ internal static class Convolution
     {
         var bpp = layout.BytesPerPixel;
         var intermediateStride = width * bpp;
-        var scratch = BufferPool.Rent(intermediateStride * height, out var blurred);
-        // 垂直趟必须写到独立缓冲（P0-C06）：原实现就地读写，行 y 的输出会污染后续行的
-        // 上邻输入，顶部 radius 行之外全部用「已模糊值再模糊」。
-        var verticalScratch = BufferPool.Rent(intermediateStride * height, out var blurredVertical);
-        try
-        {
-            BlurHorizontal(source, stride, blurred, intermediateStride, width, height, bpp, radius, weights);
-            BlurVertical(blurred, intermediateStride, blurredVertical, intermediateStride, width, height, bpp, radius, weights);
+        // T-O08：滑动窗口 strip + 垂直趟结果直写目标行后融合 Sharpen，
+        // 省掉 blurred 与 blurredVertical 两块整幅缓冲（原各 intermediateStride×height）。
+        // 垂直趟只读 strip（水平模糊值），不再就地读写，P0-C06 的污染前提消失。
+        var windowSize = 1;
+        while (windowSize < radius * 2 + 1) windowSize <<= 1;
+        var windowMask = windowSize - 1;
+        using var stripOwner = new PooledBuffer(windowSize * intermediateStride);
+        var strip = stripOwner.View;
 
-            var r0 = layout.RedOffset;
-            var g0 = layout.GreenOffset;
-            var b0 = layout.BlueOffset;
-            var a0 = layout.AlphaOffset;
-            for (var y = 0; y < height; y++)
-            {
-                var row = source.Slice(y * stride, width * bpp);
-                var blurRow = blurredVertical.Slice(y * intermediateStride, width * bpp);
-                var target = destination.Slice(y * destinationStride, width * bpp);
-                for (var x = 0; x < width; x++)
-                {
-                    var p = x * bpp;
-                    target[p + r0] = Sharpen(row[p + r0], blurRow[p + r0], amountPercent, threshold);
-                    target[p + g0] = Sharpen(row[p + g0], blurRow[p + g0], amountPercent, threshold);
-                    target[p + b0] = Sharpen(row[p + b0], blurRow[p + b0], amountPercent, threshold);
-                    if (a0 >= 0) target[p + a0] = row[p + a0];
-                }
-            }
-        }
-        finally
+        var r0 = layout.RedOffset;
+        var g0 = layout.GreenOffset;
+        var b0 = layout.BlueOffset;
+        var a0 = layout.AlphaOffset;
+        var generated = 0;
+        for (var y = 0; y < height; y++)
         {
-            BufferPool.Return(verticalScratch);
-            BufferPool.Return(scratch);
+            var needEnd = Math.Min(y + radius + 1, height);
+            while (generated < needEnd)
+            {
+                BlurHorizontalRow(source.Slice(generated * stride, width * bpp), strip.Slice((generated & windowMask) * intermediateStride, intermediateStride), width, bpp, radius, weights);
+                generated++;
+            }
+
+            var row = source.Slice(y * stride, width * bpp);
+            var target = destination.Slice(y * destinationStride, width * bpp);
+            BlurVerticalRowStrip(strip, intermediateStride, windowMask, width, height, y, bpp, radius, weights, target);
+            for (var x = 0; x < width; x++)
+            {
+                var p = x * bpp;
+                target[p + r0] = Sharpen(row[p + r0], target[p + r0], amountPercent, threshold);
+                target[p + g0] = Sharpen(row[p + g0], target[p + g0], amountPercent, threshold);
+                target[p + b0] = Sharpen(row[p + b0], target[p + b0], amountPercent, threshold);
+                if (a0 >= 0) target[p + a0] = row[p + a0];
+            }
         }
     }
 
@@ -145,61 +155,55 @@ internal static class Convolution
         return value <= 0 ? (byte)0 : value >= 255 ? (byte)255 : (byte)value;
     }
 
-    private static void BlurHorizontal(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, int bpp, int radius, int[] weights)
+    private static void BlurHorizontalRow(ReadOnlySpan<byte> row, Span<byte> target, int width, int bpp, int radius, int[] weights)
     {
         var taps = radius * 2 + 1;
-        for (var y = 0; y < height; y++)
+        // 内区（两侧都有完整邻域）不需要 clamp，单独走无分支路径。
+        var interiorStart = Math.Min(radius, width);
+        var interiorEnd = Math.Max(interiorStart, width - radius);
+
+        for (var x = 0; x < interiorStart; x++)
         {
-            var row = source.Slice(y * sourceStride, width * bpp);
-            var target = destination.Slice(y * destinationStride, width * bpp);
+            BlurPixelHorizontal(row, target, x, width, bpp, radius, taps, weights);
+        }
 
-            // 内区（两侧都有完整邻域）不需要 clamp，单独走无分支路径。
-            var interiorStart = Math.Min(radius, width);
-            var interiorEnd = Math.Max(interiorStart, width - radius);
-
-            for (var x = 0; x < interiorStart; x++)
+        if (bpp == 4)
+        {
+            for (var x = interiorStart; x < interiorEnd; x++)
             {
-                BlurPixelHorizontal(row, target, x, width, bpp, radius, taps, weights);
-            }
-
-            if (bpp == 4)
-            {
-                for (var x = interiorStart; x < interiorEnd; x++)
+                // 4 通道装进一个 Vector128<int>，逐 tap 乘加；两个累加器打断依赖链。
+                var acc0 = Vector128<int>.Zero;
+                var acc1 = Vector128<int>.Zero;
+                var p = (x - radius) * 4;
+                for (var k = 0; k < taps; k += 2, p += 8)
                 {
-                    // 4 通道装进一个 Vector128<int>，逐 tap 乘加；两个累加器打断依赖链。
-                    var acc0 = Vector128<int>.Zero;
-                    var acc1 = Vector128<int>.Zero;
-                    var p = (x - radius) * 4;
-                    for (var k = 0; k < taps; k += 2, p += 8)
+                    acc0 += Vector128.Create((int)row[p], (int)row[p + 1], (int)row[p + 2], (int)row[p + 3])
+                            * Vector128.Create(weights[k]);
+                    if (k + 1 < taps)
                     {
-                        acc0 += Vector128.Create((int)row[p], (int)row[p + 1], (int)row[p + 2], (int)row[p + 3])
-                                * Vector128.Create(weights[k]);
-                        if (k + 1 < taps)
-                        {
-                            acc1 += Vector128.Create((int)row[p + 4], (int)row[p + 5], (int)row[p + 6], (int)row[p + 7])
-                                    * Vector128.Create(weights[k + 1]);
-                        }
+                        acc1 += Vector128.Create((int)row[p + 4], (int)row[p + 5], (int)row[p + 6], (int)row[p + 7])
+                                * Vector128.Create(weights[k + 1]);
                     }
-
-                    var total = acc0 + acc1;
-                    target[x * 4] = Round(total.GetElement(0));
-                    target[x * 4 + 1] = Round(total.GetElement(1));
-                    target[x * 4 + 2] = Round(total.GetElement(2));
-                    target[x * 4 + 3] = Round(total.GetElement(3));
                 }
-            }
-            else
-            {
-                for (var x = interiorStart; x < interiorEnd; x++)
-                {
-                    BlurPixelHorizontal(row, target, x, width, bpp, radius, taps, weights);
-                }
-            }
 
-            for (var x = interiorEnd; x < width; x++)
+                var total = acc0 + acc1;
+                target[x * 4] = Round(total.GetElement(0));
+                target[x * 4 + 1] = Round(total.GetElement(1));
+                target[x * 4 + 2] = Round(total.GetElement(2));
+                target[x * 4 + 3] = Round(total.GetElement(3));
+            }
+        }
+        else
+        {
+            for (var x = interiorStart; x < interiorEnd; x++)
             {
                 BlurPixelHorizontal(row, target, x, width, bpp, radius, taps, weights);
             }
+        }
+
+        for (var x = interiorEnd; x < width; x++)
+        {
+            BlurPixelHorizontal(row, target, x, width, bpp, radius, taps, weights);
         }
     }
 
@@ -222,60 +226,56 @@ internal static class Convolution
         }
     }
 
-    private static void BlurVertical(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, int bpp, int radius, int[] weights)
+    private static void BlurVerticalRowStrip(ReadOnlySpan<byte> strip, int stripStride, int windowMask, int width, int height, int y, int bpp, int radius, int[] weights, Span<byte> target)
     {
         var taps = radius * 2 + 1;
-        for (var y = 0; y < height; y++)
+        // 垂直方向同样先判断是否有完整邻域；无分支路径按整行处理。行号经 2 的幂掩码映射到 strip 槽。
+        var interior = y >= radius && y < height - radius;
+        if (interior && bpp == 4)
         {
-            var target = destination.Slice(y * destinationStride, width * bpp);
-
-            // 垂直方向同样先判断是否有完整邻域；无分支路径按整行处理。
-            var interior = y >= radius && y < height - radius;
-            if (interior && bpp == 4)
-            {
-                for (var x = 0; x < width; x++)
-                {
-                    var acc0 = Vector128<int>.Zero;
-                    var acc1 = Vector128<int>.Zero;
-                    var p = (y - radius) * sourceStride + x * 4;
-                    for (var k = 0; k < taps; k += 2, p += sourceStride * 2)
-                    {
-                        acc0 += Vector128.Create((int)source[p], (int)source[p + 1], (int)source[p + 2], (int)source[p + 3])
-                                * Vector128.Create(weights[k]);
-                        if (k + 1 < taps)
-                        {
-                            var q = p + sourceStride;
-                            acc1 += Vector128.Create((int)source[q], (int)source[q + 1], (int)source[q + 2], (int)source[q + 3])
-                                    * Vector128.Create(weights[k + 1]);
-                        }
-                    }
-
-                    var total = acc0 + acc1;
-                    target[x * 4] = Round(total.GetElement(0));
-                    target[x * 4 + 1] = Round(total.GetElement(1));
-                    target[x * 4 + 2] = Round(total.GetElement(2));
-                    target[x * 4 + 3] = Round(total.GetElement(3));
-                }
-
-                continue;
-            }
-
             for (var x = 0; x < width; x++)
             {
-                var p = x * bpp;
-                for (var c = 0; c < bpp; c++)
+                var acc0 = Vector128<int>.Zero;
+                var acc1 = Vector128<int>.Zero;
+                var col = x * 4;
+                for (var k = 0; k < taps; k += 2)
                 {
-                    long accumulator = 0;
-                    for (var k = 0; k < taps; k++)
+                    var p0 = ((y - radius + k) & windowMask) * stripStride + col;
+                    acc0 += Vector128.Create((int)strip[p0], (int)strip[p0 + 1], (int)strip[p0 + 2], (int)strip[p0 + 3])
+                            * Vector128.Create(weights[k]);
+                    if (k + 1 < taps)
                     {
-                        var sampleY = y + k - radius;
-                        if (sampleY < 0) sampleY = 0;
-                        else if (sampleY >= height) sampleY = height - 1;
-                        accumulator += (long)weights[k] * source[sampleY * sourceStride + p + c];
+                        var p1 = ((y - radius + k + 1) & windowMask) * stripStride + col;
+                        acc1 += Vector128.Create((int)strip[p1], (int)strip[p1 + 1], (int)strip[p1 + 2], (int)strip[p1 + 3])
+                                * Vector128.Create(weights[k + 1]);
                     }
-
-                    target[p + c] = Round(accumulator);
                 }
+
+                var total = acc0 + acc1;
+                target[x * 4] = Round(total.GetElement(0));
+                target[x * 4 + 1] = Round(total.GetElement(1));
+                target[x * 4 + 2] = Round(total.GetElement(2));
+                target[x * 4 + 3] = Round(total.GetElement(3));
+            }
+
+            return;
+        }
+
+        for (var x = 0; x < width; x++)
+        {
+            var p = x * bpp;
+            for (var c = 0; c < bpp; c++)
+            {
+                long accumulator = 0;
+                for (var k = 0; k < taps; k++)
+                {
+                    var sampleY = y + k - radius;
+                    if (sampleY < 0) sampleY = 0;
+                    else if (sampleY >= height) sampleY = height - 1;
+                    accumulator += (long)weights[k] * strip[(sampleY & windowMask) * stripStride + p + c];
+                }
+
+                target[p + c] = Round(accumulator);
             }
         }
     }
