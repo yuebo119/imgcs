@@ -451,7 +451,7 @@ P0-D06 的 NFR-02 冲突不是产品缺陷，已移入第 8 节裁决表；二�
 | T-O06 JPEG 量化表 4 槽缓存 | done | `ea5d770`；`--kernel jpeg-quant-cache` 4 槽/1 槽 1.81×（段内省 44.6%，真实 4:2:0 切换更稀疏约 1/3）；产物不变 |
 | T-O01 PNG 展开层统一 | 部分 | `0c58152`：非交错 8 位 CT2/CT0 接入 PixelOps SIMD（Rgb24ToRgba/GrayToRgba），1920 RGB 展开 8.03→1.95 ms（约 4.1×，123 PNG 测试全绿）；CT3 需帧级 LUT（PngPlan 为 ref struct、Palette 是 ReadOnlySpan 不可按引用缓存）、16 位需除法向量化，待续 |
 | T-O02 CRC/inflate 融合 | 部分 | `292588e`：InfoOnly 在首个 IDAT 停止（O(文件)→O(头部)，完整解码仍校验全流 CRC），968 测试全绿；完整解码的 CRC 与 inflate 融合待续，需先定「inflate 提前结束仍校验后续 IDAT」的语义 |
-| T-O03 PNG 编码直写 | 待续 | 直写需 ZlibCompressor.TryCompressTo 增加 Span\<byte\> 重载（当前只收 byte[]）；06dc70a 的直写尝试因编译不通过已回退（ea31165）。filtered raw 行流式同样待 zlib 流式接口 |
+| T-O03 PNG 编码直写 | 待续 | .NET 无把 Span\<byte\> 包成可写 Stream 的公开 API（Span 不能作非 ref struct 类的字段、取底层数组无公开 API），06dc70a 直写与 SpanWritableStream 尝试均编译不可行，已回退；需压缩层改用 Unsafe 取数组或重写压缩流，风险高，暂不投入。filtered raw 行流式同待 zlib 流式接口 |
 | T-O04、T-O07、T-O08、T-R01~T-R05 | 未开始 | M-B/M-C；每项需逐值对拍 + 段级 A/B + 判定批两批同向 |
 | T-A01、T-A02 | gated | 门槛「AOT 为第一性能形态」未裁决，未启动 |
 
