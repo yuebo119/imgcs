@@ -36,6 +36,48 @@ internal static class OrientationTransform
         var destinationWidth = swaps ? height : width;
         var destinationHeight = swaps ? width : height;
 
+        // T-F20：2/3/4 的映射在行内是仿射的，去掉每像素一次 Map 分派。
+        // 4 是整行搬运（每行一次 CopyTo）；2/3 逐像素逆序（原地安全：从左到右读写两端，未读到的源槽尚未被覆盖）。
+        switch (orientation)
+        {
+            case 2:
+                for (var y = 0; y < height; y++)
+                {
+                    var sourceRow = source.Slice(y * sourceStride, width * bytesPerPixel);
+                    var destinationRow = destination.Slice(y * destinationStride, width * bytesPerPixel);
+                    for (var x = 0; x < width; x++)
+                    {
+                        sourceRow.Slice((width - 1 - x) * bytesPerPixel, bytesPerPixel)
+                            .CopyTo(destinationRow.Slice(x * bytesPerPixel, bytesPerPixel));
+                    }
+                }
+
+                return;
+
+            case 3:
+                for (var y = 0; y < height; y++)
+                {
+                    var sourceRow = source.Slice((height - 1 - y) * sourceStride, width * bytesPerPixel);
+                    var destinationRow = destination.Slice(y * destinationStride, width * bytesPerPixel);
+                    for (var x = 0; x < width; x++)
+                    {
+                        sourceRow.Slice((width - 1 - x) * bytesPerPixel, bytesPerPixel)
+                            .CopyTo(destinationRow.Slice(x * bytesPerPixel, bytesPerPixel));
+                    }
+                }
+
+                return;
+
+            case 4:
+                for (var y = 0; y < height; y++)
+                {
+                    source.Slice((height - 1 - y) * sourceStride, width * bytesPerPixel)
+                        .CopyTo(destination.Slice(y * destinationStride, width * bytesPerPixel));
+                }
+
+                return;
+        }
+
         for (var y = 0; y < destinationHeight; y++)
         {
             var destinationRow = destination.Slice(y * destinationStride, destinationWidth * bytesPerPixel);

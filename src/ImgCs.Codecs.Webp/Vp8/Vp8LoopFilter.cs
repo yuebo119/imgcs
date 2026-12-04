@@ -79,7 +79,9 @@ internal sealed partial class Vp8Decoder
     private int MacroblockFilterLevel(int mbIndex)
     {
         var segment = _mbSegment[mbIndex];
-        var level = _segmentationEnabled && _segmentQuantizer.Length > 0 && _segmentFilter[segment] != 0 || _segmentationEnabled
+        // T-F16：原条件 `A && B && C || A` 中前两项被末项短路，恒等于 A（_segmentationEnabled），
+        // 简化后行为不变。
+        var level = _segmentationEnabled
             ? (_absoluteSegmentMode ? _segmentFilter[segment] : _filterLevel + _segmentFilter[segment])
             : _filterLevel;
         if (_filterAdjustment)

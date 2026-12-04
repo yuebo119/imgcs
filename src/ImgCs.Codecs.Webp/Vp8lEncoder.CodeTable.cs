@@ -3,6 +3,28 @@ namespace ImgCs.Codecs.Webp;
 
 internal static partial class Vp8lEncoder
 {
+    /// <summary>8 位位反序表（T-F19）：两次查表拼 16 位反序，替代逐位循环。</summary>
+    private static readonly byte[] Reverse8Table = BuildReverse8Table();
+
+    private static byte[] BuildReverse8Table()
+    {
+        var table = new byte[256];
+        for (var i = 0; i < 256; i++)
+        {
+            var value = i;
+            var reversed = 0;
+            for (var bit = 0; bit < 8; bit++)
+            {
+                reversed = (reversed << 1) | (value & 1);
+                value >>= 1;
+            }
+
+            table[i] = (byte)reversed;
+        }
+
+        return table;
+    }
+
     internal sealed class CodeTable
     {
         private readonly int[] _codes;
@@ -55,7 +77,8 @@ internal static partial class Vp8lEncoder
             // 规范码分配（RFC 1951 式）：按长度递增，同长度按符号升序。
             // 存位反序值：码字 MSB 先写入，反序后即为 LSB 位流一次写入的位序（Write 直接消费）
             var codes = new int[alphabetSize];
-            // 手写排序替代 OrderBy/ThenBy/ToArray 的三次分配：键为 (码长, 符号)，符号唯一故无相等键
+            // T-F19：计数排序替代 Comparer<int>.Create + Array.Sort（每次 Build 一次委托分配）。
+            // symbols 本身按符号升序，稳定入桶即得「同长度内符号升序」，与旧比较器等价。
             int[] ordered;
             if (scratch is not null)
             {
@@ -68,12 +91,22 @@ internal static partial class Vp8lEncoder
                 ordered = new int[symbols.Count];
             }
 
-            for (var i = 0; i < symbols.Count; i++) ordered[i] = symbols[i];
-            Array.Sort(ordered, 0, symbols.Count, Comparer<int>.Create((a, b) =>
+            Span<int> bucketCounts = stackalloc int[16];
+            for (var i = 0; i < symbols.Count; i++) bucketCounts[lengths[symbols[i]]]++;
+            Span<int> bucketOffsets = stackalloc int[16];
+            var bucketCursor = 0;
+            for (var length = 1; length <= 15; length++)
             {
-                var byLength = lengths[a].CompareTo(lengths[b]);
-                return byLength != 0 ? byLength : a.CompareTo(b);
-            }));
+                bucketOffsets[length] = bucketCursor;
+                bucketCursor += bucketCounts[length];
+            }
+
+            for (var i = 0; i < symbols.Count; i++)
+            {
+                var symbol = symbols[i];
+                ordered[bucketOffsets[lengths[symbol]]++] = symbol;
+            }
+
             var code = 0;
             var index = 0;
             var previousLength = 0;
@@ -84,8 +117,8 @@ internal static partial class Vp8lEncoder
                 previousLength = length;
                 while (index < symbols.Count && lengths[ordered[index]] == length)
                 {
-                    var reversed = 0;
-                    for (var i = 0; i < length; i++) reversed |= ((code >> (length - 1 - i)) & 1) << i;
+                    // 位反序查 8 位表两次拼 16 位（15 位码字在低位空间反序后右移对齐）
+                    var reversed = ((Reverse8Table[code & 0xFF] << 8) | Reverse8Table[(code >> 8) & 0xFF]) >> (16 - length);
                     codes[ordered[index]] = reversed;
                     code++;
                     index++;

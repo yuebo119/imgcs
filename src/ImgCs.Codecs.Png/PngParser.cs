@@ -56,7 +56,8 @@ internal static class PngParser
         var idatEnd = 0;
         var idatCount = 0;
 
-        var signature = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+        // T-F14：签名常量改静态 span（原每帧一次 8 B 数组分配）。
+        ReadOnlySpan<byte> signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
         if (data.Length < 8 || !data.Slice(0, 8).SequenceEqual(signature))
         {
             error = DecodeError.InvalidSignature;
