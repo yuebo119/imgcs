@@ -130,23 +130,30 @@ internal static class ExrBlockCodec
         }
     }
 
+    /// <summary>
+    /// T-F05：跨度入口直接消费源切片，省每块一次 <c>input.ToArray()</c> 与 Stream 层。
+    /// 判据与旧 <c>ReadExactly</c> 形态一致：解出量不足 output 长度判失败，多出的数据忽略。
+    /// 与 PNG/TIFF 解码的零拷贝 inflate 同一形态。
+    /// </summary>
     public static bool TryInflate(ReadOnlySpan<byte> input, Span<byte> output)
     {
-        try
+        var expected = output.Length;
+        using var decoder = new System.IO.Compression.ZLibDecoder();
+        var total = 0;
+        var remaining = output;
+        while (!input.IsEmpty)
         {
-            using var source = new MemoryStream(input.ToArray(), writable: false);
-            using var zlib = new ZLibStream(source, CompressionMode.Decompress);
-            zlib.ReadExactly(output);
-            return true;
+            var status = decoder.Decompress(input, remaining, out var consumed, out var written);
+            input = input[consumed..];
+            remaining = remaining[written..];
+            total += written;
+
+            if (status == System.Buffers.OperationStatus.Done) break;
+            if (status == System.Buffers.OperationStatus.InvalidData) return false;
+            if (status == System.Buffers.OperationStatus.DestinationTooSmall) break;
         }
-        catch (InvalidDataException)
-        {
-            return false;
-        }
-        catch (EndOfStreamException)
-        {
-            return false;
-        }
+
+        return total >= expected;
     }
 
     public static int Deflate(ReadOnlySpan<byte> input, byte[] output)

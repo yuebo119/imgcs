@@ -16,6 +16,15 @@ internal static partial class JpegProgressiveDecoder
     /// <summary>ADR-JPEG-PROG 登记的系数缓冲上限：256 MB。</summary>
     private const long CoefficientLimitBytes = 256L * 1024 * 1024;
 
+    /// <summary>
+    /// 系数平面池（T-F03）：共享 <see cref="ArrayPool{T}"/> 的最大桶是 1 M 元素（4 MB），
+    /// 1080p 4:2:0 的 Y 平面 2.07 M 元素每轮都新分配并丢弃。自定义池扩到 4 M 元素（16 MB）、
+    /// 每桶 4 块，跨调用复用；超过上限的请求由池内直接分配，语义与共享池一致。
+    /// </summary>
+    private static readonly ArrayPool<int> CoefficientPool = ArrayPool<int>.Create(
+        maxArrayLength: 4 * 1024 * 1024,
+        maxArraysPerBucket: 4);
+
     /// <summary>诊断：是否记录各扫描段耗时（供渐进式段归因）。</summary>
     internal static bool ProfileScan;
 
@@ -78,7 +87,7 @@ internal static partial class JpegProgressiveDecoder
                 var blocksWide = frame.McuColumns * component.HorizontalSampling;
                 var blocksHigh = frame.McuRows * component.VerticalSampling;
                 planes[c] = new ComponentPlane(component, blocksWide, component.VerticalSampling * 8);
-                coefficients[c] = ArrayPool<int>.Shared.Rent(blocksWide * blocksHigh * 64);
+                coefficients[c] = CoefficientPool.Rent(blocksWide * blocksHigh * 64);
                 rented.Add(coefficients[c]);
                 Array.Clear(coefficients[c], 0, blocksWide * blocksHigh * 64);
             }
@@ -124,7 +133,7 @@ internal static partial class JpegProgressiveDecoder
         finally
         {
             foreach (var plane in planes) plane?.Dispose();
-            foreach (var buffer in rented) ArrayPool<int>.Shared.Return(buffer);
+            foreach (var buffer in rented) CoefficientPool.Return(buffer);
         }
     }
 

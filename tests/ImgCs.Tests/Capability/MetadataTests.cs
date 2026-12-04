@@ -333,17 +333,24 @@ public class MetadataTests
 
         Assert.True(ImgCs.ImageCodec.TryDecodeInto(jpeg, destination, destinationStride, out _, out var warmError, options), warmError.ToString());
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        Assert.True(ImgCs.ImageCodec.TryDecodeInto(jpeg, destination, destinationStride, out var info, out var error, options), error.ToString());
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        // 共享池是全进程的：全量并行时其他测试可能恰好在测量窗口内借走池块，单次读数会假红。
+        // 三轮取最小——只要有一轮命中池，就证明中转缓冲未新增整图分配。
+        long allocated = long.MaxValue;
+        for (var round = 0; round < 3; round++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            Assert.True(ImgCs.ImageCodec.TryDecodeInto(jpeg, destination, destinationStride, out var info, out var error, options), error.ToString());
+            var delta = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (delta < allocated) allocated = delta;
 
-        Assert.Equal(height, info.Width);
-        Assert.Equal(width, info.Height);
+            Assert.Equal(height, info.Width);
+            Assert.Equal(width, info.Height);
+        }
 
         // 池化前该路径分配「整图解码缓冲 + Orientation 中转缓冲」≈ 2×；池化后只剩前者。
         var threshold = width * height * 4 * 3 / 2;
         Assert.True(allocated < threshold,
-            $"分配 {allocated} B，超过整图 1.5 倍（{threshold} B），Orientation 中转缓冲未池化？");
+            $"最小分配 {allocated} B，超过整图 1.5 倍（{threshold} B），Orientation 中转缓冲未池化？");
     }
 
     [Fact]

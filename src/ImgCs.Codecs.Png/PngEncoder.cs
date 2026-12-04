@@ -90,18 +90,23 @@ internal static partial class PngCodec
         // 滤波字节差基准（PNG 规范）：位深不足 8 位的索引行按单字节算
         var filterUnit = format.BitDepth < 8 ? 1 : channels;
         var rawBytes = (rowBytes + 1) * height;
-        var raw = ArrayPool<byte>.Shared.Rent(rawBytes);
-        var previous = new byte[rowBytes];
-        var current = new byte[rowBytes];
+        // T-F06：滤波后 raw 走两级池（1920×1080 RGBA 8.3 MB 命中 16 MB 档，跨调用复用）；
+        // 四行缓冲（previous/current/bestRow/spareRow）合并为一次租借，不再每帧四次新建。
+        var raw = BufferPool.Rent(rawBytes);
+        var rows = BufferPool.Rent(rowBytes * 4);
         byte[]? compressed = null;
 
         try
         {
             var filterWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
+            var previous = rows.AsSpan(0, rowBytes);
+            var current = rows.AsSpan(rowBytes, rowBytes);
             // 两个候选缓冲轮换：胜出者原地保留，落选者作为下一轮的写入目标，省掉旧实现「重做一遍」
             // 的整行重复滤波（每行原为 6 遍，现为 5 遍）。
-            Span<byte> bestRow = new byte[rowBytes];
-            Span<byte> spareRow = new byte[rowBytes];
+            Span<byte> bestRow = rows.AsSpan(rowBytes * 2, rowBytes);
+            Span<byte> spareRow = rows.AsSpan(rowBytes * 3, rowBytes);
+            // 池块是脏的：首行的 Up/Paeth 预测要求上一行为全零（原 new byte[] 的初值）。
+            previous.Clear();
 
             var rawOffset = 0;
             for (var y = 0; y < height; y++)
@@ -165,7 +170,8 @@ internal static partial class PngCodec
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(raw);
+            BufferPool.Return(raw);
+            BufferPool.Return(rows);
             if (compressed is not null) BufferPool.Return(compressed);
         }
     }

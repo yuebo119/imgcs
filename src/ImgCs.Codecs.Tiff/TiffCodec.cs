@@ -141,7 +141,7 @@ internal static class TiffCodec
         byte[]? compressed = null;
         try
         {
-            var rawSpan = (raw = ArrayPool<byte>.Shared.Rent(rawBytes)).AsSpan(0, rawBytes);
+            var rawSpan = (raw = BufferPool.Rent(rawBytes)).AsSpan(0, rawBytes);
             for (var y = 0; y < height; y++)
             {
                 var sourceRow = rgba.Slice(y * sourceStride, width * 4);
@@ -206,7 +206,7 @@ internal static class TiffCodec
         }
         finally
         {
-            if (raw is not null) ArrayPool<byte>.Shared.Return(raw);
+            if (raw is not null) BufferPool.Return(raw);
             if (compressed is not null) BufferPool.Return(compressed);
         }
     }
@@ -267,7 +267,7 @@ internal static class TiffCodec
         {
             Span<byte> rawSpan = direct
                 ? destination.Slice(pixelOffset, rawBytes)
-                : (raw = ArrayPool<byte>.Shared.Rent(rawBytes)).AsSpan(0, rawBytes);
+                : (raw = BufferPool.Rent(rawBytes)).AsSpan(0, rawBytes);
             PixelOps.RgbaToRgb(rgba, sourceStride, rawSpan, rowBytes, width, height);
 
             ReadOnlySpan<byte> pixelData = rawSpan;
@@ -325,7 +325,7 @@ internal static class TiffCodec
         }
         finally
         {
-            if (raw is not null) ArrayPool<byte>.Shared.Return(raw);
+            if (raw is not null) BufferPool.Return(raw);
             if (compressed is not null) BufferPool.Return(compressed);
         }
     }
