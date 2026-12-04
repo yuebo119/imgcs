@@ -218,8 +218,8 @@ internal static class ForwardDct
             // 整行 8 个系数一次量化：sign(c) * ((|c| + q/2) / q)。
             // 除法走 vdivps（float 真除法，逐值等价，见 EnsureQuantVectors 注释），
             // cvttps2dq 的向零截断与整数除法同语义，省掉 8 次标量除法与 8 次符号分支。
-            var divisor = System.Runtime.Intrinsics.Vector256.Create(_quantDivisor!.AsSpan(outputRow, 8));
-            var half = System.Runtime.Intrinsics.Vector256.Create(_quantHalf!.AsSpan(outputRow, 8));
+            var divisor = System.Runtime.Intrinsics.Vector256.Create(_activeDivisor.AsSpan(outputRow, 8));
+            var half = System.Runtime.Intrinsics.Vector256.Create(_activeHalf.AsSpan(outputRow, 8));
             var magnitude = System.Runtime.Intrinsics.Vector256.Abs(roundedCoefficients);
             var shifted = System.Runtime.Intrinsics.Vector256.Add(magnitude, half);
             var quotient = System.Runtime.Intrinsics.Vector256.ConvertToInt32(
@@ -244,24 +244,52 @@ internal static class ForwardDct
     // 按引用相等缓存 natural 序的 float（除数）与 int（q/2），后续每行一次 256 位装载。
     // float 真除法与整数除法的等价性已穷举验证：q∈[1,255]、|c|≤4096 共 1044735 组零不一致
     // （n、q 均为精确小整数，商为整数时除法精确；否则误差 0.5 ulp 远小于最小分数间隔 1/255）。
-    [ThreadStatic] private static byte[]? _quantCacheSource;
-    [ThreadStatic] private static float[]? _quantDivisor;
-    [ThreadStatic] private static int[]? _quantHalf;
+    //
+    // T-O06：单槽缓存在 4:2:0 下亮/色表交替必重建（每 MCU 两次）。改为 4 槽缓存，
+    // JPEG 帧的亮表与两张色表各占一槽，交替时命中缓存不再重建 64 项。
+    // 槽数可配（默认 4）仅供段级 A/B 探针（--kernel jpeg-quant-cache）在 1 槽与 4 槽间同进程对照；
+    // 数组按上限 4 分配，实际使用 QuantCacheSlots 个槽。生产路径恒为默认 4。
+    private const int MaxQuantCacheSlots = 4;
+    internal static int QuantCacheSlots = MaxQuantCacheSlots;
+    [ThreadStatic] private static byte[]?[] _quantCacheSource = new byte[MaxQuantCacheSlots][];
+    [ThreadStatic] private static float[]?[] _quantDivisor = new float[MaxQuantCacheSlots][];
+    [ThreadStatic] private static int[]?[] _quantHalf = new int[MaxQuantCacheSlots][];
+    [ThreadStatic] private static float[] _activeDivisor = null!;
+    [ThreadStatic] private static int[] _activeHalf = null!;
 
     private static void EnsureQuantVectors(byte[] quantZigZag)
     {
-        if (ReferenceEquals(quantZigZag, _quantCacheSource)) return;
+        _quantCacheSource ??= new byte[MaxQuantCacheSlots][];
+        _quantDivisor ??= new float[MaxQuantCacheSlots][];
+        _quantHalf ??= new int[MaxQuantCacheSlots][];
+        var slots = QuantCacheSlots;
+        for (var i = 0; i < slots; i++)
+        {
+            if (ReferenceEquals(quantZigZag, _quantCacheSource[i]))
+            {
+                _activeDivisor = _quantDivisor[i]!;
+                _activeHalf = _quantHalf[i]!;
+                return;
+            }
+        }
 
-        var divisor = _quantDivisor ??= new float[64];
-        var half = _quantHalf ??= new int[64];
+        // 优先用空槽；全满时复用槽 0（数组复用，不新分配）。
+        var slot = 0;
+        for (var i = 1; i < slots; i++)
+        {
+            if (_quantCacheSource[i] is null) { slot = i; break; }
+        }
+
+        _activeDivisor = _quantDivisor[slot] ??= new float[64];
+        _activeHalf = _quantHalf[slot] ??= new int[64];
         for (var i = 0; i < 64; i++)
         {
             var q = quantZigZag[NaturalToZigZag[i]];
-            divisor[i] = q;
-            half[i] = q >> 1;
+            _activeDivisor[i] = q;
+            _activeHalf[i] = q >> 1;
         }
 
-        _quantCacheSource = quantZigZag;
+        _quantCacheSource[slot] = quantZigZag;
     }
 
     private static int Quantize(int coefficient, int quant)

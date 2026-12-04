@@ -307,6 +307,18 @@ public static class Program
             return MemCompareProbe.Run([]);
         }
 
+        if (string.Equals(kernel, "pixelops", StringComparison.Ordinal))
+        {
+            // 16 位升位向量化段级 A/B（T-O05，2026-12-04）
+            return PixelOpsProbe.Run(1920, 1080);
+        }
+
+        if (string.Equals(kernel, "jpeg-quant-cache", StringComparison.Ordinal))
+        {
+            // JPEG 量化表缓存段级（T-O06，2026-12-04）
+            return JpegQuantCacheProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "lz77-prefetch-ab", StringComparison.Ordinal))
         {
             // VP8L LZ77 大距离拷贝 prefetch A/B（/goal 2026-11-30 V-N18）

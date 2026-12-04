@@ -561,6 +561,11 @@ internal static class PixelOps
     // ── 16 位输出布局（ADR-018） ──────────────────────────────────────────────
     // 8 位升 16 位用 v * 257（等价 v * 65535 / 255），把 0..255 精确铺满 0..65535；
     // 反向的 16 位降 8 位沿用 (v + 128) / 257（FR-D-08），两个方向互逆。
+    //
+    // 向量化（T-O05）：升位是逐字节线性映射，16 字节源一次装载、分低/高两半加宽为 ushort、
+    // 一次乘（×257）、一次写。Rgba64 连续布局直接 WidenLower/WidenUpper；Rgb48 先用字节域
+    // Shuffle 压掉每像素第 4 个 alpha 再加宽。Gray16 只取 R 通道，是步长 4 的字节 gather，
+    // shuffle 链成本高于标量的带宽级 strided 读+写（实测约 0.20×），保留纯标量。无 SIMD 时回退标量。
 
     /// <summary>RGBA8 升位为 RGBA64（每通道 16 位无符号，小端）。</summary>
     public static void RgbaToRgba64(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
@@ -569,11 +574,39 @@ internal static class PixelOps
         {
             var row = source.Slice(y * sourceStride, width * 4);
             var target = destination.Slice(y * destinationStride, width * 8);
-            ref var dstRef = ref MemoryMarshal.GetReference(target);
-            for (var x = 0; x < width * 4; x++)
-            {
-                Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, x * 2), (ushort)(row[x] * 257));
-            }
+            if (UseSimd) RgbaToRgba64Vector(row, target);
+            else RgbaToRgba64Scalar(row, target);
+        }
+    }
+
+    private static void RgbaToRgba64Vector(ReadOnlySpan<byte> row, Span<byte> target)
+    {
+        ref var srcRef = ref MemoryMarshal.GetReference(row);
+        ref var dstU16 = ref Unsafe.As<byte, ushort>(ref MemoryMarshal.GetReference(target));
+        var widen = Vector128.Create((ushort)257);
+        var i = 0;
+        for (; i + 16 <= row.Length; i += 16)
+        {
+            // 16 字节源低/高各 8 字节分别加宽为 8 个 ushort，*257 后写对应位置。
+            var bytes = Vector128.LoadUnsafe(ref srcRef, (nuint)i);
+            var lo = Vector128.Multiply(Vector128.WidenLower(bytes), widen);
+            var hi = Vector128.Multiply(Vector128.WidenUpper(bytes), widen);
+            Vector128.StoreUnsafe(lo, ref dstU16, (nuint)i);
+            Vector128.StoreUnsafe(hi, ref dstU16, (nuint)(i + 8));
+        }
+
+        for (; i < row.Length; i++)
+        {
+            Unsafe.Add(ref dstU16, i) = (ushort)(row[i] * 257);
+        }
+    }
+
+    private static void RgbaToRgba64Scalar(ReadOnlySpan<byte> row, Span<byte> target)
+    {
+        ref var dstRef = ref MemoryMarshal.GetReference(target);
+        for (var i = 0; i < row.Length; i++)
+        {
+            Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, i * 2), (ushort)(row[i] * 257));
         }
     }
 
@@ -584,30 +617,73 @@ internal static class PixelOps
         {
             var row = source.Slice(y * sourceStride, width * 4);
             var target = destination.Slice(y * destinationStride, width * 6);
-            ref var dstRef = ref MemoryMarshal.GetReference(target);
-            for (var x = 0; x < width; x++)
-            {
-                var p = x * 4;
-                var q = x * 6;
-                Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, q), (ushort)(row[p] * 257));
-                Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, q + 2), (ushort)(row[p + 1] * 257));
-                Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, q + 4), (ushort)(row[p + 2] * 257));
-            }
+            if (UseSimd) RgbaToRgb48Vector(row, target);
+            else RgbaToRgb48Scalar(row, target);
+        }
+    }
+
+    private static void RgbaToRgb48Vector(ReadOnlySpan<byte> row, Span<byte> target)
+    {
+        ref var srcRef = ref MemoryMarshal.GetReference(row);
+        ref var dstU16 = ref Unsafe.As<byte, ushort>(ref MemoryMarshal.GetReference(target));
+        var widen = Vector128.Create((ushort)257);
+        // 4 像素一组：16 字节源在字节域 shuffle 取 12 个有效字节（丢弃每像素第 4 个 alpha），
+        // 再分低/高两半加宽为 ushort，*257 后写出 12 个 ushort（24 字节）。
+        var compactMask = Vector128.Create((byte)0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 0, 0, 0, 0);
+        var count = row.Length / 4;
+        var px = 0;
+        for (; px + 4 <= count; px += 4)
+        {
+            var bytes = Vector128.LoadUnsafe(ref srcRef, (nuint)(px * 4));
+            var compact = Vector128.Shuffle(bytes, compactMask);
+            var lo = Vector128.Multiply(Vector128.WidenLower(compact), widen);   // ushort 0..7
+            var hi = Vector128.Multiply(Vector128.WidenUpper(compact), widen);   // ushort 8..11 有效
+            Vector128.StoreUnsafe(lo, ref dstU16, (nuint)(px * 3));
+            hi.GetLower().StoreUnsafe(ref dstU16, (nuint)(px * 3 + 8));
+        }
+
+        for (; px < count; px++)
+        {
+            var p = px * 4;
+            var q = px * 3;
+            Unsafe.Add(ref dstU16, q) = (ushort)(row[p] * 257);
+            Unsafe.Add(ref dstU16, q + 1) = (ushort)(row[p + 1] * 257);
+            Unsafe.Add(ref dstU16, q + 2) = (ushort)(row[p + 2] * 257);
+        }
+    }
+
+    private static void RgbaToRgb48Scalar(ReadOnlySpan<byte> row, Span<byte> target)
+    {
+        ref var dstRef = ref MemoryMarshal.GetReference(target);
+        for (var x = 0; x < row.Length / 4; x++)
+        {
+            var p = x * 4;
+            var q = x * 6;
+            Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, q), (ushort)(row[p] * 257));
+            Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, q + 2), (ushort)(row[p + 1] * 257));
+            Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, q + 4), (ushort)(row[p + 2] * 257));
         }
     }
 
     /// <summary>RGBA8 取 R 通道升位为 16 位灰度（小端）。</summary>
     public static void RgbaToGray16(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height)
     {
+        // Gray16 只取 R 通道（步长 4 的字节 gather），向量化 shuffle 链成本高于标量带宽级
+        // strided 读+写（实测约 0.20×），故保留纯标量。
         for (var y = 0; y < height; y++)
         {
             var row = source.Slice(y * sourceStride, width * 4);
             var target = destination.Slice(y * destinationStride, width * 2);
-            ref var dstRef = ref MemoryMarshal.GetReference(target);
-            for (var x = 0; x < width; x++)
-            {
-                Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, x * 2), (ushort)(row[x * 4] * 257));
-            }
+            RgbaToGray16Scalar(row, target);
+        }
+    }
+
+    private static void RgbaToGray16Scalar(ReadOnlySpan<byte> row, Span<byte> target)
+    {
+        ref var dstRef = ref MemoryMarshal.GetReference(target);
+        for (var x = 0; x < row.Length / 4; x++)
+        {
+            Unsafe.WriteUnaligned(ref Unsafe.Add(ref dstRef, x * 2), (ushort)(row[x * 4] * 257));
         }
     }
 }
