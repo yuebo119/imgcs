@@ -6,7 +6,7 @@ namespace ImgCs.Codecs.Webp;
 
 internal static partial class Vp8lEncoder
 {
-    private static bool EncodeCore(ReadOnlySpan<byte> rgba, int width, int height, int stride, (uint[] Pixels, bool AlphaUsed, Dictionary<uint, int> ColorToIndex, List<uint> Palette)? prepared, Span<byte> destination, bool useMatch, int step, out int bytesWritten, out EncodeError error, out bool usedPredictor, out int[]? selectedModes, int[]? perBlockHint, EncodeScratch? scratch = null)
+    private static bool EncodeCore(ReadOnlySpan<byte> rgba, int width, int height, int stride, (uint[] Pixels, bool AlphaUsed, Dictionary<uint, int> ColorToIndex, List<uint> Palette, byte[] Indices)? prepared, Span<byte> destination, bool useMatch, int step, out int bytesWritten, out EncodeError error, out bool usedPredictor, out int[]? selectedModes, int[]? perBlockHint, EncodeScratch? scratch = null)
     {
         bytesWritten = 0;
         error = EncodeError.None;
@@ -41,14 +41,61 @@ internal static partial class Vp8lEncoder
             var bitsPerIndex = 8 >> widthBits;
             mainWidth = (width + bundle - 1) / bundle;
             mainPixels = new uint[mainWidth * height];
-            for (var y = 0; y < height; y++)
+            if (IndexPrebuildEnabled)
             {
-                for (var px = 0; px < width; px++)
+                // T-F09：索引已在 PreparePixels 建表时写好，这里只做打包，无字典查找与除取模。
+                // 按 bundle 分四条循环；行尾不足一个 bundle 时逐像素补齐。
+                var indices = preparedPixels.Indices;
+                for (var y = 0; y < height; y++)
                 {
-                    var index = colorToIndex[pixels[y * width + px]];
-                    var packedX = px / bundle;
-                    var shift = (px % bundle) * bitsPerIndex;
-                    mainPixels[y * mainWidth + packedX] |= (uint)(index << (8 + shift));
+                    var src = indices.AsSpan(y * width, width);
+                    var dst = mainPixels.AsSpan(y * mainWidth, mainWidth);
+                    var px = 0;
+                    switch (bundle)
+                    {
+                        case 1:
+                            for (; px < width; px++) dst[px] = (uint)(src[px] << 8);
+                            break;
+
+                        case 2:
+                            for (; px + 1 < width; px += 2) dst[px >> 1] |= (uint)(src[px] << 8 | src[px + 1] << 12);
+                            break;
+
+                        case 4:
+                            for (; px + 3 < width; px += 4)
+                            {
+                                dst[px >> 2] |= (uint)(src[px] << 8 | src[px + 1] << 10 | src[px + 2] << 12 | src[px + 3] << 14);
+                            }
+
+                            break;
+
+                        default:
+                            for (; px + 7 < width; px += 8)
+                            {
+                                dst[px >> 3] |= (uint)(src[px] << 8 | src[px + 1] << 9 | src[px + 2] << 10 | src[px + 3] << 11 |
+                                                       src[px + 4] << 12 | src[px + 5] << 13 | src[px + 6] << 14 | src[px + 7] << 15);
+                            }
+
+                            break;
+                    }
+
+                    for (; px < width; px++)
+                    {
+                        dst[px >> widthBits] |= (uint)(src[px] << (8 + (px & (bundle - 1)) * bitsPerIndex));
+                    }
+                }
+            }
+            else
+            {
+                for (var y = 0; y < height; y++)
+                {
+                    for (var px = 0; px < width; px++)
+                    {
+                        var index = colorToIndex[pixels[y * width + px]];
+                        var packedX = px / bundle;
+                        var shift = (px % bundle) * bitsPerIndex;
+                        mainPixels[y * mainWidth + packedX] |= (uint)(index << (8 + shift));
+                    }
                 }
             }
 

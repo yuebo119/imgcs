@@ -493,6 +493,12 @@ public static class Program
             return WebpLLMetaSplitProbe.Run(streamPath);
         }
 
+        if (string.Equals(kernel, "webp-ll-palette-ab", StringComparison.Ordinal))
+        {
+            // 调色板打包索引预生成同进程 A/B（T-F09）
+            return WebpLLPaletteAbProbe.Run(streamPath);
+        }
+
         if (string.Equals(kernel, "png-paeth-hist", StringComparison.Ordinal))
         {
             // Paeth 选择器分布取证（专用路径候选的前提取证），生产开关门控

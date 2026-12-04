@@ -67,6 +67,9 @@ internal static partial class Vp8lEncoder
     /// <summary>逐块预测模式（诊断用）：块行优先的每块模式号。非 null 时记录。</summary>
     internal static int[]? LastPredictorModeGrid;
 
+    /// <summary>诊断开关：false 时调色板打包退回逐像素字典查找 + 除取模（T-F09 A/B 对照用）。</summary>
+    internal static bool IndexPrebuildEnabled = true;
+
     /// <summary>内存归因（诊断用）：非 null 时按段记录线程分配字节增量。</summary>
     internal static List<(string Label, long Bytes)>? AllocTrace;
 
@@ -83,6 +86,9 @@ internal static partial class Vp8lEncoder
         /// <summary>颜色计数表与调色板（≤256 色时使用），跨调用 Clear 保留容量。</summary>
         public Dictionary<uint, int>? ColorToIndex;
         public List<uint>? Palette;
+
+        /// <summary>调色板索引（T-F09）：建表时同步写入，主循环不再查字典。</summary>
+        public byte[]? Indices;
 
         /// <summary>指令流缓冲。第二遍 Clear 后沿用第一遍的容量，省掉整段列表的重复增长。</summary>
         public List<int>? Instructions;
@@ -201,7 +207,7 @@ internal static partial class Vp8lEncoder
 
     /// <summary>像素域公共前置（双形态共用）：RGBA8 → ARGB 数组、alpha 使用位、颜色计数（>256 早停）。
     /// 传 scratch 时数组与容器跨调用复用，尺寸变大按长度检查替换。</summary>
-    private static (uint[] Pixels, bool AlphaUsed, Dictionary<uint, int> ColorToIndex, List<uint> Palette) PreparePixels(ReadOnlySpan<byte> rgba, int width, int height, int stride, EncodeScratch? scratch = null)
+    private static (uint[] Pixels, bool AlphaUsed, Dictionary<uint, int> ColorToIndex, List<uint> Palette, byte[] Indices) PreparePixels(ReadOnlySpan<byte> rgba, int width, int height, int stride, EncodeScratch? scratch = null)
     {
         var pixelCount = checked(width * height);
         uint[] pixels;
@@ -232,16 +238,29 @@ internal static partial class Vp8lEncoder
         // 颜色索引变换：≤256 色时编码调色板 + 索引流（低熵图像体积从数百 KB 降到 KB 级）
         var colorToIndex = scratch is null ? new Dictionary<uint, int>() : scratch.ColorToIndex ??= new Dictionary<uint, int>();
         var palette = scratch is null ? new List<uint>() : scratch.Palette ??= new List<uint>();
+        var indices = scratch is null
+            ? new byte[pixelCount]
+            : scratch.Indices is { } cachedIndices && cachedIndices.Length >= pixelCount
+                ? cachedIndices
+                : scratch.Indices = new byte[pixelCount];
         colorToIndex.Clear();
         palette.Clear();
+        // T-F09：建表时同步写索引（每个像素的索引在首次出现时即确定）。
+        // 超过 256 色即 break，索引数组只写了前缀；此时走残差路径，不读该数组。
+        var indexCount = 0;
         foreach (var pixel in pixels.AsSpan(0, pixelCount))
         {
-            if (colorToIndex.ContainsKey(pixel)) continue;
-            colorToIndex[pixel] = palette.Count;
-            palette.Add(pixel);
-            if (palette.Count > 256) break;
+            if (!colorToIndex.TryGetValue(pixel, out var index))
+            {
+                index = palette.Count;
+                colorToIndex[pixel] = index;
+                palette.Add(pixel);
+                if (palette.Count > 256) break;
+            }
+
+            indices[indexCount++] = (byte)index;
         }
 
-        return (pixels, alphaUsed, colorToIndex, palette);
+        return (pixels, alphaUsed, colorToIndex, palette, indices);
     }
 }
