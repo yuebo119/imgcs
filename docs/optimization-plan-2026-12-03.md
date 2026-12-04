@@ -453,7 +453,7 @@ P0-D06 的 NFR-02 冲突不是产品缺陷，已移入第 8 节裁决表；二�
 | T-O02 CRC/inflate 融合 | 完成 | `292588e` InfoOnly 首个 IDAT 停止（O(文件)→O(头部)）；`7c02870` 完整解码的 IDAT CRC 与 inflate 融合（inflate 提前结束后仍遍历剩余 IDAT 校验，等价性由 CRC 损坏/截断用例锁定）；实测总耗时 0.9996 不可判定（2.3 ms 预期未复现，CRC 与 inflate 各自顺序读），保留因语义等价且不退化 |
 | T-O03 PNG 编码直写 | 待续 | .NET 无把 Span\<byte\> 包成可写 Stream 的公开 API（Span 不能作非 ref struct 类的字段、取底层数组无公开 API），06dc70a 直写与 SpanWritableStream 尝试均编译不可行，已回退；需压缩层改用 Unsafe 取数组或重写压缩流，风险高，暂不投入。filtered raw 行流式同待 zlib 流式接口 |
 | T-O07 JPEG 缩放去除法 | 证伪 | `6bb8620` 新增 `--kernel jpeg-scaled`；FillRow 除法→右移段级 11.437→10.294 ms（1.11×，出 ±3.89% 噪声带但低于 1.3× 门槛），按门槛不接入，登记 BL-139 |
-| T-O04 门面池化 | 部分 | `7ab56e8`：非 Rgba32 且无方向重排时 RGBA8 中转缓冲改池租借 + DecodeInto（零整图 GC 分配），分配门禁扩到 7 布局、阈值从「中间 RGBA×1.15」收紧到 16 KB 常数；Orientation 路径需解码整图与重排整图两块同时存活，池默认单块时会 GC 分配，保留 DecodeAllocate（O-20 既有形态） |
+| T-O04 门面池化 | 完成 | `7ab56e8` 非 Rgba32 池化 + 分配门禁 7 布局 16 KB；`ba17eaa` Orientation 也统一池租借（ArrayPool 对 307200 级保留多块，双整图同时存活时两次 Rent 均命中，O-20 通过），中转路径零整图 GC 分配 |
 | T-R03 TIFF 平铺单遍 | 证伪 | `0f7675a` 新增 `--kernel tiff-tiled-enc`；双遍 31.196 ms vs 单遍 31.395 ms（1.0064，噪声带 ±2.55% 内不可判定），产物逐字节一致但未达 1.3× 门槛，回退并登记 BL-140（FillTile 与 Deflate 不是该段瓶颈） |
 | T-O08 Imaging strip | 部分 | `153c110` Resampler 垂直趟改滑动窗口 strip（96 MB→O(窗口×destWidth)）；`31cb54a` Blur/UnsharpMask strip 化，UnsharpMask 融合合成省两块整幅缓冲；167+160 项 Imaging 测试逐值全绿。ImageOps Fit/Fill 的整幅临时需改 Resize 目标偏移接口，待续 |
 | T-R05 JPEG 444 FDCT 交错 | 不立项 | BL-141（分析级）：三块 8 列并行需 24 个 Vector256 同时驻留，超 Zen4 的 16 个 YMM（必 spill），与 BL-134（8 列并行蝶形慢 14.5×）同族；方案自身预期 10-20% 段级低于 1.3× 门槛 |
