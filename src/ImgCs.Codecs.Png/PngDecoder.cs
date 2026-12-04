@@ -65,6 +65,8 @@ internal static class PngDecoder
     [ThreadStatic] internal static double LastExpandMs;
 
     [ThreadStatic] private static double[]? _lastPassUnfilterMs;
+    // T-O01：CT3 调色板 256×4 RGBA LUT 复用缓冲（PngPlan 为 ref struct，LUT 按帧构建到该数组，零分配）。
+    [ThreadStatic] private static byte[]? _paletteLutScratch;
 
     /// <summary>最近一次解码里各 pass 的反滤波耗时（诊断用，下标为 pass 序号）。按线程隔离。</summary>
     internal static double[] LastPassUnfilterMs => _lastPassUnfilterMs ??= new double[7];
@@ -150,6 +152,35 @@ internal static class PngDecoder
 
         using var zeroRowBuffer = new PooledBuffer(Math.Max(1, maxRowBytes));
         var zeroRow = zeroRowBuffer.View;
+
+        // T-O01：CT3 8 位调色板预构建 256×4 RGBA LUT（RGB 与 tRNS alpha 预合并），展开时一次读 4 字节；
+        // PngPlan 是 ref struct，LUT 按帧构建到 ThreadStatic 复用数组，无额外分配。
+        byte[]? paletteLut = null;
+        if (file.ColorType == 3 && file.BitDepth == 8)
+        {
+            paletteLut = _paletteLutScratch ??= new byte[256 * 4];
+            var palette = file.Palette;
+            var transparency = file.Transparency;
+            for (var i = 0; i < 256; i++)
+            {
+                var p = i * 3;
+                if (p + 2 < palette.Length)
+                {
+                    paletteLut[i * 4] = palette[p];
+                    paletteLut[i * 4 + 1] = palette[p + 1];
+                    paletteLut[i * 4 + 2] = palette[p + 2];
+                }
+                else
+                {
+                    paletteLut[i * 4] = 0;
+                    paletteLut[i * 4 + 1] = 0;
+                    paletteLut[i * 4 + 2] = 0;
+                }
+
+                paletteLut[i * 4 + 3] = i < transparency.Length ? transparency[i] : (byte)255;
+            }
+        }
+
         if (timing)
         {
             Array.Clear(FilterHistogram, 0, FilterHistogram.Length);
@@ -213,7 +244,7 @@ internal static class PngDecoder
                             var expandWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
                             // 区域模式下目标第 0 行对应源图第 rowStart 行。
                             var targetRow = fullImage ? sourceY : sourceY - rowStart;
-                            if (!ExpandRow(file, current, passWidth, pass.X0, pass.XStep, targetRow, destination, stride, bitsPerPixel))
+                            if (!ExpandRow(file, current, passWidth, pass.X0, pass.XStep, targetRow, destination, stride, bitsPerPixel, paletteLut))
                             {
                                 error = DecodeError.InvalidData;
                                 return false;
@@ -316,7 +347,7 @@ internal static class PngDecoder
         }
     }
 
-    private static bool ExpandRow(PngPlan file, ReadOnlySpan<byte> row, int passWidth, int x0, int xStep, int y, Span<byte> destination, int stride, int bitsPerPixel)
+    private static bool ExpandRow(PngPlan file, ReadOnlySpan<byte> row, int passWidth, int x0, int xStep, int y, Span<byte> destination, int stride, int bitsPerPixel, byte[]? paletteLut)
     {
         var destinationRow = destination.Slice(y * stride, file.Width * 4);
         var transparency = file.Transparency;
@@ -342,6 +373,26 @@ internal static class PngDecoder
             {
                 // 8 位灰度整行展开：PixelOps.GrayToRgba 已 SIMD（广播 + shuffle + 合并写，T-O01）。
                 PixelOps.GrayToRgba(row[..passWidth], passWidth, destinationRow[(x0 * 4)..], stride, passWidth, 1);
+                return true;
+            }
+
+            if (file.ColorType == 3 && paletteLut is not null)
+            {
+                // T-O01：调色板 8 位展开走预构建 LUT，一次读 4 字节；越界索引守卫与 P0-A01 一致。
+                var palette = file.Palette!;
+                var target = destinationRow.Slice(x0 * 4, passWidth * 4);
+                for (var i = 0; i < passWidth; i++)
+                {
+                    var index = row[i];
+                    if ((uint)(index * 3 + 2) >= (uint)palette.Length) return false;
+                    var l = index * 4;
+                    var t = i * 4;
+                    target[t] = paletteLut[l];
+                    target[t + 1] = paletteLut[l + 1];
+                    target[t + 2] = paletteLut[l + 2];
+                    target[t + 3] = paletteLut[l + 3];
+                }
+
                 return true;
             }
 
