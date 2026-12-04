@@ -58,12 +58,13 @@ internal static class ExrDecoder
 
             using var rawOwner = new PooledBuffer(rawSize);
             var raw = rawOwner.View;
-            if (!DecompressBlock(payload, raw, rawSize, header.Compression, dataSize, out error))
+            using var temporaryOwner = new PooledBuffer(rawSize);
+            if (!DecompressBlock(payload, raw, temporaryOwner.View, rawSize, header.Compression, dataSize, out var effectiveRaw, out error))
             {
                 return false;
             }
 
-            if (!ScatterBlock(header, raw, rowOffset, rows, destination, stride, out error))
+            if (!ScatterBlock(header, effectiveRaw, rowOffset, rows, destination, stride, out error))
             {
                 return false;
             }
@@ -88,11 +89,14 @@ internal static class ExrDecoder
     private static bool DecompressBlock(
         ReadOnlySpan<byte> payload,
         Span<byte> raw,
+        Span<byte> temporary,
         int rawSize,
         int compression,
         int dataSize,
+        out Span<byte> result,
         out DecodeError error)
     {
+        result = raw;
         if (compression == ExrConstants.CompressionNone)
         {
             if (dataSize != rawSize)
@@ -138,13 +142,14 @@ internal static class ExrDecoder
             return false;
         }
 
-        using var temporaryOwner = new PooledBuffer(rawSize);
-        if (!ExrBlockCodec.TryZipInverseInPlace(raw, temporaryOwner.View))
+        // T-R02：去重排结果留在 temporary，不回拷 raw，ScatterBlock 直接消费。
+        if (!ExrBlockCodec.TryZipInverse(raw, temporary))
         {
             error = DecodeError.InvalidData;
             return false;
         }
 
+        result = temporary[..rawSize];
         error = DecodeError.None;
         return true;
     }

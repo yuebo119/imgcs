@@ -120,7 +120,9 @@ internal static class ExrBlockCodec
         }
     }
 
-    public static bool TryZipInverseInPlace(Span<byte> data, Span<byte> temporary)
+    /// <summary>T-R02：ZIP 反变换（反差分 + 去重排），结果留在 <paramref name="temporary"/>，
+    /// 不回拷 <paramref name="data"/>，由调用方直接消费（省每块一遍 raw 写）。</summary>
+    public static bool TryZipInverse(Span<byte> data, Span<byte> temporary)
     {
         if (temporary.Length < data.Length)
         {
@@ -144,7 +146,6 @@ internal static class ExrBlockCodec
             temporary[i * 2 + 1] = data[firstHalf + i];
         }
 
-        temporary[..n].CopyTo(data);
         return true;
     }
 
