@@ -256,3 +256,11 @@ v1 成稿后按「覆盖性、技术可行性、收益归因」三轴复核，�
 
 新增证伪编号：BL-145（TIFF LZW 线程静态）、BL-146（VP8L meta 行游标）、BL-147（ALPH 反滤波批处理）、BL-148（垂直趟散射）、BL-149（VP8 子模式扁平分配）。均已登记 `perf-falsified-index.json`，`.ai/perf-ledger.md` 表 3 计数同步。
 
+### 11.1 判定批核对（2026-12-05，`--matrix --all-sizes`）
+
+- 无损解码 12 键全部 exact（同批 ours vs ref 逐字节）；编码 12 键全部可被独立实现读回，无 enc 项进入 productCheckFailures。
+- 单批比值 31 键 5 键 >1：JPEG-progressive 1.0234、JPEG-baseline enc 1.2425、JPEG-baseline-444 enc 1.5469、WebP-lossless dec 1.0802、WebP-lossy dec 1.4223。键集与历史一致，无新增越门键。
+- productCheckFailures 唯一 1 条：WebP-lossy dec（MixedPanels）PSNR 47.7 maxErr 18 > 门禁 8。经基线 worktree（`6b39b28`）在**同源流**下对照：WebP-lossy 解码 PSNR 51.0 / maxErr 5（单格式批）、MixedPanels 在同批同样 >8（maxErr 9）。结论：该语料的跨实现最大误差长期 >8（2026-12-04 的 `004141` 批为 16），属门禁阈值与语料形态的不匹配，与本轮改动无关。
+- 编码产物 SHA 跨批不可比：`worstProduct` 绑定「耗时比值 worstProfile」（有噪声），同一实现在两次运行间会取到不同语料的产物（本轮实测 PBM 两次运行 SHA 8C0636/660AD1、长度相同 6,220,817）。跨批 SHA 对比因此无效；本轮产物不变由「无损 dec exact + 编码读回 + 各格式对拍用例」证实。该字段缺陷与 2026-12-04 修复的「体积字段绑耗时最差语料」同族，登记为待修（体积侧已有 `worstSizeProfile` 独立字段，SHA 侧尚未）。
+
+
