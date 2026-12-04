@@ -4,6 +4,8 @@
 # 按「不为行数拆文件」的既有裁决同步基线；新增 TiffParser 因页链防环进入超限名单。
 # 2026-12-04 T-O05：16 位升位向量化使 PixelOps 必要增长（614→690，新增 Rgba64/Rgb48 向量路径）。
 # 2026-12-04 T-O01：PNG 展开层向量化（CT2/CT0 SIMD 分支与 CT3 帧级 LUT）使 PngDecoder 525→557。
+# 2026-12-04 T-O02：PNG IDAT CRC 与 inflate 融合使 PngDecoder 557→579。
+# 2026-12-04 T-O08：Resampler 滑动窗口 strip 使该文件进入超限名单（411 行）。
 src/ImgCs.Core/Pixels/PixelOps.cs	690
 src/ImgCs.Codecs.Tga/TgaCodec.cs	595
 src/ImgCs.Codecs.Tiff/TiffDecoder.cs	594
@@ -12,8 +14,9 @@ src/ImgCs.Codecs.Jpeg/JpegParser.cs	564
 src/ImgCs.Codecs.Tiff/TiffCodec.cs	530
 src/ImgCs.Codecs.Jpeg/JpegDecoder.cs	526
 src/ImgCs.Codecs.Pbm/PbmCodec.cs	514
-src/ImgCs.Codecs.Png/PngDecoder.cs	557
+src/ImgCs.Codecs.Png/PngDecoder.cs	579
 src/ImgCs.Codecs.Png/PngEncoder.cs	428
 src/ImgCs.Primitives/Pixels/WuQuantizer.cs	407
 src/ImgCs.Codecs.Png/PngFrameReader.cs	431
 src/ImgCs.Codecs.Tiff/TiffParser.cs	426
+src/ImgCs.Imaging/Resampler.cs	411
