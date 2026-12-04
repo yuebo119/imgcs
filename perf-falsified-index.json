@@ -2229,6 +2229,22 @@
    "baselineKey": "",
    "shareAtRound": "",
    "source": "2026-12-04 bench/ImgCs.Benchmarks/ImagingFiltersProbe.cs，--kernel imaging-filters GaussianBlur/UnsharpMask"
+  },
+  {
+   "id": "BL-143",
+   "class": "falsified",
+   "module": "webp",
+   "segment": "decode.vp8l-subtractgreen",
+   "technique": "fuse-with-reorder",
+   "variant": "最后应用的变换若是 SubtractGreen，与末尾整帧 RgbaToBgra 换序融合，直接写目标 BGRA（省一整帧读 + 一整帧写）",
+   "verdict": "neutral",
+   "reason": "1920×1080 PhotoLike 参照无损流 24 轮末 6 轮：改前 9.449 ms、改后 9.601 ms（B/A 1.0160，噪声带 ±2.00% 内不可判定）。产物逐字节一致（114 项 WebP 测试全绿），但融合的标量逐字节散写抵消了原 RgbaToBgra SIMD 批量写优势，净收益为零。",
+   "revival": "融合函数改为向量化输出（shuffle 后批量写 4 通道），或把「写 work + 换序」合并为单遍向量化输出。",
+   "type": "optimization",
+   "proofType": "ab-sandbox",
+   "baselineKey": "",
+   "shareAtRound": "",
+   "source": "2026-12-04 bench/ImgCs.Benchmarks/WebpLosslessProbe.cs，--kernel webp-lossless-dec"
   }
  ]
 }
