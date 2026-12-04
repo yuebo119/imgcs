@@ -374,6 +374,44 @@ internal static class PngDecoder
         var destinationRow = destination.Slice(y * stride, file.Width * 4);
         var transparency = file.Transparency;
 
+        // BL-144 极致形态：16 位整行展开走 ushort 批量内核（装载 bswap + 移位归一化 + pshufb 交错），
+        // 尾像素回落到下方通用逐像素循环。无 transparency 的 CT 0/2 覆盖绝大多数 16 位流。
+        if (file.BitDepth == 16 && xStep == 1 && !file.HasTransparency)
+        {
+            var target = destinationRow[(x0 * 4)..];
+            if (file.ColorType == 2)
+            {
+                var handled = Kernels.Expand16.Rgb48ToRgba(row, passWidth, target);
+                for (var i = handled; i < passWidth; i++)
+                {
+                    var s = i * 6;
+                    var t = i * 4;
+                    target[t] = NormalizeGray(16, (row[s] << 8) | row[s + 1]);
+                    target[t + 1] = NormalizeGray(16, (row[s + 2] << 8) | row[s + 3]);
+                    target[t + 2] = NormalizeGray(16, (row[s + 4] << 8) | row[s + 5]);
+                    target[t + 3] = 255;
+                }
+
+                return true;
+            }
+
+            if (file.ColorType == 0)
+            {
+                var handled = Kernels.Expand16.Gray16ToRgba(row, passWidth, target);
+                for (var i = handled; i < passWidth; i++)
+                {
+                    var gray = NormalizeGray(16, (row[i * 2] << 8) | row[i * 2 + 1]);
+                    var t = i * 4;
+                    target[t] = gray;
+                    target[t + 1] = gray;
+                    target[t + 2] = gray;
+                    target[t + 3] = 255;
+                }
+
+                return true;
+            }
+        }
+
         // 8 位常见色彩类型且非交错步进：按行展开，避免逐像素分派与逐通道采样
         if (file.BitDepth == 8 && xStep == 1)
         {
