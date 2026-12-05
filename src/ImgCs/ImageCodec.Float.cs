@@ -83,10 +83,13 @@ public static partial class ImageCodec
         out EncodeError error)
         => ExrCodec.TryEncode(rgba, width, height, sourceStride, options.PixelType, options.Compression, destination, out bytesWritten, out error);
 
-    /// <summary>浮点编码上界；格式须为 TIFF 或 EXR，其它返回 0。</summary>
+    /// <summary>浮点编码上界；格式须为 TIFF 或 EXR，其它返回 0。非法尺寸抛 <see cref="ArgumentOutOfRangeException"/>。</summary>
     public static int GetMaxEncodedSizeFloat(int width, int height, ImageFormat format)
     {
-        if (!ImageSizeLimits.IsValid(width, height)) return 0;
+        if (!ImageSizeLimits.IsValid(width, height))
+        {
+            throw new ArgumentOutOfRangeException(nameof(width), $"尺寸 {width}x{height} 超出浮点编码上界允许的范围。");
+        }
 
         return format switch
         {

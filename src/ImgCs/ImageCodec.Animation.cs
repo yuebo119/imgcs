@@ -40,16 +40,16 @@ public static partial class ImageCodec
         switch (format)
         {
             case ImageFormat.Gif:
-                return GifFrameReader.TryEnumerate(span, frames, out canvasInfo, out error);
+                return GifFrameReader.TryEnumerate(span, frames, out canvasInfo, out error, options);
 
             case ImageFormat.Webp:
-                if (WebpFrameReader.TryEnumerate(data, frames, out canvasInfo, out error)) return true;
+                if (WebpFrameReader.TryEnumerate(data, frames, out canvasInfo, out error, options)) return true;
                 if (error != DecodeError.UnsupportedFeature) return false;
                 // 静态 WebP：退回单帧。
                 return EnumerateSingleFrame(data, frames, out canvasInfo, out error, options);
 
             case ImageFormat.Png:
-                if (PngFrameReader.TryEnumerate(data, frames, out canvasInfo, out error)) return true;
+                if (PngFrameReader.TryEnumerate(data, frames, out canvasInfo, out error, options)) return true;
                 if (error != DecodeError.UnsupportedFeature) return false;
                 // 静态 PNG：退回单帧。
                 return EnumerateSingleFrame(data, frames, out canvasInfo, out error, options);

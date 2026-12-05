@@ -53,7 +53,9 @@ public static partial class ImageOps
             return false;
         }
 
-        if ((long)width * height > ImageSizeLimits.MaxPixels)
+        // 与解码层同一条上限：边长与总量都要过，避免「解码被拒、处理通过」的口径分裂（ADR-027）。
+        if (width > ImageSizeLimits.MaxEdge || height > ImageSizeLimits.MaxEdge ||
+            (long)width * height > ImageSizeLimits.MaxPixels)
         {
             error = ProcessingError.DimensionTooLarge;
             return false;

@@ -162,6 +162,27 @@ public class TgaTests
         Assert.Equal(rgba, reference);
     }
 
+    // S-9：容量不足时回填实际所需长度，按回填值分配后一次重试成功。
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TwoPassRetry_BackfillIsExactLength(bool useRle)
+    {
+        const int width = 17;
+        const int height = 11;
+        var rgba = BmpTests.MakeOpaqueRgba(width, height);
+        var options = new TgaEncodeOptions { UseRle = useRle };
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tga);
+
+        Assert.False(ImageCodec.TryEncodeTga(rgba, width, height, width * 4, options, new byte[1], out var required, out var error));
+        Assert.Equal(EncodeError.DestinationTooSmall, error);
+        Assert.True(required > 18 && required < bound, $"回填值 {required} 应是精确长度而不是上界 {bound}");
+
+        var exact = new byte[required];
+        Assert.True(ImageCodec.TryEncodeTga(rgba, width, height, width * 4, options, exact, out var written, out var retryError), retryError.ToString());
+        Assert.Equal(required, written);
+    }
+
     [Fact]
     public void HuffmanDeltaTypes_AreExplicitlyUnsupported()
     {

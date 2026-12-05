@@ -137,35 +137,27 @@ public class ImagingColorFilterTests
     [Theory]
     [InlineData(181.0)]
     [InlineData(-181.0)]
-    public void HueOutOfRange_IsInvalidArgument(double degrees)
+    public void HueOutOfRange_ThrowsAtConstruction(double degrees)
     {
-        var source = BuildSolid(1, 1, 10, 20, 30);
-        var destination = new byte[4];
-        Assert.False(ImageOps.Hue(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new HueOptions { Degrees = degrees }, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        // ADR-027 三层规则：单字段值域错误在 init 抛，不进入入口。
+        Assert.Throws<ArgumentOutOfRangeException>(() => new HueOptions { Degrees = degrees });
     }
 
     [Theory]
     [InlineData(101, 0, 0)]
     [InlineData(0, -101, 0)]
     [InlineData(0, 0, 101)]
-    public void ColorBalanceOutOfRange_IsInvalidArgument(int red, int green, int blue)
+    public void ColorBalanceOutOfRange_ThrowsAtConstruction(int red, int green, int blue)
     {
-        var source = BuildSolid(1, 1, 10, 20, 30);
-        var destination = new byte[4];
-        Assert.False(ImageOps.ColorBalance(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new ColorBalanceOptions { Red = red, Green = green, Blue = blue }, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ColorBalanceOptions { Red = red, Green = green, Blue = blue });
     }
 
     [Theory]
     [InlineData(101)]
     [InlineData(-1)]
-    public void OpacityOutOfRange_IsInvalidArgument(int percent)
+    public void OpacityOutOfRange_ThrowsAtConstruction(int percent)
     {
-        var source = BuildSolid(1, 1, 10, 20, 30);
-        var destination = new byte[4];
-        Assert.False(ImageOps.Opacity(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new OpacityOptions { Percent = percent }, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new OpacityOptions { Percent = percent });
     }
 
     [Theory]
@@ -173,12 +165,9 @@ public class ImagingColorFilterTests
     [InlineData(21.0, 0.5)]
     [InlineData(5.0, -0.1)]
     [InlineData(5.0, 1.1)]
-    public void SigmoidOutOfRange_IsInvalidArgument(double contrast, double midpoint)
+    public void SigmoidOutOfRange_ThrowsAtConstruction(double contrast, double midpoint)
     {
-        var source = BuildSolid(1, 1, 10, 20, 30);
-        var destination = new byte[4];
-        Assert.False(ImageOps.Sigmoid(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new SigmoidOptions { Contrast = contrast, Midpoint = midpoint }, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new SigmoidOptions { Contrast = contrast, Midpoint = midpoint });
     }
 
     [Fact]

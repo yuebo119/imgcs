@@ -115,7 +115,6 @@ ImgCs.Imaging.QuantizeResult.ColorCount.get -> int
 ImgCs.Imaging.QuantizeResult.Indices.get -> byte[]!
 ImgCs.Imaging.QuantizeResult.Palette.get -> byte[]!
 ImgCs.Imaging.QuantizeResult.QuantizeResult() -> void
-ImgCs.Imaging.QuantizeResult.QuantizeResult(byte[]! palette, byte[]! indices, int colorCount) -> void
 ImgCs.Imaging.ResamplerKind
 ImgCs.Imaging.ResamplerKind.Bicubic = 3 -> ImgCs.Imaging.ResamplerKind
 ImgCs.Imaging.ResamplerKind.Bilinear = 1 -> ImgCs.Imaging.ResamplerKind

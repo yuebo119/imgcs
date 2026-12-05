@@ -97,10 +97,9 @@ public class ImagingRotateTests
     [Theory]
     [InlineData(double.NaN)]
     [InlineData(361.0)]
-    public void InvalidAngle_IsInvalidArgument(double angle)
+    public void InvalidAngle_ThrowsAtConstruction(double angle)
     {
-        Assert.False(ImageOps.GetRotateSize(4, 4, new RotateOptions { AngleDegrees = angle }, out _, out _, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RotateOptions { AngleDegrees = angle });
     }
 
     [Fact]

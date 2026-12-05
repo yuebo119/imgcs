@@ -28,11 +28,15 @@ public readonly struct ResizeOptions
     /// <summary>默认选项（等价于 <c>default</c>）：Lanczos3。</summary>
     public static ResizeOptions Default => default;
 
-    /// <summary>重采样器，默认 Lanczos3。</summary>
+    /// <summary>重采样器，默认 Lanczos3；未定义的枚举值在 init 抛。</summary>
     public ResamplerKind Resampler
     {
         get => _resampler ?? ResamplerKind.Lanczos3;
-        init => _resampler = value;
+        init
+        {
+            OptionRange.Defined(value, nameof(Resampler));
+            _resampler = value;
+        }
     }
 }
 
@@ -42,8 +46,22 @@ public readonly struct TransformOptions
     /// <summary>默认选项（等价于 <c>default</c>）：不旋转、不翻转。</summary>
     public static TransformOptions Default => default;
 
-    /// <summary>顺时针旋转角度，只接受 0、90、180、270。</summary>
-    public int RotateDegrees { get; init; }
+    private readonly int? _rotateDegrees;
+
+    /// <summary>顺时针旋转角度，只接受 0、90、180、270；其它值在 init 抛。</summary>
+    public int RotateDegrees
+    {
+        get => _rotateDegrees ?? 0;
+        init
+        {
+            if (value is not (0 or 90 or 180 or 270))
+            {
+                throw new ArgumentOutOfRangeException(nameof(RotateDegrees), "RotateDegrees 只接受 0、90、180、270");
+            }
+
+            _rotateDegrees = value;
+        }
+    }
 
     /// <summary>水平翻转（左右镜像）。</summary>
     public bool FlipHorizontal { get; init; }
@@ -61,18 +79,26 @@ public readonly struct RotateOptions
     /// <summary>默认选项（等价于 <c>default</c>）：0 度、Bilinear。</summary>
     public static RotateOptions Default => default;
 
-    /// <summary>顺时针角度，单位度，范围 -360 至 360（含端点），默认 0。</summary>
+    /// <summary>顺时针角度，单位度，范围 -360 至 360（含端点），默认 0；越界在 init 抛。</summary>
     public double AngleDegrees
     {
         get => _angle ?? 0;
-        init => _angle = value;
+        init
+        {
+            OptionRange.Double(value, -360, 360, nameof(AngleDegrees));
+            _angle = value;
+        }
     }
 
-    /// <summary>采样器，支持 Nearest 与 Bilinear，默认 Bilinear。</summary>
+    /// <summary>采样器，支持 Nearest 与 Bilinear，默认 Bilinear；未定义的枚举值在 init 抛。</summary>
     public ResamplerKind Resampler
     {
         get => _resampler ?? ResamplerKind.Bilinear;
-        init => _resampler = value;
+        init
+        {
+            OptionRange.Defined(value, nameof(Resampler));
+            _resampler = value;
+        }
     }
 }
 
@@ -115,11 +141,15 @@ public readonly struct AffineOptions
     /// <summary>Y 方向平移，默认 0。</summary>
     public double OffsetY { get; init; }
 
-    /// <summary>采样器，支持 Nearest 与 Bilinear，默认 Bilinear。</summary>
+    /// <summary>采样器，支持 Nearest 与 Bilinear，默认 Bilinear；未定义的枚举值在 init 抛。</summary>
     public ResamplerKind Resampler
     {
         get => _resampler ?? ResamplerKind.Bilinear;
-        init => _resampler = value;
+        init
+        {
+            OptionRange.Defined(value, nameof(Resampler));
+            _resampler = value;
+        }
     }
 }
 

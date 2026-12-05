@@ -1,5 +1,18 @@
 namespace ImgCs;
 
+/// <summary>选项值的 init 校验（ADR-027 三层规则）：单字段值域与枚举未定义值在构造时抛。</summary>
+internal static class OptionGuard
+{
+    /// <summary>枚举必须是已定义值；未定义值属编程错误。</summary>
+    public static void Defined<T>(T value, string name) where T : struct, Enum
+    {
+        if (!Enum.IsDefined(value))
+        {
+            throw new ArgumentOutOfRangeException(name, $"{name} 不是已定义的枚举值。");
+        }
+    }
+}
+
 /// <summary>CUR 编码选项：热点坐标，默认左上角。</summary>
 public readonly struct CurEncodeOptions
 {
@@ -33,8 +46,18 @@ public readonly struct JpegEncodeOptions
         }
     }
 
-    /// <summary>色度采样形态，默认 4:2:0。</summary>
-    public JpegSampling Sampling { get; init; }
+    private readonly JpegSampling? _sampling;
+
+    /// <summary>色度采样形态，默认 4:2:0；未定义的枚举值在 init 抛 <see cref="ArgumentOutOfRangeException"/>。</summary>
+    public JpegSampling Sampling
+    {
+        get => _sampling ?? JpegSampling.Ycbcr420;
+        init
+        {
+            OptionGuard.Defined(value, nameof(Sampling));
+            _sampling = value;
+        }
+    }
 }
 
 /// <summary>
@@ -64,11 +87,30 @@ public readonly struct PngEncodeOptions
     /// <summary>默认选项（等价于 <c>default</c>）：色彩形态自动、标准压缩档、关闭有损调色板。</summary>
     public static PngEncodeOptions Default => default;
 
-    /// <summary>输出色彩形态，默认按输入内容自动选择。</summary>
-    public PngColorType ColorType { get; init; }
+    private readonly PngColorType? _colorType;
+    private readonly PngCompressionLevel? _compressionLevel;
 
-    /// <summary>压缩档位，默认沿用项目标准档；Best 只在显式请求时启用。</summary>
-    public PngCompressionLevel CompressionLevel { get; init; }
+    /// <summary>输出色彩形态，默认按输入内容自动选择；未定义的枚举值在 init 抛。</summary>
+    public PngColorType ColorType
+    {
+        get => _colorType ?? PngColorType.Auto;
+        init
+        {
+            OptionGuard.Defined(value, nameof(ColorType));
+            _colorType = value;
+        }
+    }
+
+    /// <summary>压缩档位，默认沿用项目标准档；Best 只在显式请求时启用。未定义的枚举值在 init 抛。</summary>
+    public PngCompressionLevel CompressionLevel
+    {
+        get => _compressionLevel ?? PngCompressionLevel.Default;
+        init
+        {
+            OptionGuard.Defined(value, nameof(CompressionLevel));
+            _compressionLevel = value;
+        }
+    }
 
     /// <summary>
     /// 有损调色板颜色数，0 表示关闭（默认）。2 至 256 时用 Wu 量化生成调色板并输出索引色，
@@ -155,8 +197,18 @@ public readonly struct TiffEncodeOptions
     /// <summary>默认选项（等价于 <c>default</c>）：不压缩、条带布局、平铺边长 256。</summary>
     public static TiffEncodeOptions Default => default;
 
-    /// <summary>压缩方式，默认不压缩。</summary>
-    public TiffCompression Compression { get; init; }
+    private readonly TiffCompression? _compression;
+
+    /// <summary>压缩方式，默认不压缩；未定义的枚举值在 init 抛。Lzw 为已定义值但编码器不支持，入口返回 UnsupportedFeature。</summary>
+    public TiffCompression Compression
+    {
+        get => _compression ?? TiffCompression.None;
+        init
+        {
+            OptionGuard.Defined(value, nameof(Compression));
+            _compression = value;
+        }
+    }
 
     /// <summary>是否按平铺布局写出（tag 322/323/324/325），默认条带。</summary>
     public bool Tiling { get; init; }
@@ -180,8 +232,18 @@ public readonly struct TiffFloatEncodeOptions
     /// <summary>默认选项（等价于 <c>default</c>）：不压缩。</summary>
     public static TiffFloatEncodeOptions Default => default;
 
-    /// <summary>压缩方式，默认不压缩；仅支持 None 与 Deflate。</summary>
-    public TiffCompression Compression { get; init; }
+    private readonly TiffCompression? _compression;
+
+    /// <summary>压缩方式，默认不压缩；仅支持 None 与 Deflate（Lzw 在入口返回 UnsupportedFeature）。未定义的枚举值在 init 抛。</summary>
+    public TiffCompression Compression
+    {
+        get => _compression ?? TiffCompression.None;
+        init
+        {
+            OptionGuard.Defined(value, nameof(Compression));
+            _compression = value;
+        }
+    }
 }
 
 /// <summary>TIFF 编码压缩方式。</summary>
@@ -227,18 +289,26 @@ public readonly struct ExrEncodeOptions
     /// <summary>默认选项（等价于 <c>default</c>）：HALF 通道、ZIPS 压缩。</summary>
     public static ExrEncodeOptions Default => default;
 
-    /// <summary>通道像素类型，默认 HALF。</summary>
+    /// <summary>通道像素类型，默认 HALF；未定义的枚举值在 init 抛。</summary>
     public ExrPixelType PixelType
     {
         get => _pixelType ?? ExrPixelType.Half;
-        init => _pixelType = value;
+        init
+        {
+            OptionGuard.Defined(value, nameof(PixelType));
+            _pixelType = value;
+        }
     }
 
-    /// <summary>扫描线块压缩方式，默认 ZIPS。</summary>
+    /// <summary>扫描线块压缩方式，默认 ZIPS；未定义的枚举值在 init 抛。</summary>
     public ExrCompression Compression
     {
         get => _compression ?? ExrCompression.Zips;
-        init => _compression = value;
+        init
+        {
+            OptionGuard.Defined(value, nameof(Compression));
+            _compression = value;
+        }
     }
 }
 

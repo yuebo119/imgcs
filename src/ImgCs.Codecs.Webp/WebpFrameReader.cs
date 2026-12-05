@@ -17,7 +17,8 @@ internal static class WebpFrameReader
         ReadOnlyMemory<byte> data,
         ICollection<AnimationFrame> frames,
         out ImageInfo canvasInfo,
-        out DecodeError error)
+        out DecodeError error,
+        in DecodeOptions options = default)
     {
         canvasInfo = default;
         error = DecodeError.UnsupportedFeature;
@@ -66,7 +67,7 @@ internal static class WebpFrameReader
         }
 
         // VP8X 画布是 24 位字段（最大 16777216），乘积必须过全库尺寸上限，否则分配溢出。
-        if (!ImageSizeLimits.IsValid(canvasWidth, canvasHeight))
+        if (!ImageSizeLimits.IsValid(canvasWidth, canvasHeight) || !options.IsValid(canvasWidth, canvasHeight))
         {
             error = DecodeError.DimensionTooLarge;
             return false;

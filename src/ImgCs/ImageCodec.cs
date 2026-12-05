@@ -281,10 +281,17 @@ public static partial class ImageCodec
     /// </summary>
     public static int GetBytesPerPixel(PixelFormat format) => format.GetBytesPerPixel();
 
-    /// <summary>编码所需的最大字节上界；格式未实现编码方向时返回 0。</summary>
+    /// <summary>
+    /// 编码所需的最大字节上界；格式未实现编码方向时返回 0。
+    /// 非法尺寸（非正或超过全库上限）抛 <see cref="ArgumentOutOfRangeException"/>：
+    /// 0 只表示「该格式没有编码方向」，不表示尺寸错误（ADR-027 裁决 2 的上界双语义）。
+    /// </summary>
     public static int GetMaxEncodedSize(int width, int height, ImageFormat format)
     {
-        if (!ImageSizeLimits.IsValid(width, height)) return 0;
+        if (!ImageSizeLimits.IsValid(width, height))
+        {
+            throw new ArgumentOutOfRangeException(nameof(width), $"尺寸 {width}x{height} 超出编码上界允许的范围。");
+        }
 
         return format switch
         {

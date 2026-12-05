@@ -658,4 +658,34 @@ public class AnimationTests
 
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
+
+    // S-6：动画枚举遵守调用方的尺寸限额（此前三个 FrameReader 都忽略 options）。
+    [Theory]
+    [InlineData("gif")]
+    [InlineData("png")]
+    [InlineData("webp")]
+    public void FrameEnumeration_RespectsMaxPixels(string format)
+    {
+        const int width = 4;
+        const int height = 4;
+        var first = SolidFrame(width, height, 255, 0, 0, 255);
+        var second = SolidFrame(width, height, 0, 0, 255, 255);
+        var data = format switch
+        {
+            "gif" => BuildTwoFrameGif(width, height, 255, 0, 0, 0, 0, 255),
+            "png" => BuildApng(width, height, [first, second], blendOps: [0, 1], disposeOps: [0, 0]),
+            _ => BuildAnimatedWebp(width, height, [first, second], blendFlags: [1, 0]),
+        };
+
+        // 反向对照：不收紧限额时同一流可枚举。
+        var allFrames = new List<AnimationFrame>();
+        Assert.True(ImageCodec.TryEnumerateFrames(data, allFrames, out _, out var plainError), plainError.ToString());
+        Assert.Equal(2, allFrames.Count);
+
+        var options = new DecodeOptions { MaxPixels = 4 }; // 4×4 = 16 > 4
+        var limited = new List<AnimationFrame>();
+        Assert.False(ImageCodec.TryEnumerateFrames(data, limited, out _, out var error, options));
+        Assert.Equal(DecodeError.DimensionTooLarge, error);
+        Assert.Empty(limited);
+    }
 }

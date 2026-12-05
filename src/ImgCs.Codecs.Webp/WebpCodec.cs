@@ -1,4 +1,4 @@
-﻿// WebP 编解码入口：容器解析 → VP8 有损解码 / VP8L 无损解码，ALPH 透明通道合成；编码输出 VP8L。
+// WebP 编解码入口：容器解析 → VP8 有损解码 / VP8L 无损解码，ALPH 透明通道合成；编码输出 VP8L。
 using System.Runtime.InteropServices;
 using ImgCs.Codecs.Webp.Vp8;
 using ImgCs.Core;
@@ -145,7 +145,9 @@ internal static partial class WebpCodec
         {
             if (!Vp8lEncoder.TryEncode(rgba, width, height, stride, rented, out var payloadLength, out error))
             {
-                bytesWritten = payloadLength;
+                // S-9：回填容器总长（RIFF 头 12 + chunk 头 8 + payload + 偶数字节填充），
+                // 不是 VP8L 载荷长度，否则按回填值扩容后仍会缺 20 字节。
+                bytesWritten = 20 + payloadLength + (payloadLength & 1);
                 return false;
             }
 

@@ -44,31 +44,61 @@ public enum ResamplerKind : byte
 /// <summary>亮度调整，百分比 -100 至 100，正值变亮。</summary>
 public readonly struct BrightnessOptions
 {
+    private readonly int? _percent;
+
     /// <summary>默认选项（等价于 <c>default</c>）：不改变亮度。</summary>
     public static BrightnessOptions Default => default;
 
-    /// <summary>改变量百分比，范围 -100 至 100。</summary>
-    public int Percent { get; init; }
+    /// <summary>改变量百分比，范围 -100 至 100；越界在 init 抛 <see cref="ArgumentOutOfRangeException"/>。</summary>
+    public int Percent
+    {
+        get => _percent ?? 0;
+        init
+        {
+            OptionRange.Int(value, -100, 100, nameof(Percent));
+            _percent = value;
+        }
+    }
 }
 
 /// <summary>对比度调整，百分比 -100 至 100，正值增强对比。</summary>
 public readonly struct ContrastOptions
 {
+    private readonly int? _percent;
+
     /// <summary>默认选项（等价于 <c>default</c>）：不改变对比度。</summary>
     public static ContrastOptions Default => default;
 
-    /// <summary>改变量百分比，范围 -100 至 100。</summary>
-    public int Percent { get; init; }
+    /// <summary>改变量百分比，范围 -100 至 100；越界在 init 抛。</summary>
+    public int Percent
+    {
+        get => _percent ?? 0;
+        init
+        {
+            OptionRange.Int(value, -100, 100, nameof(Percent));
+            _percent = value;
+        }
+    }
 }
 
 /// <summary>饱和度调整，百分比 -100 至 100，负值趋向灰度。</summary>
 public readonly struct SaturationOptions
 {
+    private readonly int? _percent;
+
     /// <summary>默认选项（等价于 <c>default</c>）：不改变饱和度。</summary>
     public static SaturationOptions Default => default;
 
-    /// <summary>改变量百分比，范围 -100 至 100。</summary>
-    public int Percent { get; init; }
+    /// <summary>改变量百分比，范围 -100 至 100；越界在 init 抛。</summary>
+    public int Percent
+    {
+        get => _percent ?? 0;
+        init
+        {
+            OptionRange.Int(value, -100, 100, nameof(Percent));
+            _percent = value;
+        }
+    }
 }
 
 /// <summary>Gamma 校正。值大于 1 提亮暗部，小于 1 压暗。</summary>
@@ -79,11 +109,15 @@ public readonly struct GammaOptions
     /// <summary>默认选项（等价于 <c>default</c>）：gamma = 1，不做校正。</summary>
     public static GammaOptions Default => default;
 
-    /// <summary>Gamma 值，范围 0.1 至 10，默认 1（不变）。</summary>
+    /// <summary>Gamma 值，范围 0.1 至 10，默认 1（不变）；越界在 init 抛。</summary>
     public double Gamma
     {
         get => _gamma ?? 1.0;
-        init => _gamma = value;
+        init
+        {
+            OptionRange.Double(value, 0.1, 10, nameof(Gamma));
+            _gamma = value;
+        }
     }
 }
 
@@ -93,8 +127,18 @@ public readonly struct HueOptions
     /// <summary>默认选项（等价于 <c>default</c>）：不旋转色相。</summary>
     public static HueOptions Default => default;
 
-    /// <summary>旋转角度，正值向长波方向（红→黄→绿）。</summary>
-    public double Degrees { get; init; }
+    private readonly double? _degrees;
+
+    /// <summary>旋转角度，范围 -180 至 180，正值向长波方向（红→黄→绿）；越界在 init 抛。</summary>
+    public double Degrees
+    {
+        get => _degrees ?? 0;
+        init
+        {
+            OptionRange.Double(value, -180, 180, nameof(Degrees));
+            _degrees = value;
+        }
+    }
 }
 
 /// <summary>三通道独立增益，各 -100 至 100，默认 0（不变）。</summary>
@@ -103,14 +147,42 @@ public readonly struct ColorBalanceOptions
     /// <summary>默认选项（等价于 <c>default</c>）：三通道增益均为 0。</summary>
     public static ColorBalanceOptions Default => default;
 
-    /// <summary>红通道增益百分比。</summary>
-    public int Red { get; init; }
+    private readonly int? _red;
+    private readonly int? _green;
+    private readonly int? _blue;
 
-    /// <summary>绿通道增益百分比。</summary>
-    public int Green { get; init; }
+    /// <summary>红通道增益百分比，范围 -100 至 100；越界在 init 抛。</summary>
+    public int Red
+    {
+        get => _red ?? 0;
+        init
+        {
+            OptionRange.Int(value, -100, 100, nameof(Red));
+            _red = value;
+        }
+    }
 
-    /// <summary>蓝通道增益百分比。</summary>
-    public int Blue { get; init; }
+    /// <summary>绿通道增益百分比，范围 -100 至 100；越界在 init 抛。</summary>
+    public int Green
+    {
+        get => _green ?? 0;
+        init
+        {
+            OptionRange.Int(value, -100, 100, nameof(Green));
+            _green = value;
+        }
+    }
+
+    /// <summary>蓝通道增益百分比，范围 -100 至 100；越界在 init 抛。</summary>
+    public int Blue
+    {
+        get => _blue ?? 0;
+        init
+        {
+            OptionRange.Int(value, -100, 100, nameof(Blue));
+            _blue = value;
+        }
+    }
 }
 
 /// <summary>着色：给灰度图上色，色相 -360 至 360，饱和度 0 至 1。</summary>
@@ -121,14 +193,28 @@ public readonly struct ColorizeOptions
     /// <summary>默认选项（等价于 <c>default</c>）：色相 0、饱和度 1。</summary>
     public static ColorizeOptions Default => default;
 
-    /// <summary>目标色相，单位度。</summary>
-    public double Hue { get; init; }
+    private readonly double? _hue;
 
-    /// <summary>目标饱和度，范围 0 至 1，默认 1（全饱和）。</summary>
+    /// <summary>目标色相，单位度，范围 -360 至 360；越界在 init 抛。</summary>
+    public double Hue
+    {
+        get => _hue ?? 0;
+        init
+        {
+            OptionRange.Double(value, -360, 360, nameof(Hue));
+            _hue = value;
+        }
+    }
+
+    /// <summary>目标饱和度，范围 0 至 1，默认 1（全饱和）；越界在 init 抛。</summary>
     public double Saturation
     {
         get => _saturation ?? 1.0;
-        init => _saturation = value;
+        init
+        {
+            OptionRange.Double(value, 0, 1, nameof(Saturation));
+            _saturation = value;
+        }
     }
 }
 
@@ -140,11 +226,15 @@ public readonly struct OpacityOptions
     /// <summary>默认选项（等价于 <c>default</c>）：不透明度 100。</summary>
     public static OpacityOptions Default => default;
 
-    /// <summary>目标不透明度百分比，0 全透明，100 保持原值。</summary>
+    /// <summary>目标不透明度百分比，0 全透明，100 保持原值；越界在 init 抛。</summary>
     public int Percent
     {
         get => _percent ?? 100;
-        init => _percent = value;
+        init
+        {
+            OptionRange.Int(value, 0, 100, nameof(Percent));
+            _percent = value;
+        }
     }
 }
 
@@ -157,18 +247,26 @@ public readonly struct SigmoidOptions
     /// <summary>默认选项（等价于 <c>default</c>）：陡度 5、拐点 0.5。</summary>
     public static SigmoidOptions Default => default;
 
-    /// <summary>曲线陡度，范围 0.1 至 20，默认 5。</summary>
+    /// <summary>曲线陡度，范围 0.1 至 20，默认 5；越界在 init 抛。</summary>
     public double Contrast
     {
         get => _contrast ?? 5.0;
-        init => _contrast = value;
+        init
+        {
+            OptionRange.Double(value, 0.1, 20, nameof(Contrast));
+            _contrast = value;
+        }
     }
 
-    /// <summary>拐点位置，范围 0 至 1，默认 0.5（中灰）。</summary>
+    /// <summary>拐点位置，范围 0 至 1，默认 0.5（中灰）；越界在 init 抛。</summary>
     public double Midpoint
     {
         get => _midpoint ?? 0.5;
-        init => _midpoint = value;
+        init
+        {
+            OptionRange.Double(value, 0, 1, nameof(Midpoint));
+            _midpoint = value;
+        }
     }
 }
 
@@ -180,11 +278,15 @@ public readonly struct GaussianBlurOptions
     /// <summary>默认选项（等价于 <c>default</c>）：sigma 1.5。</summary>
     public static GaussianBlurOptions Default => default;
 
-    /// <summary>高斯标准差，范围 0.1 至 50，默认 1.5。</summary>
+    /// <summary>高斯标准差，范围 0.1 至 50，默认 1.5；越界在 init 抛。</summary>
     public double Sigma
     {
         get => _sigma ?? 1.5;
-        init => _sigma = value;
+        init
+        {
+            OptionRange.Double(value, 0.1, 50, nameof(Sigma));
+            _sigma = value;
+        }
     }
 }
 
@@ -198,25 +300,37 @@ public readonly struct UnsharpMaskOptions
     /// <summary>默认选项（等价于 <c>default</c>）：sigma 1.5、强度 100、阈值 0。</summary>
     public static UnsharpMaskOptions Default => default;
 
-    /// <summary>模糊半径的标准差，范围 0.1 至 50，默认 1.5。</summary>
+    /// <summary>模糊半径的标准差，范围 0.1 至 50，默认 1.5；越界在 init 抛。</summary>
     public double Sigma
     {
         get => _sigma ?? 1.5;
-        init => _sigma = value;
+        init
+        {
+            OptionRange.Double(value, 0.1, 50, nameof(Sigma));
+            _sigma = value;
+        }
     }
 
-    /// <summary>锐化强度百分比，范围 0 至 500，默认 100。</summary>
+    /// <summary>锐化强度百分比，范围 0 至 500，默认 100；越界在 init 抛。</summary>
     public int Amount
     {
         get => _amount ?? 100;
-        init => _amount = value;
+        init
+        {
+            OptionRange.Int(value, 0, 500, nameof(Amount));
+            _amount = value;
+        }
     }
 
-    /// <summary>反差阈值 0 至 255，低于该值的差异不锐化，默认 0。</summary>
+    /// <summary>反差阈值 0 至 255，低于该值的差异不锐化，默认 0；越界在 init 抛。</summary>
     public int Threshold
     {
         get => _threshold ?? 0;
-        init => _threshold = value;
+        init
+        {
+            OptionRange.Int(value, 0, 255, nameof(Threshold));
+            _threshold = value;
+        }
     }
 }
 
@@ -228,11 +342,15 @@ public readonly struct PixelateOptions
     /// <summary>默认选项（等价于 <c>default</c>）：块边长 8。</summary>
     public static PixelateOptions Default => default;
 
-    /// <summary>块边长（像素），范围 1 至 256，默认 8。</summary>
+    /// <summary>块边长（像素），范围 1 至 256，默认 8；越界在 init 抛。</summary>
     public int BlockSize
     {
         get => _blockSize ?? 8;
-        init => _blockSize = value;
+        init
+        {
+            OptionRange.Int(value, 1, 256, nameof(BlockSize));
+            _blockSize = value;
+        }
     }
 }
 
@@ -256,18 +374,43 @@ public enum BlendMode : byte
 public readonly struct OverlayOptions
 {
     private readonly int? _opacity;
+    private readonly PixelFormat? _overlayFormat;
 
     /// <summary>默认选项（等价于 <c>default</c>）：Normal、不透明度 100。</summary>
     public static OverlayOptions Default => default;
 
-    /// <summary>混合模式，默认 Normal。</summary>
-    public BlendMode Mode { get; init; }
+    private readonly BlendMode? _mode;
 
-    /// <summary>上层不透明度百分比，范围 0 至 100，默认 100。</summary>
+    /// <summary>混合模式，默认 Normal；未定义的枚举值在 init 抛。</summary>
+    public BlendMode Mode
+    {
+        get => _mode ?? BlendMode.Normal;
+        init
+        {
+            OptionRange.Defined(value, nameof(Mode));
+            _mode = value;
+        }
+    }
+
+    /// <summary>
+    /// 上层图的像素布局；未设置时与源图相同。只接受 Rgba32 与 Bgra32
+    /// （合成内核按 4 字节通道处理），其余布局在入口返回 InvalidArgument（ADR-027）。
+    /// </summary>
+    public PixelFormat? OverlayFormat
+    {
+        get => _overlayFormat;
+        init => _overlayFormat = value;
+    }
+
+    /// <summary>上层不透明度百分比，范围 0 至 100，默认 100；越界在 init 抛。</summary>
     public int Opacity
     {
         get => _opacity ?? 100;
-        init => _opacity = value;
+        init
+        {
+            OptionRange.Int(value, 0, 100, nameof(Opacity));
+            _opacity = value;
+        }
     }
 }
 
@@ -285,17 +428,42 @@ public enum MaskSource : byte
 public readonly struct MaskOptions
 {
     private readonly int? _opacity;
+    private readonly PixelFormat? _maskFormat;
 
     /// <summary>默认选项（等价于 <c>default</c>）：Alpha 来源、强度 100。</summary>
     public static MaskOptions Default => default;
 
-    /// <summary>遮罩取值来源，默认 Alpha。</summary>
-    public MaskSource Source { get; init; }
+    private readonly MaskSource? _source;
 
-    /// <summary>遮罩强度百分比，范围 0 至 100，默认 100。</summary>
+    /// <summary>遮罩取值来源，默认 Alpha；未定义的枚举值在 init 抛。</summary>
+    public MaskSource Source
+    {
+        get => _source ?? MaskSource.Alpha;
+        init
+        {
+            OptionRange.Defined(value, nameof(Source));
+            _source = value;
+        }
+    }
+
+    /// <summary>
+    /// 遮罩图的像素布局；未设置时与源图相同。只接受 Rgba32 与 Bgra32，
+    /// 其余布局（含 Gray8）在入口返回 InvalidArgument（ADR-027）。
+    /// </summary>
+    public PixelFormat? MaskFormat
+    {
+        get => _maskFormat;
+        init => _maskFormat = value;
+    }
+
+    /// <summary>遮罩强度百分比，范围 0 至 100，默认 100；越界在 init 抛。</summary>
     public int Opacity
     {
         get => _opacity ?? 100;
-        init => _opacity = value;
+        init
+        {
+            OptionRange.Int(value, 0, 100, nameof(Opacity));
+            _opacity = value;
+        }
     }
 }

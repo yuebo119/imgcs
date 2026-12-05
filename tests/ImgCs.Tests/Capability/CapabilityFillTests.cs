@@ -76,10 +76,14 @@ public class CapabilityFillTests
         const int width = 4;
         const int height = 4;
         var source = BuildGradient(width, height);
+
+        // 未定义枚举值属编程错误，init 抛（ADR-027 三层规则）。
+        Assert.Throws<ArgumentOutOfRangeException>(() => new TiffEncodeOptions { Compression = (TiffCompression)99 });
+
+        // 已定义的档位仍可编码：LZW 编码是已落地能力。
         var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Tiff);
         var product = new byte[bound];
-        Assert.False(ImageCodec.TryEncodeTiff(source, width, height, width * 4, new TiffEncodeOptions { Compression = (TiffCompression)99 }, product, out _, out var error));
-        Assert.Equal(EncodeError.UnsupportedFeature, error);
+        Assert.True(ImageCodec.TryEncodeTiff(source, width, height, width * 4, new TiffEncodeOptions { Compression = TiffCompression.Lzw }, product, out _, out var error), error.ToString());
     }
 
     private static byte[] BuildGradient(int width, int height)

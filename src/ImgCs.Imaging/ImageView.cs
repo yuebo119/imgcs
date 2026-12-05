@@ -51,4 +51,14 @@ public readonly ref struct ImageView
         height = Height;
         stride = Stride;
     }
+
+    /// <summary>解构并带出布局：重建视图时不再静默退回 Rgba32 语义（ADR-027）。</summary>
+    public void Deconstruct(out ReadOnlySpan<byte> pixels, out int width, out int height, out int stride, out PixelFormat format)
+    {
+        pixels = Pixels;
+        width = Width;
+        height = Height;
+        stride = Stride;
+        format = Format;
+    }
 }

@@ -20,13 +20,21 @@ internal static class GifFrameReader
         ReadOnlySpan<byte> data,
         ICollection<AnimationFrame> frames,
         out ImageInfo canvasInfo,
-        out DecodeError error)
+        out DecodeError error,
+        in DecodeOptions options = default)
     {
         canvasInfo = default;
         error = DecodeError.None;
 
         if (!GifCodec.TryParseHeaderForFrames(data, out var width, out var height, out var paletteOffset, out var paletteLength, out error))
         {
+            return false;
+        }
+
+        // ADR-019：动画枚举遵守与静态解码相同的尺寸限额（MaxEdge/MaxPixels）。
+        if (!options.IsValid(width, height))
+        {
+            error = DecodeError.DimensionTooLarge;
             return false;
         }
 

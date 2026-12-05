@@ -76,29 +76,36 @@ internal static class Compositing
         int height,
         BlendMode mode,
         int opacityPercent,
-        in PixelFormatInfo.Layout layout)
+        in PixelFormatInfo.Layout layout,
+        in PixelFormatInfo.Layout overlayLayout)
     {
         var bpp = layout.BytesPerPixel;
         var r0 = layout.RedOffset;
         var g0 = layout.GreenOffset;
         var b0 = layout.BlueOffset;
         var a0 = layout.AlphaOffset;
+        var topBpp = overlayLayout.BytesPerPixel;
+        var tr = overlayLayout.RedOffset;
+        var tg = overlayLayout.GreenOffset;
+        var tb = overlayLayout.BlueOffset;
+        var ta = overlayLayout.AlphaOffset;
         for (var y = 0; y < height; y++)
         {
             var baseRow = source.Slice(y * stride, width * bpp);
-            var topRow = overlay.Slice(y * overlayStride, width * bpp);
+            var topRow = overlay.Slice(y * overlayStride, width * topBpp);
             var target = destination.Slice(y * destinationStride, width * bpp);
             for (var x = 0; x < width; x++)
             {
                 var p = x * bpp;
+                var q = x * topBpp;
 
                 // 上层权重 = 上层 alpha × 不透明度。无 alpha 布局视为全不透明。
-                var topAlpha = a0 >= 0 ? topRow[p + a0] : 255;
+                var topAlpha = ta >= 0 ? topRow[q + ta] : 255;
                 var weight = topAlpha * opacityPercent / 100;
 
-                target[p + r0] = BlendChannel(baseRow[p + r0], topRow[p + r0], mode, weight);
-                target[p + g0] = BlendChannel(baseRow[p + g0], topRow[p + g0], mode, weight);
-                target[p + b0] = BlendChannel(baseRow[p + b0], topRow[p + b0], mode, weight);
+                target[p + r0] = BlendChannel(baseRow[p + r0], topRow[q + tr], mode, weight);
+                target[p + g0] = BlendChannel(baseRow[p + g0], topRow[q + tg], mode, weight);
+                target[p + b0] = BlendChannel(baseRow[p + b0], topRow[q + tb], mode, weight);
                 if (a0 >= 0)
                 {
                     var baseAlpha = baseRow[p + a0];
@@ -123,14 +130,15 @@ internal static class Compositing
         int height,
         MaskSource maskSource,
         int opacityPercent,
-        in PixelFormatInfo.Layout layout)
+        in PixelFormatInfo.Layout layout,
+        in PixelFormatInfo.Layout maskLayout)
     {
         var bpp = layout.BytesPerPixel;
         var r0 = layout.RedOffset;
         var g0 = layout.GreenOffset;
         var b0 = layout.BlueOffset;
         var a0 = layout.AlphaOffset;
-        var maskLayout = layout;
+        var maskBpp = maskLayout.BytesPerPixel;
         var maskAlphaOffset = maskLayout.AlphaOffset;
         var maskRedOffset = maskLayout.RedOffset;
         var maskGreenOffset = maskLayout.GreenOffset;
@@ -138,24 +146,25 @@ internal static class Compositing
         for (var y = 0; y < height; y++)
         {
             var baseRow = source.Slice(y * stride, width * bpp);
-            var maskRow = mask.Slice(y * maskStride, width * bpp);
+            var maskRow = mask.Slice(y * maskStride, width * maskBpp);
             var target = destination.Slice(y * destinationStride, width * bpp);
             for (var x = 0; x < width; x++)
             {
                 var p = x * bpp;
+                var q = x * maskBpp;
                 var maskValue = maskSource == MaskSource.Alpha
-                    ? (maskAlphaOffset >= 0 ? maskRow[p + maskAlphaOffset] : (byte)255)
-                    : Luma(maskRow[p + maskRedOffset], maskRow[p + maskGreenOffset], maskRow[p + maskBlueOffset]);
+                    ? (maskAlphaOffset >= 0 ? maskRow[q + maskAlphaOffset] : (byte)255)
+                    : Luma(maskRow[q + maskRedOffset], maskRow[q + maskGreenOffset], maskRow[q + maskBlueOffset]);
                 var weight = maskValue * opacityPercent / 100;
 
                 // weight 表示遮罩层的权重：白 ⇒ 取遮罩层，黑 ⇒ 取 source。
-                target[p + r0] = Mix(baseRow[p + r0], maskRow[p + r0], weight);
-                target[p + g0] = Mix(baseRow[p + g0], maskRow[p + g0], weight);
-                target[p + b0] = Mix(baseRow[p + b0], maskRow[p + b0], weight);
+                target[p + r0] = Mix(baseRow[p + r0], maskRow[q + r0], weight);
+                target[p + g0] = Mix(baseRow[p + g0], maskRow[q + g0], weight);
+                target[p + b0] = Mix(baseRow[p + b0], maskRow[q + b0], weight);
                 if (a0 >= 0)
                 {
                     var baseAlpha = baseRow[p + a0];
-                    var maskAlpha = maskAlphaOffset >= 0 ? maskRow[p + maskAlphaOffset] : (byte)255;
+                    var maskAlpha = maskAlphaOffset >= 0 ? maskRow[q + maskAlphaOffset] : (byte)255;
                     target[p + a0] = Mix(baseAlpha, maskAlpha, weight);
                 }
             }

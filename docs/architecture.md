@@ -243,9 +243,13 @@ internal readonly struct CodecEntry
 
 禁止：吞异常返回默认值；用异常表达正常控制流。
 
-编码选项的非法值按二分处理：
+选项的非法值按三层处理（ADR-027）：
 
-- **结构性非法**（取值域错误）：在选项 `init` 抛 `ArgumentOutOfRangeException`，不进入编码器。当前覆盖 `PngEncodeOptions.PaletteColors`（0 或 2 至 256）、`JpegEncodeOptions.Quality` 与 `WebpLossyEncodeOptions.Quality`（1 至 100、0 至 100）、`TiffEncodeOptions.TileWidth`（16 至 256 的 16 倍数）。全部选项走同一规则，不保留编码入口返回错误码的例外。
+1. **单字段值域**：在选项 `init` 抛 `ArgumentOutOfRangeException`，不进入编码器/处理入口。覆盖编码选项的 `JpegEncodeOptions.Quality`、`WebpLossyEncodeOptions.Quality`、`PngEncodeOptions.PaletteColors`、`TiffEncodeOptions.TileWidth`，以及 Imaging 的全部数值域选项（百分比、Gamma、Sigma、Opacity、BlockSize、MaxColors、角度）与各枚举字段的未定义值（``(TiffCompression)99`` 等）。
+2. **跨字段或依赖尺寸的约束**：在入口返回错误码，因为单字段检查看不到其它字段与输入尺寸。例：`CurEncodeOptions` 的热点须落在图内、`TiffFloatEncodeOptions.Compression = Lzw` 在浮点域不支持、`TiffCodec` 对 LZW 之外的编码档位返回 `UnsupportedFeature`。
+3. **枚举未定义值**：在 `init` 抛，与第一层同规则；已定义但当前不支持的取值（如浮点域 + LZW）走第二层。
+
+规则判据：只看本属性即可判定的错误归 init；需要看其它属性或输入尺寸的归入口。
 
 解码错误分类（`DecodeErrorExtensions`，调用方不必自己写 switch）：
 

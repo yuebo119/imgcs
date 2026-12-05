@@ -17,7 +17,8 @@ internal static class PngFrameReader
         ReadOnlyMemory<byte> data,
         ICollection<AnimationFrame> frames,
         out ImageInfo canvasInfo,
-        out DecodeError error)
+        out DecodeError error,
+        in DecodeOptions options = default)
     {
         canvasInfo = default;
         error = DecodeError.UnsupportedFeature;
@@ -51,6 +52,13 @@ internal static class PngFrameReader
         if (!hasAnimation)
         {
             error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
+        // ADR-019：画布尺寸受调用方的 MaxEdge/MaxPixels 约束。
+        if (!options.IsValid(plan.Width, plan.Height))
+        {
+            error = DecodeError.DimensionTooLarge;
             return false;
         }
 

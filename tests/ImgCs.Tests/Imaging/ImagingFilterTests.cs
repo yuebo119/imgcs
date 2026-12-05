@@ -124,35 +124,24 @@ public class ImagingFilterTests
     [Theory]
     [InlineData(101)]
     [InlineData(-101)]
-    public void PercentOutOfRange_IsInvalidArgument(int percent)
+    public void PercentOutOfRange_ThrowsAtConstruction(int percent)
     {
-        var source = BuildSolid(1, 1, 10, 20, 30);
-        var destination = new byte[4];
-        Assert.False(ImageOps.Brightness(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new BrightnessOptions { Percent = percent }, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
-        Assert.False(ImageOps.Contrast(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new ContrastOptions { Percent = percent }, out error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
-        Assert.False(ImageOps.Saturation(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new SaturationOptions { Percent = percent }, out error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new BrightnessOptions { Percent = percent });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ContrastOptions { Percent = percent });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new SaturationOptions { Percent = percent });
     }
 
     [Theory]
     [InlineData(0.05)]
     [InlineData(11.0)]
-    public void GammaOutOfRange_IsInvalidArgument(double gamma)
+    public void GammaOutOfRange_ThrowsAtConstruction(double gamma)
     {
-        var source = BuildSolid(1, 1, 10, 20, 30);
-        var destination = new byte[4];
-        Assert.False(ImageOps.Gamma(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new GammaOptions { Gamma = gamma }, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GammaOptions { Gamma = gamma });
     }
 
     [Fact]
-    public void UnknownResampler_IsUnsupportedFeature()
+    public void UnknownResampler_ThrowsAtConstruction()
     {
-        var source = BuildSolid(4, 4, 10, 20, 30);
-        var destination = new byte[2 * 2 * 4];
-        Assert.False(ImageOps.Resize(new ImageView(source, 4, 4, 16), destination, 2, 2, 8, new ResizeOptions { Resampler = (ResamplerKind)99 }, out var error));
-        Assert.Equal(ProcessingError.UnsupportedFeature, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ResizeOptions { Resampler = (ResamplerKind)99 });
     }
 }

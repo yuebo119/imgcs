@@ -111,11 +111,9 @@ public class ImagingQuantizeTests
     [Theory]
     [InlineData(1)]
     [InlineData(257)]
-    public void InvalidMaxColors_IsInvalidArgument(int maxColors)
+    public void InvalidMaxColors_ThrowsAtConstruction(int maxColors)
     {
-        var source = new byte[16 * 16 * 4];
-        Assert.False(ImageOps.Quantize(new ImageView(source, 16, 16, 64), new QuantizeOptions { MaxColors = maxColors }, out _, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new QuantizeOptions { MaxColors = maxColors });
     }
 
     [Fact]

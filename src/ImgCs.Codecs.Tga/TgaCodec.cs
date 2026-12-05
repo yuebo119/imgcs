@@ -1,4 +1,4 @@
-﻿// TGA 编解码（Truevision TGA）：类型 1/2/3/9/10/11，灰度/调色板/真彩，RLE；类型 32/33（Huffman/Delta）显式不支持。
+// TGA 编解码（Truevision TGA）：类型 1/2/3/9/10/11，灰度/调色板/真彩，RLE；类型 32/33（Huffman/Delta）显式不支持。
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using ImgCs.Core;
@@ -75,7 +75,7 @@ internal static class TgaCodec
         if (destination.Length < headerSize)
         {
             error = EncodeError.DestinationTooSmall;
-            bytesWritten = GetMaxEncodedSize(width, height);
+            bytesWritten = RequiredBytes(rgba, width, height, sourceStride, options.UseRle, bpp);
             return false;
         }
 
@@ -100,7 +100,7 @@ internal static class TgaCodec
             {
                 var row = rgba.Slice(y * sourceStride, width * 4);
                 var rowBytes = width * (bpp / 8);
-                if (position + rowBytes > destination.Length) return TooSmall(GetMaxEncodedSize(width, height), out bytesWritten, out error);
+                if (position + rowBytes > destination.Length) return TooSmall(RequiredBytes(rgba, width, height, sourceStride, useRle: false, bpp), out bytesWritten, out error);
                 if (bpp == 24) PixelOps.RgbaToBgr(row, width * 4, destination[position..], rowBytes, width, 1);
                 else PixelOps.RgbaToBgra(row, width * 4, destination[position..], rowBytes, width, 1);
                 position += rowBytes;
@@ -140,10 +140,10 @@ internal static class TgaCodec
 
                 if (run >= 2)
                 {
-                    if (position + 1 + pixelBytes > destination.Length) return TooSmall(GetMaxEncodedSize(width, height), out bytesWritten, out error);
+                    if (position + 1 + pixelBytes > destination.Length) return TooSmall(RequiredBytes(rgba, width, height, sourceStride, useRle: true, bpp), out bytesWritten, out error);
                     destination[position++] = (byte)(0x80 | (run - 1));
                     position = WritePixel(destination, position, row, x, bpp, ref error);
-                    if (error != EncodeError.None) return TooSmall(GetMaxEncodedSize(width, height), out bytesWritten, out error);
+                    if (error != EncodeError.None) return TooSmall(RequiredBytes(rgba, width, height, sourceStride, useRle: true, bpp), out bytesWritten, out error);
                     x += run;
                 }
                 else
@@ -151,12 +151,12 @@ internal static class TgaCodec
                     // 原始包：连续不同像素（最多 128）
                     var raw = 1;
                     while (x + raw < width && raw < 128 && !SamePixel(row, x + raw - 1, x + raw)) raw++;
-                    if (position + 1 + raw * pixelBytes > destination.Length) return TooSmall(GetMaxEncodedSize(width, height), out bytesWritten, out error);
+                    if (position + 1 + raw * pixelBytes > destination.Length) return TooSmall(RequiredBytes(rgba, width, height, sourceStride, useRle: true, bpp), out bytesWritten, out error);
                     destination[position++] = (byte)(raw - 1);
                     for (var i = 0; i < raw; i++)
                     {
                         position = WritePixel(destination, position, row, x + i, bpp, ref error);
-                        if (error != EncodeError.None) return TooSmall(GetMaxEncodedSize(width, height), out bytesWritten, out error);
+                        if (error != EncodeError.None) return TooSmall(RequiredBytes(rgba, width, height, sourceStride, useRle: true, bpp), out bytesWritten, out error);
                     }
 
                     x += raw;
@@ -166,6 +166,59 @@ internal static class TgaCodec
 
         bytesWritten = position;
         return true;
+    }
+
+    /// <summary>
+    /// 实际所需字节数（S-9）：非 RLE 为精确长度，RLE 用与 EncodeRle 同一游程扫描只累计长度。
+    /// 回填值可直接用于两段式扩容重试，不再回填上界。
+    /// </summary>
+    private static int RequiredBytes(
+        ReadOnlySpan<byte> rgba,
+        int width,
+        int height,
+        int sourceStride,
+        bool useRle,
+        int bpp)
+    {
+        const int headerSize = 18;
+        if (!useRle)
+        {
+            return headerSize + (width * height * (bpp / 8));
+        }
+
+        return headerSize + MeasureRlePayload(rgba, width, height, sourceStride, bpp);
+    }
+
+    /// <summary>与 <see cref="EncodeRle"/> 完全同形的游程扫描，只累计输出长度。</summary>
+    private static int MeasureRlePayload(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, int bpp)
+    {
+        var length = 0;
+        var pixelBytes = bpp / 8;
+        for (var y = 0; y < height; y++)
+        {
+            var row = rgba.Slice(y * sourceStride, width * 4);
+            var x = 0;
+            while (x < width)
+            {
+                var run = 1;
+                while (x + run < width && run < 128 && SamePixel(row, x, x + run)) run++;
+
+                if (run >= 2)
+                {
+                    length += 1 + pixelBytes;
+                    x += run;
+                }
+                else
+                {
+                    var raw = 1;
+                    while (x + raw < width && raw < 128 && !SamePixel(row, x + raw - 1, x + raw)) raw++;
+                    length += 1 + (raw * pixelBytes);
+                    x += raw;
+                }
+            }
+        }
+
+        return length;
     }
 
     private static bool TooSmall(int required, out int backfilled, out EncodeError error)

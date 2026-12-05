@@ -144,12 +144,9 @@ public class ImagingConvolutionTests
     [Theory]
     [InlineData(0.05)]
     [InlineData(51.0)]
-    public void GaussianBlur_SigmaOutOfRange_IsInvalidArgument(double sigma)
+    public void GaussianBlur_SigmaOutOfRange_ThrowsAtConstruction(double sigma)
     {
-        var source = BuildSolid(4, 4, 10, 20, 30);
-        var destination = new byte[source.Length];
-        Assert.False(ImageOps.GaussianBlur(new ImageView(source, 4, 4, 16, PixelFormat.Rgba32), destination, 16, new GaussianBlurOptions { Sigma = sigma }, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GaussianBlurOptions { Sigma = sigma });
     }
 
     [Theory]
@@ -157,12 +154,9 @@ public class ImagingConvolutionTests
     [InlineData(501, 0)]
     [InlineData(100, -1)]
     [InlineData(100, 256)]
-    public void UnsharpMask_OutOfRange_IsInvalidArgument(int amount, int threshold)
+    public void UnsharpMask_OutOfRange_ThrowsAtConstruction(int amount, int threshold)
     {
-        var source = BuildSolid(4, 4, 10, 20, 30);
-        var destination = new byte[source.Length];
-        Assert.False(ImageOps.UnsharpMask(new ImageView(source, 4, 4, 16, PixelFormat.Rgba32), destination, 16, new UnsharpMaskOptions { Amount = amount, Threshold = threshold }, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new UnsharpMaskOptions { Amount = amount, Threshold = threshold });
     }
 
     [Fact]

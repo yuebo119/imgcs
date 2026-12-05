@@ -81,76 +81,54 @@ public class ImagingFilterErrorsTests
     [Theory]
     [InlineData(2)]
     [InlineData(4)]
-    public void HueOptions_OutOfRange_IsInvalidArgument(int degrees)
+    public void HueOptions_OutOfRange_ThrowsAtConstruction(int degrees)
     {
-        // Hue 的范围是 -180..180，这里用 (degrees * 100) 造越界值。
-        var source = Source();
-        var destination = new byte[source.Length];
-        Assert.False(ImageOps.Hue(new ImageView(source, Width, Height, Width * 4, PixelFormat.Rgba32), destination, Width * 4, new HueOptions { Degrees = degrees * 100 }, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        // Hue 的范围是 -180..180，构造时即拒绝（ADR-027 三层规则）。
+        Assert.Throws<ArgumentOutOfRangeException>(() => new HueOptions { Degrees = degrees * 100 });
     }
 
     [Fact]
-    public void HueOptions_NaN_IsInvalidArgument()
+    public void HueOptions_NaN_ThrowsAtConstruction()
     {
-        var source = Source();
-        var destination = new byte[source.Length];
-        Assert.False(ImageOps.Hue(new ImageView(source, Width, Height, Width * 4, PixelFormat.Rgba32), destination, Width * 4, new HueOptions { Degrees = double.NaN }, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new HueOptions { Degrees = double.NaN });
     }
 
     [Fact]
-    public void ColorizeOptions_OutOfRange_IsInvalidArgument()
+    public void ColorizeOptions_OutOfRange_ThrowsAtConstruction()
     {
-        var source = Source();
-        var destination = new byte[source.Length];
-
-        Assert.False(ImageOps.Colorize(new ImageView(source, Width, Height, Width * 4, PixelFormat.Rgba32), destination, Width * 4, new ColorizeOptions { Hue = 400 }, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
-
-        Assert.False(ImageOps.Colorize(new ImageView(source, Width, Height, Width * 4, PixelFormat.Rgba32), destination, Width * 4, new ColorizeOptions { Saturation = 1.5 }, out error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
-
-        Assert.False(ImageOps.Colorize(new ImageView(source, Width, Height, Width * 4, PixelFormat.Rgba32), destination, Width * 4, new ColorizeOptions { Saturation = -0.1 }, out error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ColorizeOptions { Hue = 400 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ColorizeOptions { Saturation = 1.5 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ColorizeOptions { Saturation = -0.1 });
     }
 
     [Fact]
-    public void MaskOptions_UndefinedSource_IsInvalidArgument()
+    public void MaskOptions_UndefinedSource_ThrowsAtConstruction()
     {
-        var source = Source();
-        var destination = new byte[source.Length];
-        Assert.False(ImageOps.Mask(new ImageView(source, Width, Height, Width * 4, PixelFormat.Rgba32), source, Width * 4, destination, Width * 4, new MaskOptions { Source = (MaskSource)9 }, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new MaskOptions { Source = (MaskSource)9 });
     }
 
     [Fact]
-    public void OverlayOptions_UndefinedBlendMode_IsInvalidArgument()
+    public void OverlayOptions_UndefinedBlendMode_ThrowsAtConstruction()
     {
-        var source = Source();
-        var destination = new byte[source.Length];
-        Assert.False(ImageOps.Overlay(new ImageView(source, Width, Height, Width * 4, PixelFormat.Rgba32), source, Width * 4, destination, Width * 4, new OverlayOptions { Mode = (BlendMode)9 }, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new OverlayOptions { Mode = (BlendMode)9 });
     }
 
     [Fact]
-    public void MaskOptions_OpacityOutOfRange_IsInvalidArgument()
+    public void MaskOptions_OpacityOutOfRange_ThrowsAtConstruction()
     {
-        var source = Source();
-        var destination = new byte[source.Length];
-        Assert.False(ImageOps.Mask(new ImageView(source, Width, Height, Width * 4, PixelFormat.Rgba32), source, Width * 4, destination, Width * 4, new MaskOptions { Opacity = 101 }, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new MaskOptions { Opacity = 101 });
     }
 
     [Fact]
     public void ErrorPaths_DoNotWriteDestination()
     {
-        // 参数校验在写入之前完成：失败时目标缓冲应保持原样。
-        var source = Source();
+        // 入口校验在写入之前完成：失败时目标缓冲应保持原样。
+        // 选项值域错误现在由 init 抛出，这里用非法源 stride 触发入口级失败。
+        var source = new byte[Width * Height * 4];
         var destination = new byte[Width * Height * 4];
         Array.Fill(destination, (byte)0x5A);
 
-        Assert.False(ImageOps.Brightness(new ImageView(source, Width, Height, Width * 4, PixelFormat.Rgba32), destination, Width * 4, new BrightnessOptions { Percent = 200 }, out _));
+        Assert.False(ImageOps.Brightness(new ImageView(source, Width, Height, (Width * 4) - 1, PixelFormat.Rgba32), destination, Width * 4, BrightnessOptions.Default, out _));
         foreach (var value in destination) Assert.Equal(0x5A, value);
     }
 

@@ -178,23 +178,17 @@ public class ImagingComposeTests
     [Theory]
     [InlineData(0)]
     [InlineData(257)]
-    public void Pixelate_BlockSizeOutOfRange_IsInvalidArgument(int blockSize)
+    public void Pixelate_BlockSizeOutOfRange_ThrowsAtConstruction(int blockSize)
     {
-        var source = BuildSolid(4, 4, 10, 20, 30);
-        var destination = new byte[source.Length];
-        Assert.False(ImageOps.Pixelate(new ImageView(source, 4, 4, 16, PixelFormat.Rgba32), destination, 16, new PixelateOptions { BlockSize = blockSize }, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new PixelateOptions { BlockSize = blockSize });
     }
 
     [Theory]
     [InlineData(101)]
     [InlineData(-1)]
-    public void Overlay_OpacityOutOfRange_IsInvalidArgument(int opacity)
+    public void Overlay_OpacityOutOfRange_ThrowsAtConstruction(int opacity)
     {
-        var source = BuildSolid(4, 4, 10, 20, 30);
-        var destination = new byte[source.Length];
-        Assert.False(ImageOps.Overlay(new ImageView(source, 4, 4, 16, PixelFormat.Rgba32), source, 16, destination, 16, new OverlayOptions { Opacity = opacity }, out var error));
-        Assert.Equal(ProcessingError.InvalidArgument, error);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new OverlayOptions { Opacity = opacity });
     }
 
     [Fact]

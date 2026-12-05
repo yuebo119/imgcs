@@ -82,26 +82,36 @@ public static partial class ImageCodec
     public static bool TryEncodeCur(ReadOnlySpan<IconFrame> frames, Span<byte> destination, out int bytesWritten, out EncodeError error)
         => TryEncodeIconFrames(frames, isCursor: true, destination, out bytesWritten, out error);
 
-    /// <summary>多尺寸图标编码的最大字节上界；格式非 ICO/CUR 或帧非法时返回 0。</summary>
+    /// <summary>
+    /// 多尺寸图标编码的最大字节上界；格式非 ICO/CUR 返回 0。
+    /// 帧数或帧尺寸非法时抛 <see cref="ArgumentOutOfRangeException"/>（与单图上界入口一致）。
+    /// </summary>
     public static int GetMaxEncodedSize(ReadOnlySpan<IconFrame> frames, ImageFormat format)
     {
-        if (format is not (ImageFormat.Ico or ImageFormat.Cur) || frames.Length is < 1 or > 256)
+        if (format is not (ImageFormat.Ico or ImageFormat.Cur)) return 0;
+        if (frames.Length is < 1 or > 256)
         {
-            return 0;
+            throw new ArgumentOutOfRangeException(nameof(frames), "ICO/CUR 帧数必须在 1 到 256 之间。");
         }
 
+        var isCursor = format == ImageFormat.Cur;
         long total = 6 + 16L * frames.Length;
         foreach (var frame in frames)
         {
-            if (!IsValidIconFrame(in frame, isCursor: format == ImageFormat.Cur))
+            if (!IsValidIconFrame(in frame, isCursor))
             {
-                return 0;
+                throw new ArgumentOutOfRangeException(nameof(frames), $"帧尺寸或 stride 非法：{frame.Width}x{frame.Height}，stride {frame.Stride}。");
             }
 
             total += PngCodec.GetMaxEncodedSize(frame.Width, frame.Height);
         }
 
-        return total > int.MaxValue ? 0 : (int)total;
+        if (total > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(frames), "帧总字节上界超过 int 范围。");
+        }
+
+        return (int)total;
     }
 
     private static bool TryEncodeIconFrames(

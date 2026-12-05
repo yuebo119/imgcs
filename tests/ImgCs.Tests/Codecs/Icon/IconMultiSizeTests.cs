@@ -103,12 +103,12 @@ public class IconMultiSizeTests
     {
         var source = BuildRgba(16, 16);
         var zeroWidth = new[] { new IconFrame(source, 0, 16, 64) };
-        Assert.Equal(0, ImageCodec.GetMaxEncodedSize(zeroWidth, ImageFormat.Ico));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ImageCodec.GetMaxEncodedSize(zeroWidth, ImageFormat.Ico));
         Assert.False(ImageCodec.TryEncodeIco(zeroWidth, new byte[1024], out _, out var error));
         Assert.Equal(EncodeError.InvalidArgument, error);
 
         var badStride = new[] { new IconFrame(source, 16, 16, 16) };
-        Assert.Equal(0, ImageCodec.GetMaxEncodedSize(badStride, ImageFormat.Ico));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ImageCodec.GetMaxEncodedSize(badStride, ImageFormat.Ico));
     }
 
     private static byte[] Resize(byte[] source, int sourceWidth, int sourceHeight, int width, int height)
