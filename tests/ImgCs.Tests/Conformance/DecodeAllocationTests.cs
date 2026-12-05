@@ -1,4 +1,4 @@
-﻿// ADR-003 检查方式第 1 条（解码目标缓冲足够时单次分配受控）的机械载体。
+// ADR-003 检查方式第 1 条（解码目标缓冲足够时单次分配受控）的机械载体。
 //
 // 历史：该条长期只是文字，从未有测量，因此自管池的记账缺陷被静默掩盖 ——
 // PNG 解码每轮重新分配整份中间缓冲（1024×768 白噪 5.45 MB/次），TIFF 每个 tile 新分配一次。
@@ -16,6 +16,7 @@ using Xunit;
 namespace ImgCs.Tests;
 
 [Trait("Category", "Core")]
+[Collection("BufferPool")]
 public class DecodeAllocationTests
 {
     private const int Width = 320;

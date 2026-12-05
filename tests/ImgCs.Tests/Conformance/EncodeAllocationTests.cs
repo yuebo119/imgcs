@@ -7,6 +7,7 @@ using Xunit;
 namespace ImgCs.Tests;
 
 [Trait("Category", "Core")]
+[Collection("BufferPool")]
 public class EncodeAllocationTests
 {
     private const int Width = 1920;

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>ImgCs.DocSamples</AssemblyName>
+    <RootNamespace>ImgCs.DocSamples</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ImgCs\ImgCs.csproj" />
+    <ProjectReference Include="..\..\src\ImgCs.Imaging\ImgCs.Imaging.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,7 +1,19 @@
-﻿# 格式范围与能力矩阵
+# 格式范围与能力矩阵
 
 > 本文件定义首版每个格式支持到什么程度。矩阵外的组合必须显式返回"不支持"，不得静默产出错误像素。
 > 变更本矩阵须同步 `docs/requirements.md` 的验收标准。
+
+### 1.1 计数口径（2026-12-06）
+
+文档里出现的格式/编码/判定计数按下列口径解释；数字随代码变化，**以所列事实源为准**，正文不复制具体数字。
+
+| 口径 | 定义 | 单一事实源 |
+|---|---|---|
+| 格式数 | `ImageFormat` 中除 `Unknown` 外的取值 | `src/ImgCs.Abstractions/ImageFormat.cs` |
+| 可编码格式 | `ImageCodec.GetMaxEncodedSize` 返回非 0 的格式（ANI 只识别、不编码） | `src/ImgCs/ImageCodec.cs` |
+| 编码程序集 | `src/ImgCs.Codecs.*` 项目数 | 目录枚举 / `tools/capability-matrix.mjs` |
+| 解码能力覆盖 | 能力表中每个格式的 `DecodeCapability` 位 | `src/ImgCs.Core/Capabilities/CodecCapabilityTable.cs`，派生表 `docs/capability-matrix.md` |
+| 判定基准键 | `perf-thresholds.md` 各表的行（`格式-变体@分辨率`） | `perf-thresholds.md` |
 
 ## 1. 优先级分批
 
@@ -22,7 +34,7 @@
 
 | 格式 | 色彩类型 | 位深 | 变体 | 首版 |
 |---|---|---|---|---|
-| JPEG | 灰度、YCbCr（4:4:4 / 4:2:2 / 4:2:0） | 8 | 基线、扩展、渐进式；重启间隔；标准 Huffman | 全支持 |
+| JPEG | 灰度、YCbCr（4:4:4 / 4:2:2 / 4:2:0） | 8 | 基线、扩展、渐进式；标准 Huffman（重启间隔按规范解码） | 全支持 |
 | JPEG | CMYK、12 位 | 8/12 | — | 不支持，显式报错 |
 | JPEG | 算术编码熵流 | 8 | — | 不支持，显式报错 |
 | PNG | 灰度、RGB、调色板、灰度+Alpha、RGBA | 1/2/4/8/16（按 `PixelFormat` 输出 8 位或 16 位） | 无交错、Adam7 交错；全部 5 种滤波 | 全支持 |
@@ -46,17 +58,17 @@
 
 | 格式 | 输出色彩 | 质量参数 | 变体 | 首版 |
 |---|---|---|---|---|
-| JPEG | 灰度、YCbCr 4:4:4 / 4:2:0 | 1~100，默认 85 | 基线、标准 Huffman、可选重启间隔 | 全支持 |
+| JPEG | 灰度、YCbCr 4:4:4 / 4:2:0 | 1~100，默认 85 | 基线、标准 Huffman（重启间隔不写，见第 6 节） | 全支持 |
 | JPEG | 渐进式 | — | — | 不做（解码支持） |
 | PNG | 灰度、RGB、RGBA、调色板 | 无损；`PaletteColors` 2–256 时 opt-in 有损调色板 | 滤波自适应；压缩档按第 6 节钉死 | 全支持 |
-| GIF | 调色板 256 色 | 无损 | 单帧；量化算法见 ADR-GIF-QUANT（`docs/decisions/README.md` 待立项，M4 前） | 全支持（单帧） |
+| GIF | 调色板 256 色 | 无损 | 单帧；量化算法为 Wu 中位切分（M4 已落地） | 全支持（单帧） |
 | BMP | 24 / 32 位 | 无损 | 未压缩 | 全支持 |
 | TIFF | RGB 8 位；浮点 RGB 走 `TryEncodeFloat` | 无损 | 无压缩、Deflate、LZW；条带与平铺（TileWidth 16–256 的 16 倍数）；浮点条带 None/Deflate | 全支持（ADR-016） |
 | WebP | 无损 RGBA | 无损 | VP8L | 全支持（P3） |
 | WebP | 有损 | 0~100 | VP8 | 开发中（ADR-026 M16：B_PRED、环路滤波、RD、分段；达标前 internal，达标后公开） |
 | QOI | RGBA / RGB | 无损 | — | 全支持 |
 | TGA | 24 / 32 位 | 无损 | 类型 2、类型 10（RLE） | 全支持 |
-| PBM | P5 / P6 | 无损 | 二进制 | 全支持 |
+| PBM | P5 / P6（二进制）或 P2 / P3（ASCII，`PbmEncodeOptions.Ascii`） | 无损 | 二进制与 ASCII | 全支持 |
 | ICO | RGBA8 | 无损 | 单尺寸/多尺寸，PNG 条目（多尺寸由调用方提供各尺寸帧） | 全支持 |
 | CUR | RGBA8 | 无损 | 单尺寸/多尺寸，PNG 条目 + 热点 | 全支持 |
 | EXR | RGBA float | 无损（四种压缩均无损） | scanline、单部件；HALF/FLOAT；NONE/RLE/ZIPS/ZIP | 全支持（专用 `TryEncodeFloat` 入口；默认 HALF + ZIPS） |

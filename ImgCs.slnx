@@ -20,6 +20,7 @@
     <Project Path="tests/ImgCs.TestKit/ImgCs.TestKit.csproj" />
     <Project Path="tests/ImgCs.Tests/ImgCs.Tests.csproj" />
     <Project Path="tests/ImgCs.ArchitectureTests/ImgCs.ArchitectureTests.csproj" />
+    <Project Path="tests/ImgCs.DocSamples/ImgCs.DocSamples.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/ImgCs.CorpusGen/ImgCs.CorpusGen.csproj" />

@@ -5,6 +5,7 @@ using Xunit;
 namespace ImgCs.Tests;
 
 [Trait("Category", "Core")]
+[Collection("BufferPool")]
 public class ProcessAllocationTests
 {
     private const string ChildFlag = "IMGCS_PROCESS_ALLOCATION_CHILD";

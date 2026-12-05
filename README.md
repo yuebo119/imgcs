@@ -1,4 +1,4 @@
-﻿# imgcs
+# imgcs
 
 一个从零实现的 C# 图像编解码与基础图像处理库，首版支持 13 种格式，目标是在同机同语料下不慢于 `bench/baselines/` 的外部基线（ADR-008）。
 
@@ -22,7 +22,7 @@
 | 包 | 内容 |
 |---|---|
 | `ImgCs` | 编解码入口 `ImageCodec` + Core 与 11 个 codec 程序集；依赖 `ImgCs.Abstractions` |
-| `ImgCs.Abstractions` | 公开契约：`ImageFormat`、`DecodeOptions`、各格式独立的编码选项结构、错误码、能力表；`PixelFormatExtensions` 提供布局字节数 |
+| `ImgCs.Abstractions` | 公开契约：`ImageFormat`、`DecodeOptions`、各格式独立的编码选项结构、错误码；`PixelFormatExtensions` 提供布局字节数（能力表在 `ImgCs` 包内，internal） |
 | `ImgCs.Imaging` | 图像处理层 `ImageOps`；只依赖 `ImgCs.Abstractions` |
 
 ```bash
@@ -122,7 +122,7 @@ if (ImageCodec.TryReadMetadata(data, out var metadata, out var error))
 ImageCodec.TryDecodeInto(data, pixels, stride, out info, out error, new DecodeOptions { ApplyOrientation = true });
 ```
 
-置 `true` 时对 Orientation 2..8 重排像素，5..8 宽高互换；当前对 JPEG 与 TIFF 生效。
+置 `true` 时对 Orientation 2..8 重排像素，5..8 宽高互换；只对 JPEG 生效（TIFF 的 Orientation 2..8 在解析阶段即被拒绝）。`TryReadInfo` 在该开关下返回输出坐标系尺寸，两段式分配不会因宽高互换被判 `DestinationTooSmall`。
 
 ## 区域解码
 
@@ -152,7 +152,7 @@ if (ImageCodec.TryEncodePng(rgba, width, height, stride, PngEncodeOptions.Defaul
 }
 ```
 
-JPEG、PNG、GIF、BMP、TIFF、TGA、PBM 各自接收对应选项；QOI 与 WebP 无损无选项。目标不足时返回 `false`、`EncodeError.DestinationTooSmall`，并回填所需字节数。核心 API 只接收 `ReadOnlySpan<byte>` 与 `Span<byte>`，不提供 Stream 入口。ICO/CUR 支持单尺寸与多尺寸编码，多尺寸时由调用方提供各尺寸帧（可用 `ImageOps.Resize` 生成）。
+JPEG、PNG、GIF、BMP、TIFF、TGA、PBM 各自接收对应选项；QOI 与 WebP 无损无选项。目标不足时返回 `false`、`EncodeError.DestinationTooSmall`，并回填所需字节数。核心 API 只接收 `ReadOnlySpan<byte>` 与 `Span<byte>`；流式入口只有解码侧 `TryDecodeStream`（ADR-019），编码侧不提供 Stream 形态。编码入口接受 `Rgba32`（默认）与 `Bgra32` 源布局，其余布局返回 `InvalidArgument`；`Bgra32` 在入口转一次，产物与同像素 RGBA8 输入逐字节相等。ICO/CUR 支持单尺寸与多尺寸编码，多尺寸时由调用方提供各尺寸帧（可用 `ImageOps.Resize` 生成）。
 
 ## 浮点入口（EXR 与 TIFF）
 
@@ -224,9 +224,9 @@ ImageOps.Grayscale(new ImageView(bgra, width, height, width * 4, PixelFormat.Bgr
 | 组合 | `Overlay` | 4 种混合模式 + 不透明度 |
 | 组合 | `Mask` | alpha 或亮度遮罩 + 不透明度 |
 
-布局能力边界：3 通道布局（`Rgb24`/`Bgr24`）没有 alpha 存储位，`Opacity` 返回 `UnsupportedFeature`；`Gray8` 上没有色彩概念，`Hue`/`Saturation`/`Sepia`/`Colorize`/`ColorBalance` 返回 `UnsupportedFeature`。`Overlay` 与 `Mask` 要求第二张图与源同尺寸同布局，尺寸不一致返回 `InvalidArgument`，不做隐式缩放。
+布局能力边界：3 通道布局（`Rgb24`/`Bgr24`）没有 alpha 存储位，`Opacity` 返回 `UnsupportedFeature`；`Gray8` 上没有色彩概念，`Hue`/`Saturation`/`Sepia`/`Colorize`/`ColorBalance` 返回 `UnsupportedFeature`。`Overlay` 与 `Mask` 要求第二张图与源同尺寸；布局默认与源相同，可用 `OverlayOptions.OverlayFormat` / `MaskOptions.MaskFormat` 显式声明（只接受 `Rgba32` 与 `Bgra32`）。尺寸不一致或声明了不支持的布局返回 `InvalidArgument`，不做隐式缩放。
 
-几何操作（`Resize`/`Crop`/`Pad`/`Transform`/`Rotate`/`Affine`/`Thumbnail`）仍只接受 RGBA8。
+几何操作（`Resize`/`Crop`/`Pad`/`Transform`/`Rotate`/`Affine`/`Thumbnail`）按 4 字节通道独立处理，接受 `Rgba32` 与 `Bgra32`。`ResizeToMode` 的四个 mode（Stretch/Fit/Fill/Crop）都返回并写满目标尺寸：Fit 等比放入、Fill 填满后裁剪、Crop 先按目标比例居中裁剪再缩放。
 
 ## PNG 有损调色板
 
@@ -241,7 +241,7 @@ if (ImageCodec.TryEncodePng(rgba, width, height, width * 4, options, output, out
 }
 ```
 
-只对全不透明输入生效：含透明像素时自动落回无损形态并保留 alpha。`PaletteColors` 为 0（默认）或越界时行为与默认完全一致。
+只对全不透明输入生效：含透明像素时自动落回无损形态并保留 alpha。`PaletteColors` 为 0 时关闭该功能；2 至 256 之外的取值在选项 `init` 抛 `ArgumentOutOfRangeException`（ADR-027 选项三层规则）。
 
 ## TIFF 平铺与浮点
 

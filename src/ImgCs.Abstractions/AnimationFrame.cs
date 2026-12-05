@@ -13,7 +13,7 @@ public readonly struct AnimationFrame
 {
     private readonly ReadOnlyMemory<byte> _pixels;
 
-    /// <summary>构造动画帧；尺寸与延迟非法时按最小值归一。</summary>
+    /// <summary>构造动画帧；延迟为负时按 0 归一（尺寸不做归一，由调用方保证）。</summary>
     public AnimationFrame(ReadOnlyMemory<byte> pixels, int delayMilliseconds, int left, int top, int width, int height)
     {
         _pixels = pixels;

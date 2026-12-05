@@ -1,4 +1,4 @@
-﻿# 架构方案
+# 架构方案
 
 > 状态：2026-12-02 合并版。原 `architecture.md`（运行代码描述）与 `architecture-v3.md`（能力驱动重设计）合并为本文件，v3 提案已全部落地，实现形态与本文一致。
 > 本文件是架构的单一事实源。论证过程见 `docs/architecture-v3-argument.md`（ADR-022 附件），能力矩阵的机械承载见 `docs/capability-matrix.md`（由代码表生成）。
@@ -34,19 +34,19 @@ src/
 └── ImgCs/                   门面：识别、能力查表、分派、后处理
 ```
 
-依赖方向严格单向：`ImgCs → Codecs.* → Core → Abstractions`。同层 Codecs 之间零引用，需要共享时下沉到 Core。`ImgCs.Imaging` 只依赖 Abstractions，Core 与 Codecs 不得反向引用它。依赖方向由 `DependencyDirectionTests`（10 条）机械强制。
+依赖方向严格单向：`ImgCs → Codecs.* → Core → Abstractions`。同层 Codecs 之间零引用，需要共享时下沉到 Core。`ImgCs.Imaging` 只依赖 Abstractions，Core 与 Codecs 不得反向引用它。依赖方向由 `DependencyDirectionTests` 机械强制（条数以测试运行输出为准）。
 
 ### 2.1 Core 的定位与两处已知妥协
 
 原语类型（缓冲池、`PixelFormatInfo`、`WuQuantizer`、`OrientationTransform`、`ExifReader`）编入 `ImgCs.Abstractions` 程序集，命名空间保持 `ImgCs.Primitives.*`，全部 `internal`，经 `InternalsVisibleTo` 对外（ADR-027）。单独的 `ImgCs.Primitives` 程序集已删除：它只被内部项目引用，独立投递会产生两个入口包各带一份同名 dll 的结构性问题。只安装 `ImgCs.Imaging` 的消费者仍能经 `PixelFormatExtensions.GetBytesPerPixel` 取到布局字节数。
 
-`SharedSource`（源码级共享）在 ADR-022 中评估过但未启用（BL-137 否决）；跨包共享只有 Abstractions 一层程序集引用。
+源码共享机制（SharedSource）在 ADR-022 中评估过但未启用（BL-137 否决）；跨包共享只有 Abstractions 一层程序集引用。
 
 `ImgCs.Core` 是平台无关的共享原语层。一个类型留在 Core 还是迁回格式项目，按语义判断，不按引用计数判断——引用计数会把通用原语误迁，等第二个消费者出现再迁回，规则本身制造抖动。
 
 | Core 类型 | 行数（2026-12-02 快照） | 引用面 | 语义归属 |
 |---|---:|---|---|
-| `PixelOps` | 638 | 8 个 Codec 文件 | 跨格式共用，合法 |
+| `PixelOps` | 以 `file-size-check` 基线为准 | 8 个 Codec 文件 | 跨格式共用，合法 |
 | `ZlibCompressor` | 132 | Png、Tiff | 跨格式共用，合法 |
 | `Crc32` | 244 | 仅 Png 3 处 | 通用校验原语，不属 PNG |
 | `JpegHuffmanTable` | 281 | 仅 Jpeg | JPEG 语义，**已知妥协** |
@@ -56,7 +56,7 @@ src/
 
 ### 2.2 源码共享机制（未启用）
 
-`src/SharedSource/` 是为「热路径类型需要编入使用者程序集」准备的机制：不产出程序集，由目标项目用 `<Compile Include>` 链接。准入三条同时成立：类型出现在每符号或每像素循环里、语义不专属某一格式、链接后 `ab-verify` 方向为正。
+src/SharedSource 目录（机制未启用，当前不存在）是为「热路径类型需要编入使用者程序集」准备的机制：若启用则不产出程序集，由目标项目用 `<Compile Include>` 链接。准入三条同时成立：类型出现在每符号或每像素循环里、语义不专属某一格式、链接后 `ab-verify` 方向为正。
 
 当前状态：未启用。`Crc32` 的候选已按数量级否决（每次解码仅 1 到 4 次跨程序集调用，占比低于 0.001%，BL-137）；`EntropyBitReader` 与 `JpegHuffmanTable` 需 AOT 口径的工具链，当前 BDN 与诊断器无法 AOT 发布。
 
@@ -123,7 +123,7 @@ src/
 
 ### 8.1 CodecCapabilityTable
 
-`src/ImgCs.Core/Capabilities/CodecCapabilityTable.cs` 是能力矩阵的单一事实源。13 行表，索引即 `ImageFormat` 整数值，查表为数组索引。
+`src/ImgCs.Core/Capabilities/CodecCapabilityTable.cs` 是能力矩阵的单一事实源。表按 `ImageFormat` 整数值索引（含 `Unknown` 占位行，行数以枚举为准），查表为数组索引。
 
 ```csharp
 [Flags] internal enum DecodeCapability : ushort
@@ -139,7 +139,6 @@ internal readonly struct CodecEntry
     public readonly ImageFormat Format;
     public readonly DecodeCapability Decode;
     public readonly EncodeCapability Encode;
-    public readonly byte MaxSourceBits;
 }
 ```
 
@@ -204,7 +203,7 @@ internal readonly struct CodecEntry
 | `XxxEncoder.cs` | 编码主流程编排 | 编码格式 |
 | `XxxFrameReader.cs` | 帧枚举与合成 | 多帧格式 |
 | `XxxMetadata.cs` | 元数据块提取 | 有元数据的格式 |
-| `XxxPlan.cs` | 复杂容器计划（栈上，引用输入切片） | 复杂容器 |
+| `XxxPlan.cs` / `XxxParser.cs` | 复杂容器计划（栈上，引用输入切片） | 复杂容器 |
 | `Kernels/` | 一算法一文件，文件头 `kernel:` 与 `falsified:` | 有热内核的格式 |
 
 单文件超过 400 行须在 `tools/file-size-baseline.txt` 登记，只许收敛。当前超限清单与逐文件行数由 `node tools/file-size-check.mjs` 输出，不在本文重复，避免文档与代码漂移。
@@ -217,7 +216,7 @@ internal readonly struct CodecEntry
 | Jpeg | 类型边界加 partial 分片 | 入口、ZigZag、ComponentPlane、BitWriter 按类型拆出；progressive 按五区 partial 分片；Kernels 含 Upsample 与 ColorConvert 两组 |
 | Webp | 类型边界加 partial 分片 | Vp8BoolDecoder、Vp8lBitReader、Vp8lHuffman 独立；Vp8Decoder 八分片；Vp8lDecoder 与 Vp8lEncoder 各六分片 |
 | Tiff | 七职责 | Parser / Decoder / Codec / Metadata / LzwEncoder / Layout |
-| Gif | 单文件混合 | 已知职责混合，拆分触发条件是 GIF 编码进入优化轮（ADR-009 决策 4） |
+| Gif | 按职责分片（入口/解析/解码/编码等） | 已按编码与解码拆开（ADR-022 决策 11） |
 | Bmp / Tga / Pbm / Qoi | 单文件 | 规模未触发拆分 |
 | Icon | 五文件 | Parser / DibEntryDecoder / Encoder / AniParser / Types |
 | Exr | 六文件 | Parser / Decoder / Encoder / Compression / Codec / Types |
@@ -304,7 +303,7 @@ internal readonly struct CodecEntry
 
 | 编号 | 载体 | 拦什么 |
 |---|---|---|
-| V1 | `tests/ImgCs.Tests/Conformance/FacadeContractTests.cs`：枚举驱动 13 格式往返 | 门面任一分派漏改、能力表与枚举不一致 |
+| V1 | `tests/ImgCs.Tests/Conformance/FacadeContractTests.cs`：枚举驱动全格式往返（格式数以能力表为准） | 门面任一分派漏改、能力表与枚举不一致 |
 | V2 | 同上 `AssertProductFitsDeclaredBound` 驱动的 `*_ProductFitsDeclaredBound` 用例：产物 ≤ `GetMaxEncodedSize`，少一字节必须失败 | 上界公式失效 |
 | V3 | `Conformance/ParallelDeterminismTests.cs`：8 线程并发编解码，产物与像素逐字节等于串行 | 非 `[ThreadStatic]` 的可变静态状态、池的重复归还与别名 |
 | V4 | `Capability/CapabilityTableTests.cs`：表与门面行为一致 | 能力声明漂移 |
@@ -320,7 +319,7 @@ V1 的覆盖边界：只用本库编码器产流，验证自洽；外部流与�
 | R1 | 公开面形态一致性 | 每个编码入口有对应上界入口；每个解码域有对应 `Into` 变体；偏差登记原因 |
 | R2 | 文档-契约三方对齐 | `README`、`format-scope.md`、`requirements.md` 的入口名与 `PublicAPI.Shipped.txt` 逐一对齐 |
 
-`tools/verify.sh` 二十一步：构建、测试、架构测试、AOT 发布与探针、EPSL 对账、bench 自检、名称扫描、内核登记、诊断门禁、公开 API 门禁、能力矩阵、文件规模、命名、架构不变量、跨平台构建（linux-arm64 发布，校验产物 PE Machine 为 ARM64；NFR-06）、文档符号存在性（`tools/doc-symbol-check.mjs`，文档里的本库类型与成员名必须在源码中有定义，含代码块静态调用）、包面（`tools/pack-check.mjs`，`dotnet pack` 恰好三个入口包）、变异回放、判定批有效性、错误模型一致性（`tools/error-model-check.mjs`，三套错误枚举通用概念同数值）。
+`tools/verify.sh` 全量检查（步数以脚本 `step_begin` 输出为准）：构建、测试、架构测试、AOT 发布与探针、EPSL 对账、bench 自检、名称扫描、内核登记、诊断门禁、公开 API 门禁、能力矩阵、文件规模、命名、架构不变量、跨平台构建（linux-arm64 发布，校验产物 PE Machine 为 ARM64；NFR-06）、文档符号存在性（`tools/doc-symbol-check.mjs`，文档里的本库类型与成员名必须在源码中有定义，含代码块静态调用）、包面（`tools/pack-check.mjs`，`dotnet pack` 恰好三个入口包）、变异回放、判定批有效性、错误模型一致性（`tools/error-model-check.mjs`，三套错误枚举通用概念同数值）。
 
 架构不变量门禁（`tools/arch-invariants.mjs`）查四件事，补齐其它门禁之外的空缺：
 
@@ -338,7 +337,7 @@ V1 的覆盖边界：只用本库编码器产流，验证自洽；外部流与�
 | 规则 | 载体 |
 |---|---|
 | 计时器只在开启时创建：`Diagnostics.Timing ? Stopwatch.StartNew() : null`，或用 `PhaseTrace ? GetTimestamp() : 0` 加取时函数 | `tools/diagnostic-guard.mjs`（`verify.sh` 第 9 步，fail-closed） |
-| 诊断字段只在 `PhaseTrace`/`Timing` 为真时写入 | 同上 |
+| 诊断字段只在 `PhaseTrace`/`Timing` 为真时写入 | 代码评审（`diagnostic-guard` 只机械检查 Stopwatch 字面量，不覆盖字段写入） |
 | 段归因命令执行前统一置 `Diagnostics.Timing = true` | bench 的 `--kernel` 入口 |
 
 原先 `GifCodec` 的 `phaseWatch` 是无条件计时的白名单例外，2026-12-02 随量化代码拆入 `Quantizer.cs` 时改为 `PhaseTrace` 门控，例外已消除。
@@ -383,7 +382,7 @@ node tools/ab-verify.mjs --kernel jpeg-fdct --baseline HEAD~1
 | ADR-022 | 架构 v3：能力表单一事实源、请求三输出域、后处理收敛、七职责与固定门禁 |
 | ADR-023 | 像素视图统一与几何布局契约：`ImageView`、Bgra32 接受面、Quantize 限 Rgba32 |
 | ADR-024 | 错误模型数值统一与能力缺失语义：通用概念同数值、查询入口降级 |
-| ADR-025 | API 面修剪与命名收敛：删除 `ResizeMode.Pad`、`PngCompressionLevel`、`Rgba8ByteCount`、图标源校验共用 |
+| ADR-025 | API 面修剪与命名收敛：删除 `ResizeMode.Pad`，压缩档位与字节计数两项改名为 `PngCompressionLevel` 与 `Rgba8ByteCount`，图标源校验共用 |
 | ADR-026 | WebP 有损编码产品化：判据单列（体积中位 ≤1.30 / 最差 ≤1.40、PSNR ≤0.5 dB、耗时 ≤3×）、internal 开发到达标后公开 |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限 |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略 |

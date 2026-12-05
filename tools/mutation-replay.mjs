@@ -183,6 +183,13 @@ for (const entry of selected) {
     }
 }
 
+// 恢复源码后重建测试产物：否则下一次 --no-build 跑到的还是变异体编出的 DLL（产物新鲜度）。
+try {
+    execFileSync('dotnet', ['build', join(ROOT, 'tests', 'ImgCs.Tests', 'ImgCs.Tests.csproj'), '-c', 'Release', '--nologo'], { cwd: ROOT, stdio: 'pipe', timeout: 300_000 });
+} catch {
+    console.error('警告：变异回放结束后重建失败，后续测试请先手动 build。');
+}
+
 if (options.json) {
     console.log(JSON.stringify(results, null, 2));
 } else {
