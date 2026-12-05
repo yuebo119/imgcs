@@ -13,7 +13,7 @@
 | 实现方式 | 净室：只读公开规范，不打开任何参考实现源码 |
 | 许可 | MIT（见 [LICENSE](LICENSE)；开发侧对照实现的许可声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)） |
 | 验收方式 | 无损格式逐字节对拍；有损格式按重建精度判据；性能同轮多实现对比 |
-| 当前状态 | 以 `.ai/state.md` 的 status 与未决清单为准；任务与裁决状态见 `docs/task-plan.md` |
+| 当前状态 | 对外以 `CHANGELOG.md` 与 `docs/task-plan.md` 为准；维护者本地状态在 `.ai/`（不随仓库分发） |
 
 ## 安装
 
@@ -324,4 +324,4 @@ if (ImageCodec.TryReadPageCount(data, out var pageCount, out var error))
 
 ## 当前进展
 
-时点状态不写死在本文件，统一以 `.ai/state.md` 的 status 与未决清单为准；任务执行状态与裁决记录见 `docs/task-plan.md`。
+时点状态不写死在本文件。对外以 `CHANGELOG.md` 与 `docs/task-plan.md` 为准；维护者本地状态在 `.ai/`（`.gitignore` 内，不随仓库分发）。

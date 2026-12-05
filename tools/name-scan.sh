@@ -9,7 +9,11 @@
 #
 # 用法：bash tools/name-scan.sh    退出码 0 = 零命中
 # 历史：2026-11-22 之前靠人工 grep，三次漏扫（范围锚在近期提交、只看 subject、只看 src/），
-# 因此固化成脚本并接进 tools/verify.sh。扫描范围必须是 `git log --all`（全历史、含正文）。
+# 因此固化成脚本并接进 tools/verify.sh。
+# 扫描范围：提交信息取 `git log --all --format=%B` 全历史；正文只取当前树
+# （src docs tools perf-thresholds.md README.md AGENTS.md，排除 CR-07 允许文件）。
+# 不覆盖：历史 blob 中的文档正文与 bench/tests 树。历史 blob 需用全量 diff 另查
+# （2026-12-06 发布前审计用过此法，方法见交付报告；bench/tests 属 CR-07 允许位置，不在本脚本范围）。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
