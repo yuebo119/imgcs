@@ -1,36 +1,18 @@
 # 文件规模基线（ADR-022 决策 4）
-# 格式：路径<TAB>当前行数。只许收敛：改动后的行数不得超过此处记录。
-# 2026-12-04：正确性修复（边界守卫、VP8 后处理、动画重建）使下列文件必要增长，
-# 按「不为行数拆文件」的既有裁决同步基线；新增 TiffParser 因页链防环进入超限名单。
-# 2026-12-04 T-O05：16 位升位向量化使 PixelOps 必要增长（614→690，新增 Rgba64/Rgb48 向量路径）。
-# 2026-12-04 T-O01：PNG 展开层向量化（CT2/CT0 SIMD 分支与 CT3 帧级 LUT）使 PngDecoder 525→557。
-# 2026-12-04 T-O02：PNG IDAT CRC 与 inflate 融合使 PngDecoder 557→579。
-# 2026-12-04 T-O08：Resampler 滑动窗口 strip 使该文件进入超限名单（411 行）。
+# 格式：路径<TAB>当前行数。只许收敛：改动后的行数不得超过此处记录；本文件写入也拒绝放宽（G-6）。
+# 2026-12-06 批 2：P-0 与批 0/1 的拆分后收紧重写（18 条目 → 15），历史差异见 git log。
 src/ImgCs.Core/Pixels/PixelOps.cs	690
-src/ImgCs.Codecs.Tga/TgaCodec.cs	595
+src/ImgCs.Codecs.Png/PngDecoder.cs	617
 src/ImgCs.Codecs.Tiff/TiffDecoder.cs	594
-src/ImgCs.Codecs.Bmp/BmpCodec.cs	570
 src/ImgCs.Codecs.Jpeg/JpegParser.cs	564
-src/ImgCs.Codecs.Tiff/TiffCodec.cs	530
 src/ImgCs.Codecs.Jpeg/JpegDecoder.cs	526
 src/ImgCs.Codecs.Pbm/PbmCodec.cs	514
-src/ImgCs.Codecs.Png/PngDecoder.cs	617
+src/ImgCs.Codecs.Tga/TgaCodec.cs	494
 src/ImgCs.Codecs.Png/PngEncoder.cs	457
-src/ImgCs.Abstractions/Pixels/WuQuantizer.cs	407
-src/ImgCs.Codecs.Png/PngFrameReader.cs	434
-src/ImgCs.Codecs.Tiff/TiffParser.cs	426
-src/ImgCs.Imaging/Resampler.cs	411
 src/ImgCs.Codecs.Webp/Vp8lEncoder.Core.cs	447
+src/ImgCs.Codecs.Bmp/BmpCodec.cs	427
 src/ImgCs.Codecs.Webp/Vp8lDecoder.Entropy.cs	424
+src/ImgCs.Codecs.Tiff/TiffCodec.cs	416
+src/ImgCs.Imaging/Resampler.cs	411
+src/ImgCs.Abstractions/Pixels/WuQuantizer.cs	407
 src/ImgCs.Codecs.Webp/Vp8lDecoder.cs	403
-#
-# 2026-12-05 优化方案 v2：T-F06/F07 编码池化（PngEncoder 428→457）、T-F17 舍入口径注释（PngFrameReader 431→434）、
-# T-F09 调色板打包四条循环（Vp8lEncoder.Core 447，新入名单）、T-F01/F02 码表校验（Vp8lDecoder.Entropy 424，新入名单）、
-# T-F18 开关与 T-F08 计时门控（Vp8lDecoder 403，新入名单）。按「不为行数拆文件」既有裁决同步基线。
-# 2026-12-05 BL-144：16 位展开接入 Expand16 内核，PngDecoder 579→617（按「不为行数拆文件」同步）。
-# 2026-12-05 W1-2：B_PRED 十模式 SAD 决策、逐块预测/重建与色度路径内联进 Vp8Encoder（580 行，新入名单），
-# 预测数学本身在 Vp8Prediction.cs（199 行）；按「不为行数拆文件」同步基线。
-# 2026-12-05 W1-2b：I16 四模式决策与子块上下文映射（580→595）；四模式决策实测净收益为负已回退，
-# 映射修复与 16×16 共享内核保留。
-# 2026-12-05 P-0：Vp8Encoder.cs 按职责拆分为 Vp8Encoder.cs / Setup / Macroblock（320 行，移出超限名单），
-# WebpCodec.cs 的 ALPH 合成拆到 WebpCodec.Alpha.cs（348 行）；逻辑未变，产物由测试与哈希比对锁定。

@@ -23,11 +23,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const MANIFEST = join(ROOT, 'tools', 'mutation-replay.json');
+let MANIFEST = join(ROOT, 'tools', 'mutation-replay.json');
 
 function usage() {
     console.error(`用法：
-  node tools/mutation-replay.mjs [--list] [--only <id>] [--json]
+  node tools/mutation-replay.mjs [--list] [--only <id>] [--json] [--manifest <path>]
 
 清单在 tools/mutation-replay.json：每条含 id、file、find、replace、reason、testFilter。
 每个变异体跑完后文件自动恢复。`);
@@ -35,7 +35,7 @@ function usage() {
 }
 
 function parseArgs(argv) {
-    const options = { list: false, only: null, json: false };
+    const options = { list: false, only: null, json: false, manifest: null };
     for (let i = 0; i < argv.length; i++) {
         switch (argv[i]) {
             case '--list':
@@ -47,6 +47,10 @@ function parseArgs(argv) {
                 break;
             case '--json':
                 options.json = true;
+                break;
+            case '--manifest':
+                if (i + 1 >= argv.length) usage();
+                options.manifest = argv[++i];
                 break;
             case '--help':
             case '-h':
@@ -87,17 +91,21 @@ function loadManifest() {
     return entries;
 }
 
-/** 跑一次测试，返回是否全绿。测试命令与 verify.sh 同形态，只按需加过滤器。 */
+/**
+ * 跑一次测试并分类结果（G-4）：pass / test-failed / compile-failed / timeout。
+ * 只有 test-failed 才算 killed；编译失败与超时记 invalid，不能冒充「测试抓住了变异」。
+ */
 function runTests(testFilter) {
     const args = ['test', join(ROOT, 'tests', 'ImgCs.Tests', 'ImgCs.Tests.csproj'), '-c', 'Release', '--nologo'];
     if (testFilter) args.push('--filter', testFilter);
     try {
         execFileSync('dotnet', args, { cwd: ROOT, stdio: 'pipe', timeout: 600_000 });
-        return true;
+        return 'pass';
     } catch (error) {
-        // 退出码非 0 = 测试失败（这正是我们想要的）；超时也按失败处理。
-        if (error.code === 'ETIMEDOUT') return false;
-        return false;
+        if (error.code === 'ETIMEDOUT' || error.signal) return 'timeout';
+        const output = `${String(error.stdout ?? '')}${String(error.stderr ?? '')}`;
+        if (/error CS\d+/.test(output) || /生成失败|Build FAILED/.test(output)) return 'compile-failed';
+        return 'test-failed';
     }
 }
 
@@ -123,6 +131,7 @@ function restore(path, original) {
 }
 
 const options = parseArgs(process.argv.slice(2));
+if (options.manifest !== null) MANIFEST = options.manifest;
 const entries = loadManifest();
 const selected = options.only ? entries.filter((entry) => entry.id === options.only) : entries;
 
@@ -140,8 +149,9 @@ if (options.list) {
 }
 
 // 基线必须绿：基线就红的话，killed 无从判定。
-if (!runTests(null)) {
-    console.error('基线测试未通过，无法判定变异体是否被杀。先修测试。');
+const baselineStatus = runTests(null);
+if (baselineStatus !== 'pass') {
+    console.error(`基线测试未通过（${baselineStatus}），无法判定变异体是否被杀。先修测试。`);
     process.exit(2);
 }
 
@@ -153,9 +163,9 @@ for (const entry of selected) {
         process.exit(2);
     }
 
-    let green;
+    let status;
     try {
-        green = runTests(entry.testFilter ?? null);
+        status = runTests(entry.testFilter ?? null);
     } finally {
         if (!restore(applied.path, applied.original)) {
             console.error(`恢复失败：${entry.file}（工作树需人工检查）`);
@@ -163,10 +173,13 @@ for (const entry of selected) {
         }
     }
 
-    // 变异后仍绿 = survived（测试没抓住）；变红 = killed。
-    results.push({ id: entry.id, file: entry.file, reason: entry.reason, status: green ? 'survived' : 'killed' });
+    // 变异后仍绿 = survived（测试没抓住）；测试失败 = killed；
+    // 编译失败或超时 = invalid：变异体没能进入测试执行，不能算 killed（G-4）。
+    const outcome = status === 'pass' ? 'survived' : status === 'test-failed' ? 'killed' : 'invalid';
+    results.push({ id: entry.id, file: entry.file, reason: entry.reason, status: outcome, detail: status });
     if (!options.json) {
-        console.log(`${green ? 'SURVIVED' : 'KILLED  '}  ${entry.id}  ${entry.reason}`);
+        const label = { survived: 'SURVIVED', killed: 'KILLED  ', invalid: 'INVALID ' }[outcome];
+        console.log(`${label}  ${entry.id}  ${entry.reason}${outcome === 'invalid' ? `（${status}）` : ''}`);
     }
 }
 

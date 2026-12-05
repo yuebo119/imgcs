@@ -1,15 +1,20 @@
 {
- "_readme": "架构不变量基线（2026-12-02）。字段只增不改：删除或改名即判违规。",
+ "_readme": "架构不变量基线（2026-12-02，批 2 加固）。字段只增不改：删除、改名或改类型即判违规；写基线自身也拒绝放宽。",
  "codecEntrySignature": "in DecodeRequest request, out DecodeResult result",
- "decodeRequestFields": [
-  "Input",
-  "Destination",
-  "FloatDestination",
-  "FloatStride",
-  "Domain",
-  "Options",
-  "Mode",
-  "RowStart",
-  "RowEnd"
- ]
+ "decodeRequestFields": {
+  "Input": "ReadOnlySpan<byte>",
+  "Destination": "PixelDestination",
+  "FloatDestination": "Span<float>",
+  "FloatStride": "int",
+  "Domain": "OutputDomain",
+  "Options": "DecodeOptions",
+  "Mode": "DecodeMode",
+  "RowStart": "int",
+  "RowEnd": "int"
+ },
+ "encodeRequestFields": {
+  "Source": "PixelSource",
+  "Destination": "Span<byte>",
+  "Options": "TConfig"
+ }
 }

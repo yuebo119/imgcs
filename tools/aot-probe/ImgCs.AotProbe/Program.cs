@@ -335,11 +335,124 @@ public static class Program
         }
 
         failures += ImagingCase();
+        failures += FacadeCoverageCase();
         failures += DecodeLayoutCase();
         failures += TiffExtCase();
         failures += ExrCase();
         failures += ScaledAndMultiPageCase();
         return failures;
+    }
+
+    /// <summary>
+    /// 门面入口覆盖（G-5）：GetBytesPerPixel、TryReadInfo、TryReadPageInfo、TryReadPageCount、
+    /// TryDecodeFloatInto、TryEncodeIco/TryEncodeCur（单帧与多帧）。arch-invariants 会核对
+    /// PublicAPI 里的每个 ImageCodec 方法都在本文件被调用。
+    /// </summary>
+    private static int FacadeCoverageCase()
+    {
+        var failures = 0;
+        const int size = 16;
+        var rgba = BuildCorpus(size, size);
+
+        if (ImageCodec.GetBytesPerPixel(PixelFormat.Rgba32) != 4 ||
+            ImageCodec.GetBytesPerPixel(PixelFormat.Rgb24) != 3 ||
+            ImageCodec.GetBytesPerPixel(PixelFormat.Gray16) != 2)
+        {
+            Console.Error.WriteLine("GetBytesPerPixel 返回值不符");
+            failures++;
+        }
+
+        var png = new byte[ImageCodec.GetMaxEncodedSize(size, size, ImageFormat.Png)];
+        if (!ImageCodec.TryEncodePng(rgba, size, size, size * 4, PngEncodeOptions.Default, png, out var pngWritten, out var pngError))
+        {
+            Console.Error.WriteLine($"封面用例 PNG 编码失败：{pngError}");
+            return failures + 1;
+        }
+
+        if (!ImageCodec.TryReadInfo(png.AsSpan(0, pngWritten), out var info, out var infoError, DecodeOptions.Default) || info.Width != size || info.Height != size)
+        {
+            Console.Error.WriteLine($"TryReadInfo 失败：{infoError}");
+            failures++;
+        }
+
+        // 多页 TIFF：两页异尺寸，逐页读头与页数。
+        var first = RgbSolid(size, size, 200, 40, 10);
+        var second = RgbSolid(size / 2, size, 10, 40, 200);
+        var multi = MultiPageTiffWriter.Write([(first, size, size), (second, size / 2, size)]);
+        if (!ImageCodec.TryReadPageCount(multi, out var pageCount, out var countError) || pageCount != 2)
+        {
+            Console.Error.WriteLine($"TryReadPageCount 失败：{countError}");
+            failures++;
+        }
+
+        if (!ImageCodec.TryReadPageInfo(multi, 1, out var pageInfo, out var pageError) || pageInfo.Width != size / 2 || pageInfo.Height != size)
+        {
+            Console.Error.WriteLine($"TryReadPageInfo 失败：{pageError}");
+            failures++;
+        }
+
+        // 浮点 Into 形态：EXR 编码后直接写入调用方缓冲。
+        var floats = new float[size * size * 4];
+        for (var i = 0; i < floats.Length; i++) floats[i] = (i % 13) / 12.0f;
+        var exr = new byte[ImageCodec.GetMaxEncodedSizeFloat(size, size, ImageFormat.Exr)];
+        if (!ImageCodec.TryEncodeFloat(floats, size, size, size * 4, ExrEncodeOptions.Default, exr, out var exrWritten, out var exrError))
+        {
+            Console.Error.WriteLine($"EXR 浮点编码失败：{exrError}");
+            return failures + 1;
+        }
+
+        var floatPixels = new float[size * size * 4];
+        if (!ImageCodec.TryDecodeFloatInto(exr.AsSpan(0, exrWritten), floatPixels, size * 4, out _, out var floatIntoError, DecodeOptions.Default))
+        {
+            Console.Error.WriteLine($"TryDecodeFloatInto 失败：{floatIntoError}");
+            failures++;
+        }
+
+        // ICO/CUR：单帧与多帧（IconFrame 集合）两种重载。
+        var iconBound = 64 * 1024;
+        var ico = new byte[iconBound];
+        if (!ImageCodec.TryEncodeIco(rgba, size, size, size * 4, ico, out _, out var icoError))
+        {
+            Console.Error.WriteLine($"TryEncodeIco 失败：{icoError}");
+            failures++;
+        }
+
+        var cur = new byte[iconBound];
+        if (!ImageCodec.TryEncodeCur(rgba, size, size, size * 4, CurEncodeOptions.Default, cur, out _, out var curError))
+        {
+            Console.Error.WriteLine($"TryEncodeCur 失败：{curError}");
+            failures++;
+        }
+
+        var frames = new[] { new IconFrame(rgba, size, size, size * 4) };
+        var icoMulti = new byte[iconBound];
+        if (!ImageCodec.TryEncodeIco(frames, icoMulti, out _, out var icoMultiError))
+        {
+            Console.Error.WriteLine($"多帧 TryEncodeIco 失败：{icoMultiError}");
+            failures++;
+        }
+
+        var curMulti = new byte[iconBound];
+        if (!ImageCodec.TryEncodeCur(frames, curMulti, out _, out var curMultiError))
+        {
+            Console.Error.WriteLine($"多帧 TryEncodeCur 失败：{curMultiError}");
+            failures++;
+        }
+
+        return failures;
+    }
+
+    private static byte[] RgbSolid(int width, int height, byte r, byte g, byte b)
+    {
+        var rgb = new byte[width * height * 3];
+        for (var i = 0; i < width * height; i++)
+        {
+            rgb[i * 3] = r;
+            rgb[i * 3 + 1] = g;
+            rgb[i * 3 + 2] = b;
+        }
+
+        return rgb;
     }
 
     private static int TiffExtCase()

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# 提交级静态门禁（G-7）。仓库无远程，pre-push 不触发，pre-commit 是唯一自动执行点。
+# 目标 5 秒内：只跑静态脚本与增量构建，不跑测试。
+# 安装：git config core.hooksPath tools/githooks
+set -uo pipefail
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+cd "$ROOT" || exit 0
+
+FAILED=0
+run() {
+    local name="$1"
+    shift
+    if ! "$@" >/tmp/imgcs-precommit.log 2>&1; then
+        echo "提交被拒绝：$name 未通过。" >&2
+        tail -20 /tmp/imgcs-precommit.log >&2
+        FAILED=1
+    fi
+}
+
+run "文件规模" node tools/file-size-check.mjs --check
+run "命名与职责" node tools/naming-check.mjs --check
+run "错误模型" node tools/error-model-check.mjs --check
+run "架构不变量" node tools/arch-invariants.mjs --check
+run "公开 API" node tools/api-surface.mjs --check
+run "能力矩阵" node tools/capability-matrix.mjs --check
+
+if [ "$FAILED" -ne 0 ]; then
+    echo "" >&2
+    echo "修复后重试；紧急绕过用 git commit --no-verify（会留下未参与门禁的提交）。" >&2
+    exit 1
+fi
+
+exit 0

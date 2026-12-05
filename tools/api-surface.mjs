@@ -2,15 +2,21 @@
 // 公开 API 门禁：唯一标准签名、无 Obsolete、无旧重载与兼容命名。
 // 精确符号匹配由 Release 构建的 PublicAPI 分析器负责；本脚本拦截已知旧表面与命名回归。
 // 用法：node tools/api-surface.mjs --check
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, writeFileSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { createHash } from 'node:crypto';
 
 const checkOnly = process.argv.includes('--check');
+const writeBaseline = process.argv.includes('--write-baseline');
+const baselinePath = 'tools/api-surface-baseline.json';
 // Shipped 与 Unshipped 都要读：发布前把全部 API 迁到 Shipped（任务 O-26），
 // 之后新增 API 又落在 Unshipped。只读其中一个会在迁移后误报缺符号。
+// G-3：三个公开程序集都要进基线。入口包之外的 Imaging 也暴露公开面，
+// 只读两份契约会给「改 Imaging 签名不触发门禁」留后门。
 const apiFiles = [
     ['src/ImgCs/PublicAPI.Shipped.txt', 'src/ImgCs/PublicAPI.Unshipped.txt'],
     ['src/ImgCs.Abstractions/PublicAPI.Shipped.txt', 'src/ImgCs.Abstractions/PublicAPI.Unshipped.txt'],
+    ['src/ImgCs.Imaging/PublicAPI.Shipped.txt', 'src/ImgCs.Imaging/PublicAPI.Unshipped.txt'],
 ];
 const required = [
   'static ImgCs.ImageCodec.DetectFormat(',
@@ -87,11 +93,14 @@ const violations = [];
 const readApi = (files) => files.map((file) => readFileSync(file, 'utf8')).join('\n');
 const facadeApi = readApi(apiFiles[0]);
 const abstractionsApi = readApi(apiFiles[1]);
+const imagingApi = readApi(apiFiles[2]);
 for (const symbol of required) {
   if (!facadeApi.includes(symbol)) violations.push(`PublicAPI 缺少标准符号：${symbol}`);
 }
 for (const symbol of forbidden) {
-  if (facadeApi.includes(symbol) || abstractionsApi.includes(symbol)) violations.push(`PublicAPI 含已删除符号：${symbol}`);
+  if (facadeApi.includes(symbol) || abstractionsApi.includes(symbol) || imagingApi.includes(symbol)) {
+    violations.push(`PublicAPI 含已删除符号：${symbol}`);
+  }
 }
 for (const symbol of forbiddenStreamOnSpanEntries) {
   if (facadeApi.includes(symbol)) violations.push(`span 入口不得改成收 Stream：${symbol}`);
@@ -116,9 +125,42 @@ for (const file of walk('src')) {
   }
 }
 
+// 整表哈希基线：删任一 Shipped 行即红（G-3）。合法 API 变更必须显式跑
+// --write-baseline 并提交基线，形成审计 trail。
+const apiHash = (text) => createHash('sha256').update(text.replace(/\r\n/g, '\n').trimEnd()).digest('hex');
+const hashes = {
+  facade: apiHash(facadeApi),
+  abstractions: apiHash(abstractionsApi),
+  imaging: apiHash(imagingApi),
+};
+
+if (writeBaseline) {
+  if (violations.length > 0) {
+    console.error('api-surface: 存在违规，拒绝写基线');
+    for (const violation of violations) console.error(`  ${violation}`);
+    process.exit(1);
+  }
+
+  writeFileSync(baselinePath, `${JSON.stringify({ _readme: '公开 API 整表哈希基线（G-3）。改 API 必须重新生成并单独提交。', ...hashes }, null, 1)}
+`, 'utf8');
+  console.error(`api-surface: 已写入 ${baselinePath}`);
+  process.exit(0);
+}
+
+if (!existsSync(baselinePath)) {
+  violations.push(`缺少 ${baselinePath}，先运行 node tools/api-surface.mjs --write-baseline`);
+} else {
+  const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
+  for (const [assembly, hash] of Object.entries(hashes)) {
+    if (baseline[assembly] !== hash) {
+      violations.push(`PublicAPI 表已变更（${assembly}）：删行或改符号都会触发；合法变更请跑 --write-baseline 并提交基线`);
+    }
+  }
+}
+
 if (violations.length > 0) {
   console.error('api-surface: FAIL');
   for (const violation of violations) console.error(`  ${violation}`);
   process.exit(1);
 }
-console.error(`api-surface: PASS（${checkOnly ? '--check' : '默认'}，标准 API 完整且无旧表面）`);
+console.error(`api-surface: PASS（${checkOnly ? '--check' : '默认'}，三程序集标准 API 完整、无旧表面、整表哈希一致）`);
