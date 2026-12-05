@@ -328,4 +328,195 @@ P0-5 需要先确认：GIF 规范是否允许无图像块的流。当前按「�
 | QOI/PNG/BMP/GIF 截断 | `QoiCodec.TryDecode`、`PngParser` 主循环、`BmpCodec` RLE、`GifCodec.Decode` |
 | 门禁 | `tools/verify.sh`、`arch-invariants.mjs`、`api-surface.mjs`、`mutation-replay.mjs`、`pack-check.mjs`、`compare-batches.mjs` |
 | 门禁配置 | `Directory.Build.props`、`src/Directory.Build.props` |
+
+## 10. 终局裁决（第二轮，2026-12-05 晚）
+
+> 定位：在 §2 至 §8 的点状清单之上做一次全局复核，回答「架构与 API 是否已到终态、能否冻结」。
+> 方法：三个 PublicAPI 契约文件逐条、nupkg 内容实测、两个独立编译探针、门禁脚本判据审查、源码抽读。
+> 行号锚点：HEAD `d47cc84`。§0 与 §4 的原文保留为第一轮记录，过时数字在本节附注。
+
+### 10.1 执行状态（先看现实）
+
+| 项 | §5 计划 | HEAD 实际 |
+|---|---|---|
+| P0-1 至 P0-6 | 第 0 批 | **0/6 完成**。逐条复核仍在：`TiffCodec.cs:113` 只校验 stride，`TiffParser.cs:349` 缺标签返回 `None`，`QoiCodec` 无结束标记校验，`PngParser` 缺 IEND 仍成功，`GifCodec.Decode.cs:147` 头-only 返回 true，`ImageCodec.Animation.cs:31` 返回 `InvalidData` |
+| P1-1 WebP 有损 | 待裁决 | 已部分消解：入口回收为 `internal`（`ImageCodec.Encode.cs:97`），能力表 `Lossy` 位已清（`CodecCapabilityTable.cs` Webp 行注释），与 ADR-026 一致 |
+| P1-2 至 P1-15 | 第 2 批 | 未开始 |
+| P2、G、D 系列 | 第 3/4/5 批 | 未开始。抽查 D3、D5、D8、D13 仍在 |
+| 门禁 | 第 3 批 | G1、G2、G4 复核成立，另有本轮新增，见 10.2 |
+
+结论：§5 的任务表是计划而非完成记录。冻结前必须先执行第 0 批。
+
+### 10.2 本轮新发现
+
+| ID | 问题 | 级别 | 证据 |
+|---|---|---|---|
+| A-1 | `ImgCs.1.0.0.nupkg` 与 `ImgCs.Imaging.1.0.0.nupkg` 都含 `lib/net11.0/ImgCs.Primitives.dll`；`pack-check.mjs` 只比较包 ID 集合 | P0（交付） | 两包 `unzip -l` 实测，`lib/net11.0` 清单均含同名程序集 |
+| A-2 | 只装 `ImgCs.Imaging` 时无法从 `PixelFormat` 取每像素字节数，只能自写 switch；ADR-025 §5 保留门面入口的技术前提是「Abstractions 不能引 Primitives」 | P1 | 独立项目编译探针：`ImageOps.Resize` 通过，`ImageCodec.GetBytesPerPixel` 报 CS0103 |
+| A-3 | 变异回放把编译失败与超时都记为 killed，测试有效性证明存在假绿 | P1（门禁） | `tools/mutation-replay.mjs` 的 `runTests` catch 分支一律 return false |
+| A-4 | `api-surface.mjs` 只核对 `ImgCs.Abstractions`，门面与 Imaging 的契约文件不在脚本范围 | P1（门禁） | 脚本第 13 行只有一项 |
+| A-5 | AOT 探针覆盖 22/31 个门面方法；Icon 系 4 个、`TryReadInfo`、`GetBytesPerPixel`、`TryDecodeFloatInto` 未覆盖 | P2（发布） | `tools/aot-probe/ImgCs.AotProbe/Program.cs` 统计 |
+| A-6 | `TryEnumerateFrames` 接收 `DecodeOptions` 但不传给三个帧枚举器；动画路径不遵守 `MaxEdge`/`MaxPixels` | P1 | `ImageCodec.Animation.cs:47` 调 `GifFrameReader.TryEnumerate(span, frames, ...)` 无 options |
+| A-7 | `ImageInfo.BitsPerChannel` 注释写「输出统一为每通道 8 位」，与 ADR-018 的 16 位布局输出冲突 | P2（文档） | `ImageInfo.cs:34` |
+| A-8 | README 写 `ApplyOrientation` 对 JPEG 与 TIFF 生效，实际只对 JPEG | P2（文档） | `README.md:125` 对 `DecodeOptions.cs:28` |
+| A-9 | `QuantizeResult` 是输出类型却带公开构造器，可构造 palette/indices/colorCount 不一致的非法状态 | P2 | `QuantizeTypes.cs:31` |
+| A-10 | `CurEncodeOptions.HotspotX/Y` 依赖宽高，init 无法校验；§4.2 P1-7 的「值域一律 init 抛」对跨字段约束不成立 | P2 | `EncodeOptions.cs:10` |
+| A-11 | `TryDecode` 对多页 TIFF 拒绝（测试锁定），GIF/APNG/WebP 单页入口解首帧；差异未在 `TryDecode` 注释说明 | P2（文档） | `TiffMultiPageTests.cs:122` |
+| A-12 | §0 的「32 个门面方法」已过时：回收 `TryEncodeWebpLossy` 后为 31 | P3（文档） | 三个 PublicAPI 文件统计（门面 31、ImageOps 28、公开类型 56） |
+| A-13 | §1 的行号锚点 `c7df5a7` 落后 HEAD 14 个提交 | P3（文档） | git log |
+
+与第一轮同向的三处复核：能力表注释「13 种格式」含 Unknown 占位实际 14 项（D3）；ADR-025 索引描述写「删除 PngCompressionLevel、Rgba8ByteCount」，正文是改名（D1）；architecture.md 的派生计数与代码不一致（D4、D8）。
+
+### 10.3 架构裁决：分层不动，打包形态收口一次
+
+判定：分层合理，不需要重构；需要一次结构性收口，根因是 A-1 与 A-2 的同一处。
+
+Primitives 层引入的动机是 Imaging 不得引用 Core（ADR-017），但它的交付形态没有随分层一起设计。结果是同一个 internal 程序集被两个入口包各复制一份，同时 bpp 语义被迫挂在编解码门面上（ADR-025 §5 自认语义错位）。
+
+方案 C（推荐）：把 `ImgCs.Primitives` 的 6 个类型合并进 `ImgCs.Abstractions`，保持 internal，删除第 5 个程序集。
+
+依据：
+
+1. `IncludeInternalAssemblies` 已显式排除 Abstractions（`src/Directory.Build.props`），两个入口包今后只依赖同一个 Abstractions 包，同名文件冲突结构性消失。
+2. `PixelFormatInfo.BytesPerPixel` 可在 Abstractions 内公开为 `PixelFormat` 扩展方法，门面转发；ADR-025 §5 的「两份 switch」前提随之消失，P1-2（Imaging 缺 bpp）同时闭环。
+3. 性能零影响：Core、Codecs、Imaging 访问原语的程序集边界数量不变（合并前后都跨程序集），不新增也不损失内联机会。
+4. 公开 API 只增一个扩展方法，首次发布前零成本。
+5. 改动面：6 个文件移动，15 个 csproj 各删一行 Primitives 引用，依赖测试 12 条改 4 条并新增 1 条（Abstractions 内原语类型必须 internal），架构文档 §2 与 §18、README 包说明。
+
+否决的替代：
+
+- Primitives 独立成第 4 个包：包数 3 变 4，且会发布一个没有公开 API 的包，与交付形态裁决冲突。
+- Imaging 内复制 5 个类型：两份源码，违反单一事实源。
+- 保持双投递并加「两包文件一致」门禁：补丁，不解决 bpp 归属，也不消除同名文件分发。
+
+### 10.4 API 裁决：原则正确，冻结前收口点状问题
+
+不需要改的原则：静态门面、强类型编码入口、两段式上界、`readonly struct` 选项、三套错误枚举数值统一、查询入口降级、请求模型内部化。全部有 ADR 依据且与 AOT-first 一致。
+
+冻结前要收口的：
+
+1. P0 六项（正确性契约）。
+2. A-6 帧枚举 options 贯通（与 P1-3 同批）。
+3. A-9 删除 `QuantizeResult` 公开构造器。
+4. P1-4 上界 0 的双语义：非法尺寸改为抛，格式不支持仍返回 0。
+5. P1-7 改写为三层规则：单字段值域在 init 抛；跨字段或依赖尺寸的约束在入口返回错误（如 Cur 热点、TiffFloat 加 Lzw）；枚举未定义值在 init 抛。当前把三层混说成「一律 init 抛」不成立。
+6. P1-8 回填语义统一为实际所需长度。
+7. P1-9 与 P1-10 截断错误码与 `Incomplete` 收口。
+8. A-2 的 bpp 归位（依赖 10.3）。
+
+### 10.5 长期不做清单
+
+| 方向 | 结论 | 依据 | 复活条件 |
+|---|---|---|---|
+| 动态或通用编码入口 | 不做 | ADR-011 | 出现无法用 12 分支 switch 表达的消费者场景 |
+| `IsDecodeSupported` 与 `IsEncodeSupported` | 不做 | ADR-011，`GetMaxEncodedSize` 承担编码能力查询 | 需要在不分配缓冲的前提下查能力 |
+| 接口、DI、插件式格式注册 | 不做 | ADR-007、ADR-009 | 需要运行时加载第三方格式 |
+| Primitives 独立公开包 | 不做 | 10.3 | 合并后出现独立版本诉求 |
+| Imaging 双形态模板化 | 不做 | BL-138 | AOT 重测或 JIT 常量传播改进 |
+| 流式编码入口 | 不做 | ADR-011、ADR-021、T-O03 受阻 | .NET 提供 Span 直写 Stream |
+| TIFF 单页入口容错为解第 0 页 | 不做 | 测试锁定，多页静默取首帧比拒绝更坏 | 无 |
+| 三套错误枚举合并为一个 | 不做 | ADR-024 | 无 |
+| 再调整分层（4 层之外） | 不做 | 本节裁决 | 出现循环依赖或第二个 ImgCs.X 包 |
+
+### 10.6 审计方案（可长期执行）
+
+分三层，与现有工具对齐，不新建体系。
+
+提交级（目标 2 分钟内，每次提交）：
+
+1. `dotnet build ImgCs.slnx -c Release` 零警告
+2. `dotnet test tests/ImgCs.ArchitectureTests` 全绿
+3. `node tools/arch-invariants.mjs --check`
+4. `node tools/api-surface.mjs --check`（扩到三程序集后）
+5. `node tools/capability-matrix.mjs --check`
+6. `node tools/error-model-check.mjs --check`
+
+发布级：`bash tools/verify.sh` 全 21 步。第 15 步不适用，其余不得 SKIP。
+
+季度级（10 项）：
+
+1. `node tools/doc-symbol-check.mjs --check`
+2. ADR 索引首行与正文一致（T4-1 落地后）
+3. 能力矩阵一致
+4. 编码入口与上界入口成对（新增，读 PublicAPI）
+5. 解码域与 `Into` 变体成对（新增）
+6. 架构不变量五项（编码入口签名与门面方法集合纳入基线）
+7. 选项校验三层一致（新增，按 10.4 第 5 条）
+8. 文件规模只收敛（基线 diff 只允许收紧）
+9. 内核登记（扩展到 WebP 热内核与 PixelOps）
+10. 错误模型数值加包内容清单（新增：三包文件清单精确化，两包不得含同名程序集）
+
+每次 API 变更的 8 项检查沿用 §6.2，第 2 项改为三层校验，第 4 项改为 AOT 探针加入口。
+
+### 10.7 冻结协议
+
+1. 以 10.3 与 P0 修复完成后的 `PublicAPI.Shipped.txt` 作为 v1 契约。
+2. 五条架构不变量：依赖方向、codec 解码入口签名、编码入口签名与上界成对、门面公开方法集合、`DecodeRequest` 字段只增不改。
+3. 变更分级：
+   - 新增格式、能力位、像素格式：先 ADR 再实现。
+   - 删除或改名公开成员：新 ADR 加主版本。
+   - 改动分层、请求模型、包形态：需推翻本文档的 ADR。
+4. 每个门禁必须有「注入坏输入会变红」的证明；没有证明的门禁按 fail-closed 对待。
+5. 10.3 与 10.5 的裁决写入 `docs/decisions/ADR-027`，architecture.md §18 加索引。
+
+（本节由 2026-12-05 晚第二轮审计补充。§0 至 §8 保留为第一轮记录，数字差异以本节为准。）
+
+### 10.8 独立复核补充（消费者视角与门禁实测）
+
+复核方法：一个只读 agent 按消费者视角逐条推演公开面，另一个按门禁源码与隔离副本注入 17 个探针。主 agent 对全部 P0 级断言逐条回源码复核，其中两项降级（见本节末）。
+
+#### 10.8.1 API 语义（复核后成立）
+
+| ID | 问题 | 级别 | 证据 |
+|---|---|---|---|
+| N-1 | 编码入口只接受 RGBA8 语义，解码却可输出 8 种布局。解码到非 `Rgba32` 后直接编码会静默换色，签名无法阻止 | P1 | `SourceGuard.cs` 硬编码 `width*4`；12 个编码入口无布局参数 |
+| N-2 | `TryReadInfo` 不应用 `ApplyOrientation`，`TryDecode*` 应用。两段式流程在方向 5..8 的 JPEG 上按源宽高分配，解码输出宽高互换，得 `DestinationTooSmall` | P1 | `ImageCodec.cs:27-33` 对 `FacadePost.cs:96-113` |
+| N-3 | `ResizeToMode(Fit)` 缺目标容量校验：`FitIntoBox` 直接 `destination.Slice(...).Clear()`，目标不足抛 `ArgumentOutOfRangeException`，违反可恢复失败契约 | P1 | `ImageOps.cs` FitIntoBox；`ImageOps.Helpers.cs` 的 `Ensure` 未调用 |
+| N-4 | `ResizeToMode(Crop)` 返回尺寸小于目标且不写满目标，其余 mode 返回并写满目标；同一 out 参数语义随枚举值变化 | P1 | `ImageOps.cs:283-307`；测试断言 5×5 目标返回 4×4 |
+| N-5 | 多页解码没有按页读头，页尺寸未知时无法分配缓冲；TIFF 各页尺寸可以不同 | P1 | `TryDecodePage` 只有 Into 形态；`TiffCodec.TryDecodePage` 逐页解析宽高 |
+| N-6 | `TryEnumerateFrames` 收 `ReadOnlyMemory`，比其它解码入口的 `ReadOnlySpan` 更严；三个帧读取器内部都 `ToArray`，Memory 约束没有所有权依据 | P2 | `ImageCodec.Animation.cs:19`；三个 FrameReader 的 `ToArray` |
+| N-7 | `Overlay` 与 `Mask` 的第二图布局不可声明，隐式假定与源同布局；Gray8 遮罩或异布局叠图无法表达 | P2 | `ImageOps.Composite.cs` 用源 `layout.BytesPerPixel` 校验第二图 |
+| N-8 | `ImageView.Deconstruct` 丢 `Format`，解构重建的视图静默退回 `Rgba32` 语义 | P2 | `ImageView.cs:47-53` |
+| N-9 | Imaging 层只查总像素 `MaxPixels`，不查 `MaxEdge`；同一图可能解码被拒、处理通过 | P2 | `ImageOps.Helpers.cs:56-59` |
+
+#### 10.8.2 门禁实测（隔离副本 17 个探针）
+
+| 编号 | 注入 | 结果 |
+|---|---|---|
+| P1 | `DecodeRequest.RowEnd` 由 `int` 改 `long` | 绿，字段类型变化未检测 |
+| P2 | 字段改名为 `RowLast` | 红，字段名检测有效 |
+| P3 | 门面新增 10 参数方法，含 `default(DecodeOptions)` | 绿，参数正则被 `)` 截断 |
+| P4 | 新增 codec 目录无入口 | 红，入口检测有效 |
+| P5 | `DecodeError.UnsupportedFeature` 改名 | 绿，通用名改名不被发现 |
+| P6 | 从 `PublicAPI.Shipped.txt` 删 4 条非 required 符号 | 绿 |
+| P7 | 源码加 `[Obsolete]` | 红（控制组） |
+| P8 | PNG 去掉 `Frames` 位后 `capability-matrix --write` | 红转绿 |
+| P9 | `ImageFormat` 增加第 14 值 | 红，能力表覆盖有效 |
+| P10 | 内核文件移出 `Kernels/` 后重生成 | 红转绿，内核数 13→12 |
+| P11b | 假符号写进未扫描文档 | 绿 |
+| P13 | 改字段名后 `arch-invariants --write-baseline` | 红转绿 |
+| P14 | `file-size --write-baseline` | 红转绿（当前 19 个超限） |
+| P16 | 移走全部 matrix 批后 `compare-batches` | SKIP，exit 0 |
+| N-10 | 当前工作树 `file-size-check --check` | **红**：`Vp8Encoder.cs` 673/595、`WebpCodec.cs` 427/400 |
+| N-11 | 门面参数上限正则 | `([^)]*)` 遇 `default(...)` 截断，可绕过 |
+| N-12 | 门禁自证 | 仓库无任何测试引用 tools/ 脚本，17 个探针是第一批红绿证据 |
+
+#### 10.8.3 冻结相关（复核后成立）
+
+| ID | 问题 | 级别 | 说明 |
+|---|---|---|---|
+| N-13 | 22 个公开 options 与 4 个数据 struct 的字段布局没有 ABI 冻结规则 | P2 | 新增字段改变结构体大小，已编译消费者与库不再匹配 [推断]；需在 v1 前裁决「布局冻结，新能力走新类型或新入口」 |
+| N-14 | 能力轴增长没有扩展规则，31 个方法名未入不变量基线 | P2 | 每加一个能力就加一个方法，组合膨胀无约束 |
+| N-15 | README 的 TIFF 平铺与多页示例不可直接使用 | P2 | `README.md:248-257` 的 `tiled` 变量未传入编码；`:313-320` 的 `width/height` 未定义 |
+| N-16 | ADR-022 状态写「提案」，architecture.md 称「v3 提案已全部落地」 | P3 | 决策载体状态不一致 |
+| N-17 | `arch-invariants` 只查 `DecodeRequest` 字段名，不查类型，不查 `EncodeRequest` | P1（门禁） | 探针 P1 已证 |
+
+复核修正两项，不采纳原定级：
+
+- `AnimationFrame.Width/Height` 的文档明确写「源区域，供诊断用」，静态图回退传画布宽高是「源区域即整画布」的合理退化，两条路径语义一致。降为 P2（命名不够防御，`Width` 易被误读为 `Pixels` 尺寸）；首次发布前若无消费方可考虑删除诊断字段。
+- `DecodeOptions.MaxInputBytes` 默认 `int.MaxValue` 等于 `ReadOnlySpan<byte>` 的长度物理上限，文档「项目硬上限」在 span 语义下成立。降为 P2（Stream 场景应在 XML 写明 2 GB 为数组上限，不是新安全缺口）。
+
+10.4 的收口清单补充四条：N-1（编码入口布局契约）、N-3（Fit 目标校验）、N-4（Crop 尺寸语义）、N-5（按页读头）。
+
+10.6 的提交级门禁补充：门面参数正则改为括号配对扫描（N-11）；`file-size-check` 当前红必须先清零（N-10）。
 | 历史裁决 | `docs/decisions/ADR-007/011/017/022/024/025.md`、`docs/architecture-v3-argument.md` |
