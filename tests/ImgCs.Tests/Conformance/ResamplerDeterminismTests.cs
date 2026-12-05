@@ -35,14 +35,8 @@ public class ResamplerDeterminismTests
         var first = new byte[destinationWidth * destinationHeight * 4];
         var second = new byte[destinationWidth * destinationHeight * 4];
 
-        Assert.True(ImageOps.Resize(
-            source, sourceWidth, sourceHeight, sourceWidth * 4,
-            first, destinationWidth, destinationHeight, destinationWidth * 4,
-            new ResizeOptions { Resampler = kind }, out var error), error.ToString());
-        Assert.True(ImageOps.Resize(
-            source, sourceWidth, sourceHeight, sourceWidth * 4,
-            second, destinationWidth, destinationHeight, destinationWidth * 4,
-            new ResizeOptions { Resampler = kind }, out error), error.ToString());
+        Assert.True(ImageOps.Resize(new ImageView(source, sourceWidth, sourceHeight, sourceWidth * 4), first, destinationWidth, destinationHeight, destinationWidth * 4, new ResizeOptions { Resampler = kind }, out var error), error.ToString());
+        Assert.True(ImageOps.Resize(new ImageView(source, sourceWidth, sourceHeight, sourceWidth * 4), second, destinationWidth, destinationHeight, destinationWidth * 4, new ResizeOptions { Resampler = kind }, out error), error.ToString());
 
         Assert.Equal(first, second);
     }

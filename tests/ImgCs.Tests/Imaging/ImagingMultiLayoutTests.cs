@@ -133,10 +133,10 @@ public class ImagingMultiLayoutTests
         var bpp = Bpp(format);
 
         var expected = new byte[rgba.Length];
-        Assert.True(ImageOps.Invert(rgba, Width, Height, Width * 4, expected, Width * 4, PixelFormat.Rgba32, out var error), error.ToString());
+        Assert.True(ImageOps.Invert(new ImageView(rgba, Width, Height, Width * 4, PixelFormat.Rgba32), expected, Width * 4, out var error), error.ToString());
 
         var actual = new byte[packed.Length];
-        Assert.True(ImageOps.Invert(packed, Width, Height, Width * bpp, actual, Width * bpp, format, out error), error.ToString());
+        Assert.True(ImageOps.Invert(new ImageView(packed, Width, Height, Width * bpp, format), actual, Width * bpp, out error), error.ToString());
 
         var unpacked = Unpack(actual, format);
         for (var i = 0; i < Width * Height; i++)
@@ -154,7 +154,7 @@ public class ImagingMultiLayoutTests
         // 灰度布局没有 RGB 三通道，Invert 对单通道值取反（与 RGBA 对 R 通道取反语义不同）。
         var (_, packed) = BuildPair(PixelFormat.Gray8);
         var destination = new byte[packed.Length];
-        Assert.True(ImageOps.Invert(packed, Width, Height, Width, destination, Width, PixelFormat.Gray8, out var error), error.ToString());
+        Assert.True(ImageOps.Invert(new ImageView(packed, Width, Height, Width, PixelFormat.Gray8), destination, Width, out var error), error.ToString());
         for (var i = 0; i < Width * Height; i++)
         {
             Assert.Equal(255 - packed[i], destination[i]);
@@ -171,10 +171,10 @@ public class ImagingMultiLayoutTests
         var bpp = Bpp(format);
 
         var expected = new byte[rgba.Length];
-        Assert.True(ImageOps.Grayscale(rgba, Width, Height, Width * 4, expected, Width * 4, PixelFormat.Rgba32, out var error), error.ToString());
+        Assert.True(ImageOps.Grayscale(new ImageView(rgba, Width, Height, Width * 4, PixelFormat.Rgba32), expected, Width * 4, out var error), error.ToString());
 
         var actual = new byte[packed.Length];
-        Assert.True(ImageOps.Grayscale(packed, Width, Height, Width * bpp, actual, Width * bpp, format, out error), error.ToString());
+        Assert.True(ImageOps.Grayscale(new ImageView(packed, Width, Height, Width * bpp, format), actual, Width * bpp, out error), error.ToString());
 
         var unpacked = Unpack(actual, format);
         for (var i = 0; i < Width * Height; i++)
@@ -191,7 +191,7 @@ public class ImagingMultiLayoutTests
         var (_, packed) = BuildPair(format);
         var bpp = Bpp(format);
         var destination = new byte[packed.Length];
-        Assert.True(ImageOps.Opacity(packed, Width, Height, Width * bpp, destination, Width * bpp, format, new OpacityOptions { Percent = 50 }, out var error), error.ToString());
+        Assert.True(ImageOps.Opacity(new ImageView(packed, Width, Height, Width * bpp, format), destination, Width * bpp, new OpacityOptions { Percent = 50 }, out var error), error.ToString());
 
         var alphaOffset = format == PixelFormat.Rgba32 ? 3 : 3;
         for (var i = 0; i < Width * Height; i++)
@@ -210,7 +210,7 @@ public class ImagingMultiLayoutTests
         var (_, packed) = BuildPair(format);
         var bpp = Bpp(format);
         var destination = new byte[packed.Length];
-        Assert.False(ImageOps.Opacity(packed, Width, Height, Width * bpp, destination, Width * bpp, format, new OpacityOptions { Percent = 50 }, out var error));
+        Assert.False(ImageOps.Opacity(new ImageView(packed, Width, Height, Width * bpp, format), destination, Width * bpp, new OpacityOptions { Percent = 50 }, out var error));
         Assert.Equal(ProcessingError.UnsupportedFeature, error);
     }
 
@@ -221,19 +221,19 @@ public class ImagingMultiLayoutTests
         var (_, packed) = BuildPair(format);
         var destination = new byte[packed.Length];
 
-        Assert.False(ImageOps.Hue(packed, Width, Height, Width, destination, Width, format, new HueOptions { Degrees = 30 }, out var error));
+        Assert.False(ImageOps.Hue(new ImageView(packed, Width, Height, Width, format), destination, Width, new HueOptions { Degrees = 30 }, out var error));
         Assert.Equal(ProcessingError.UnsupportedFeature, error);
 
-        Assert.False(ImageOps.Saturation(packed, Width, Height, Width, destination, Width, format, new SaturationOptions { Percent = 20 }, out error));
+        Assert.False(ImageOps.Saturation(new ImageView(packed, Width, Height, Width, format), destination, Width, new SaturationOptions { Percent = 20 }, out error));
         Assert.Equal(ProcessingError.UnsupportedFeature, error);
 
-        Assert.False(ImageOps.Sepia(packed, Width, Height, Width, destination, Width, format, out error));
+        Assert.False(ImageOps.Sepia(new ImageView(packed, Width, Height, Width, format), destination, Width, out error));
         Assert.Equal(ProcessingError.UnsupportedFeature, error);
 
-        Assert.False(ImageOps.Colorize(packed, Width, Height, Width, destination, Width, format, new ColorizeOptions { Hue = 100 }, out error));
+        Assert.False(ImageOps.Colorize(new ImageView(packed, Width, Height, Width, format), destination, Width, new ColorizeOptions { Hue = 100 }, out error));
         Assert.Equal(ProcessingError.UnsupportedFeature, error);
 
-        Assert.False(ImageOps.ColorBalance(packed, Width, Height, Width, destination, Width, format, new ColorBalanceOptions { Red = 10 }, out error));
+        Assert.False(ImageOps.ColorBalance(new ImageView(packed, Width, Height, Width, format), destination, Width, new ColorBalanceOptions { Red = 10 }, out error));
         Assert.Equal(ProcessingError.UnsupportedFeature, error);
     }
 
@@ -242,7 +242,7 @@ public class ImagingMultiLayoutTests
     {
         var source = new byte[Width * Height * 4];
         var destination = new byte[source.Length];
-        Assert.False(ImageOps.Invert(source, Width, Height, Width * 4, destination, Width * 4, (PixelFormat)99, out var error));
+        Assert.False(ImageOps.Invert(new ImageView(source, Width, Height, Width * 4, (PixelFormat)99), destination, Width * 4, out var error));
         Assert.Equal(ProcessingError.InvalidArgument, error);
     }
 
@@ -252,7 +252,7 @@ public class ImagingMultiLayoutTests
         var (_, packed) = BuildPair(PixelFormat.Rgb24);
         var destination = new byte[packed.Length];
         // stride 小于 width*3 应被判非法。
-        Assert.False(ImageOps.Invert(packed, Width, Height, Width * 3 - 1, destination, Width * 3, PixelFormat.Rgb24, out var error));
+        Assert.False(ImageOps.Invert(new ImageView(packed, Width, Height, Width * 3 - 1, PixelFormat.Rgb24), destination, Width * 3, out var error));
         Assert.Equal(ProcessingError.InvalidArgument, error);
     }
 
@@ -265,7 +265,7 @@ public class ImagingMultiLayoutTests
         var (_, packed) = BuildPair(format);
         var bpp = Bpp(format);
         var destination = new byte[packed.Length - 1];
-        Assert.False(ImageOps.Invert(packed, Width, Height, Width * bpp, destination, Width * bpp, format, out var error));
+        Assert.False(ImageOps.Invert(new ImageView(packed, Width, Height, Width * bpp, format), destination, Width * bpp, out var error));
         Assert.Equal(ProcessingError.DestinationTooSmall, error);
     }
 }

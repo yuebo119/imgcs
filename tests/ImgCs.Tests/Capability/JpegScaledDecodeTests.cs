@@ -65,10 +65,7 @@ public class JpegScaledDecodeTests
 
         Assert.True(ImageCodec.TryDecode(jpeg, out var full, out var fullInfo, out var e2), e2.ToString());
         var resized = new byte[scaledWidth * scaledHeight * 4];
-        Assert.True(ImageOps.Resize(
-            full, fullInfo.Width, fullInfo.Height, fullInfo.Width * 4,
-            resized, scaledWidth, scaledHeight, scaledWidth * 4,
-            ResizeOptions.Default, out var e3), e3.ToString());
+        Assert.True(ImageOps.Resize(new ImageView(full, fullInfo.Width, fullInfo.Height, fullInfo.Width * 4), resized, scaledWidth, scaledHeight, scaledWidth * 4, ResizeOptions.Default, out var e3), e3.ToString());
 
         // 相关性判据：两个结果同向变化，避免「极性反了」或「整体偏移」这类粗错。
         // 阈值 0.85 的依据：1/4 只保留 4×4 低频（等效低通），Lanczos3 带负瓣更锐利，
@@ -137,10 +134,7 @@ public class JpegScaledDecodeTests
 
         Assert.True(ImageCodec.TryDecode(jpeg, out var full, out var fullInfo, out var e2), e2.ToString());
         var resized = new byte[scaledWidth * scaledHeight * 4];
-        Assert.True(ImageOps.Resize(
-            full, fullInfo.Width, fullInfo.Height, fullInfo.Width * 4,
-            resized, scaledWidth, scaledHeight, scaledWidth * 4,
-            ResizeOptions.Default, out var e3), e3.ToString());
+        Assert.True(ImageOps.Resize(new ImageView(full, fullInfo.Width, fullInfo.Height, fullInfo.Width * 4), resized, scaledWidth, scaledHeight, scaledWidth * 4, ResizeOptions.Default, out var e3), e3.ToString());
 
         // 计算 RGB 平均绝对误差（跳过 alpha）。
         long totalError = 0;
@@ -211,10 +205,7 @@ public class JpegScaledDecodeTests
 
         Assert.True(ImageCodec.TryDecode(jpeg, out var full, out var fullInfo, out var e2), e2.ToString());
         var resized = new byte[scaledWidth * scaledHeight * 4];
-        Assert.True(ImageOps.Resize(
-            full, fullInfo.Width, fullInfo.Height, fullInfo.Width * 4,
-            resized, scaledWidth, scaledHeight, scaledWidth * 4,
-            ResizeOptions.Default, out var e3), e3.ToString());
+        Assert.True(ImageOps.Resize(new ImageView(full, fullInfo.Width, fullInfo.Height, fullInfo.Width * 4), resized, scaledWidth, scaledHeight, scaledWidth * 4, ResizeOptions.Default, out var e3), e3.ToString());
 
         long totalError = 0;
         long samples = 0;

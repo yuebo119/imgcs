@@ -220,13 +220,15 @@ internal readonly struct CodecEntry
 | Icon | 五文件 | Parser / DibEntryDecoder / Encoder / AniParser / Types |
 | Exr | 六文件 | Parser / Decoder / Encoder / Compression / Codec / Types |
 
-### 11.1 Imaging 的双形态
+### 11.1 Imaging 的双形态与布局契约
 
 `ImgCs.Imaging` 的 12 项逐像素滤镜各有两份实现：`XxxRgba32` 是编译期常量偏移与 bpp 的快路径，`Xxx(..., layout)` 是按运行时布局取值的通用路径。入口按 `format == Rgba32` 分派一次。
 
 双形态保留，模板化已证伪：以 `static abstract` 布局接口加泛型特化替代手写快路径的实验（`--kernel imaging-dualform`）显示，泛型版与运行时布局版同速，两者都比手写快路径慢（Grayscale 1.218 与 1.226，Brightness 1.112 与 1.103）。三版产物逐字节一致，说明差异来自 JIT 未把泛型常量传播到消除乘法与分支，不是语义问题（BL-138）。
 
 复活条件：AOT 口径重测，或 JIT 对 `static abstract` 成员做常量传播。
+
+28 个 `ImageOps` 入口统一收 `readonly ref struct ImageView`（像素 + 尺寸 + 步长 + 布局），布局从视图取，不再出现在独立参数位（ADR-023）。几何内核按 4 字节通道独立处理，接受 `Rgba32` 与 `Bgra32`；其它布局返回 `UnsupportedFeature`，不静默按 4 字节解释。`Quantize` 只接受 `Rgba32`（Wu 量化器按 RGBA 顺序取色）。`GetRotateSize` / `GetAffineSize` 只收尺寸，不读像素。
 
 ## 12. 错误处理
 
@@ -358,6 +360,7 @@ node tools/ab-verify.mjs --kernel jpeg-fdct --baseline HEAD~1
 | ADR-020 | JPEG 缩放补全（4:2:0 与 1/2、1/4 档）、BigTIFF 解码 |
 | ADR-021 | API 面收敛：浮点入口统一为 Float 后缀、删除 `TryEncodeStream`、方向语义只对 JPEG |
 | ADR-022 | 架构 v3：能力表单一事实源、请求三输出域、后处理收敛、七职责与固定门禁 |
+| ADR-023 | 像素视图统一与几何布局契约：`ImageView`、Bgra32 接受面、Quantize 限 Rgba32 |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限 |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略 |
 | ADR-GIF-QUANT | GIF 编码的 256 色中位切分量化 |

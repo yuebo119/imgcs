@@ -27,6 +27,8 @@
 | ADR-019 | 流式 I/O 入口、动画帧枚举（GIF/WebP/APNG）、JPEG 1/8 DCT 缩放、TIFF 多页 | `ADR-019-streaming-animation-scaledecode-multipage.md` |
 | ADR-020 | JPEG 缩放补全（4:2:0 与 1/2、1/4 档，缩减 IDCT）、BigTIFF 解码 | `ADR-020-jpeg-scale-and-bigtiff.md` |
 | ADR-021 | API 面收敛：浮点入口统一为 Float 后缀、删除 `TryEncodeStream`、方向语义只对 JPEG、区域坐标按输出坐标系 | `ADR-021-api-surface-consolidation.md` |
+| ADR-022 | 架构 v3：能力表单一事实源、统一 `DecodeJob`、16 位静默降质消除、固定文件职责、SharedSource 单点实验（已全部落地，论证见 `docs/architecture-v3-argument.md`） | `ADR-022-architecture-v3.md` |
+| ADR-023 | 像素视图统一与几何布局契约：28 个 `ImageOps` 入口收 `ImageView`、几何接受 Rgba32/Bgra32、Quantize 限 Rgba32、非 4 字节布局显式拒绝 | `ADR-023-image-view-layout-contract.md` |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限（架构第 3 节例外登记） | `ADR-JPEG-PROG.md` |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略（逐行绝对值和最小，单遍） | `ADR-PNG-FILTER.md` |
 | ADR-GIF-QUANT | GIF 编码的 256 色中位切分量化（5-5-5 缓存映射） | `ADR-GIF-QUANT.md` |
@@ -38,7 +40,6 @@
 
 | 编号 | 决策 | 文件 | 待裁决 |
 |---|---|---|---|
-| ADR-022 | 架构 v3：能力表单一事实源、统一 `DecodeJob`、16 位静默降质消除、固定文件职责、SharedSource 单点实验 | `ADR-022-architecture-v3.md`，论证见 `docs/architecture-v3-argument.md` | 公开 API 改名、16 位缺口处理方式、程序集边界是否本轮处理 |
 
 ## 待立项
 

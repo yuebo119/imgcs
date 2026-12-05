@@ -16,7 +16,7 @@ public class ImagingAffineTests
         const int height = 4;
         var source = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 23);
         var destination = new byte[width * height * 4];
-        Assert.True(ImageOps.Affine(source, width, height, width * 4, destination, width * 4, AffineOptions.Default, out var dw, out var dh, out var error), error.ToString());
+        Assert.True(ImageOps.Affine(new ImageView(source, width, height, width * 4), destination, width * 4, AffineOptions.Default, out var dw, out var dh, out var error), error.ToString());
         Assert.Equal(width, dw);
         Assert.Equal(height, dh);
         Assert.Equal(source, destination);
@@ -34,7 +34,7 @@ public class ImagingAffineTests
         Assert.Equal(height * 2 - 1, dh);
 
         var destination = new byte[dw * dh * 4];
-        Assert.True(ImageOps.Affine(source, width, height, width * 4, destination, dw * 4, options, out _, out _, out error), error.ToString());
+        Assert.True(ImageOps.Affine(new ImageView(source, width, height, width * 4), destination, dw * 4, options, out _, out _, out error), error.ToString());
         for (var y = 0; y < height; y++)
         {
             for (var x = 0; x < width; x++)
@@ -57,11 +57,11 @@ public class ImagingAffineTests
         var source = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 31);
 
         var transformed = new byte[height * width * 4];
-        Assert.True(ImageOps.Transform(source, width, height, width * 4, transformed, height * 4, new TransformOptions { RotateDegrees = 90 }, out var tw, out var th, out var transformError), transformError.ToString());
+        Assert.True(ImageOps.Transform(new ImageView(source, width, height, width * 4), transformed, height * 4, new TransformOptions { RotateDegrees = 90 }, out var tw, out var th, out var transformError), transformError.ToString());
 
         var options = new AffineOptions { M11 = 0, M12 = -1, M21 = 1, M22 = 0, Resampler = ResamplerKind.Nearest };
         var rotated = new byte[height * width * 4];
-        Assert.True(ImageOps.Affine(source, width, height, width * 4, rotated, height * 4, options, out var rw, out var rh, out var error), error.ToString());
+        Assert.True(ImageOps.Affine(new ImageView(source, width, height, width * 4), rotated, height * 4, options, out var rw, out var rh, out var error), error.ToString());
 
         Assert.Equal(tw, rw);
         Assert.Equal(th, rh);
@@ -94,7 +94,7 @@ public class ImagingAffineTests
         var options = new AffineOptions { M11 = 2, M22 = 2, Resampler = ResamplerKind.Lanczos3 };
         Assert.True(ImageOps.GetAffineSize(size, size, options, out var dw, out var dh, out var error), error.ToString());
         var destination = new byte[dw * dh * 4];
-        Assert.False(ImageOps.Affine(source, size, size, size * 4, destination, dw * 4, options, out _, out _, out error));
+        Assert.False(ImageOps.Affine(new ImageView(source, size, size, size * 4), destination, dw * 4, options, out _, out _, out error));
         Assert.Equal(ProcessingError.UnsupportedFeature, error);
     }
 
@@ -108,8 +108,8 @@ public class ImagingAffineTests
         Assert.True(ImageOps.GetAffineSize(width, height, options, out var dw, out var dh, out var error), error.ToString());
         var first = new byte[dw * dh * 4];
         var second = new byte[dw * dh * 4];
-        Assert.True(ImageOps.Affine(source, width, height, width * 4, first, dw * 4, options, out _, out _, out error), error.ToString());
-        Assert.True(ImageOps.Affine(source, width, height, width * 4, second, dw * 4, options, out _, out _, out error), error.ToString());
+        Assert.True(ImageOps.Affine(new ImageView(source, width, height, width * 4), first, dw * 4, options, out _, out _, out error), error.ToString());
+        Assert.True(ImageOps.Affine(new ImageView(source, width, height, width * 4), second, dw * 4, options, out _, out _, out error), error.ToString());
         Assert.Equal(first, second);
     }
 }

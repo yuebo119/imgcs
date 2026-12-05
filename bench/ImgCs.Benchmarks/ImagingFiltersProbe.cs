@@ -74,55 +74,55 @@ internal sealed class ImagingFilterKernel : IKernelCase
         switch (_kind)
         {
             case FilterKind.Grayscale:
-                ImageOps.Grayscale(_source, w, h, stride, _destination, stride, PixelFormat.Rgba32, out _);
+                ImageOps.Grayscale(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _destination, stride, out _);
                 break;
             case FilterKind.Invert:
-                ImageOps.Invert(_source, w, h, stride, _destination, stride, PixelFormat.Rgba32, out _);
+                ImageOps.Invert(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _destination, stride, out _);
                 break;
             case FilterKind.Sepia:
-                ImageOps.Sepia(_source, w, h, stride, _destination, stride, PixelFormat.Rgba32, out _);
+                ImageOps.Sepia(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _destination, stride, out _);
                 break;
             case FilterKind.Brightness:
-                ImageOps.Brightness(_source, w, h, stride, _destination, stride, PixelFormat.Rgba32, new BrightnessOptions { Percent = 10 }, out _);
+                ImageOps.Brightness(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _destination, stride, new BrightnessOptions { Percent = 10 }, out _);
                 break;
             case FilterKind.Contrast:
-                ImageOps.Contrast(_source, w, h, stride, _destination, stride, PixelFormat.Rgba32, new ContrastOptions { Percent = 10 }, out _);
+                ImageOps.Contrast(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _destination, stride, new ContrastOptions { Percent = 10 }, out _);
                 break;
             case FilterKind.Saturation:
-                ImageOps.Saturation(_source, w, h, stride, _destination, stride, PixelFormat.Rgba32, new SaturationOptions { Percent = 10 }, out _);
+                ImageOps.Saturation(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _destination, stride, new SaturationOptions { Percent = 10 }, out _);
                 break;
             case FilterKind.Gamma:
-                ImageOps.Gamma(_source, w, h, stride, _destination, stride, PixelFormat.Rgba32, new GammaOptions { Gamma = 1.8 }, out _);
+                ImageOps.Gamma(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _destination, stride, new GammaOptions { Gamma = 1.8 }, out _);
                 break;
             case FilterKind.Hue:
-                ImageOps.Hue(_source, w, h, stride, _destination, stride, PixelFormat.Rgba32, new HueOptions { Degrees = 45 }, out _);
+                ImageOps.Hue(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _destination, stride, new HueOptions { Degrees = 45 }, out _);
                 break;
             case FilterKind.ColorBalance:
-                ImageOps.ColorBalance(_source, w, h, stride, _destination, stride, PixelFormat.Rgba32, new ColorBalanceOptions { Red = 10, Green = -5 }, out _);
+                ImageOps.ColorBalance(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _destination, stride, new ColorBalanceOptions { Red = 10, Green = -5 }, out _);
                 break;
             case FilterKind.Colorize:
-                ImageOps.Colorize(_source, w, h, stride, _destination, stride, PixelFormat.Rgba32, new ColorizeOptions { Hue = 200, Saturation = 0.6 }, out _);
+                ImageOps.Colorize(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _destination, stride, new ColorizeOptions { Hue = 200, Saturation = 0.6 }, out _);
                 break;
             case FilterKind.Opacity:
-                ImageOps.Opacity(_source, w, h, stride, _destination, stride, PixelFormat.Rgba32, new OpacityOptions { Percent = 60 }, out _);
+                ImageOps.Opacity(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _destination, stride, new OpacityOptions { Percent = 60 }, out _);
                 break;
             case FilterKind.Sigmoid:
-                ImageOps.Sigmoid(_source, w, h, stride, _destination, stride, PixelFormat.Rgba32, new SigmoidOptions { Contrast = 8 }, out _);
+                ImageOps.Sigmoid(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _destination, stride, new SigmoidOptions { Contrast = 8 }, out _);
                 break;
             case FilterKind.GaussianBlur:
-                ImageOps.GaussianBlur(_source, w, h, stride, _destination, stride, PixelFormat.Rgba32, new GaussianBlurOptions { Sigma = 2.0 }, out _);
+                ImageOps.GaussianBlur(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _destination, stride, new GaussianBlurOptions { Sigma = 2.0 }, out _);
                 break;
             case FilterKind.UnsharpMask:
-                ImageOps.UnsharpMask(_source, w, h, stride, _destination, stride, PixelFormat.Rgba32, new UnsharpMaskOptions { Sigma = 1.5, Amount = 100 }, out _);
+                ImageOps.UnsharpMask(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _destination, stride, new UnsharpMaskOptions { Sigma = 1.5, Amount = 100 }, out _);
                 break;
             case FilterKind.Pixelate:
-                ImageOps.Pixelate(_source, w, h, stride, _destination, stride, PixelFormat.Rgba32, new PixelateOptions { BlockSize = 8 }, out _);
+                ImageOps.Pixelate(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _destination, stride, new PixelateOptions { BlockSize = 8 }, out _);
                 break;
             case FilterKind.Overlay:
-                ImageOps.Overlay(_source, w, h, stride, _overlay, stride, _destination, stride, PixelFormat.Rgba32, new OverlayOptions { Mode = BlendMode.Overlay, Opacity = 80 }, out _);
+                ImageOps.Overlay(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _overlay, stride, _destination, stride, new OverlayOptions { Mode = BlendMode.Overlay, Opacity = 80 }, out _);
                 break;
             case FilterKind.Mask:
-                ImageOps.Mask(_source, w, h, stride, _overlay, stride, _destination, stride, PixelFormat.Rgba32, new MaskOptions { Source = MaskSource.Luminance, Opacity = 80 }, out _);
+                ImageOps.Mask(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _overlay, stride, _destination, stride, new MaskOptions { Source = MaskSource.Luminance, Opacity = 80 }, out _);
                 break;
         }
     }

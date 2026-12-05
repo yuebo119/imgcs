@@ -614,14 +614,14 @@ public static class Program
         var rgba = BuildCorpus(size, size);
 
         var resized = new byte[8 * 8 * 4];
-        if (!ImageOps.Resize(rgba, size, size, size * 4, resized, 8, 8, 8 * 4, ResizeOptions.Default, out var error))
+        if (!ImageOps.Resize(new ImageView(rgba, size, size, size * 4), resized, 8, 8, 8 * 4, ResizeOptions.Default, out var error))
         {
             Console.Error.WriteLine($"Imaging 缩放失败：{error}");
             return 1;
         }
 
         var same = new byte[size * size * 4];
-        if (!ImageOps.Resize(rgba, size, size, size * 4, same, size, size, size * 4, ResizeOptions.Default, out error) ||
+        if (!ImageOps.Resize(new ImageView(rgba, size, size, size * 4), same, size, size, size * 4, ResizeOptions.Default, out error) ||
             !same.AsSpan().SequenceEqual(rgba))
         {
             Console.Error.WriteLine($"Imaging 同尺寸缩放不一致：{error}");
@@ -629,7 +629,7 @@ public static class Program
         }
 
         var rotated = new byte[size * size * 4];
-        if (!ImageOps.Transform(rgba, size, size, size * 4, rotated, size * 4, new TransformOptions { RotateDegrees = 90 }, out var width, out var height, out error) ||
+        if (!ImageOps.Transform(new ImageView(rgba, size, size, size * 4), rotated, size * 4, new TransformOptions { RotateDegrees = 90 }, out var width, out var height, out error) ||
             width != size || height != size)
         {
             Console.Error.WriteLine($"Imaging 旋转失败：{error}");
@@ -637,21 +637,21 @@ public static class Program
         }
 
         var bicubic = new byte[8 * 8 * 4];
-        if (!ImageOps.Resize(rgba, size, size, size * 4, bicubic, 8, 8, 8 * 4, new ResizeOptions { Resampler = ResamplerKind.Bicubic }, out error) ||
-            !ImageOps.Resize(rgba, size, size, size * 4, bicubic, 8, 8, 8 * 4, new ResizeOptions { Resampler = ResamplerKind.Lanczos2 }, out error))
+        if (!ImageOps.Resize(new ImageView(rgba, size, size, size * 4), bicubic, 8, 8, 8 * 4, new ResizeOptions { Resampler = ResamplerKind.Bicubic }, out error) ||
+            !ImageOps.Resize(new ImageView(rgba, size, size, size * 4), bicubic, 8, 8, 8 * 4, new ResizeOptions { Resampler = ResamplerKind.Lanczos2 }, out error))
         {
             Console.Error.WriteLine($"Imaging 新采样器失败：{error}");
             return 1;
         }
 
         var filtered = new byte[size * size * 4];
-        if (!ImageOps.Grayscale(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, out error) ||
-            !ImageOps.Invert(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, out error) ||
-            !ImageOps.Sepia(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, out error) ||
-            !ImageOps.Brightness(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new BrightnessOptions { Percent = 10 }, out error) ||
-            !ImageOps.Contrast(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new ContrastOptions { Percent = 10 }, out error) ||
-            !ImageOps.Saturation(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new SaturationOptions { Percent = 10 }, out error) ||
-            !ImageOps.Gamma(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new GammaOptions { Gamma = 1.2 }, out error))
+        if (!ImageOps.Grayscale(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, out error) ||
+            !ImageOps.Invert(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, out error) ||
+            !ImageOps.Sepia(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, out error) ||
+            !ImageOps.Brightness(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, new BrightnessOptions { Percent = 10 }, out error) ||
+            !ImageOps.Contrast(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, new ContrastOptions { Percent = 10 }, out error) ||
+            !ImageOps.Saturation(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, new SaturationOptions { Percent = 10 }, out error) ||
+            !ImageOps.Gamma(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, new GammaOptions { Gamma = 1.2 }, out error))
         {
             Console.Error.WriteLine($"Imaging 滤镜失败：{error}");
             return 1;
@@ -659,23 +659,23 @@ public static class Program
 
         // ADR-017 新增滤镜：色彩变换、S 曲线与不透明度；Bgra32 布局走同一批内核。
         var bgra = new byte[size * size * 4];
-        if (!ImageOps.Hue(rgba, size, size, size * 4, bgra, size * 4, PixelFormat.Bgra32, new HueOptions { Degrees = 30 }, out error) ||
-            !ImageOps.ColorBalance(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new ColorBalanceOptions { Red = 10, Green = -5, Blue = 0 }, out error) ||
-            !ImageOps.Colorize(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new ColorizeOptions { Hue = 200, Saturation = 0.6 }, out error) ||
-            !ImageOps.Opacity(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new OpacityOptions { Percent = 50 }, out error) ||
-            !ImageOps.Sigmoid(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new SigmoidOptions { Contrast = 8, Midpoint = 0.5 }, out error) ||
-            !ImageOps.Invert(bgra, size, size, size * 4, filtered, size * 4, PixelFormat.Bgra32, out error))
+        if (!ImageOps.Hue(new ImageView(rgba, size, size, size * 4, PixelFormat.Bgra32), bgra, size * 4, new HueOptions { Degrees = 30 }, out error) ||
+            !ImageOps.ColorBalance(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, new ColorBalanceOptions { Red = 10, Green = -5, Blue = 0 }, out error) ||
+            !ImageOps.Colorize(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, new ColorizeOptions { Hue = 200, Saturation = 0.6 }, out error) ||
+            !ImageOps.Opacity(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, new OpacityOptions { Percent = 50 }, out error) ||
+            !ImageOps.Sigmoid(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, new SigmoidOptions { Contrast = 8, Midpoint = 0.5 }, out error) ||
+            !ImageOps.Invert(new ImageView(bgra, size, size, size * 4, PixelFormat.Bgra32), filtered, size * 4, out error))
         {
             Console.Error.WriteLine($"Imaging 色彩滤镜失败：{error}");
             return 1;
         }
 
         // ADR-017 卷积与组合滤镜：模糊、锐化、像素化、图层混合、遮罩。
-        if (!ImageOps.GaussianBlur(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new GaussianBlurOptions { Sigma = 2.0 }, out error) ||
-            !ImageOps.UnsharpMask(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new UnsharpMaskOptions { Sigma = 1.5, Amount = 80, Threshold = 4 }, out error) ||
-            !ImageOps.Pixelate(rgba, size, size, size * 4, filtered, size * 4, PixelFormat.Rgba32, new PixelateOptions { BlockSize = 4 }, out error) ||
-            !ImageOps.Overlay(rgba, size, size, size * 4, bgra, size * 4, filtered, size * 4, PixelFormat.Rgba32, new OverlayOptions { Mode = BlendMode.Screen, Opacity = 70 }, out error) ||
-            !ImageOps.Mask(rgba, size, size, size * 4, bgra, size * 4, filtered, size * 4, PixelFormat.Rgba32, new MaskOptions { Source = MaskSource.Luminance, Opacity = 80 }, out error))
+        if (!ImageOps.GaussianBlur(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, new GaussianBlurOptions { Sigma = 2.0 }, out error) ||
+            !ImageOps.UnsharpMask(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, new UnsharpMaskOptions { Sigma = 1.5, Amount = 80, Threshold = 4 }, out error) ||
+            !ImageOps.Pixelate(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, new PixelateOptions { BlockSize = 4 }, out error) ||
+            !ImageOps.Overlay(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), bgra, size * 4, filtered, size * 4, new OverlayOptions { Mode = BlendMode.Screen, Opacity = 70 }, out error) ||
+            !ImageOps.Mask(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), bgra, size * 4, filtered, size * 4, new MaskOptions { Source = MaskSource.Luminance, Opacity = 80 }, out error))
         {
             Console.Error.WriteLine($"Imaging 卷积/组合滤镜失败：{error}");
             return 1;
@@ -688,7 +688,7 @@ public static class Program
         }
 
         var rotatedAny = new byte[rotatedWidth * rotatedHeight * 4];
-        if (!ImageOps.Rotate(rgba, size, size, size * 4, rotatedAny, rotatedWidth * 4, new RotateOptions { AngleDegrees = 30 }, out _, out _, out error))
+        if (!ImageOps.Rotate(new ImageView(rgba, size, size, size * 4), rotatedAny, rotatedWidth * 4, new RotateOptions { AngleDegrees = 30 }, out _, out _, out error))
         {
             Console.Error.WriteLine($"Imaging 任意角度旋转失败：{error}");
             return 1;
@@ -702,13 +702,13 @@ public static class Program
         }
 
         var affine = new byte[affineWidth * affineHeight * 4];
-        if (!ImageOps.Affine(rgba, size, size, size * 4, affine, affineWidth * 4, affineOptions, out _, out _, out error))
+        if (!ImageOps.Affine(new ImageView(rgba, size, size, size * 4), affine, affineWidth * 4, affineOptions, out _, out _, out error))
         {
             Console.Error.WriteLine($"Imaging 仿射失败：{error}");
             return 1;
         }
 
-        if (!ImageOps.Quantize(rgba, size, size, size * 4, new QuantizeOptions { MaxColors = 16, Dither = true }, out var quantized, out error) ||
+        if (!ImageOps.Quantize(new ImageView(rgba, size, size, size * 4), new QuantizeOptions { MaxColors = 16, Dither = true }, out var quantized, out error) ||
             quantized.ColorCount is < 1 or > 16 ||
             quantized.Indices.Length != size * size)
         {

@@ -114,11 +114,7 @@ public class IconMultiSizeTests
     private static byte[] Resize(byte[] source, int sourceWidth, int sourceHeight, int width, int height)
     {
         var destination = new byte[width * height * 4];
-        Assert.True(ImageOps.Resize(
-            source, sourceWidth, sourceHeight, sourceWidth * 4,
-            destination, width, height, width * 4,
-            ResizeOptions.Default,
-            out var error), error.ToString());
+        Assert.True(ImageOps.Resize(new ImageView(source, sourceWidth, sourceHeight, sourceWidth * 4), destination, width, height, width * 4, ResizeOptions.Default, out var error), error.ToString());
         return destination;
     }
 

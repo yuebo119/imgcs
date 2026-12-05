@@ -18,7 +18,7 @@ public class ImagingQuantizeTests
         const int width = 64;
         const int height = 48;
         var source = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 67);
-        Assert.True(ImageOps.Quantize(source, width, height, width * 4, new QuantizeOptions { MaxColors = maxColors }, out var result, out var error), error.ToString());
+        Assert.True(ImageOps.Quantize(new ImageView(source, width, height, width * 4), new QuantizeOptions { MaxColors = maxColors }, out var result, out var error), error.ToString());
 
         Assert.True(result.ColorCount <= maxColors, $"颜色数 {result.ColorCount} 超过上限 {maxColors}");
         Assert.Equal(result.ColorCount * 3, result.Palette.Length);
@@ -46,7 +46,7 @@ public class ImagingQuantizeTests
             source[i * 4 + 3] = 255;
         }
 
-        Assert.True(ImageOps.Quantize(source, size, size, size * 4, new QuantizeOptions { MaxColors = 16 }, out var result, out var error), error.ToString());
+        Assert.True(ImageOps.Quantize(new ImageView(source, size, size, size * 4), new QuantizeOptions { MaxColors = 16 }, out var result, out var error), error.ToString());
         Assert.Equal(1, result.ColorCount);
         Assert.Equal(r, result.Palette[0]);
         Assert.Equal(g, result.Palette[1]);
@@ -68,7 +68,7 @@ public class ImagingQuantizeTests
             source[i * 4 + 3] = 255;
         }
 
-        Assert.True(ImageOps.Quantize(source, size, size, size * 4, new QuantizeOptions { MaxColors = 4 }, out var result, out var error), error.ToString());
+        Assert.True(ImageOps.Quantize(new ImageView(source, size, size, size * 4), new QuantizeOptions { MaxColors = 4 }, out var result, out var error), error.ToString());
         Assert.Equal(2, result.ColorCount);
 
         var maxError = 0;
@@ -88,8 +88,8 @@ public class ImagingQuantizeTests
         const int height = 32;
         var source = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 71);
 
-        Assert.True(ImageOps.Quantize(source, width, height, width * 4, new QuantizeOptions { MaxColors = 4 }, out var plain, out var plainError), plainError.ToString());
-        Assert.True(ImageOps.Quantize(source, width, height, width * 4, new QuantizeOptions { MaxColors = 4, Dither = true }, out var dithered, out var ditherError), ditherError.ToString());
+        Assert.True(ImageOps.Quantize(new ImageView(source, width, height, width * 4), new QuantizeOptions { MaxColors = 4 }, out var plain, out var plainError), plainError.ToString());
+        Assert.True(ImageOps.Quantize(new ImageView(source, width, height, width * 4), new QuantizeOptions { MaxColors = 4, Dither = true }, out var dithered, out var ditherError), ditherError.ToString());
 
         Assert.Equal(plain.ColorCount, dithered.ColorCount);
         Assert.NotEqual(plain.Indices, dithered.Indices);
@@ -102,8 +102,8 @@ public class ImagingQuantizeTests
         const int height = 30;
         var source = TestCorpus.Build(TestCorpusProfile.MixedPanels, width, height, 73);
         var options = new QuantizeOptions { MaxColors = 32, Dither = true };
-        Assert.True(ImageOps.Quantize(source, width, height, width * 4, options, out var first, out var firstError), firstError.ToString());
-        Assert.True(ImageOps.Quantize(source, width, height, width * 4, options, out var second, out var secondError), secondError.ToString());
+        Assert.True(ImageOps.Quantize(new ImageView(source, width, height, width * 4), options, out var first, out var firstError), firstError.ToString());
+        Assert.True(ImageOps.Quantize(new ImageView(source, width, height, width * 4), options, out var second, out var secondError), secondError.ToString());
         Assert.Equal(first.Palette, second.Palette);
         Assert.Equal(first.Indices, second.Indices);
     }
@@ -114,7 +114,7 @@ public class ImagingQuantizeTests
     public void InvalidMaxColors_IsInvalidArgument(int maxColors)
     {
         var source = new byte[16 * 16 * 4];
-        Assert.False(ImageOps.Quantize(source, 16, 16, 64, new QuantizeOptions { MaxColors = maxColors }, out _, out var error));
+        Assert.False(ImageOps.Quantize(new ImageView(source, 16, 16, 64), new QuantizeOptions { MaxColors = maxColors }, out _, out var error));
         Assert.Equal(ProcessingError.InvalidArgument, error);
     }
 
@@ -122,7 +122,7 @@ public class ImagingQuantizeTests
     public void InvalidStride_IsInvalidArgument()
     {
         var source = new byte[16 * 16 * 4];
-        Assert.False(ImageOps.Quantize(source, 16, 16, 63, QuantizeOptions.Default, out _, out var error));
+        Assert.False(ImageOps.Quantize(new ImageView(source, 16, 16, 63), QuantizeOptions.Default, out _, out var error));
         Assert.Equal(ProcessingError.InvalidArgument, error);
     }
 }

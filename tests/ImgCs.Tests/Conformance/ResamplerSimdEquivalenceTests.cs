@@ -193,10 +193,7 @@ public class ResamplerSimdEquivalenceTests
         var destinationHeight = 17;
 
         var actual = new byte[destinationWidth * destinationHeight * 4];
-        Assert.True(ImgCs.Imaging.ImageOps.Resize(
-            source, sourceWidth, sourceHeight, sourceWidth * 4,
-            actual, destinationWidth, destinationHeight, destinationWidth * 4,
-            new ImgCs.Imaging.ResizeOptions { Resampler = kind }, out var error), error.ToString());
+        Assert.True(ImgCs.Imaging.ImageOps.Resize(new ImgCs.Imaging.ImageView(source, sourceWidth, sourceHeight, sourceWidth * 4), actual, destinationWidth, destinationHeight, destinationWidth * 4, new ImgCs.Imaging.ResizeOptions { Resampler = kind }, out var error), error.ToString());
 
         var expected = ScalarReference(source, sourceWidth, sourceHeight, sourceWidth * 4, destinationWidth, destinationHeight, kind);
         Assert.Equal(expected, actual);
@@ -214,10 +211,7 @@ public class ResamplerSimdEquivalenceTests
         var destinationHeight = 37;
 
         var actual = new byte[destinationWidth * destinationHeight * 4];
-        Assert.True(ImgCs.Imaging.ImageOps.Resize(
-            source, sourceWidth, sourceHeight, sourceWidth * 4,
-            actual, destinationWidth, destinationHeight, destinationWidth * 4,
-            new ImgCs.Imaging.ResizeOptions { Resampler = kind }, out var error), error.ToString());
+        Assert.True(ImgCs.Imaging.ImageOps.Resize(new ImgCs.Imaging.ImageView(source, sourceWidth, sourceHeight, sourceWidth * 4), actual, destinationWidth, destinationHeight, destinationWidth * 4, new ImgCs.Imaging.ResizeOptions { Resampler = kind }, out var error), error.ToString());
 
         var expected = ScalarReference(source, sourceWidth, sourceHeight, sourceWidth * 4, destinationWidth, destinationHeight, kind);
         Assert.Equal(expected, actual);
@@ -238,10 +232,7 @@ public class ResamplerSimdEquivalenceTests
         var destinationHeight = 15;
 
         var actual = new byte[destinationWidth * destinationHeight * 4];
-        Assert.True(ImgCs.Imaging.ImageOps.Resize(
-            source, sourceWidth, sourceHeight, sourceWidth * 4,
-            actual, destinationWidth, destinationHeight, destinationWidth * 4,
-            ImgCs.Imaging.ResizeOptions.Default, out var error), error.ToString());
+        Assert.True(ImgCs.Imaging.ImageOps.Resize(new ImgCs.Imaging.ImageView(source, sourceWidth, sourceHeight, sourceWidth * 4), actual, destinationWidth, destinationHeight, destinationWidth * 4, ImgCs.Imaging.ResizeOptions.Default, out var error), error.ToString());
 
         var expected = ScalarReference(source, sourceWidth, sourceHeight, sourceWidth * 4, destinationWidth, destinationHeight, ImgCs.Imaging.ResamplerKind.Lanczos3);
         Assert.Equal(expected, actual);

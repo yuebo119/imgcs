@@ -12,10 +12,7 @@ public static partial class ImageOps
 {
     /// <summary>任意宽高缩放。</summary>
     public static bool Resize(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationWidth,
         int destinationHeight,
@@ -23,6 +20,8 @@ public static partial class ImageOps
         in ResizeOptions options,
         out ProcessingError error)
     {
+        if (!EnsureGeometry(image, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
         if (sourceWidth == destinationWidth && sourceHeight == destinationHeight)
         {
             if (!Ensure(source, sourceWidth, sourceHeight, sourceStride, out error))
@@ -54,10 +53,7 @@ public static partial class ImageOps
 
     /// <summary>从源图裁剪矩形到目标。</summary>
     public static bool Crop(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         int x,
         int y,
         int width,
@@ -66,6 +62,8 @@ public static partial class ImageOps
         int destinationStride,
         out ProcessingError error)
     {
+        if (!EnsureGeometry(image, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
         if (!Ensure(source, sourceWidth, sourceHeight, sourceStride, out error) ||
             !Ensure(destination, width, height, destinationStride, out error))
         {
@@ -93,10 +91,7 @@ public static partial class ImageOps
 
     /// <summary>把源图居中放入目标，四周用背景色填充。</summary>
     public static bool Pad(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationWidth,
         int destinationHeight,
@@ -104,13 +99,18 @@ public static partial class ImageOps
         in PadOptions options,
         out ProcessingError error)
     {
+        if (!EnsureGeometry(image, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
         if (!Ensure(source, sourceWidth, sourceHeight, sourceStride, out error) ||
             !Ensure(destination, destinationWidth, destinationHeight, destinationStride, out error))
         {
             return false;
         }
 
-        var pixel = (uint)(options.Alpha << 24 | options.Blue << 16 | options.Green << 8 | options.Red);
+        // 通道顺序按布局：几何内核本身通道无关，只有背景色这一处需要知道 R/B 相对位置。
+        var pixel = image.Format == PixelFormat.Bgra32
+            ? (uint)(options.Alpha << 24 | options.Red << 16 | options.Green << 8 | options.Blue)
+            : (uint)(options.Alpha << 24 | options.Blue << 16 | options.Green << 8 | options.Red);
         for (var row = 0; row < destinationHeight; row++)
         {
             var line = destination.Slice(row * destinationStride, destinationWidth * 4);
@@ -140,10 +140,7 @@ public static partial class ImageOps
 
     /// <summary>旋转与翻转。旋转后宽高可能交换。</summary>
     public static bool Transform(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
         in TransformOptions options,
@@ -153,6 +150,8 @@ public static partial class ImageOps
     {
         destinationWidth = 0;
         destinationHeight = 0;
+        if (!EnsureGeometry(image, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
         var degrees = options.RotateDegrees;
         if (degrees is not (0 or 90 or 180 or 270))
         {
@@ -202,10 +201,7 @@ public static partial class ImageOps
 
     /// <summary>等比缩略图：不超过给定框，且不放大小图。</summary>
     public static bool Thumbnail(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int maxWidth,
         int maxHeight,
@@ -217,6 +213,8 @@ public static partial class ImageOps
     {
         destinationWidth = 0;
         destinationHeight = 0;
+        if (!EnsureGeometry(image, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
         if (maxWidth <= 0 || maxHeight <= 0)
         {
             error = ProcessingError.InvalidArgument;
@@ -231,15 +229,12 @@ public static partial class ImageOps
 
         destinationWidth = Math.Max(1, (int)Math.Round(sourceWidth * scale));
         destinationHeight = Math.Max(1, (int)Math.Round(sourceHeight * scale));
-        return Resize(source, sourceWidth, sourceHeight, sourceStride, destination, destinationWidth, destinationHeight, destinationStride, options, out error);
+        return Resize(image, destination, destinationWidth, destinationHeight, destinationStride, options, out error);
     }
 
     /// <summary>按目标框语义缩放：Fit/Pad 填充、Fill 裁剪、Crop 居中裁切、Stretch 拉伸。</summary>
     public static bool ResizeToMode(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int targetWidth,
         int targetHeight,
@@ -252,6 +247,8 @@ public static partial class ImageOps
     {
         destinationWidth = targetWidth;
         destinationHeight = targetHeight;
+        if (!EnsureGeometry(image, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
         if (targetWidth <= 0 || targetHeight <= 0)
         {
             error = ProcessingError.InvalidArgument;
@@ -266,17 +263,17 @@ public static partial class ImageOps
         switch (mode)
         {
             case ResizeMode.Stretch:
-                return Resize(source, sourceWidth, sourceHeight, sourceStride, destination, targetWidth, targetHeight, destinationStride, options, out error);
+                return Resize(image, destination, targetWidth, targetHeight, destinationStride, options, out error);
 
             case ResizeMode.Crop:
-                return CropToAspect(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, targetWidth, targetHeight, out destinationWidth, out destinationHeight, out error);
+                return CropToAspect(image, destination, destinationStride, targetWidth, targetHeight, out destinationWidth, out destinationHeight, out error);
 
             case ResizeMode.Fit:
             case ResizeMode.Pad:
-                return FitIntoBox(source, sourceWidth, sourceHeight, sourceStride, destination, targetWidth, targetHeight, destinationStride, options, out error);
+                return FitIntoBox(image, destination, targetWidth, targetHeight, destinationStride, options, out error);
 
             case ResizeMode.Fill:
-                return FillBox(source, sourceWidth, sourceHeight, sourceStride, destination, targetWidth, targetHeight, destinationStride, options, out error);
+                return FillBox(image, destination, targetWidth, targetHeight, destinationStride, options, out error);
 
             default:
                 error = ProcessingError.UnsupportedFeature;
@@ -285,10 +282,7 @@ public static partial class ImageOps
     }
 
     private static bool CropToAspect(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
         int targetWidth,
@@ -297,6 +291,7 @@ public static partial class ImageOps
         out int croppedHeight,
         out ProcessingError error)
     {
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
         var aspect = (double)targetWidth / targetHeight;
         if ((double)sourceWidth / sourceHeight > aspect)
         {
@@ -311,14 +306,11 @@ public static partial class ImageOps
 
         var x = (sourceWidth - croppedWidth) / 2;
         var y = (sourceHeight - croppedHeight) / 2;
-        return Crop(source, sourceWidth, sourceHeight, sourceStride, x, y, croppedWidth, croppedHeight, destination, destinationStride, out error);
+        return Crop(image, x, y, croppedWidth, croppedHeight, destination, destinationStride, out error);
     }
 
     private static bool FitIntoBox(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int targetWidth,
         int targetHeight,
@@ -326,12 +318,13 @@ public static partial class ImageOps
         in ResizeOptions options,
         out ProcessingError error)
     {
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
         var scale = Math.Min((double)targetWidth / sourceWidth, (double)targetHeight / sourceHeight);
         var fitWidth = Math.Max(1, (int)Math.Round(sourceWidth * scale));
         var fitHeight = Math.Max(1, (int)Math.Round(sourceHeight * scale));
         if (fitWidth == targetWidth && fitHeight == targetHeight)
         {
-            return Resize(source, sourceWidth, sourceHeight, sourceStride, destination, targetWidth, targetHeight, destinationStride, options, out error);
+            return Resize(image, destination, targetWidth, targetHeight, destinationStride, options, out error);
         }
 
         // T-O08：先按 Pad 背景（Default 全 0）填满目标，再把缩放直接写入中央区域，
@@ -344,14 +337,11 @@ public static partial class ImageOps
         var offsetX = (targetWidth - fitWidth) / 2;
         var offsetY = (targetHeight - fitHeight) / 2;
         var slice = destination.Slice(offsetY * destinationStride + offsetX * 4);
-        return Resize(source, sourceWidth, sourceHeight, sourceStride, slice, fitWidth, fitHeight, destinationStride, options, out error);
+        return Resize(image, slice, fitWidth, fitHeight, destinationStride, options, out error);
     }
 
     private static bool FillBox(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int targetWidth,
         int targetHeight,
@@ -359,6 +349,7 @@ public static partial class ImageOps
         in ResizeOptions options,
         out ProcessingError error)
     {
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
         var scale = Math.Max((double)targetWidth / sourceWidth, (double)targetHeight / sourceHeight);
         var fillWidth = Math.Max(targetWidth, (int)Math.Round(sourceWidth * scale));
         var fillHeight = Math.Max(targetHeight, (int)Math.Round(sourceHeight * scale));
@@ -371,13 +362,13 @@ public static partial class ImageOps
 
         using var scratch = new PooledBuffer((int)length);
         var temporary = scratch.View;
-        if (!Resize(source, sourceWidth, sourceHeight, sourceStride, temporary, fillWidth, fillHeight, fillWidth * 4, options, out error))
+        if (!Resize(image, temporary, fillWidth, fillHeight, fillWidth * 4, options, out error))
         {
             return false;
         }
 
         var x = (fillWidth - targetWidth) / 2;
         var y = (fillHeight - targetHeight) / 2;
-        return Crop(temporary, fillWidth, fillHeight, fillWidth * 4, x, y, targetWidth, targetHeight, destination, destinationStride, out error);
+        return Crop(new ImageView(temporary, fillWidth, fillHeight, fillWidth * 4), x, y, targetWidth, targetHeight, destination, destinationStride, out error);
     }
 }

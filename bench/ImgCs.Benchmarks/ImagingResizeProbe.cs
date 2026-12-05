@@ -40,10 +40,6 @@ internal sealed class ImagingResizeKernel : IKernelCase
 
     public void Run()
     {
-        ImageOps.Resize(
-            _source, _sourceWidth, _sourceHeight, _sourceWidth * 4,
-            _destination, _destinationWidth, _destinationHeight, _destinationWidth * 4,
-            new ResizeOptions { Resampler = _kind },
-            out _);
+        ImageOps.Resize(new ImageView(_source, _sourceWidth, _sourceHeight, _sourceWidth * 4), _destination, _destinationWidth, _destinationHeight, _destinationWidth * 4, new ResizeOptions { Resampler = _kind }, out _);
     }
 }

@@ -5,27 +5,39 @@ namespace ImgCs.Imaging;
 /// <summary>图像处理门面的共享校验：布局解析、源与目标容量、过滤参数范围。</summary>
 public static partial class ImageOps
 {
+    /// <summary>
+    /// 几何入口的布局校验（ADR-023）：几何内核按 4 字节通道独立处理，
+    /// 接受 Rgba32 与 Bgra32；其它布局显式拒绝，不得静默按 4 字节解释。
+    /// </summary>
+    private static bool EnsureGeometry(in ImageView image, out ProcessingError error)
+    {
+        if (image.Format is not (PixelFormat.Rgba32 or PixelFormat.Bgra32))
+        {
+            error = ProcessingError.UnsupportedFeature;
+            return false;
+        }
+
+        error = ProcessingError.None;
+        return true;
+    }
+
     /// <summary>滤镜的双侧校验：先解析布局，再按布局 bpp 校验源与目标。</summary>
     private static bool EnsureFilterBuffers(
-        ReadOnlySpan<byte> source,
-        int width,
-        int height,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         out PixelFormatInfo.Layout layout,
         out ProcessingError error)
     {
-        layout = PixelFormatInfo.Describe(format);
+        layout = PixelFormatInfo.Describe(image.Format);
         if (!layout.IsValid)
         {
             error = ProcessingError.InvalidArgument;
             return false;
         }
 
-        if (!Ensure(source, width, height, sourceStride, layout.BytesPerPixel, out error)) return false;
-        return Ensure(destination, width, height, destinationStride, layout.BytesPerPixel, out error);
+        if (!Ensure(image.Pixels, image.Width, image.Height, image.Stride, layout.BytesPerPixel, out error)) return false;
+        return Ensure(destination, image.Width, image.Height, destinationStride, layout.BytesPerPixel, out error);
     }
 
     private static bool IsPercentValid(int percent) => percent is >= -100 and <= 100;

@@ -7,17 +7,15 @@ public static partial class ImageOps
 {
     /// <summary>高斯模糊：可分离两趟卷积，sigma 范围 0.1 至 50。</summary>
     public static bool GaussianBlur(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         in GaussianBlurOptions options,
         out ProcessingError error)
     {
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         if (!Convolution.TryBuildKernel(options.Sigma, out var radius, out var weights))
         {
             error = ProcessingError.InvalidArgument;
@@ -30,13 +28,9 @@ public static partial class ImageOps
 
     /// <summary>反锐化掩模：原图 + amount×(原图−高斯模糊)，threshold 抑制低反差区域。</summary>
     public static bool UnsharpMask(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         in UnsharpMaskOptions options,
         out ProcessingError error)
     {
@@ -48,7 +42,9 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         if (!Convolution.TryBuildKernel(options.Sigma, out var radius, out var weights))
         {
             error = ProcessingError.InvalidArgument;
@@ -61,13 +57,9 @@ public static partial class ImageOps
 
     /// <summary>像素化：块内取平均后填满整块，blockSize 为 1 时恒等。</summary>
     public static bool Pixelate(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         in PixelateOptions options,
         out ProcessingError error)
     {
@@ -77,7 +69,9 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         Compositing.Pixelate(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.BlockSize, layout);
         return true;
     }
@@ -87,15 +81,11 @@ public static partial class ImageOps
     /// 四种模式 Normal/Multiply/Screen/Overlay，不透明度 0 至 100。
     /// </summary>
     public static bool Overlay(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         ReadOnlySpan<byte> overlay,
         int overlayStride,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         in OverlayOptions options,
         out ProcessingError error)
     {
@@ -105,7 +95,9 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         if (!Ensure(overlay, sourceWidth, sourceHeight, overlayStride, layout.BytesPerPixel, out error)) return false;
 
         Compositing.Blend(source, sourceStride, overlay, overlayStride, destination, destinationStride, sourceWidth, sourceHeight, options.Mode, options.Opacity, layout);
@@ -117,15 +109,11 @@ public static partial class ImageOps
     /// 遮罩全白保留 source，全黑保留遮罩层内容。
     /// </summary>
     public static bool Mask(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         ReadOnlySpan<byte> mask,
         int maskStride,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         in MaskOptions options,
         out ProcessingError error)
     {
@@ -135,7 +123,9 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         if (!Ensure(mask, sourceWidth, sourceHeight, maskStride, layout.BytesPerPixel, out error)) return false;
 
         // alpha 遮罩在无 alpha 存储位的布局上无意义。
@@ -151,13 +141,9 @@ public static partial class ImageOps
 
     /// <summary>不透明度，百分比 0 至 100。无 alpha 存储位的布局返回 UnsupportedFeature。</summary>
     public static bool Opacity(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         in OpacityOptions options,
         out ProcessingError error)
     {
@@ -167,7 +153,9 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         if (!layout.HasAlpha)
         {
             error = ProcessingError.UnsupportedFeature;
@@ -188,13 +176,9 @@ public static partial class ImageOps
 
     /// <summary>S 曲线调整：contrast 控制陡度（0.1 至 20），midpoint 控制拐点（0 至 1）。</summary>
     public static bool Sigmoid(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         in SigmoidOptions options,
         out ProcessingError error)
     {
@@ -207,7 +191,9 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         if (format == PixelFormat.Rgba32)
         {
             Filters.SigmoidRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, contrast, midpoint);

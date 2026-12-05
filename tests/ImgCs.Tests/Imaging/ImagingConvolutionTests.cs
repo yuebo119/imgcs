@@ -49,7 +49,7 @@ public class ImagingConvolutionTests
         const int height = 12;
         var source = BuildSolid(width, height, 90, 140, 200, 77);
         var destination = new byte[source.Length];
-        Assert.True(ImageOps.GaussianBlur(source, width, height, width * 4, destination, width * 4, PixelFormat.Rgba32, new GaussianBlurOptions { Sigma = 3.0 }, out var error), error.ToString());
+        Assert.True(ImageOps.GaussianBlur(new ImageView(source, width, height, width * 4, PixelFormat.Rgba32), destination, width * 4, new GaussianBlurOptions { Sigma = 3.0 }, out var error), error.ToString());
 
         // 权重归一（末项补足到 65536）保证常量图不变；alpha 直通。
         for (var i = 0; i < width * height; i++)
@@ -69,10 +69,10 @@ public class ImagingConvolutionTests
         var source = BuildEdge(width, height);
 
         var light = new byte[source.Length];
-        Assert.True(ImageOps.GaussianBlur(source, width, height, width * 4, light, width * 4, PixelFormat.Rgba32, new GaussianBlurOptions { Sigma = 0.6 }, out var error), error.ToString());
+        Assert.True(ImageOps.GaussianBlur(new ImageView(source, width, height, width * 4, PixelFormat.Rgba32), light, width * 4, new GaussianBlurOptions { Sigma = 0.6 }, out var error), error.ToString());
 
         var heavy = new byte[source.Length];
-        Assert.True(ImageOps.GaussianBlur(source, width, height, width * 4, heavy, width * 4, PixelFormat.Rgba32, new GaussianBlurOptions { Sigma = 6.0 }, out error), error.ToString());
+        Assert.True(ImageOps.GaussianBlur(new ImageView(source, width, height, width * 4, PixelFormat.Rgba32), heavy, width * 4, new GaussianBlurOptions { Sigma = 6.0 }, out error), error.ToString());
 
         // 边缘附近的过渡带宽度应随 sigma 增大。
         Assert.True(TransitionWidth(heavy, width, height) > TransitionWidth(light, width, height),
@@ -100,7 +100,7 @@ public class ImagingConvolutionTests
         const int height = 10;
         var source = BuildEdge(width, height);
         var destination = new byte[source.Length];
-        Assert.True(ImageOps.UnsharpMask(source, width, height, width * 4, destination, width * 4, PixelFormat.Rgba32, new UnsharpMaskOptions { Sigma = 2.0, Amount = 0 }, out var error), error.ToString());
+        Assert.True(ImageOps.UnsharpMask(new ImageView(source, width, height, width * 4, PixelFormat.Rgba32), destination, width * 4, new UnsharpMaskOptions { Sigma = 2.0, Amount = 0 }, out var error), error.ToString());
         Assert.Equal(source, destination);
     }
 
@@ -112,10 +112,10 @@ public class ImagingConvolutionTests
         var source = BuildEdge(width, height);
 
         var blurred = new byte[source.Length];
-        Assert.True(ImageOps.GaussianBlur(source, width, height, width * 4, blurred, width * 4, PixelFormat.Rgba32, new GaussianBlurOptions { Sigma = 2.0 }, out var error), error.ToString());
+        Assert.True(ImageOps.GaussianBlur(new ImageView(source, width, height, width * 4, PixelFormat.Rgba32), blurred, width * 4, new GaussianBlurOptions { Sigma = 2.0 }, out var error), error.ToString());
 
         var sharpened = new byte[source.Length];
-        Assert.True(ImageOps.UnsharpMask(source, width, height, width * 4, sharpened, width * 4, PixelFormat.Rgba32, new UnsharpMaskOptions { Sigma = 2.0, Amount = 100 }, out error), error.ToString());
+        Assert.True(ImageOps.UnsharpMask(new ImageView(source, width, height, width * 4, PixelFormat.Rgba32), sharpened, width * 4, new UnsharpMaskOptions { Sigma = 2.0, Amount = 100 }, out error), error.ToString());
 
         // 锐化后边缘过渡带应比模糊后更陡（过渡像素更少）。
         Assert.True(TransitionWidth(sharpened, width, height) <= TransitionWidth(blurred, width, height),
@@ -134,7 +134,7 @@ public class ImagingConvolutionTests
         source[(5 * width + 5) * 4 + 2] = 105;
 
         var destination = new byte[source.Length];
-        Assert.True(ImageOps.UnsharpMask(source, width, height, width * 4, destination, width * 4, PixelFormat.Rgba32, new UnsharpMaskOptions { Sigma = 1.5, Amount = 200, Threshold = 50 }, out var error), error.ToString());
+        Assert.True(ImageOps.UnsharpMask(new ImageView(source, width, height, width * 4, PixelFormat.Rgba32), destination, width * 4, new UnsharpMaskOptions { Sigma = 1.5, Amount = 200, Threshold = 50 }, out var error), error.ToString());
 
         // 反差 5 远低于阈值 50，不应被锐化放大。
         var index = (5 * width + 5) * 4;
@@ -148,7 +148,7 @@ public class ImagingConvolutionTests
     {
         var source = BuildSolid(4, 4, 10, 20, 30);
         var destination = new byte[source.Length];
-        Assert.False(ImageOps.GaussianBlur(source, 4, 4, 16, destination, 16, PixelFormat.Rgba32, new GaussianBlurOptions { Sigma = sigma }, out var error));
+        Assert.False(ImageOps.GaussianBlur(new ImageView(source, 4, 4, 16, PixelFormat.Rgba32), destination, 16, new GaussianBlurOptions { Sigma = sigma }, out var error));
         Assert.Equal(ProcessingError.InvalidArgument, error);
     }
 
@@ -161,7 +161,7 @@ public class ImagingConvolutionTests
     {
         var source = BuildSolid(4, 4, 10, 20, 30);
         var destination = new byte[source.Length];
-        Assert.False(ImageOps.UnsharpMask(source, 4, 4, 16, destination, 16, PixelFormat.Rgba32, new UnsharpMaskOptions { Amount = amount, Threshold = threshold }, out var error));
+        Assert.False(ImageOps.UnsharpMask(new ImageView(source, 4, 4, 16, PixelFormat.Rgba32), destination, 16, new UnsharpMaskOptions { Amount = amount, Threshold = threshold }, out var error));
         Assert.Equal(ProcessingError.InvalidArgument, error);
     }
 
@@ -188,10 +188,10 @@ public class ImagingConvolutionTests
         }
 
         var blurred = new byte[source.Length];
-        Assert.True(ImageOps.GaussianBlur(source, width, height, width * 4, blurred, width * 4, PixelFormat.Rgba32, new GaussianBlurOptions { Sigma = 2.0 }, out var blurError), blurError.ToString());
+        Assert.True(ImageOps.GaussianBlur(new ImageView(source, width, height, width * 4, PixelFormat.Rgba32), blurred, width * 4, new GaussianBlurOptions { Sigma = 2.0 }, out var blurError), blurError.ToString());
 
         var sharpened = new byte[source.Length];
-        Assert.True(ImageOps.UnsharpMask(source, width, height, width * 4, sharpened, width * 4, PixelFormat.Rgba32, new UnsharpMaskOptions { Sigma = 2.0, Amount = 100 }, out var error), error.ToString());
+        Assert.True(ImageOps.UnsharpMask(new ImageView(source, width, height, width * 4, PixelFormat.Rgba32), sharpened, width * 4, new UnsharpMaskOptions { Sigma = 2.0, Amount = 100 }, out var error), error.ToString());
 
         for (var y = 0; y < height; y++)
         {
@@ -214,12 +214,12 @@ public class ImagingConvolutionTests
         var first = new byte[source.Length];
         var second = new byte[source.Length];
 
-        Assert.True(ImageOps.GaussianBlur(source, width, height, width * 4, first, width * 4, PixelFormat.Rgba32, new GaussianBlurOptions { Sigma = 2.5 }, out var error), error.ToString());
-        Assert.True(ImageOps.GaussianBlur(source, width, height, width * 4, second, width * 4, PixelFormat.Rgba32, new GaussianBlurOptions { Sigma = 2.5 }, out error), error.ToString());
+        Assert.True(ImageOps.GaussianBlur(new ImageView(source, width, height, width * 4, PixelFormat.Rgba32), first, width * 4, new GaussianBlurOptions { Sigma = 2.5 }, out var error), error.ToString());
+        Assert.True(ImageOps.GaussianBlur(new ImageView(source, width, height, width * 4, PixelFormat.Rgba32), second, width * 4, new GaussianBlurOptions { Sigma = 2.5 }, out error), error.ToString());
         Assert.Equal(first, second);
 
-        Assert.True(ImageOps.UnsharpMask(source, width, height, width * 4, first, width * 4, PixelFormat.Rgba32, new UnsharpMaskOptions { Sigma = 2.5, Amount = 80 }, out error), error.ToString());
-        Assert.True(ImageOps.UnsharpMask(source, width, height, width * 4, second, width * 4, PixelFormat.Rgba32, new UnsharpMaskOptions { Sigma = 2.5, Amount = 80 }, out error), error.ToString());
+        Assert.True(ImageOps.UnsharpMask(new ImageView(source, width, height, width * 4, PixelFormat.Rgba32), first, width * 4, new UnsharpMaskOptions { Sigma = 2.5, Amount = 80 }, out error), error.ToString());
+        Assert.True(ImageOps.UnsharpMask(new ImageView(source, width, height, width * 4, PixelFormat.Rgba32), second, width * 4, new UnsharpMaskOptions { Sigma = 2.5, Amount = 80 }, out error), error.ToString());
         Assert.Equal(first, second);
     }
 
@@ -242,7 +242,7 @@ public class ImagingConvolutionTests
         for (var i = 0; i < packed.Length; i++) packed[i] = 100;
 
         var destination = new byte[packed.Length];
-        Assert.True(ImageOps.GaussianBlur(packed, width, height, width * bpp, destination, width * bpp, format, new GaussianBlurOptions { Sigma = 2.0 }, out var error), error.ToString());
+        Assert.True(ImageOps.GaussianBlur(new ImageView(packed, width, height, width * bpp, format), destination, width * bpp, new GaussianBlurOptions { Sigma = 2.0 }, out var error), error.ToString());
 
         // 常量图在任何布局下都应保持不变（含 alpha 通道）。
         for (var i = 0; i < destination.Length; i++) Assert.InRange(destination[i], 99, 101);

@@ -16,7 +16,7 @@ public class ImagingRotateTests
         const int height = 4;
         var source = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 11);
         var destination = new byte[width * height * 4];
-        Assert.True(ImageOps.Rotate(source, width, height, width * 4, destination, width * 4, new RotateOptions { AngleDegrees = 0 }, out var dw, out var dh, out var error), error.ToString());
+        Assert.True(ImageOps.Rotate(new ImageView(source, width, height, width * 4), destination, width * 4, new RotateOptions { AngleDegrees = 0 }, out var dw, out var dh, out var error), error.ToString());
         Assert.Equal(width, dw);
         Assert.Equal(height, dh);
         Assert.Equal(source, destination);
@@ -30,10 +30,10 @@ public class ImagingRotateTests
         var source = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 13);
 
         var transformed = new byte[height * width * 4];
-        Assert.True(ImageOps.Transform(source, width, height, width * 4, transformed, height * 4, new TransformOptions { RotateDegrees = 90 }, out var tw, out var th, out var transformError), transformError.ToString());
+        Assert.True(ImageOps.Transform(new ImageView(source, width, height, width * 4), transformed, height * 4, new TransformOptions { RotateDegrees = 90 }, out var tw, out var th, out var transformError), transformError.ToString());
 
         var rotated = new byte[height * width * 4];
-        Assert.True(ImageOps.Rotate(source, width, height, width * 4, rotated, height * 4, new RotateOptions { AngleDegrees = 90, Resampler = ResamplerKind.Nearest }, out var rw, out var rh, out var error), error.ToString());
+        Assert.True(ImageOps.Rotate(new ImageView(source, width, height, width * 4), rotated, height * 4, new RotateOptions { AngleDegrees = 90, Resampler = ResamplerKind.Nearest }, out var rw, out var rh, out var error), error.ToString());
 
         Assert.Equal(tw, rw);
         Assert.Equal(th, rh);
@@ -66,7 +66,7 @@ public class ImagingRotateTests
         Assert.True(dw > size && dh > size);
 
         var destination = new byte[dw * dh * 4];
-        Assert.True(ImageOps.Rotate(source, size, size, size * 4, destination, dw * 4, new RotateOptions { AngleDegrees = 45 }, out _, out _, out error), error.ToString());
+        Assert.True(ImageOps.Rotate(new ImageView(source, size, size, size * 4), destination, dw * 4, new RotateOptions { AngleDegrees = 45 }, out _, out _, out error), error.ToString());
 
         var center = ((dh / 2) * dw + dw / 2) * 4;
         Assert.Equal(40, destination[center]);
@@ -89,8 +89,8 @@ public class ImagingRotateTests
         var first = new byte[dw * dh * 4];
         var second = new byte[dw * dh * 4];
         var options = new RotateOptions { AngleDegrees = 33 };
-        Assert.True(ImageOps.Rotate(source, width, height, width * 4, first, dw * 4, options, out _, out _, out error), error.ToString());
-        Assert.True(ImageOps.Rotate(source, width, height, width * 4, second, dw * 4, options, out _, out _, out error), error.ToString());
+        Assert.True(ImageOps.Rotate(new ImageView(source, width, height, width * 4), first, dw * 4, options, out _, out _, out error), error.ToString());
+        Assert.True(ImageOps.Rotate(new ImageView(source, width, height, width * 4), second, dw * 4, options, out _, out _, out error), error.ToString());
         Assert.Equal(first, second);
     }
 
@@ -110,7 +110,7 @@ public class ImagingRotateTests
         var source = BuildSolid(size, size, 10, 20, 30);
         Assert.True(ImageOps.GetRotateSize(size, size, new RotateOptions { AngleDegrees = 30 }, out var dw, out var dh, out var error), error.ToString());
         var destination = new byte[dw * dh * 4];
-        Assert.False(ImageOps.Rotate(source, size, size, size * 4, destination, dw * 4, new RotateOptions { AngleDegrees = 30, Resampler = ResamplerKind.Lanczos3 }, out _, out _, out error));
+        Assert.False(ImageOps.Rotate(new ImageView(source, size, size, size * 4), destination, dw * 4, new RotateOptions { AngleDegrees = 30, Resampler = ResamplerKind.Lanczos3 }, out _, out _, out error));
         Assert.Equal(ProcessingError.UnsupportedFeature, error);
     }
 

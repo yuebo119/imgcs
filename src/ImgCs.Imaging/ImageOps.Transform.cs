@@ -11,10 +11,7 @@ public static partial class ImageOps
 
     /// <summary>任意角度旋转，顺时针为正，框外填充透明；采样支持 Nearest 与 Bilinear。</summary>
     public static bool Rotate(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
         in RotateOptions options,
@@ -22,6 +19,14 @@ public static partial class ImageOps
         out int destinationHeight,
         out ProcessingError error)
     {
+        if (!EnsureGeometry(image, out error))
+        {
+            destinationWidth = 0;
+            destinationHeight = 0;
+            return false;
+        }
+
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
         if (!Ensure(source, sourceWidth, sourceHeight, sourceStride, out error))
         {
             destinationWidth = 0;
@@ -45,10 +50,7 @@ public static partial class ImageOps
 
     /// <summary>仿射变换，框外填充透明；采样支持 Nearest 与 Bilinear。</summary>
     public static bool Affine(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
         in AffineOptions options,
@@ -56,6 +58,14 @@ public static partial class ImageOps
         out int destinationHeight,
         out ProcessingError error)
     {
+        if (!EnsureGeometry(image, out error))
+        {
+            destinationWidth = 0;
+            destinationHeight = 0;
+            return false;
+        }
+
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
         if (!Ensure(source, sourceWidth, sourceHeight, sourceStride, out error))
         {
             destinationWidth = 0;
@@ -76,15 +86,20 @@ public static partial class ImageOps
     /// 返回调色板（每 3 字节一色）与逐像素索引。alpha 不参与量化（调用方自行处理透明）。
     /// </summary>
     public static bool Quantize(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         in QuantizeOptions options,
         out QuantizeResult result,
         out ProcessingError error)
     {
         result = default;
+        // 量化器按 RGBA 顺序读取三通道，Bgra32 会静默换色，入口显式拒绝（ADR-023）。
+        if (image.Format != PixelFormat.Rgba32)
+        {
+            error = ProcessingError.UnsupportedFeature;
+            return false;
+        }
+
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
         var status = WuQuantizer.Build(source, sourceWidth, sourceHeight, sourceStride, options.MaxColors, options.Dither, out var quantized);
         if (status != QuantizeStatus.Ok)
         {

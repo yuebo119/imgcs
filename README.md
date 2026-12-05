@@ -178,19 +178,19 @@ if (ImageCodec.TryDecodeFloat(product.AsSpan(0, written), out float[] rgba, out 
 
 ## 图像处理
 
-`ImgCs.Imaging` 提供缩放、裁剪、Pad、旋转翻转与缩略图，输入输出都是 RGBA8 加 stride：
+`ImgCs.Imaging` 的入口统一收 `ImageView`（像素 + 尺寸 + 步长 + 布局）。几何操作按 4 字节通道独立处理，接受 `Rgba32` 与 `Bgra32`；其它布局返回 `UnsupportedFeature`，不会静默按 4 字节解释：
 
 ```csharp
 using ImgCs.Imaging;
 
 var scaled = new byte[newWidth * newHeight * 4];
-if (ImageOps.Resize(rgba, width, height, width * 4, scaled, newWidth, newHeight, newWidth * 4, ResizeOptions.Default, out var error))
+if (ImageOps.Resize(new ImageView(rgba, width, height, width * 4), scaled, newWidth, newHeight, newWidth * 4, ResizeOptions.Default, out var error))
 {
     // scaled 已写入 RGBA8。
 }
 ```
 
-采样器可选 `Nearest`、`Bilinear`、`Bicubic`、`Lanczos2`、`Lanczos3`（默认）。处理层是独立程序集，只依赖 `ImgCs.Primitives` 与 `ImgCs.Abstractions`，不引用编解码代码；细节见 [ADR-013](docs/decisions/ADR-013-imaging-layer.md) 与 [ADR-017](docs/decisions/ADR-017-imaging-generalization.md)。
+采样器可选 `Nearest`、`Bilinear`、`Bicubic`、`Lanczos2`、`Lanczos3`（默认）。处理层是独立程序集，只依赖 `ImgCs.Primitives` 与 `ImgCs.Abstractions`，不引用编解码代码；布局契约见 [ADR-023](docs/decisions/ADR-023-image-view-layout-contract.md)。
 
 除缩放与裁剪外，`ImgCs.Imaging` 还提供：
 
@@ -202,12 +202,12 @@ if (ImageOps.Resize(rgba, width, height, width * 4, scaled, newWidth, newHeight,
 
 ### 滤镜（17 项，支持 5 种像素布局）
 
-滤镜接受 `PixelFormat` 参数（`Rgba32`/`Bgra32`/`Rgb24`/`Bgr24`/`Gray8`），与解码输出布局是同一个枚举，解码后可直接喂滤镜：
+滤镜的布局随 `ImageView.Format` 传入（`Rgba32`/`Bgra32`/`Rgb24`/`Bgr24`/`Gray8`），与解码输出布局是同一个枚举，解码后可直接喂滤镜：
 
 ```csharp
 // 解码到 BGRA32，再直接做灰度化，无需中间转换。
 ImageCodec.TryDecodeInto(data, bgra, width * 4, out var info, out var decodeError, new DecodeOptions { PixelFormat = PixelFormat.Bgra32 });
-ImageOps.Grayscale(bgra, width, height, width * 4, output, width * 4, PixelFormat.Bgra32, out var error);
+ImageOps.Grayscale(new ImageView(bgra, width, height, width * 4, PixelFormat.Bgra32), output, width * 4, out var error);
 ```
 
 | 分组 | 滤镜 | 主要参数 |

@@ -7,16 +7,14 @@ public static partial class ImageOps
 {
     /// <summary>灰度化：BT.601 亮度写入 RGB 三通道，alpha 不变。</summary>
     public static bool Grayscale(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         out ProcessingError error)
     {
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         if (format == PixelFormat.Rgba32)
         {
             Filters.GrayscaleRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight);
@@ -31,16 +29,14 @@ public static partial class ImageOps
 
     /// <summary>反色：RGB 取 255 减，alpha 不变。</summary>
     public static bool Invert(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         out ProcessingError error)
     {
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         if (format == PixelFormat.Rgba32)
         {
             Filters.InvertRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight);
@@ -55,16 +51,14 @@ public static partial class ImageOps
 
     /// <summary>棕褐色效果。</summary>
     public static bool Sepia(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         out ProcessingError error)
     {
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         if (!layout.IsColor)
         {
             error = ProcessingError.UnsupportedFeature;
@@ -85,13 +79,9 @@ public static partial class ImageOps
 
     /// <summary>亮度调整，百分比 -100 至 100。</summary>
     public static bool Brightness(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         in BrightnessOptions options,
         out ProcessingError error)
     {
@@ -101,7 +91,9 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         if (format == PixelFormat.Rgba32)
         {
             Filters.BrightnessRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent);
@@ -116,13 +108,9 @@ public static partial class ImageOps
 
     /// <summary>对比度调整，百分比 -100 至 100。</summary>
     public static bool Contrast(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         in ContrastOptions options,
         out ProcessingError error)
     {
@@ -132,7 +120,9 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         if (format == PixelFormat.Rgba32)
         {
             Filters.ContrastRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, options.Percent);
@@ -147,13 +137,9 @@ public static partial class ImageOps
 
     /// <summary>饱和度调整，百分比 -100 至 100。灰度布局无饱和度概念。</summary>
     public static bool Saturation(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         in SaturationOptions options,
         out ProcessingError error)
     {
@@ -163,7 +149,9 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         if (!layout.IsColor)
         {
             error = ProcessingError.UnsupportedFeature;
@@ -184,13 +172,9 @@ public static partial class ImageOps
 
     /// <summary>Gamma 校正，gamma 范围 0.1 至 10。</summary>
     public static bool Gamma(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         in GammaOptions options,
         out ProcessingError error)
     {
@@ -201,7 +185,9 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         if (format == PixelFormat.Rgba32)
         {
             Filters.GammaRgba32(source, sourceStride, destination, destinationStride, sourceWidth, sourceHeight, gamma);
@@ -216,13 +202,9 @@ public static partial class ImageOps
 
     /// <summary>色相旋转，角度 -180 至 180。灰度布局无色彩概念。</summary>
     public static bool Hue(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         in HueOptions options,
         out ProcessingError error)
     {
@@ -233,7 +215,9 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         if (!layout.IsColor)
         {
             error = ProcessingError.UnsupportedFeature;
@@ -254,13 +238,9 @@ public static partial class ImageOps
 
     /// <summary>三通道独立增益，各 -100 至 100。灰度布局无色彩概念。</summary>
     public static bool ColorBalance(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         in ColorBalanceOptions options,
         out ProcessingError error)
     {
@@ -270,7 +250,9 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         if (!layout.IsColor)
         {
             error = ProcessingError.UnsupportedFeature;
@@ -291,13 +273,9 @@ public static partial class ImageOps
 
     /// <summary>着色：按给定色相与饱和度给灰度图上色。灰度布局无色彩概念。</summary>
     public static bool Colorize(
-        ReadOnlySpan<byte> source,
-        int sourceWidth,
-        int sourceHeight,
-        int sourceStride,
+        in ImageView image,
         Span<byte> destination,
         int destinationStride,
-        PixelFormat format,
         in ColorizeOptions options,
         out ProcessingError error)
     {
@@ -310,7 +288,9 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!EnsureFilterBuffers(source, sourceWidth, sourceHeight, sourceStride, destination, destinationStride, format, out var layout, out error)) return false;
+        if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
+        var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var format = image.Format;
         if (!layout.IsColor)
         {
             error = ProcessingError.UnsupportedFeature;

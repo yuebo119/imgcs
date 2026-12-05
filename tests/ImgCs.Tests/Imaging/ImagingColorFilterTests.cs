@@ -27,7 +27,7 @@ public class ImagingColorFilterTests
     {
         var source = BuildSolid(2, 2, 200, 100, 50, 111);
         var destination = new byte[source.Length];
-        Assert.True(ImageOps.Hue(source, 2, 2, 8, destination, 8, PixelFormat.Rgba32, new HueOptions { Degrees = 0 }, out var error), error.ToString());
+        Assert.True(ImageOps.Hue(new ImageView(source, 2, 2, 8, PixelFormat.Rgba32), destination, 8, new HueOptions { Degrees = 0 }, out var error), error.ToString());
         Assert.Equal(source, destination);
     }
 
@@ -37,7 +37,7 @@ public class ImagingColorFilterTests
         // 纯红旋转 180° 应接近青（色相 0° → 180°）。
         var source = BuildSolid(1, 1, 255, 0, 0);
         var destination = new byte[4];
-        Assert.True(ImageOps.Hue(source, 1, 1, 4, destination, 4, PixelFormat.Rgba32, new HueOptions { Degrees = 180 }, out var error), error.ToString());
+        Assert.True(ImageOps.Hue(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new HueOptions { Degrees = 180 }, out var error), error.ToString());
         Assert.True(destination[0] < 10, $"R 应接近 0，实际 {destination[0]}");
         Assert.True(destination[1] > 245, $"G 应接近 255，实际 {destination[1]}");
         Assert.True(destination[2] > 245, $"B 应接近 255，实际 {destination[2]}");
@@ -49,7 +49,7 @@ public class ImagingColorFilterTests
         // 无彩色像素旋转色相无意义，应原样返回。
         var source = BuildSolid(1, 1, 128, 128, 128, 44);
         var destination = new byte[4];
-        Assert.True(ImageOps.Hue(source, 1, 1, 4, destination, 4, PixelFormat.Rgba32, new HueOptions { Degrees = 120 }, out var error), error.ToString());
+        Assert.True(ImageOps.Hue(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new HueOptions { Degrees = 120 }, out var error), error.ToString());
         Assert.Equal(source, destination);
     }
 
@@ -58,7 +58,7 @@ public class ImagingColorFilterTests
     {
         var source = BuildSolid(2, 2, 90, 140, 210, 200);
         var destination = new byte[source.Length];
-        Assert.True(ImageOps.ColorBalance(source, 2, 2, 8, destination, 8, PixelFormat.Rgba32, ColorBalanceOptions.Default, out var error), error.ToString());
+        Assert.True(ImageOps.ColorBalance(new ImageView(source, 2, 2, 8, PixelFormat.Rgba32), destination, 8, ColorBalanceOptions.Default, out var error), error.ToString());
         Assert.Equal(source, destination);
     }
 
@@ -67,7 +67,7 @@ public class ImagingColorFilterTests
     {
         var source = BuildSolid(1, 1, 100, 100, 100);
         var destination = new byte[4];
-        Assert.True(ImageOps.ColorBalance(source, 1, 1, 4, destination, 4, PixelFormat.Rgba32, new ColorBalanceOptions { Red = 50, Green = -50, Blue = 0 }, out var error), error.ToString());
+        Assert.True(ImageOps.ColorBalance(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new ColorBalanceOptions { Red = 50, Green = -50, Blue = 0 }, out var error), error.ToString());
         Assert.Equal(150, destination[0]);
         Assert.Equal(50, destination[1]);
         Assert.Equal(100, destination[2]);
@@ -78,7 +78,7 @@ public class ImagingColorFilterTests
     {
         var source = BuildSolid(1, 1, 200, 100, 50);
         var destination = new byte[4];
-        Assert.True(ImageOps.Colorize(source, 1, 1, 4, destination, 4, PixelFormat.Rgba32, new ColorizeOptions { Hue = 120, Saturation = 0.0 }, out var error), error.ToString());
+        Assert.True(ImageOps.Colorize(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new ColorizeOptions { Hue = 120, Saturation = 0.0 }, out var error), error.ToString());
         Assert.Equal(destination[0], destination[1]);
         Assert.Equal(destination[0], destination[2]);
     }
@@ -89,7 +89,7 @@ public class ImagingColorFilterTests
         // 色相 120°（绿）应让绿通道最大。
         var source = BuildSolid(1, 1, 200, 200, 200);
         var destination = new byte[4];
-        Assert.True(ImageOps.Colorize(source, 1, 1, 4, destination, 4, PixelFormat.Rgba32, new ColorizeOptions { Hue = 120, Saturation = 1.0 }, out var error), error.ToString());
+        Assert.True(ImageOps.Colorize(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new ColorizeOptions { Hue = 120, Saturation = 1.0 }, out var error), error.ToString());
         Assert.True(destination[1] >= destination[0], $"G {destination[1]} 应 ≥ R {destination[0]}");
         Assert.True(destination[1] >= destination[2], $"G {destination[1]} 应 ≥ B {destination[2]}");
     }
@@ -100,11 +100,11 @@ public class ImagingColorFilterTests
         var source = BuildSolid(2, 2, 10, 20, 30, 200);
 
         var identity = new byte[source.Length];
-        Assert.True(ImageOps.Opacity(source, 2, 2, 8, identity, 8, PixelFormat.Rgba32, new OpacityOptions { Percent = 100 }, out var error), error.ToString());
+        Assert.True(ImageOps.Opacity(new ImageView(source, 2, 2, 8, PixelFormat.Rgba32), identity, 8, new OpacityOptions { Percent = 100 }, out var error), error.ToString());
         Assert.Equal(source, identity);
 
         var transparent = new byte[source.Length];
-        Assert.True(ImageOps.Opacity(source, 2, 2, 8, transparent, 8, PixelFormat.Rgba32, new OpacityOptions { Percent = 0 }, out error), error.ToString());
+        Assert.True(ImageOps.Opacity(new ImageView(source, 2, 2, 8, PixelFormat.Rgba32), transparent, 8, new OpacityOptions { Percent = 0 }, out error), error.ToString());
         for (var i = 0; i < 4; i++)
         {
             Assert.Equal(0, transparent[i * 4 + 3]);
@@ -118,19 +118,19 @@ public class ImagingColorFilterTests
     {
         var source = BuildSolid(1, 1, 128, 128, 128);
         var destination = new byte[4];
-        Assert.True(ImageOps.Sigmoid(source, 1, 1, 4, destination, 4, PixelFormat.Rgba32, new SigmoidOptions { Contrast = 8, Midpoint = 0.5 }, out var error), error.ToString());
+        Assert.True(ImageOps.Sigmoid(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new SigmoidOptions { Contrast = 8, Midpoint = 0.5 }, out var error), error.ToString());
         // 拐点在中灰，128 映射应接近 128。
         Assert.InRange(destination[0], 125, 131);
 
         // 单调性：暗部更暗、亮部更亮。
         var dark = BuildSolid(1, 1, 64, 64, 64);
         var darkOut = new byte[4];
-        Assert.True(ImageOps.Sigmoid(dark, 1, 1, 4, darkOut, 4, PixelFormat.Rgba32, new SigmoidOptions { Contrast = 8, Midpoint = 0.5 }, out error), error.ToString());
+        Assert.True(ImageOps.Sigmoid(new ImageView(dark, 1, 1, 4, PixelFormat.Rgba32), darkOut, 4, new SigmoidOptions { Contrast = 8, Midpoint = 0.5 }, out error), error.ToString());
         Assert.True(darkOut[0] < 64, $"暗部应更暗，实际 {darkOut[0]}");
 
         var bright = BuildSolid(1, 1, 192, 192, 192);
         var brightOut = new byte[4];
-        Assert.True(ImageOps.Sigmoid(bright, 1, 1, 4, brightOut, 4, PixelFormat.Rgba32, new SigmoidOptions { Contrast = 8, Midpoint = 0.5 }, out error), error.ToString());
+        Assert.True(ImageOps.Sigmoid(new ImageView(bright, 1, 1, 4, PixelFormat.Rgba32), brightOut, 4, new SigmoidOptions { Contrast = 8, Midpoint = 0.5 }, out error), error.ToString());
         Assert.True(brightOut[0] > 192, $"亮部应更亮，实际 {brightOut[0]}");
     }
 
@@ -141,7 +141,7 @@ public class ImagingColorFilterTests
     {
         var source = BuildSolid(1, 1, 10, 20, 30);
         var destination = new byte[4];
-        Assert.False(ImageOps.Hue(source, 1, 1, 4, destination, 4, PixelFormat.Rgba32, new HueOptions { Degrees = degrees }, out var error));
+        Assert.False(ImageOps.Hue(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new HueOptions { Degrees = degrees }, out var error));
         Assert.Equal(ProcessingError.InvalidArgument, error);
     }
 
@@ -153,7 +153,7 @@ public class ImagingColorFilterTests
     {
         var source = BuildSolid(1, 1, 10, 20, 30);
         var destination = new byte[4];
-        Assert.False(ImageOps.ColorBalance(source, 1, 1, 4, destination, 4, PixelFormat.Rgba32, new ColorBalanceOptions { Red = red, Green = green, Blue = blue }, out var error));
+        Assert.False(ImageOps.ColorBalance(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new ColorBalanceOptions { Red = red, Green = green, Blue = blue }, out var error));
         Assert.Equal(ProcessingError.InvalidArgument, error);
     }
 
@@ -164,7 +164,7 @@ public class ImagingColorFilterTests
     {
         var source = BuildSolid(1, 1, 10, 20, 30);
         var destination = new byte[4];
-        Assert.False(ImageOps.Opacity(source, 1, 1, 4, destination, 4, PixelFormat.Rgba32, new OpacityOptions { Percent = percent }, out var error));
+        Assert.False(ImageOps.Opacity(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new OpacityOptions { Percent = percent }, out var error));
         Assert.Equal(ProcessingError.InvalidArgument, error);
     }
 
@@ -177,7 +177,7 @@ public class ImagingColorFilterTests
     {
         var source = BuildSolid(1, 1, 10, 20, 30);
         var destination = new byte[4];
-        Assert.False(ImageOps.Sigmoid(source, 1, 1, 4, destination, 4, PixelFormat.Rgba32, new SigmoidOptions { Contrast = contrast, Midpoint = midpoint }, out var error));
+        Assert.False(ImageOps.Sigmoid(new ImageView(source, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new SigmoidOptions { Contrast = contrast, Midpoint = midpoint }, out var error));
         Assert.Equal(ProcessingError.InvalidArgument, error);
     }
 
@@ -188,12 +188,12 @@ public class ImagingColorFilterTests
         var first = new byte[source.Length];
         var second = new byte[source.Length];
 
-        Assert.True(ImageOps.Hue(source, 5, 4, 20, first, 20, PixelFormat.Rgba32, new HueOptions { Degrees = 77 }, out var error), error.ToString());
-        Assert.True(ImageOps.Hue(source, 5, 4, 20, second, 20, PixelFormat.Rgba32, new HueOptions { Degrees = 77 }, out error), error.ToString());
+        Assert.True(ImageOps.Hue(new ImageView(source, 5, 4, 20, PixelFormat.Rgba32), first, 20, new HueOptions { Degrees = 77 }, out var error), error.ToString());
+        Assert.True(ImageOps.Hue(new ImageView(source, 5, 4, 20, PixelFormat.Rgba32), second, 20, new HueOptions { Degrees = 77 }, out error), error.ToString());
         Assert.Equal(first, second);
 
-        Assert.True(ImageOps.Sigmoid(source, 5, 4, 20, first, 20, PixelFormat.Rgba32, new SigmoidOptions { Contrast = 12 }, out error), error.ToString());
-        Assert.True(ImageOps.Sigmoid(source, 5, 4, 20, second, 20, PixelFormat.Rgba32, new SigmoidOptions { Contrast = 12 }, out error), error.ToString());
+        Assert.True(ImageOps.Sigmoid(new ImageView(source, 5, 4, 20, PixelFormat.Rgba32), first, 20, new SigmoidOptions { Contrast = 12 }, out error), error.ToString());
+        Assert.True(ImageOps.Sigmoid(new ImageView(source, 5, 4, 20, PixelFormat.Rgba32), second, 20, new SigmoidOptions { Contrast = 12 }, out error), error.ToString());
         Assert.Equal(first, second);
     }
 }
