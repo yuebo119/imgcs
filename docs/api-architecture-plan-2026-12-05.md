@@ -254,6 +254,28 @@ dotnet test tests/ImgCs.Tests -c Release --no-build --filter "FullyQualifiedName
 | F-5 | `freeze-manifest`：关键文件哈希清单，发布时启用 | tools/freeze-check.mjs、manifest | M | 改任一文件即红 |
 | F-6 | 冻结判定：全部验收项清单化并跑一遍 | 本文档第 7 节 | S | 全勾 |
 
+### 3.7 任务盘点（2026-12-06 冻结时逐项）
+
+| 批 | 任务 ID | 状态 | 证据 |
+|---|---|---|---|
+| -1 | P-0 | done | `cce3ee8`；file-size 15 条目收紧；24 项产物哈希一致 |
+| -1 | P-1、P-2、P-3、P-4、P-5、P-6、P-7 | done | `3548ec1`；两包解包无同名 dll；构建 0 警告；测试 1071 + 架构 11 |
+| 0 | C-1 至 C-7 | done | `a199558`；`Batch0LockTests` 9 项锁定；全量 1080 |
+| 1a | S-1、S-2、S-3、S-4、S-5 | done | `9b4c1cd`；`EncodeSourceLayoutTests` 24 项；方向尺寸与页信息用例 |
+| 1b | S-6 至 S-13 | done | `c34ad65`；选项三层 26 处 init 校验；TGA 两段式精确重试 |
+| 1c | S-14、S-15 | done | `6d4cad8`；`DecodeErrorTaxonomyTests` 32 项；空输入 Truncated 统一 |
+| 2 | G-2、G-3、G-4、G-5、G-6、G-7、G-8 | done | `be0a1c4`；AOT 28/28；变异分类与重建；pre-commit 六门禁；基线只收敛 |
+| 3 | D-1 至 D-7 | done | `40b1510`（D-16 补交 `ba08866`）；DocSamples；doc-symbol 通过 |
+| 4 | F-1、F-2、F-3、F-5、F-6 | done | `84bc83a`；ADR-027；五条不变量；struct 布局基线；freeze-check 15 文件；冻结清单 10/10 |
+| 4 | F-4 | done | 成对性/选项三层/依赖方向并入 `arch-invariants`；基线只收敛三脚本（`be0a1c4`）；包内容清单增强到 `pack-check`（本批，dll 清单精确 + 反向验证） |
+
+实施口径与原文的差异（均为落地时对齐现状，不影响验收目标）：
+
+1. 「12 个编码入口」：公开字节域入口 11 个（含 ICO/CUR 单帧），加 internal 的 WebP 有损共 12 个，全部落地。
+2. 「AOT 探针 31/31」：门面方法名 28 个 / 签名 32 条（新增 `TryReadPageInfo` 后 +1），按方法名全覆盖 28/28。
+3. 门面参数上限从 8 调到 9：S-1 的九参数形态（含 `sourceFormat`）与旧上限冲突，按裁决保留形态并调上限。
+4. `S-14` 的「12 个 parser」按「10 个可解码格式 + EXR 浮点域 + ICO」覆盖，ANI 只识别不解码。
+
 ## 4. 验收矩阵
 
 每批的完整命令。全量测试与 AOT 只在批 -1、批 1 结束与批 4 跑。
