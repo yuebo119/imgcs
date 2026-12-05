@@ -53,10 +53,13 @@ internal static partial class Vp8Encoder
         using var yOwner = new PooledBuffer((yHeight + 2) * yStride);
         using var uOwner = new PooledBuffer((uvHeight + 2) * uvStride);
         using var vOwner = new PooledBuffer((uvHeight + 2) * uvStride);
-        var headerBytes = new byte[4096];
-        // 每宏块最坏约 550 字节（25 块 × 非零系数与符号位），原 256 预算在高熵高质量大图上溢出。
-        // 768 留余量；RangeEncoder 的写满保护把剩余情况转成显式失败而不是越界写。
-        var tokenBytes = new byte[mbCount * 768 + 16384];
+        // 模式头预算：I16 每宏块约 3 字节；B_PRED 额外写 16 个子块模式（树编码最多约 2 字节/模式），
+        // 原固定 4096 字节在 512×512 的 B_PRED 全选时会溢出。
+        var headerBytes = new byte[mbCount * 64 + 4096];
+        // 每宏块最坏约 550 字节（I16：25 块 × 非零系数与符号位）；B_PRED 的 16 个 4×4 块各自编系数
+        // （无 Y2 汇总），高熵图每宏块最多约 1.1 KB。1536 留余量；RangeEncoder 的写满保护把
+        // 剩余情况转成显式失败而不是越界写。
+        var tokenBytes = new byte[mbCount * 1536 + 16384];
         var y = yOwner.View;
         var u = uOwner.View;
         var v = vOwner.View;
@@ -89,21 +92,201 @@ internal static partial class Vp8Encoder
         var chromaCoeffs = new int[64];
         var block = new int[16];
         var recon = new int[16];
+        var prediction4 = new byte[16];
+        var bpModes = new byte[16];
+        var bpTopRight = new byte[4];
+        var aboveBModes = new byte[mbColumns * 4];
+        var leftBModes = new byte[4];
 
         for (var mbRow = 0; mbRow < mbRows; mbRow++)
         {
             leftYNonZero.AsSpan().Clear();
             leftUNonZero.AsSpan().Clear();
             leftVNonZero.AsSpan().Clear();
+            leftBModes.AsSpan().Clear();
             leftY2NonZero = 0;
             for (var mbColumn = 0; mbColumn < mbColumns; mbColumn++)
             {
                 var x0 = mbColumn * 16;
                 var y0 = mbRow * 16;
 
+                // 阶段 1 模式决策（SAD）：I16 DC 与 B_PRED 十模式逐块比较，取较小者。
+                // I16 SAD 用重建邻居做 DC 预测；B_PRED 决策在源平面上逐块取十模式最小 SAD。
+                PredictDc16(y, yStride, x0, y0, prediction);
+                var i16Sad = 0;
+                for (var py = 0; py < 16; py++)
+                {
+                    for (var px = 0; px < 16; px++)
+                    {
+                        i16Sad += Math.Abs(y[(y0 + py + 1) * yStride + x0 + px + 1] - prediction[py * 16 + px]);
+                    }
+                }
+
+                for (var i = 0; i < 4; i++)
+                {
+                    if (y0 == 0) bpTopRight[i] = 127;
+                    else if (mbColumn == mbColumns - 1) bpTopRight[i] = y[y0 * yStride + x0 + 16];
+                    else bpTopRight[i] = y[y0 * yStride + x0 + 16 + i + 1];
+                }
+
+                var bpSad = 0;
+                for (var b = 0; b < 16; b++)
+                {
+                    var bx = b & 3;
+                    var by = b >> 2;
+                    var px0 = x0 + bx * 4;
+                    var py0 = y0 + by * 4;
+                    var bestSad = int.MaxValue;
+                    byte bestMode = 0;
+                    for (var mode = 0; mode < 10; mode++)
+                    {
+                        Vp8Prediction.Predict4(y, yStride, px0, py0, mode, bpTopRight, prediction4);
+                        var sad = 0;
+                        for (var row = 0; row < 4; row++)
+                        {
+                            for (var col = 0; col < 4; col++)
+                            {
+                                sad += Math.Abs(y[(py0 + row + 1) * yStride + px0 + col + 1] - prediction4[row * 4 + col]);
+                            }
+                        }
+
+                        if (sad < bestSad)
+                        {
+                            bestSad = sad;
+                            bestMode = (byte)mode;
+                        }
+                    }
+
+                    bpModes[b] = bestMode;
+                    bpSad += bestSad;
+                }
+
+                if (bpSad < i16Sad)
+                {
+                    header.WriteTree(Vp8Tables.KfYModeTree, Vp8Tables.KfYModeProb, 4);
+                    for (var b = 0; b < 16; b++)
+                    {
+                        var aboveMode = b >= 4 ? bpModes[b - 4] : aboveBModes[mbColumn * 4 + (b & 3)];
+                        var leftMode = b % 4 == 0 ? leftBModes[b >> 2] : bpModes[b - 1];
+                        header.WriteTree(Vp8Tables.BModeTree, Vp8Tables.KfBModeProb.AsSpan((aboveMode * 10 + leftMode) * 9, 9), bpModes[b]);
+                    }
+
+                    header.WriteTree(Vp8Tables.UvModeTree, Vp8Tables.KfUvModeProb, 0);
+
+                    for (var b = 0; b < 16; b++)
+                    {
+                        var bx = b & 3;
+                        var by = b >> 2;
+                        var px0 = x0 + bx * 4;
+                        var py0 = y0 + by * 4;
+                        Vp8Prediction.Predict4(y, yStride, px0, py0, bpModes[b], bpTopRight, prediction4);
+                        for (var row = 0; row < 4; row++)
+                        {
+                            for (var col = 0; col < 4; col++)
+                            {
+                                block[row * 4 + col] = y[(py0 + row + 1) * yStride + px0 + col + 1] - prediction4[row * 4 + col];
+                            }
+                        }
+
+                        ForwardDct4x4(block, block);
+                        for (var k = 0; k < 16; k++)
+                        {
+                            block[k] = Quantize(block[k], k == 0 ? dequant[2] : dequant[3]);
+                        }
+
+                        var acContext = leftYNonZero[by] + aboveYNonZero[mbColumn * 4 + bx];
+                        var acNonZero = HasNonZero(block);
+                        WriteBlock(tokens, plane: 3, firstCoefficient: 0, acContext, block, acNonZero);
+                        leftYNonZero[by] = acNonZero ? (byte)1 : (byte)0;
+                        aboveYNonZero[mbColumn * 4 + bx] = leftYNonZero[by];
+
+                        for (var k = 0; k < 16; k++)
+                        {
+                            block[k] *= k == 0 ? dequant[2] : dequant[3];
+                        }
+
+                        Vp8Decoder.InverseDct(block, recon);
+                        for (var row = 0; row < 4; row++)
+                        {
+                            for (var col = 0; col < 4; col++)
+                            {
+                                y[(py0 + row + 1) * yStride + px0 + col + 1] = Clamp(prediction4[row * 4 + col] + recon[row * 4 + col]);
+                            }
+                        }
+
+                        aboveBModes[mbColumn * 4 + bx] = bpModes[b];
+                        leftBModes[by] = bpModes[b];
+                    }
+
+                    // ---- 色度：8×8 DC 预测 → 4 个 4×4 DCT（与 I16 路径相同） ----
+                    for (var plane = 0; plane < 2; plane++)
+                    {
+                        var planeData = plane == 0 ? u : v;
+                        var aboveNonZero = plane == 0 ? aboveUNonZero : aboveVNonZero;
+                        var leftNonZero = plane == 0 ? leftUNonZero : leftVNonZero;
+                        var cx0 = mbColumn * 8;
+                        var cy0 = mbRow * 8;
+
+                        PredictDc8(planeData, uvStride, cx0, cy0, chromaPrediction);
+                        GatherChromaResidual(planeData, uvStride, cx0, cy0, chromaPrediction, chromaResidual);
+
+                        for (var j = 0; j < 4; j++)
+                        {
+                            var bx = j & 1;
+                            var by = j >> 1;
+                            for (var row = 0; row < 4; row++)
+                            {
+                                for (var col = 0; col < 4; col++)
+                                {
+                                    var px = bx * 4 + col;
+                                    var py = by * 4 + row;
+                                    block[row * 4 + col] = chromaResidual[py * 8 + px];
+                                }
+                            }
+
+                            ForwardDct4x4(block, block);
+                            for (var i = 0; i < 16; i++)
+                            {
+                                block[i] = Quantize(block[i], i == 0 ? dequant[4] : dequant[5]);
+                            }
+
+                            var context = leftNonZero[by] + aboveNonZero[mbColumn * 2 + bx];
+                            var nonZero = HasNonZero(block);
+                            WriteBlock(tokens, plane: 2, firstCoefficient: 0, context, block, nonZero);
+                            leftNonZero[by] = nonZero ? (byte)1 : (byte)0;
+                            aboveNonZero[mbColumn * 2 + bx] = leftNonZero[by];
+
+                            for (var i = 0; i < 16; i++)
+                            {
+                                block[i] *= i == 0 ? dequant[4] : dequant[5];
+                            }
+
+                            Vp8Decoder.InverseDct(block, recon);
+                            for (var row = 0; row < 4; row++)
+                            {
+                                for (var col = 0; col < 4; col++)
+                                {
+                                    var px = bx * 4 + col;
+                                    var py = by * 4 + row;
+                                    planeData[(cy0 + py + 1) * uvStride + cx0 + px + 1] =
+                                        Clamp(chromaPrediction[py * 8 + px] + recon[row * 4 + col]);
+                                }
+                            }
+                        }
+                    }
+
+                    continue;
+                }
+
                 // 宏块头：无分段、无 skip 标志（mb_no_skip_coeff=0），Y 与 UV 均为 DC_PRED。
                 header.WriteTree(Vp8Tables.KfYModeTree, Vp8Tables.KfYModeProb, 0);
                 header.WriteTree(Vp8Tables.UvModeTree, Vp8Tables.KfUvModeProb, 0);
+                // I16 DC_PRED 的子块模式上下文按解码器映射填 B_DC。
+                for (var i = 0; i < 4; i++)
+                {
+                    leftBModes[i] = 0;
+                    aboveBModes[mbColumn * 4 + i] = 0;
+                }
 
                 // ---- 亮度：16×16 DC 预测 → 16 个 4×4 DCT → WHT ----
                 PredictDc16(y, yStride, x0, y0, prediction);
