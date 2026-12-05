@@ -51,3 +51,7 @@ T-M6-E1 评估报告结论为「先做 2 至 3 周可行性 spike（I16-only、q
 - 系数概率 plane 索引：解码器 0=Y(有 Y2)、1=Y2、2=色度、3=Y(无 Y2/B_PRED)；本编码器用 1（Y2）、0（Y 有 Y2）、2（色度）。
 - 宏块上下文：Y2 用 leftY2+aboveY2、Y 用 left+above、色度用 left+above，均按 (plane, band=CoeffBands[position], context) 定位概率行。
 - token 树写出：根节点 index=0，须先处理根再下降；EOB 分支在 previousWasZero 时从树索引 2 起不可达。
+
+### 7. 后续（2026-12-05）
+
+本 ADR 的 D-07 结论被 ADR-026 取代：WebP 有损编码立项为 M16 里程碑（B_PRED、环路滤波、RD、分段），编码器在 internal 开发，五条判据全过才公开。spike 继续作为回归资产保留。本 ADR 第 4 节的「维持 D-07」保留为 2026-12-02 时的历史裁决，不改写。

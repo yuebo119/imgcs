@@ -53,7 +53,7 @@
 | BMP | 24 / 32 位 | 无损 | 未压缩 | 全支持 |
 | TIFF | RGB 8 位；浮点 RGB 走 `TryEncodeFloat` | 无损 | 无压缩、Deflate、LZW；条带与平铺（TileWidth 16–256 的 16 倍数）；浮点条带 None/Deflate | 全支持（ADR-016） |
 | WebP | 无损 RGBA | 无损 | VP8L | 全支持（P3） |
-| WebP | 有损 | 0~100 | VP8 | spike 验证（ADR-015：I16-only 最小关键帧；PSNR/耗时达标、体积未达，产品级不做，D-07） |
+| WebP | 有损 | 0~100 | VP8 | 开发中（ADR-026 M16：B_PRED、环路滤波、RD、分段；达标前 internal，达标后公开） |
 | QOI | RGBA / RGB | 无损 | — | 全支持 |
 | TGA | 24 / 32 位 | 无损 | 类型 2、类型 10（RLE） | 全支持 |
 | PBM | P5 / P6 | 无损 | 二进制 | 全支持 |
@@ -75,7 +75,6 @@
 | JPEG XS / JPEG XL / JPEG 2000 Part 2+ / JPEG AI | 专利风险 | 法律（见 compliance.md） |
 | 内容自适应量化表 | 特定专利在有效期内 | 法律（见 compliance.md） |
 | 并行 Huffman 解码与并行 IDCT 组合 | 特定司法辖区有在用专利；「并行」指多线程，见 C-08 | 法律（见 compliance.md） |
-| WebP 有损编码 | VP8 编码器复杂度远高于解码，首版资源投向其余格式（D-07） | 范围 |
 | TGA 类型 32/33 | Huffman+Delta+四叉树变体，无任何独立实现可作黑盒对照，无法按 2.4 验收（ADR-TGA-32-33） | 可验证性 |
 
 ## 4. 语料来源

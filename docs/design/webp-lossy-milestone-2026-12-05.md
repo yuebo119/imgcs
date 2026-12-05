@@ -1,0 +1,219 @@
+# WebP 有损编码达标里程碑（M16）
+
+> 用途：本文件是独立窗口实施该里程碑的唯一入口，自包含。开始前只读本文件与 `docs/compliance.md` 第 1、3、4、5 节。
+> 前置裁决：ADR-015（spike 结论，PSNR 与耗时达标、体积未达）、ADR-026（本里程碑立项与判据口径）、`docs/api-architecture-audit-2026-12-05.md` 第 7 节。
+> 状态：已立项（ADR-026 已接受，2026-12-05）。文档与 ADR 已定稿；实施从 W0-5 公开面回收开始。
+> 公开面约束：现状 `TryEncodeWebpLossy` 与 `WebpLossyEncodeOptions` 是 public 且在 `PublicAPI.Shipped.txt`（2026-12-05 核对）。W0-5 先回收为 internal 并删对应行；达标后 W4-4 一次性转 public，属纯增量。
+
+## 1. 目标与判据
+
+体积 1.47 至 2.02 倍（ADR-015 的 PhotoLike/UiLowEntropy 两语料口径）是 ADR-015 唯一未达项。目标是把编码器做到产品级，判据全部满足才公开 API。
+
+| 判据 | 阈值 | 口径 |
+|---|---|---|
+| 体积比 | 中位数 ≤1.30，最差语料 ≤1.40 | 同 q、同语料，ours 产物字节数 / 对照编码器产物字节数 |
+| PSNR 差 | ≤ 0.5 dB | 两侧产物统一用对照解码器解码后对源比，ours PSNR 减对照 PSNR，同 q；避免本库解码差异混入 |
+| 耗时比 | ≤3.0 | 同机同批、同进程交替，ours / 对照，多轮取中位 |
+| 产物可解码 | 独立解码器读回成功 | 对照实现解码 ours 产物，像素按 PSNR 判据 |
+| 确定性 | 逐字节一致 | 同输入同参数连续两次编码产物相等（ADR-005） |
+
+判据载体：ADR-026 已修订 `docs/requirements.md` 2.5 与 FR-E-02、`perf-thresholds.md` 第 3 节与 WebP-lossy 行。2.5 的通用体积线 1.05× 不适用于本格式，理由见 ADR-026；PSNR 沿用 2.5 的 0.5 dB（ADR-015 实测 −0.09 至 −0.18 dB，余量充足）。
+
+语料口径：与 bench 判定同源的六档 `TestCorpusProfile`：PhotoLike、UiLowEntropy、Gradient、WhiteNoise、TextLike、MixedPanels。文本是有损编码的典型弱点，纳入判定。尺寸覆盖 64×64、128×96、256×256、512×512 与非 16 倍数（如 17×13）。q75 全六档全尺寸作主判据；q50、q90 只在 128×96 与 512×512 两档跑，作质量阶梯稳定性检查。另加外部图观察批，不进判定。
+
+体积中位数与最差值两栏都要记录，只报中位数视为口径不全。
+
+## 2. 现状盘点
+
+| 组件 | 现状 | 文件 |
+|---|---|---|
+| 编码器 | 最小关键帧：全部宏块 I16（DC）预测、色度 DC 预测、单 token 分区、单一基础量化器、无 skip、无 B_PRED、无环路滤波、无 RD | `src/ImgCs.Codecs.Webp/Vp8/Vp8Encoder.cs`（394 行）、`Vp8Encoder.Kernels.cs`（188 行） |
+| 熵编码 | bool 区间编码器与 token 树写出已实现；B_PRED 无 Y2 的系数路径需扩展 | `Vp8RangeEncoder.cs`（190 行）、`Vp8Encoder.Tokens.cs`（123 行） |
+| 16×16 预测 | `Predict16(int mode, int x, int y)` 已实现四种 I16 模式 | `src/ImgCs.Codecs.Webp/Vp8/Vp8Decoder.Predict.cs` |
+| 4×4 预测 | 十模式齐全（case 0 至 8 加 default 的 B_HU），可直接抽为编码侧共享内核 | 同上 |
+| IDCT 与反量化 | 已实现，编码侧重建已对偶（ADR-015 第 5 节） | `Vp8Decoder.Idct.cs`、`Predict.cs` 的 `DequantizeBlock` |
+| 环路滤波 | 已实现并由 `Vp8Decoder.Frame.cs:157` 调用；`LoopFilterFrame()` 是私有方法，绑定解码状态（`_mbYMode`、`_mbSkip`） | `src/ImgCs.Codecs.Webp/Vp8/Vp8LoopFilter.cs`（221 行），注释引用 RFC 6386 第 15 节 |
+| 对照测试 | `WebpLossyParityTests` 已用对照编码器比 PSNR、体积、耗时，当前体积回归防线 2.5 倍；现覆盖 PhotoLike/UiLowEntropy 两组尺寸，W0-2 扩到六语料五尺寸 | `tests/ImgCs.Tests/Codecs/Webp/WebpLossyParityTests.cs` |
+| 往返测试 | `WebpLossyEncodeTests` 覆盖往返、确定性、质量阶梯、缓冲不足、非 16 倍数 | 同目录 |
+| bench 探针 | 无有损编码专用探针，只有成本与解码探针 | `bench/ImgCs.Benchmarks/WebpCostAbProbe.cs` 等 |
+
+关键结论：解码器已具备十种 B_PRED 模式与环路滤波的数学实现，编码侧的主要工作是把这些数学变成可复用的静态内核并按对偶调用，不需要从零推导算法。
+
+## 3. 技术方案
+
+### 3.1 总体数据流
+
+```
+输入 RGBA8
+  → 色彩转换（已有，BT.601 limited range）
+  → 宏块遍历
+      → 模式决策（I16 四模式 / B_PRED 十模式，阶段 1 用 SAD，阶段 3 升级 RD）
+      → 预测（复用解码器预测数学）
+      → 残差变换 + 量化（阶段 3 加 trellis）
+      → 反量化 + 逆变换重建（已有）
+      → 重建帧（阶段 2 加环路滤波）
+  → 熵编码（已有，阶段 1 扩展 B_PRED 宏块无 Y2 的路径）
+```
+
+### 3.2 阶段 1：B_PRED 与模式决策
+
+要做的事：
+
+1. 把 4×4 预测从 `Vp8Decoder` 的实例方法抽成可被编码器调用的形态。首选做法是抽成 `internal static` 的纯函数（输入上/左/左上边界像素与模式，输出 4×4 块），解码器与编码器共用。若抽取影响解码热路径性能，退化为编码侧独立实现并在文件头登记 kernel。2026-12-05 核实 `Predict4` 十模式齐全（case 0 至 8 加 default 的 B_HU），抽取不涉及补算法。
+2. 编码器为每个 4×4 块在十种模式中选一个。阶段 1 用 SAD（预测块与源块的绝对差和）加少量码率惩罚，不做完整 RD。
+3. 扩展系数编码：B_PRED 宏块没有 Y2 块，16 个 4×4 块各自编系数。这是与 I16 路径的关键分支，需要与解码器的 `BModePred` 分支严格对偶。
+4. 宏块级选择：对每个宏块分别计算 I16 最佳模式与 B_PRED 的 SAD 合计，取较小者。
+
+文件：`Vp8Encoder.cs`、`Vp8Encoder.Kernels.cs`、可能新增 `Vp8Encoder.Intra.cs`。预测内核抽取涉及 `Vp8Decoder.Predict.cs`。
+
+验收：
+
+1. 往返测试通过，产物可被对照解码器读回。
+2. PhotoLike/UiLowEntropy 两语料 q75 体积比从 1.47 至 2.02 降到 1.30 至 1.38（阶段目标，不作为公开判据）；六语料基线在 W0-2 测出后按实测值重设阶段目标。
+3. PSNR 差 ≤0.5 dB。
+4. 耗时比不超过 3.0。
+5. 确定性测试通过。
+
+风险：B_PRED 的 4×4 预测依赖重建后的邻居像素，编码器必须严格按解码顺序重建，否则出现漂移。用一个「编码器重建帧 == 解码器输出」的逐像素断言测试锁定。
+
+### 3.3 阶段 2：环路滤波
+
+前置重构：`Vp8LoopFilter` 目前是解码器私有方法，编码侧无法调用。先把滤波数学抽成 `internal static` 纯函数，输入平面、stride、边界位置、`interior/edge/hevThreshold` 参数，输出滤波后平面。解码器的 `LoopFilterFrame` 改为调用该内核，行为必须逐像素不变（`Vp8Decoder.Frame.cs:157` 已调用，抽取后由既有解码测试与外部语料锁定）。
+
+编码侧要做的事：
+
+1. 每个宏块重建后按相同参数滤波，滤波后的帧作为后续宏块的预测参考。
+2. 滤波强度决策：阶段 2 用固定映射（由 q 推导 level 与 sharpness），阶段 4 再调。
+3. 模式自适应：宏块边界与子块边界的区分、`skipInner` 条件，与解码器一致。
+
+文件：`Vp8LoopFilter.cs`、`Vp8Encoder.cs`。
+
+验收：
+
+1. 解码器回归：抽取前后的解码像素逐字节一致（用外部语料与既有测试锁定）。
+2. 编码产物经本库解码后 PSNR 提升或持平，体积比在阶段 1 基础上再降 3 至 8%。
+3. 对照解码器读回通过。
+
+风险：滤波参数与解码侧不一致会造成参考帧漂移。用「编码器滤波后帧 == 解码器滤波后帧」断言锁定。
+
+### 3.4 阶段 3：RD 优化
+
+要做的事：
+
+1. 代价函数 `J = SSD + lambda * rate`，lambda 由 q 推导，具体形式在实现时用实验拟合，登记到 kernel 文件头。
+2. 宏块模式选择从 SAD 升级为 RD：I16 四模式与 B_PRED 的候选模式都算 J，取最小。
+3. 系数 trellis 量化：对每个系数在相邻量化电平间做动态规划，权衡失真与码率。
+4. 色度模式按同样代价函数选择。
+
+文件：`Vp8Encoder.cs` 或新增 `Vp8Encoder.Rd.cs`。
+
+验收：
+
+1. 六语料 q75 体积比中位进入 1.15 至 1.30。
+2. PSNR 差 ≤0.5 dB，优先保证不劣化。
+3. 耗时比不超过 3.0；若超，先降搜索范围（模式预筛）再考虑放弃 trellis。
+4. 确定性不变。
+
+风险：RD 调参是本里程碑的最大不确定项。lambda 与量化器的匹配需要多轮实测，不能用单语料结论。
+
+### 3.5 阶段 4：分段与调参
+
+要做的事：
+
+1. 分段量化：按宏块方差或活动度分 1 至 4 段，每段一个量化器索引。默认 1 段（关闭）。
+2. skip 标志：无系数的宏块置 `mb_skip_coeff`，熵编码跳过。
+3. 多语料、多质量档调参：固定一组默认参数，覆盖 q50、q75、q90。
+4. alpha 策略落地：W0-3 裁决支持（VP8X + ALPH）或显式限制（忽略 alpha、输出不透明，选项与 README 写明）。未裁决前不公开。
+5. 达标判定：按第 1 节判据全量测量，产出报告。
+
+文件：`Vp8Encoder.cs`、选项结构。
+
+验收：第 1 节五条判据全部满足。未满足时按第 7 节处置，不放松判据。
+
+风险：分段可能触 C-07 专利边界（第 5 节）。未获确认前只做 1 段路径。
+
+## 4. API 设计草案（internal 期间定稿）
+
+公开时字段不再变。实现期间在 `WebpLossyEncodeOptions` 上按此定稿，字段只增不改。
+
+| 字段 | 类型 | 默认 | 语义 |
+|---|---|---|---|
+| `Quality` | `int` | 75 | 0 至 100，映射到基础量化器 |
+| `Method` | `WebpLossyMethod` | `Balanced` | `Fastest` / `Fast` / `Balanced` / `Best`，映射到模式搜索范围与 RD 开关 |
+| `Segments` | `int` | 1 | 1 至 4，1 表示关闭分段 |
+| `FilterStrength` | `int` | 由 Quality 推导 | 0 至 100，0 表示关闭环路滤波 |
+
+规则：
+
+1. 四个字段的范围在 `init` 校验，越界抛 `ArgumentOutOfRangeException`，与 ADR-025 的编码选项规则一致。
+2. 不加入与无损相关的字段。
+3. 公开时 `TryEncodeWebpLossy` 与选项结构同时进 `PublicAPI.Unshipped.txt`，下个次版本转 `Shipped`。
+4. `EncodeCapability.Lossy` 在达标后重新置到 Webp 行，并重新生成 `docs/capability-matrix.md`。
+5. alpha 行为由 W0-3 裁决：支持则新增明确字段并在判据内验证；不支持则在选项注释与 README 写明「忽略 alpha，输出不透明」，不允许静默丢透明。
+
+## 5. 合规与法务前置
+
+| 项 | 要求 |
+|---|---|
+| 净室 | 只读 RFC 6386（VP8 Data Format and Decoding Guide）、WebP 容器规范与公开论文。不打开任何参考实现源码、头文件、反编译输出 |
+| 对照使用 | 对照编码器只作黑盒：调用公开 API、比较产物字节数、PSNR、耗时。禁止用调试器观察其内部调用栈 |
+| segmentation | 实现前完成法务确认（C-07 与 compliance 第 5 节）。C-07 排除「按图像内容生成量化表」，分段量化与 per-MB 量化器是否落入该定义需书面结论。未确认前只做 1 段路径，`Segments` 字段仍可保留但只接受 1 |
+| alpha | W0-3 裁决支持（VP8X + ALPH）或显式限制。不支持时选项与 README 必须写明忽略 alpha，不允许静默丢透明 |
+| 环路滤波 | RFC 6386 第 15 节为公开规范，无专利障碍记录。实现时保留规范章节引用，不写对照实现名称 |
+| 命名 | 注释只引规范章节，不写「某库的做法」 |
+
+## 6. 任务清单
+
+| ID | 任务 | 文件 | 依赖 | 验收 |
+|---|---|---|---|---|
+| W0-1 | ADR-026 立项（判据、语料口径、出口） | `docs/decisions/ADR-026-webp-lossy-product.md` | 无 | 已完成（2026-12-05 接受） |
+| W0-2 | 基线复测：PhotoLike/UiLowEntropy 复现 ADR-015 的 1.47 至 2.02；六语料 q75 首次基线 | `WebpLossyParityTests` | W0-1 | 测试矩阵扩到六语料五尺寸；两语料复现与六语料首测分别记录，数据入库 |
+| W0-3 | 法务清单：segmentation、per-MB 量化器、滤波参数、alpha 策略 | `docs/compliance.md` 增补或独立记录 | 无 | 书面结论 |
+| W0-4 | 选项结构定稿（internal） | `EncodeOptions.cs` | W0-1 | 字段与第 4 节一致，init 校验 |
+| W0-5 | 公开面回收：两入口改 internal、删 Shipped 行、加 IVT、清 Webp 能力位、README 删宣传段、重新生成能力矩阵 | `ImageCodec.Encode.cs`、`EncodeOptions.cs`、`ImgCs.csproj`、两份 `PublicAPI.Shipped.txt`、`CodecCapabilityTable.cs`、`README.md` | W0-1 | Release 0 警告（RS0017 抓漏删）；`grep TryEncodeWebpLossy src/` 只剩 internal；`capability-matrix --check` 通过；全量测试绿 |
+| W0-6 | 载体同步：requirements 2.5 与 FR-E-02、perf-thresholds 第 3 节与 WebP-lossy 行、format-scope 矩阵与排除项、ADR-015 后续节 | 四份文档 | W0-1 | 旧「首版不做」与新判据在相关章节一致；历史记录与 ADR 原文不改写 |
+| W1-1 | 4×4 预测内核抽成共享静态函数 | `Vp8Decoder.Predict.cs` | W0-4 | 解码像素逐字节不变 |
+| W1-2 | B_PRED 模式选择（SAD） | `Vp8Encoder.cs` | W1-1 | 往返与对照解码绿 |
+| W1-3 | B_PRED 系数编码路径（无 Y2） | `Vp8Encoder.Kernels.cs` | W1-2 | 产物可解码，PSNR 达标 |
+| W1-4 | 编码器重建帧与解码器输出逐像素断言 | 新测试 | W1-2 | 断言通过 |
+| W1-5 | 阶段 1 测量 | 测试与报告 | W1-3 | 两语料体积进入 1.30 至 1.38 |
+| W2-1 | 滤波数学抽成共享静态内核 | `Vp8LoopFilter.cs` | W1-5 | 解码像素逐字节不变 |
+| W2-2 | 编码环内滤波接入 | `Vp8Encoder.cs` | W2-1 | 重建帧一致断言通过 |
+| W2-3 | 滤波参数固定映射 | `Vp8Encoder.cs` | W2-2 | 体积再降 3 至 8% |
+| W2-4 | 阶段 2 测量 | 测试与报告 | W2-3 | 两语料体积进入 1.25 至 1.32 |
+| W3-1 | lambda 模型与代价函数 | 新 `Vp8Encoder.Rd.cs` | W2-4 | 单元测试锁定代价计算 |
+| W3-2 | 宏块模式 RD 选择 | 同上 | W3-1 | 六语料体积中位进入 1.15 至 1.30 |
+| W3-3 | 系数 trellis 量化 | 同上 | W3-2 | PSNR 不劣化，体积再降 |
+| W3-4 | 阶段 3 测量 | 测试与报告 | W3-3 | 判据全绿 |
+| W4-1 | 分段量化（待法务） | `Vp8Encoder.cs` | W0-3、W3-4 | 1 段路径行为不变，多段可选 |
+| W4-2 | skip 标志 | `Vp8Encoder.cs` | W3-4 | 产物可解码，体积下降 |
+| W4-3 | 多语料多质量档调参 | 参数表 | W4-2 | 三档质量稳定 |
+| W4-4 | 达标判定与公开裁决 | 报告 + ADR-026 更新 | W4-3 | 第 1 节五条全过才公开；公开动作含恢复 Shipped 行、能力位、README 段与能力矩阵 |
+| W4-5 | alpha 策略落地 | `WebpCodec.cs`、选项结构 | W0-3 | 支持或显式限制均须有测试锁定 |
+
+## 7. 出口与失败处置
+
+| 情形 | 处置 |
+|---|---|
+| 阶段 4 体积中位数 >1.30 | 维持 internal，登记未达标原因与剩余差距，不放松判据。可继续调参，但不公开 |
+| PSNR 差 > 0.5 dB | 优先修质量，不允许用体积换 PSNR 越线 |
+| 耗时 >3.0 | 降搜索范围（SAD 预筛、模式子集），仍超则登记结构上限 |
+| 法务未过 | 只做 1 段路径，`Segments` 只接受 1；达标后公开时在选项注释写明 |
+| 中途发现与主审计冲突 | 以主审计的 API 冻结规则优先，本文档的 API 草案服从 ADR-026 |
+
+## 8. 与主审计的关系
+
+`docs/api-architecture-audit-2026-12-05.md` 第 7 节的 WebP 有损处置，在本里程碑启动后改为：**internal 开发，达标后公开**。审计第 7 节「PublicAPI 不动」的表述与现状（两入口已 public）组合起来无法实现「达标后一次性公开」，因此 W0-5 先回收公开面，W0-6 同步审计文档的措辞。其余三项裁决（Imaging bpp、选项校验统一、上界 0 语义）与 T0 正确性修复不受本里程碑影响，可并行。
+
+冻结时点：主审计的 API 冻结不等待本里程碑。达标后按第 4 节一次性公开，属纯增量。
+
+## 9. 参考
+
+| 资料 | 用途 |
+|---|---|
+| `docs/decisions/ADR-015-webp-lossy-encode.md` | spike 范围、三条判据实测、编码器与解码器对偶要点 |
+| `docs/decisions/ADR-026-webp-lossy-product.md` | 本里程碑的立项、判据单列口径、六语料与尺寸矩阵、出口 |
+| RFC 6386（VP8 Data Format and Decoding Guide），第 15 节环路滤波 | 滤波参数与边界条件，源码注释已引用该节 |
+| `docs/compliance.md` 第 1、3、4、5 节 | 净室边界、禁开清单、黑盒对照边界、专利排除 |
+| `docs/api-architecture-audit-2026-12-05.md` | 公开面冻结规则、T2-1 的原始处置 |
+| `tests/ImgCs.Tests/Codecs/Webp/WebpLossyParityTests.cs` | 对照测量框架，当前体积回归防线 2.5 倍，达标后收紧到 1.30 与 1.40 |

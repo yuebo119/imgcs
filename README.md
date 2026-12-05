@@ -154,7 +154,7 @@ if (ImageCodec.TryEncodePng(rgba, width, height, stride, PngEncodeOptions.Defaul
 
 JPEG、PNG、GIF、BMP、TIFF、TGA、PBM 各自接收对应选项；QOI 与 WebP 无损无选项。目标不足时返回 `false`、`EncodeError.DestinationTooSmall`，并回填所需字节数。核心 API 只接收 `ReadOnlySpan<byte>` 与 `Span<byte>`，不提供 Stream 入口。ICO/CUR 支持单尺寸与多尺寸编码，多尺寸时由调用方提供各尺寸帧（可用 `ImageOps.Resize` 生成）。
 
-WebP 有损编码提供 spike 级最小关键帧编码器：`TryEncodeWebpLossy(rgba, w, h, stride, new WebpLossyEncodeOptions { Quality = 75 }, dest, out written, out error)`。I16-only、无 B_PRED/环路滤波/RD 优化，质量与速度接近对照编码器但体积偏大（约 1.5–2×）；仅作可行性验证，产品级有损编码按 D-07 不做（见 `docs/decisions/ADR-015-webp-lossy-encode.md`）。
+`TryEncodeWebpLossy` 当前是 ADR-015 的 spike 形态：I16-only、无 B_PRED/环路滤波/RD，质量与速度接近对照编码器但体积约 1.5–2 倍，不构成产品级承诺。产品级实现按 ADR-026（M16）在 internal 开发，首个发布前该入口回收为 internal（见 `docs/decisions/ADR-026-webp-lossy-product.md`）。
 
 ## 浮点入口（EXR 与 TIFF）
 
