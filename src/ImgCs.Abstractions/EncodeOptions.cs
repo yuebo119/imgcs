@@ -37,7 +37,10 @@ public readonly struct JpegEncodeOptions
     public JpegSampling Sampling { get; init; }
 }
 
-/// <summary>JPEG 色度采样形态。</summary>
+/// <summary>
+/// JPEG 色度采样形态。取值是「输出形态」而非单维采样率：<see cref="Grayscale"/> 只编码亮度通道，
+/// 与三个 YCbCr 采样档同列；选中它时其它采样档不参与。
+/// </summary>
 public enum JpegSampling : byte
 {
     /// <summary>4:2:0：两方向各减半。</summary>
@@ -65,7 +68,7 @@ public readonly struct PngEncodeOptions
     public PngColorType ColorType { get; init; }
 
     /// <summary>压缩档位，默认沿用项目标准档；Best 只在显式请求时启用。</summary>
-    public PngCompression Compression { get; init; }
+    public PngCompressionLevel CompressionLevel { get; init; }
 
     /// <summary>
     /// 有损调色板颜色数，0 表示关闭（默认）。2 至 256 时用 Wu 量化生成调色板并输出索引色，
@@ -86,8 +89,8 @@ public readonly struct PngEncodeOptions
     public bool Dither { get; init; }
 }
 
-/// <summary>PNG 压缩档位。</summary>
-public enum PngCompression : byte
+/// <summary>PNG 压缩档位。命名区别于 TiffCompression / ExrCompression：这里选的是强度，不是算法。</summary>
+public enum PngCompressionLevel : byte
 {
     /// <summary>标准档（与现有基准键一致）。</summary>
     Default = 0,

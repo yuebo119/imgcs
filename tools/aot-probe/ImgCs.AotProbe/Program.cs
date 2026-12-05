@@ -323,7 +323,7 @@ public static class Program
         }
 
         var info = new ImageInfo(ImageFormat.Png, 16, 16, bitsPerChannel: 8, hasAlpha: true);
-        if (info.RgbaByteCount != 16 * 16 * 4)
+        if (info.Rgba8ByteCount != 16 * 16 * 4)
         {
             Console.Error.WriteLine("ImageInfo 计算失败");
             failures++;

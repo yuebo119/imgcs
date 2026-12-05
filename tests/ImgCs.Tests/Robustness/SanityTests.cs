@@ -15,10 +15,10 @@ public class SanityTests
     }
 
     [Fact]
-    public void ImageInfo_RgbaByteCount_MatchesPixelCount()
+    public void ImageInfo_Rgba8ByteCount_MatchesPixelCount()
     {
         var info = new ImageInfo(ImageFormat.Jpeg, 1920, 1080);
-        Assert.Equal(1920L * 1080 * 4, info.RgbaByteCount);
+        Assert.Equal(1920L * 1080 * 4, info.Rgba8ByteCount);
         Assert.False(info.HasAlpha);
     }
 
@@ -40,12 +40,12 @@ public class SanityTests
     }
 
     [Fact]
-    public void ImageInfo_RgbaByteCount_UsesLongArithmetic()
+    public void ImageInfo_Rgba8ByteCount_UsesLongArithmetic()
     {
         var info = new ImageInfo(ImageFormat.Png, int.MaxValue, 1);
         var expected = (long)int.MaxValue * 4;
-        Assert.Equal(expected, info.RgbaByteCount);
-        Assert.True(info.RgbaByteCount > int.MaxValue);
+        Assert.Equal(expected, info.Rgba8ByteCount);
+        Assert.True(info.Rgba8ByteCount > int.MaxValue);
     }
 
     [Fact]

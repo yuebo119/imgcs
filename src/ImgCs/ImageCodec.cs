@@ -263,7 +263,8 @@ public static partial class ImageCodec
     /// <summary>
     /// 像素布局的每像素字节数，用于按目标布局计算 stride 与容量（FR-D-09）。
     /// 未定义的枚举值返回 0，调用方据此判失败；位深为返回值乘 8。
-    /// 实现在原语层（ADR-017），与图像处理层共用同一份推导。
+    /// 实现在原语层（ADR-017），与图像处理层共用同一份推导；不放进 PixelFormat 扩展类，
+    /// 因为 Abstractions 是依赖叶子，不能反向引用持有这份推导的 Primitives。
     /// </summary>
     public static int GetBytesPerPixel(PixelFormat format) => PixelFormatInfo.BytesPerPixel(format);
 

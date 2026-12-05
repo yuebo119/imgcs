@@ -126,8 +126,7 @@ ImgCs.Imaging.ResizeMode
 ImgCs.Imaging.ResizeMode.Crop = 2 -> ImgCs.Imaging.ResizeMode
 ImgCs.Imaging.ResizeMode.Fill = 1 -> ImgCs.Imaging.ResizeMode
 ImgCs.Imaging.ResizeMode.Fit = 0 -> ImgCs.Imaging.ResizeMode
-ImgCs.Imaging.ResizeMode.Pad = 3 -> ImgCs.Imaging.ResizeMode
-ImgCs.Imaging.ResizeMode.Stretch = 4 -> ImgCs.Imaging.ResizeMode
+ImgCs.Imaging.ResizeMode.Stretch = 3 -> ImgCs.Imaging.ResizeMode
 ImgCs.Imaging.ResizeOptions
 ImgCs.Imaging.ResizeOptions.Resampler.get -> ImgCs.Imaging.ResamplerKind
 ImgCs.Imaging.ResizeOptions.Resampler.init -> void

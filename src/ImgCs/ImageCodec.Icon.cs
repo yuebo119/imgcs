@@ -168,32 +168,46 @@ public static partial class ImageCodec
         }
     }
 
-    private static bool IsValidIconFrame(in IconFrame frame, bool isCursor)
+    /// <summary>
+    /// 图标源校验（单图与多帧共用）：宽高上限、stride 下界、数据长度、CUR 热点范围。
+    /// 不在这里校验时，源长度不足会由 PngCodec 内部的 Slice 抛异常，与「可恢复失败返回 InvalidArgument」不一致。
+    /// </summary>
+    private static bool IsValidIconSource(
+        ReadOnlySpan<byte> pixels,
+        int width,
+        int height,
+        int stride,
+        int hotspotX,
+        int hotspotY,
+        bool isCursor)
     {
-        if (frame.Width is < 1 or > MaxIconEdge || frame.Height is < 1 or > MaxIconEdge)
+        if (width is < 1 or > MaxIconEdge || height is < 1 or > MaxIconEdge)
         {
             return false;
         }
 
-        if (frame.Stride < frame.Width * 4)
+        if (stride < width * 4)
         {
             return false;
         }
 
-        var required = (long)frame.Stride * (frame.Height - 1) + frame.Width * 4L;
-        if (frame.Pixels.Length < required)
+        var required = (long)stride * (height - 1) + width * 4L;
+        if (pixels.Length < required)
         {
             return false;
         }
 
-        if (isCursor && (frame.HotspotX < 0 || frame.HotspotX >= frame.Width ||
-                         frame.HotspotY < 0 || frame.HotspotY >= frame.Height))
+        if (isCursor && (hotspotX < 0 || hotspotX >= width ||
+                         hotspotY < 0 || hotspotY >= height))
         {
             return false;
         }
 
         return true;
     }
+
+    private static bool IsValidIconFrame(in IconFrame frame, bool isCursor) =>
+        IsValidIconSource(frame.Pixels.Span, frame.Width, frame.Height, frame.Stride, frame.HotspotX, frame.HotspotY, isCursor);
 
     private static int GetMaxIconEncodedSize(int width, int height)
     {
@@ -218,7 +232,7 @@ public static partial class ImageCodec
         out EncodeError error)
     {
         bytesWritten = 0;
-        if (width is < 1 or > MaxIconEdge || height is < 1 or > MaxIconEdge)
+        if (!IsValidIconSource(rgba, width, height, sourceStride, hotspotX, hotspotY, isCursor))
         {
             error = EncodeError.InvalidArgument;
             return false;

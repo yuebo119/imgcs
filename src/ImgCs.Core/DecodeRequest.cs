@@ -133,7 +133,7 @@ internal readonly ref struct DecodeRequest
             return true;
         }
 
-        var byteCount = info.RgbaByteCount;
+        var byteCount = info.Rgba8ByteCount;
         if (Mode == DecodeMode.DecodeAllocate)
         {
             if (byteCount > int.MaxValue)

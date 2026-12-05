@@ -269,7 +269,6 @@ public static partial class ImageOps
                 return CropToAspect(image, destination, destinationStride, targetWidth, targetHeight, out destinationWidth, out destinationHeight, out error);
 
             case ResizeMode.Fit:
-            case ResizeMode.Pad:
                 return FitIntoBox(image, destination, targetWidth, targetHeight, destinationStride, options, out error);
 
             case ResizeMode.Fill:

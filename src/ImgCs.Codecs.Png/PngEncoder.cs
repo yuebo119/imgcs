@@ -67,7 +67,7 @@ internal static partial class PngCodec
         var height = request.Source.Height;
         var sourceStride = request.Source.Stride;
         var options = request.Options;
-        var zlibLevel = options.Compression == PngCompression.Best
+        var zlibLevel = options.CompressionLevel == PngCompressionLevel.Best
             ? CompressionLevel.SmallestSize
             : CompressionLevel.Optimal;
         var destination = request.Destination;

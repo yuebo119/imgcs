@@ -16,11 +16,8 @@ public enum ResizeMode : byte
     /// <summary>居中裁出目标比例的最大矩形，不缩放。</summary>
     Crop = 2,
 
-    /// <summary>等比缩放到框内后透明填充（与 Fit 同义，保留独立命名便于调用方表达意图）。</summary>
-    Pad = 3,
-
     /// <summary>不保持比例，直接拉伸到目标两维。</summary>
-    Stretch = 4,
+    Stretch = 3,
 }
 
 /// <summary>缩放选项。</summary>

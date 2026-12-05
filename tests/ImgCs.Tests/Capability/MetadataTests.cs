@@ -439,7 +439,7 @@ public class MetadataTests
         var properties = typeof(ImgCs.ImageInfo).GetProperties();
         var names = properties.Select(p => p.Name).OrderBy(n => n).ToArray();
         Assert.Equal(
-            new[] { "BitsPerChannel", "Format", "HasAlpha", "Height", "IsInterlaced", "RgbaByteCount", "Width" },
+            new[] { "BitsPerChannel", "Format", "HasAlpha", "Height", "IsInterlaced", "Rgba8ByteCount", "Width" },
             names);
     }
 

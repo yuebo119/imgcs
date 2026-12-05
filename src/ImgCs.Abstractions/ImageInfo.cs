@@ -35,7 +35,7 @@ public readonly struct ImageInfo : IEquatable<ImageInfo>
     public bool IsInterlaced { get; }
 
     /// <summary>按 RGBA8 计的像素字节数：<c>Width × Height × 4</c>。</summary>
-    public long RgbaByteCount => (long)Width * Height * 4;
+    public long Rgba8ByteCount => (long)Width * Height * 4;
 
     /// <inheritdoc/>
     public bool Equals(ImageInfo other) =>

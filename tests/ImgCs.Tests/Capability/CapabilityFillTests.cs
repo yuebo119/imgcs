@@ -20,7 +20,7 @@ public class CapabilityFillTests
         Assert.True(ImageCodec.TryEncodePng(source, width, height, width * 4, PngEncodeOptions.Default, defaultProduct, out var defaultWritten, out var error), error.ToString());
 
         var bestProduct = new byte[defaultBound];
-        Assert.True(ImageCodec.TryEncodePng(source, width, height, width * 4, new PngEncodeOptions { Compression = PngCompression.Best }, bestProduct, out var bestWritten, out error), error.ToString());
+        Assert.True(ImageCodec.TryEncodePng(source, width, height, width * 4, new PngEncodeOptions { CompressionLevel = PngCompressionLevel.Best }, bestProduct, out var bestWritten, out error), error.ToString());
 
         Assert.True(bestWritten <= defaultWritten, $"Best {bestWritten} 字节大于 Default {defaultWritten} 字节");
 

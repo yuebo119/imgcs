@@ -94,7 +94,7 @@ ImgCs.ImageInfo.Height.get -> int
 ImgCs.ImageInfo.ImageInfo() -> void
 ImgCs.ImageInfo.ImageInfo(ImgCs.ImageFormat format, int width, int height, byte bitsPerChannel = 8, bool hasAlpha = false, bool isInterlaced = false) -> void
 ImgCs.ImageInfo.IsInterlaced.get -> bool
-ImgCs.ImageInfo.RgbaByteCount.get -> long
+ImgCs.ImageInfo.Rgba8ByteCount.get -> long
 ImgCs.ImageInfo.Width.get -> int
 ImgCs.JpegEncodeOptions
 static ImgCs.JpegEncodeOptions.Default.get -> ImgCs.JpegEncodeOptions
@@ -120,14 +120,14 @@ ImgCs.PngColorType.Grayscale = 1 -> ImgCs.PngColorType
 ImgCs.PngColorType.Palette = 3 -> ImgCs.PngColorType
 ImgCs.PngColorType.Rgb = 2 -> ImgCs.PngColorType
 ImgCs.PngColorType.Rgba = 5 -> ImgCs.PngColorType
-ImgCs.PngCompression
-ImgCs.PngCompression.Best = 1 -> ImgCs.PngCompression
-ImgCs.PngCompression.Default = 0 -> ImgCs.PngCompression
+ImgCs.PngCompressionLevel
+ImgCs.PngCompressionLevel.Best = 1 -> ImgCs.PngCompressionLevel
+ImgCs.PngCompressionLevel.Default = 0 -> ImgCs.PngCompressionLevel
 ImgCs.PngEncodeOptions
 ImgCs.PngEncodeOptions.ColorType.get -> ImgCs.PngColorType
 ImgCs.PngEncodeOptions.ColorType.init -> void
-ImgCs.PngEncodeOptions.Compression.get -> ImgCs.PngCompression
-ImgCs.PngEncodeOptions.Compression.init -> void
+ImgCs.PngEncodeOptions.CompressionLevel.get -> ImgCs.PngCompressionLevel
+ImgCs.PngEncodeOptions.CompressionLevel.init -> void
 ImgCs.PngEncodeOptions.Dither.get -> bool
 ImgCs.PngEncodeOptions.Dither.init -> void
 ImgCs.PngEncodeOptions.PaletteColors.get -> int
