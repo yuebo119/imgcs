@@ -59,7 +59,9 @@
 1. 质量档映射需要校准（新任务 W0-7）。WhiteNoise 与 UiLow 小尺寸的 PSNR 差 −4.7 至 −5.0，同时体积只有参考的 0.6 至 0.7 倍，说明 ours 的 q75 实际量化强度高于参考。按同 q 的 PSNR 对齐后，这两类语料的体积比会上升，阶段目标按校准后基线重设。
 2. Gradient 是唯一数量级缺口。平滑渐变在参考编码器下压到 9 KB（512×512），ours 写 124 KB。B_PRED、滤波与 RD 的常规收益不足以覆盖 10 倍差距，需要在阶段 1 与阶段 4 专项验证 skip 与残差稀疏化；阶段 4 后仍 >1.40 时按第 7 节维持 internal。
 
-同日补充：首次用对照解码器解 ours 产物时发现 frame tag 漏写 `show_frame` 位（RFC 6386 §9.1 bit 4），标准解码器拒绝「不可见首帧」。已在 `Vp8Encoder.cs` 修复（tag 或上 `0x10`），产物可被对照解码器解码。PSNR 在统一解码口径（两侧均用对照解码器）下几乎不变，质量缺口不是解码差异；WhiteNoise 在 q75 与 q90 的 PSNR 几乎相同（−4.72 对 −4.73）而体积从 0.63 升到 0.85，说明瓶颈不在量化器，更可能是参考的率控制或 4:2:0 色度损失。W0-7 需要先做质量口径实验再定实现方向。
+同日补充：首次用对照解码器解 ours 产物时发现 frame tag 漏写 `show_frame` 位（RFC 6386 §9.1 bit 4），标准解码器拒绝「不可见首帧」。已在 `Vp8Encoder.cs` 修复（tag 或上 `0x10`），产物可被对照解码器解码。PSNR 在统一解码口径（两侧均用对照解码器）下几乎不变，质量缺口不是解码差异。
+
+质量档扫描（q75/90/95/100，WhiteNoise 512×512、TextLike 512×512、UiLow 64×64）证伪了「q 映射偏差」假设：WhiteNoise 的 PSNR 差在四档均为 −4.72 至 −4.73 dB，体积从 0.63 升到 1.17；UiLow 64×64 同样四档不动（−4.85 至 −4.88）；TextLike 从 −1.93 到 −3.47 反而更差。瓶颈是编码通路的固定损失（RGB→YUV 转换或 4:2:0 下采样），不是量化器。W0-7 改写为固定损失归因。
 
 ## 3. 技术方案
 
@@ -194,7 +196,7 @@
 | W0-4 | 选项结构定稿（internal） | `EncodeOptions.cs` | W0-1 | 字段与第 4 节一致，init 校验 |
 | W0-5 | 公开面回收：两入口改 internal、删 Shipped 行、加 IVT、清 Webp 能力位、README 删宣传段、重新生成能力矩阵 | `ImageCodec.Encode.cs`、`EncodeOptions.cs`、`ImgCs.csproj`、两份 `PublicAPI.Shipped.txt`、`CodecCapabilityTable.cs`、`README.md` | W0-1 | Release 0 警告（RS0017 抓漏删）；`grep TryEncodeWebpLossy src/` 只剩 internal；`capability-matrix --check` 通过；全量测试绿 |
 | W0-6 | 载体同步：requirements 2.5 与 FR-E-02、perf-thresholds 第 3 节与 WebP-lossy 行、format-scope 矩阵与排除项、ADR-015 后续节 | 四份文档 | W0-1 | 旧「首版不做」与新判据在相关章节一致；历史记录与 ADR 原文不改写 |
-| W0-7 | 质量档校准：q 到量化器的映射按参考同 q 的 PSNR 对齐，产出映射曲线 | `Vp8Encoder.cs`、`Vp8Tables.cs` | W0-2 | 六语料 PSNR 差 ≤0.5 dB；校准后体积基线重测入库 |
+| W0-7 | 固定损失归因：分离 RGB→YUV 转换、4:2:0 下采样、解码上采样的误差贡献（WhiteNoise/UiLow 小图 q100 仍 −4.7 dB） | 探针 + `Vp8Encoder.cs` | W0-2 | 归因报告；修复后六语料 PSNR 差 ≤0.5 dB 或登记结构上限 |
 | W1-1 | 4×4 预测内核抽成共享静态函数 | `Vp8Decoder.Predict.cs` | W0-4 | 解码像素逐字节不变 |
 | W1-2 | B_PRED 模式选择（SAD） | `Vp8Encoder.cs` | W1-1 | 往返与对照解码绿 |
 | W1-3 | B_PRED 系数编码路径（无 Y2） | `Vp8Encoder.Kernels.cs` | W1-2 | 产物可解码，PSNR 达标 |
