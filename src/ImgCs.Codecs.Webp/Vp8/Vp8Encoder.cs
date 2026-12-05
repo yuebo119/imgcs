@@ -65,11 +65,12 @@ internal static partial class Vp8Encoder
         ClearPlanes(y, yStride, yHeight, u, v, uvStride, uvHeight);
         ConvertToYCbCr(rgba, width, height, stride, y, yStride, u, v, uvStride, mbColumns, mbRows);
 
+        const int segmentDelta = 8;
         var header = new Vp8RangeEncoder(headerBytes, 0);
         var tokens = new Vp8RangeEncoder(tokenBytes, 0);
-        WriteHeader(header, quantizer);
+        WriteHeader(header, quantizer, segmentDelta);
 
-        var dequant = ConfigureDequant(quantizer);
+        var dequantBase = ConfigureDequant(quantizer);
         var aboveYNonZero = new byte[mbColumns * 4];
         var leftYNonZero = new byte[4];
         var aboveUNonZero = new byte[mbColumns * 2];
@@ -93,10 +94,52 @@ internal static partial class Vp8Encoder
         var bpLeftNonZero = new byte[4];
         var bpAboveNonZero = new byte[4];
         var rd = new RdWorkspace();
-        // J = SSD + lambda * rate。lambda 取 AC 量化步长平方的 1/4：一个 AC 系数改变一个量化级，
-        // 对 16 像素的 SSD 贡献约 1..4 个步长平方（4×4 基函数峰值 0.4、按列加权），一个系数
-        // 平均 4..8 bit，故「1 bit 约当 1/4 个步长平方」量级相当。具体系数见 W3-1 标定。
-        var lambda = Math.Max(1, dequant[3] * dequant[3] / 4);
+        // ---- 分段量化（RFC 6386 第 10 节）----
+        // 按亮度宏块方差二分：低方差段（背景、平坦区）用更粗的量化器，高方差段（纹理）保持基础
+        // 量化器。量化矩阵本身不变（仍是规范写死的 6 个标量），只有 base_q 的整数偏移，因此不
+        // 生成新表，不属于 C-07 排除的「按图像内容生成量化表」。
+        var mbSegment = new byte[mbCount];
+        var variance = new int[mbCount];
+        for (var mbRowScan = 0; mbRowScan < mbRows; mbRowScan++)
+        {
+            for (var mbColumnScan = 0; mbColumnScan < mbColumns; mbColumnScan++)
+            {
+                var sum = 0;
+                var sumSquares = 0;
+                var xScan = mbColumnScan * 16;
+                var yScan = mbRowScan * 16;
+                for (var py = 0; py < 16; py++)
+                {
+                    var rowBase = (yScan + py + 1) * yStride + xScan + 1;
+                    for (var px = 0; px < 16; px++)
+                    {
+                        var value = y[rowBase + px];
+                        sum += value;
+                        sumSquares += value * value;
+                    }
+                }
+
+                // 256 × 方差（整数化）：256·Σx² − (Σx)²
+                variance[(mbRowScan * mbColumns) + mbColumnScan] = (256 * sumSquares) - (sum * sum);
+            }
+        }
+
+        var sortedVariance = (int[])variance.Clone();
+        Array.Sort(sortedVariance);
+        var medianVariance = sortedVariance[mbCount / 2];
+        for (var i = 0; i < mbCount; i++)
+        {
+            mbSegment[i] = variance[i] > medianVariance ? (byte)1 : (byte)0;
+        }
+
+        var dequantBySegment = new int[2][];
+        dequantBySegment[0] = ConfigureDequant(Math.Clamp(quantizer + segmentDelta, 0, 127));
+        dequantBySegment[1] = dequantBase;
+        var segmentProbs = new byte[3];
+        segmentProbs.AsSpan().Fill(128);
+
+        // J = SSD + lambda * rate。lambda 取基础 AC 量化步长平方的 1/4（推导见 W3-1 记录）。
+        var lambda = Math.Max(1, dequantBase[3] * dequantBase[3] / 4);
 
         for (var mbRow = 0; mbRow < mbRows; mbRow++)
         {
@@ -109,6 +152,9 @@ internal static partial class Vp8Encoder
             {
                 var x0 = mbColumn * 16;
                 var y0 = mbRow * 16;
+                var segment = mbSegment[(mbRow * mbColumns) + mbColumn];
+                var dequant = dequantBySegment[segment];
+                header.WriteTree(Vp8Tables.SegmentTree, segmentProbs, segment);
 
                 // ---- 1. I16 四模式试算：J = SSD + lambda * rate 取最小 ----
                 // 只按 SAD 比较时 B_PRED 恒胜：它每块独立选模式，SAD 总和不大于 I16 任一模式的
@@ -484,11 +530,33 @@ internal static partial class Vp8Encoder
         ];
     }
 
-    private static void WriteHeader(Vp8RangeEncoder header, int quantizer)
+    private static void WriteHeader(Vp8RangeEncoder header, int quantizer, int segmentDelta)
     {
         header.WriteBit(128, 0); // color_space
         header.WriteBit(128, 0); // clamping_type
-        header.WriteBit(128, 0); // segmentation_enabled
+        // segmentation：2 段，段 0 用 base_q + segmentDelta，段 1 用 base_q。
+        header.WriteBit(128, 1); // segmentation_enabled
+        header.WriteBit(128, 1); // update_mb_segmentation_map
+        header.WriteBit(128, 1); // update_segment_feature_data
+        header.WriteBit(128, 0); // segment_feature_mode = delta
+        header.WriteBit(128, 1); // segment 0 有量化器更新
+        header.WriteLiteral(7, segmentDelta);
+        header.WriteBit(128, 0); // 正值
+        header.WriteBit(128, 0); // segment 1 无更新
+        header.WriteBit(128, 0); // segment 2 无更新
+        header.WriteBit(128, 0); // segment 3 无更新
+        for (var i = 0; i < 4; i++)
+        {
+            header.WriteBit(128, 0); // 四段环路滤波均不更新
+        }
+
+        header.WriteBit(128, 1); // 段概率 0
+        header.WriteLiteral(8, 128);
+        header.WriteBit(128, 1); // 段概率 1
+        header.WriteLiteral(8, 128);
+        header.WriteBit(128, 1); // 段概率 2
+        header.WriteLiteral(8, 128);
+
         header.WriteBit(128, 0); // simple_filter
         header.WriteLiteral(6, 0); // filter_level
         header.WriteLiteral(3, 0); // sharpness
