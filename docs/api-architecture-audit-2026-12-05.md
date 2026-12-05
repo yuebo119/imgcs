@@ -519,4 +519,6 @@ Primitives 层引入的动机是 Imaging 不得引用 Core（ADR-017），但它
 10.4 的收口清单补充四条：N-1（编码入口布局契约）、N-3（Fit 目标校验）、N-4（Crop 尺寸语义）、N-5（按页读头）。
 
 10.6 的提交级门禁补充：门面参数正则改为括号配对扫描（N-11）；`file-size-check` 当前红必须先清零（N-10）。
+
+执行方案与任务清单见 `docs/api-architecture-plan-2026-12-05.md`。五项待裁决已在该文档第 0 节定稿。
 | 历史裁决 | `docs/decisions/ADR-007/011/017/022/024/025.md`、`docs/architecture-v3-argument.md` |
