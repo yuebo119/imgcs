@@ -1,1 +1,3 @@
 #nullable enable
+ImgCs.PixelFormatExtensions
+static ImgCs.PixelFormatExtensions.GetBytesPerPixel(this ImgCs.PixelFormat format) -> int

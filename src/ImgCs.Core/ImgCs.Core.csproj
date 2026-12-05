@@ -6,7 +6,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\ImgCs.Primitives\ImgCs.Primitives.csproj" />
     <ProjectReference Include="..\ImgCs.Abstractions\ImgCs.Abstractions.csproj" />
   </ItemGroup>
 

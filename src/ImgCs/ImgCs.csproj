@@ -30,7 +30,6 @@
   <ItemGroup>
     <ProjectReference Include="..\ImgCs.Abstractions\ImgCs.Abstractions.csproj" />
     <!-- 内部实现程序集随本包投递，不作为包依赖（PrivateAssets=all），见 src/Directory.Build.props。 -->
-    <ProjectReference Include="..\ImgCs.Primitives\ImgCs.Primitives.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\ImgCs.Core\ImgCs.Core.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\ImgCs.Codecs.Jpeg\ImgCs.Codecs.Jpeg.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\ImgCs.Codecs.Png\ImgCs.Codecs.Png.csproj" PrivateAssets="all" />

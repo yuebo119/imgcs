@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using ImgCs;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -29,24 +30,26 @@ public class DependencyDirectionTests
     ];
 
     [Fact]
-    public void Core_ReferencesOnlyAbstractionsAndPrimitives()
+    public void Core_ReferencesOnlyAbstractions()
     {
         var refs = ProjectReferences("src/ImgCs.Core/ImgCs.Core.csproj");
-        Assert.Equal(["ImgCs.Abstractions", "ImgCs.Primitives"], refs);
+        Assert.Equal(["ImgCs.Abstractions"], refs);
     }
 
+    /// <summary>ADR-027：原语层并入 Abstractions 后，其类型必须保持 internal（对外仅经 InternalsVisibleTo）。</summary>
     [Fact]
-    public void Primitives_ReferencesOnlyAbstractions()
+    public void Abstractions_PrimitivesTypesAreInternal()
     {
-        var refs = ProjectReferences("src/ImgCs.Primitives/ImgCs.Primitives.csproj");
-        Assert.Equal("ImgCs.Abstractions", refs.Single());
-    }
-
-    [Fact]
-    public void Primitives_IsInternalOnly()
-    {
-        var offenders = PublicTypeOffenders("src/ImgCs.Primitives");
-        Assert.True(offenders.Count == 0, $"ImgCs.Primitives 应为 internal-only（对外仅经 InternalsVisibleTo），发现 public 类型：{string.Join(", ", offenders)}");
+        var assembly = typeof(PixelFormat).Assembly;
+        var offenders = assembly.GetTypes()
+            .Where(type => type.Namespace is not null
+                           && type.Namespace.StartsWith("ImgCs.Primitives", StringComparison.Ordinal))
+            .Where(type => type.IsPublic || type.IsNestedPublic)
+            .Select(type => type.FullName!)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        Assert.True(offenders.Length == 0,
+            $"ImgCs.Primitives.* 命名空间应全部 internal，发现 public 类型：{string.Join(", ", offenders)}");
     }
 
     [Fact]
@@ -97,15 +100,14 @@ public class DependencyDirectionTests
     }
 
     [Fact]
-    public void Imaging_ReferencesPrimitivesAndAbstractionsOnly()
+    public void Imaging_ReferencesAbstractionsOnly()
     {
         var refs = ProjectReferences("src/ImgCs.Imaging/ImgCs.Imaging.csproj");
-        // ADR-017：Imaging 不再引用 Core，消费者不会连带引入编解码代码。
-        Assert.Contains("ImgCs.Primitives", refs);
-        Assert.Contains("ImgCs.Abstractions", refs);
+        // ADR-017：Imaging 不再引用 Core，消费者不会连带引入编解码代码；
+        // ADR-027：原语层并入 Abstractions 后只剩一个引用。
+        Assert.Equal(["ImgCs.Abstractions"], refs);
         Assert.DoesNotContain("ImgCs.Core", refs);
         AssertNoForbiddenRefs(refs, CodecAssemblies);
-        Assert.Equal(2, refs.Length);
     }
 
     [Fact]

@@ -27,18 +27,20 @@
 ```
 src/
 ├── ImgCs.Abstractions/      公共契约：格式枚举、错误码、选项、像素格式、元数据、帧
-├── ImgCs.Primitives/        最小原语：缓冲池、布局推导、颜色量化、方向重排（internal）
+│                            以及最小原语：缓冲池、布局推导、颜色量化、方向重排（internal）
 ├── ImgCs.Core/              入口级共享原语：能力表、守卫、请求/结果、SIMD 探测、压缩封装、诊断门
 ├── ImgCs.Codecs.*/          11 个格式项目，含 Kernels/
 ├── ImgCs.Imaging/           图像处理：几何、重采样、滤镜、合成、量化
 └── ImgCs/                   门面：识别、能力查表、分派、后处理
 ```
 
-依赖方向严格单向：`ImgCs → Codecs.* → Core → Primitives → Abstractions`。同层 Codecs 之间零引用，需要共享时下沉到 Core。`ImgCs.Imaging` 只依赖 Primitives 与 Abstractions，Core 与 Codecs 不得反向引用它。依赖方向由 `DependencyDirectionTests`（7 条）机械强制。
+依赖方向严格单向：`ImgCs → Codecs.* → Core → Abstractions`。同层 Codecs 之间零引用，需要共享时下沉到 Core。`ImgCs.Imaging` 只依赖 Abstractions，Core 与 Codecs 不得反向引用它。依赖方向由 `DependencyDirectionTests`（10 条）机械强制。
 
 ### 2.1 Core 的定位与两处已知妥协
 
-`ImgCs.Primitives` 是更小的一层：只放与格式无关、且 Imaging 也需要的最小原语，全部 `internal`，经 `InternalsVisibleTo` 对外。拆出它的动机是让「只想要图像处理」的消费者不必连带引入编解码代码。
+原语类型（缓冲池、`PixelFormatInfo`、`WuQuantizer`、`OrientationTransform`、`ExifReader`）编入 `ImgCs.Abstractions` 程序集，命名空间保持 `ImgCs.Primitives.*`，全部 `internal`，经 `InternalsVisibleTo` 对外（ADR-027）。单独的 `ImgCs.Primitives` 程序集已删除：它只被内部项目引用，独立投递会产生两个入口包各带一份同名 dll 的结构性问题。只安装 `ImgCs.Imaging` 的消费者仍能经 `PixelFormatExtensions.GetBytesPerPixel` 取到布局字节数。
+
+`SharedSource`（源码级共享）在 ADR-022 中评估过但未启用（BL-137 否决）；跨包共享只有 Abstractions 一层程序集引用。
 
 `ImgCs.Core` 是平台无关的共享原语层。一个类型留在 Core 还是迁回格式项目，按语义判断，不按引用计数判断——引用计数会把通用原语误迁，等第二个消费者出现再迁回，规则本身制造抖动。
 

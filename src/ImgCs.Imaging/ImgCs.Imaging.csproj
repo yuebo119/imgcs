@@ -24,7 +24,6 @@
   <ItemGroup>
     <!-- ADR-017：只依赖原语层与公共契约，不引用 Core，消费者不必连带引入编解码代码。
          原语层随本包投递，不作为包依赖（PrivateAssets=all）。 -->
-    <ProjectReference Include="..\ImgCs.Primitives\ImgCs.Primitives.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\ImgCs.Abstractions\ImgCs.Abstractions.csproj" />
   </ItemGroup>
 

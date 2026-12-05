@@ -7,16 +7,7 @@ namespace ImgCs.Primitives.Pixels;
 internal static class PixelFormatInfo
 {
     /// <summary>每像素字节数。未定义的枚举值返回 0，调用方据此判失败（位深为返回值乘 8）。</summary>
-    public static int BytesPerPixel(PixelFormat format) => format switch
-    {
-        PixelFormat.Rgba32 or PixelFormat.Bgra32 => 4,
-        PixelFormat.Rgb24 or PixelFormat.Bgr24 => 3,
-        PixelFormat.Gray8 => 1,
-        PixelFormat.Rgba64 => 8,
-        PixelFormat.Rgb48 => 6,
-        PixelFormat.Gray16 => 2,
-        _ => 0,
-    };
+    public static int BytesPerPixel(PixelFormat format) => format.GetBytesPerPixel();
 
     /// <summary>是否为 16 位布局（ADR-018）。16 位布局的通道元素宽度是 2 字节。</summary>
     public static bool Is16Bit(PixelFormat format) =>

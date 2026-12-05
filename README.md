@@ -21,9 +21,9 @@
 
 | 包 | 内容 |
 |---|---|
-| `ImgCs` | 编解码入口 `ImageCodec` + Core、Primitives 与 11 个 codec 程序集；依赖 `ImgCs.Abstractions` |
-| `ImgCs.Abstractions` | 公开契约：`ImageFormat`、`DecodeOptions`、各格式独立的编码选项结构、错误码、能力表 |
-| `ImgCs.Imaging` | 图像处理层 `ImageOps` + Primitives；依赖 `ImgCs.Abstractions` |
+| `ImgCs` | 编解码入口 `ImageCodec` + Core 与 11 个 codec 程序集；依赖 `ImgCs.Abstractions` |
+| `ImgCs.Abstractions` | 公开契约：`ImageFormat`、`DecodeOptions`、各格式独立的编码选项结构、错误码、能力表；`PixelFormatExtensions` 提供布局字节数 |
+| `ImgCs.Imaging` | 图像处理层 `ImageOps`；只依赖 `ImgCs.Abstractions` |
 
 ```bash
 dotnet add package ImgCs
@@ -188,7 +188,7 @@ if (ImageOps.Resize(new ImageView(rgba, width, height, width * 4), scaled, newWi
 }
 ```
 
-采样器可选 `Nearest`、`Bilinear`、`Bicubic`、`Lanczos2`、`Lanczos3`（默认）。处理层是独立程序集，只依赖 `ImgCs.Primitives` 与 `ImgCs.Abstractions`，不引用编解码代码；布局契约见 [ADR-023](docs/decisions/ADR-023-image-view-layout-contract.md)。
+采样器可选 `Nearest`、`Bilinear`、`Bicubic`、`Lanczos2`、`Lanczos3`（默认）。处理层是独立程序集，只依赖 `ImgCs.Abstractions`，不引用编解码代码；布局契约见 [ADR-023](docs/decisions/ADR-023-image-view-layout-contract.md)。
 
 除缩放与裁剪外，`ImgCs.Imaging` 还提供：
 

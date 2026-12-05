@@ -18,7 +18,6 @@
     <ProjectReference Include="..\..\tests\ImgCs.TestKit\ImgCs.TestKit.csproj" />
     <!-- 分段探针直接调用内部 codec 内核（InternalsVisibleTo）；入口包对这些引用是 PrivateAssets=all。 -->
     <ProjectReference Include="..\..\src\ImgCs.Core\ImgCs.Core.csproj" />
-    <ProjectReference Include="..\..\src\ImgCs.Primitives\ImgCs.Primitives.csproj" />
     <ProjectReference Include="..\..\src\ImgCs.Codecs.Gif\ImgCs.Codecs.Gif.csproj" />
     <ProjectReference Include="..\..\src\ImgCs.Codecs.Jpeg\ImgCs.Codecs.Jpeg.csproj" />
     <ProjectReference Include="..\..\src\ImgCs.Codecs.Png\ImgCs.Codecs.Png.csproj" />
