@@ -112,6 +112,32 @@ internal static class QoiCodec
             }
         }
 
+        // qoi 规范要求像素流之后有 8 字节结束标记：7 个 0 + 1 个 1。
+        // 缺标记按截断；标记内容不符或标记后仍有字节按内容非法（尾随垃圾不是合法 qoi 流）。
+        if (data.Length - offset < 8)
+        {
+            error = DecodeError.Truncated;
+            result = DecodeResult.Failure(error);
+            return false;
+        }
+
+        for (var i = 0; i < 7; i++)
+        {
+            if (data[offset + i] != 0)
+            {
+                error = DecodeError.InvalidData;
+                result = DecodeResult.Failure(error);
+                return false;
+            }
+        }
+
+        if (data[offset + 7] != 1 || data.Length - offset != 8)
+        {
+            error = DecodeError.InvalidData;
+            result = DecodeResult.Failure(error);
+            return false;
+        }
+
         result = new DecodeResult(info, error, allocatedRgba);
         return error == DecodeError.None;
     }

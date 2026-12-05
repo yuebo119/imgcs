@@ -116,6 +116,13 @@ internal static class TiffCodec
             return false;
         }
 
+        // 短源必须显式拒绝：逐行 Slice 会在中途抛 ArgumentOutOfRange，调用方拿不到错误码。
+        if (rgba.Length < (long)sourceStride * (height - 1) + (width * 4L))
+        {
+            error = EncodeError.InvalidArgument;
+            return false;
+        }
+
         if (!ImageSizeLimits.IsValid(width, height))
         {
             error = EncodeError.DimensionTooLarge;

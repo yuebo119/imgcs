@@ -416,16 +416,20 @@ internal static class BmpCodec
         var x = 0;
         var y = header.TopDown ? 0 : header.Height - 1;
 
-        while (y >= 0 && y < header.Height && position + 1 < data.Length)
+        // 只按数据长度推进：行写满或 y 越界后继续扫描，直到消费「位图结束」转义码（00 01）。
+        while (position + 1 < data.Length)
         {
             var count = data[position++];
             var value = data[position++];
 
             if (count > 0)
             {
-                for (var i = 0; i < count && x < header.Width; i++)
+                if (y >= 0 && y < header.Height)
                 {
-                    WritePaletteColor(data, header, value, destination.Slice(y * stride, header.Width * 4), x++);
+                    for (var i = 0; i < count && x < header.Width; i++)
+                    {
+                        WritePaletteColor(data, header, value, destination.Slice(y * stride, header.Width * 4), x++);
+                    }
                 }
 
                 continue;
@@ -452,9 +456,12 @@ internal static class BmpCodec
                 {
                     var run = value;
                     if (position + run > data.Length) { error = DecodeError.Truncated; return false; }
-                    for (var i = 0; i < run && x < header.Width; i++)
+                    if (y >= 0 && y < header.Height)
                     {
-                        WritePaletteColor(data, header, data[position + i], destination.Slice(y * stride, header.Width * 4), x++);
+                        for (var i = 0; i < run && x < header.Width; i++)
+                        {
+                            WritePaletteColor(data, header, data[position + i], destination.Slice(y * stride, header.Width * 4), x++);
+                        }
                     }
 
                     position += run;
@@ -464,7 +471,9 @@ internal static class BmpCodec
             }
         }
 
-        return true;
+        // 规范要求以「位图结束」转义码（00 01）收尾；数据耗尽而未遇结束码属截断。
+        error = DecodeError.Truncated;
+        return false;
     }
 
     private static bool DecodeRle4(ReadOnlySpan<byte> data, Header header, Span<byte> destination, int stride, out DecodeError error)
@@ -476,17 +485,21 @@ internal static class BmpCodec
         var x = 0;
         var y = header.TopDown ? 0 : header.Height - 1;
 
-        while (y >= 0 && y < header.Height && position + 1 < data.Length)
+        // 同 RLE8：按数据推进直到消费「位图结束」转义码；y 越界只停止写像素。
+        while (position + 1 < data.Length)
         {
             var count = data[position++];
             var value = data[position++];
 
             if (count > 0)
             {
-                for (var i = 0; i < count && x < header.Width; i++)
+                if (y >= 0 && y < header.Height)
                 {
-                    var index = (i & 1) == 0 ? value >> 4 : value & 0x0F;
-                    WritePaletteColor(data, header, index, destination.Slice(y * stride, header.Width * 4), x++);
+                    for (var i = 0; i < count && x < header.Width; i++)
+                    {
+                        var index = (i & 1) == 0 ? value >> 4 : value & 0x0F;
+                        WritePaletteColor(data, header, index, destination.Slice(y * stride, header.Width * 4), x++);
+                    }
                 }
 
                 continue;
@@ -513,11 +526,14 @@ internal static class BmpCodec
                     var nibbles = value;
                     var bytes = (nibbles + 1) / 2;
                     if (position + bytes > data.Length) { error = DecodeError.Truncated; return false; }
-                    for (var i = 0; i < nibbles && x < header.Width; i++)
+                    if (y >= 0 && y < header.Height)
                     {
-                        var packed = data[position + i / 2];
-                        var index = (i & 1) == 0 ? packed >> 4 : packed & 0x0F;
-                        WritePaletteColor(data, header, index, destination.Slice(y * stride, header.Width * 4), x++);
+                        for (var i = 0; i < nibbles && x < header.Width; i++)
+                        {
+                            var packed = data[position + i / 2];
+                            var index = (i & 1) == 0 ? packed >> 4 : packed & 0x0F;
+                            WritePaletteColor(data, header, index, destination.Slice(y * stride, header.Width * 4), x++);
+                        }
                     }
 
                     position += bytes;
@@ -527,7 +543,9 @@ internal static class BmpCodec
             }
         }
 
-        return true;
+        // 同 RLE8：未遇「位图结束」转义码即截断。
+        error = DecodeError.Truncated;
+        return false;
     }
 
     private static byte Extract(uint value, uint mask)

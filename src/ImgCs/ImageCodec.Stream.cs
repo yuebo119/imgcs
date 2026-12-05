@@ -28,11 +28,8 @@ public static partial class ImageCodec
     {
         pixels = [];
         info = default;
-        if (source is null)
-        {
-            error = DecodeError.InvalidData;
-            return false;
-        }
+        // 参数错误与输入错误分开：null 流是调用方编程错误，不属于可恢复的 DecodeError 域。
+        ArgumentNullException.ThrowIfNull(source);
 
         // 失败路径（截断、超限、流异常）同样会带出已租借的数组，统一由 finally 归还。
         var buffer = Array.Empty<byte>();

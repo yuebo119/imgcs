@@ -26,11 +26,8 @@ public static partial class ImageCodec
         canvasInfo = default;
         error = DecodeError.None;
 
-        if (frames is null)
-        {
-            error = DecodeError.InvalidData;
-            return false;
-        }
+        // 参数错误与输入错误分开：null 集合是调用方编程错误，不属于可恢复的 DecodeError 域。
+        ArgumentNullException.ThrowIfNull(frames);
 
         if (!options.IsInputLengthValid(data.Length))
         {

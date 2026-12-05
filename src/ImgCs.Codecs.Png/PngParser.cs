@@ -66,6 +66,7 @@ internal static class PngParser
 
         var position = 8;
         var sawHeader = false;
+        var sawEnd = false;
 
         while (position + 12 <= data.Length)
         {
@@ -153,6 +154,7 @@ internal static class PngParser
                 case Iend:
                     if (length != 0) { error = DecodeError.InvalidData; return false; }
                     position += 12;
+                    sawEnd = true;
                     goto done;
 
                 case Ihdr:
@@ -173,6 +175,13 @@ internal static class PngParser
         if (!stopAtIdat && idatCount == 0)
         {
             error = DecodeError.InvalidData;
+            return false;
+        }
+
+        // 缺 IEND（数据在块边界处提前结束）按截断处理；InfoOnly 在首个 IDAT 前 break，不要求 IEND。
+        if (!stopAtIdat && !sawEnd)
+        {
+            error = DecodeError.Truncated;
             return false;
         }
 

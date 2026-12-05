@@ -347,7 +347,13 @@ internal static class TiffParser
     {
         value = 0;
         error = DecodeError.None;
-        if (!tags.TryGetValue(tag, out var entry)) return false;
+        if (!tags.TryGetValue(tag, out var entry))
+        {
+            // 必需标签缺失按内容非法处理：调用方只看到 false 时不能把错误码留在 None。
+            error = DecodeError.InvalidData;
+            return false;
+        }
+
         value = GetIntValue(data, entry, layout);
         return true;
     }

@@ -28,7 +28,12 @@ internal static partial class GifCodec
         while (position < data.Length)
         {
             var block = data[position++];
-            if (block == 0x3B) return true; // 结束
+            if (block == 0x3B)
+            {
+                // 结束符之前没有图像块：合法容器但不构成可解码图像。
+                error = DecodeError.Incomplete;
+                return false;
+            }
 
             if (block == 0x21) // 扩展
             {
@@ -147,6 +152,8 @@ internal static partial class GifCodec
             return true; // 只解首帧
         }
 
-        return true;
+        // 数据耗尽且未遇结束符/图像块：头之后的块流不完整。
+        error = DecodeError.Incomplete;
+        return false;
     }
 }
