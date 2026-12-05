@@ -39,6 +39,26 @@
 
 关键结论：解码器已具备十种 B_PRED 模式与环路滤波的数学实现，编码侧的主要工作是把这些数学变成可复用的静态内核并按对偶调用，不需要从零推导算法。
 
+### 2.1 W0-2 首次基线（2026-12-05）
+
+六语料 q75 首测，数据入库 `bench/results/webp-lossy-baseline-2026-12-05.json`，共 54 组（q75 三十组、q50/q90 各十二组）。
+
+| 语料 | 体积比中位（q75） | 最差尺寸 | PSNR 差范围 | 说明 |
+|---|---:|---|---:|---|
+| Gradient | 5.31 | 13.59 @512×512 | −0.05 至 −1.10 | 体积数量级缺口，尺寸越大越差 |
+| PhotoLike | 2.02 | 2.56 @512×512 | −0.12 至 −0.18 | 与 ADR-015 同量级 |
+| TextLike | 2.01 | 2.06 @512×512 | −1.91 至 −2.13 | 质量缺口，疑与量化映射有关 |
+| MixedPanels | 1.85 | 2.21 @512×512 | −0.08 至 +0.02 | |
+| UiLowEntropy | 1.47 | 1.99 @256×256 | −4.85 至 −0.01 | 小尺寸质量缺口 |
+| WhiteNoise | 0.63 | 0.70 @17×13 | −4.72 至 −5.00 | 体积与质量同时低于参考，q75 实际强度偏狠 |
+
+汇总：q75 体积中位 1.87、最差 13.59；PSNR 最差 −5.00 dB；耗时最大 0.23×。
+
+两个结论：
+
+1. 质量档映射需要校准（新任务 W0-7）。WhiteNoise 与 UiLow 小尺寸的 PSNR 差 −4.7 至 −5.0，同时体积只有参考的 0.6 至 0.7 倍，说明 ours 的 q75 实际量化强度高于参考。按同 q 的 PSNR 对齐后，这两类语料的体积比会上升，阶段目标按校准后基线重设。
+2. Gradient 是唯一数量级缺口。平滑渐变在参考编码器下压到 9 KB（512×512），ours 写 124 KB。B_PRED、滤波与 RD 的常规收益不足以覆盖 10 倍差距，需要在阶段 1 与阶段 4 专项验证 skip 与残差稀疏化；阶段 4 后仍 >1.40 时按第 7 节维持 internal。
+
 ## 3. 技术方案
 
 ### 3.1 总体数据流
@@ -172,6 +192,7 @@
 | W0-4 | 选项结构定稿（internal） | `EncodeOptions.cs` | W0-1 | 字段与第 4 节一致，init 校验 |
 | W0-5 | 公开面回收：两入口改 internal、删 Shipped 行、加 IVT、清 Webp 能力位、README 删宣传段、重新生成能力矩阵 | `ImageCodec.Encode.cs`、`EncodeOptions.cs`、`ImgCs.csproj`、两份 `PublicAPI.Shipped.txt`、`CodecCapabilityTable.cs`、`README.md` | W0-1 | Release 0 警告（RS0017 抓漏删）；`grep TryEncodeWebpLossy src/` 只剩 internal；`capability-matrix --check` 通过；全量测试绿 |
 | W0-6 | 载体同步：requirements 2.5 与 FR-E-02、perf-thresholds 第 3 节与 WebP-lossy 行、format-scope 矩阵与排除项、ADR-015 后续节 | 四份文档 | W0-1 | 旧「首版不做」与新判据在相关章节一致；历史记录与 ADR 原文不改写 |
+| W0-7 | 质量档校准：q 到量化器的映射按参考同 q 的 PSNR 对齐，产出映射曲线 | `Vp8Encoder.cs`、`Vp8Tables.cs` | W0-2 | 六语料 PSNR 差 ≤0.5 dB；校准后体积基线重测入库 |
 | W1-1 | 4×4 预测内核抽成共享静态函数 | `Vp8Decoder.Predict.cs` | W0-4 | 解码像素逐字节不变 |
 | W1-2 | B_PRED 模式选择（SAD） | `Vp8Encoder.cs` | W1-1 | 往返与对照解码绿 |
 | W1-3 | B_PRED 系数编码路径（无 Y2） | `Vp8Encoder.Kernels.cs` | W1-2 | 产物可解码，PSNR 达标 |
@@ -196,6 +217,7 @@
 | 情形 | 处置 |
 |---|---|
 | 阶段 4 体积中位数 >1.30 | 维持 internal，登记未达标原因与剩余差距，不放松判据。可继续调参，但不公开 |
+| Gradient 阶段 4 后体积 >1.40 | 该语料基线 13.59×，是数量级缺口；按未达标维持 internal，登记为结构上限候选 |
 | PSNR 差 > 0.5 dB | 优先修质量，不允许用体积换 PSNR 越线 |
 | 耗时 >3.0 | 降搜索范围（SAD 预筛、模式子集），仍超则登记结构上限 |
 | 法务未过 | 只做 1 段路径，`Segments` 只接受 1；达标后公开时在选项注释写明 |
