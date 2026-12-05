@@ -100,11 +100,11 @@ public class DecodeOverwriteTests
         int written;
         if (format == ImgCs.ImageFormat.Tiff)
         {
-            encoded = ImgCs.ImageCodec.TryEncodeFloatTiff(rgba, Width, Height, Width * 4, ImgCs.TiffFloatEncodeOptions.Default, buffer, out written, out encodeError);
+            encoded = ImgCs.ImageCodec.TryEncodeFloat(rgba, Width, Height, Width * 4, ImgCs.TiffFloatEncodeOptions.Default, buffer, out written, out encodeError);
         }
         else
         {
-            encoded = ImgCs.ImageCodec.TryEncodeFloatExr(rgba, Width, Height, Width * 4, ImgCs.ExrEncodeOptions.Default, buffer, out written, out encodeError);
+            encoded = ImgCs.ImageCodec.TryEncodeFloat(rgba, Width, Height, Width * 4, ImgCs.ExrEncodeOptions.Default, buffer, out written, out encodeError);
         }
 
         Assert.True(encoded, encodeError.ToString());

@@ -20,7 +20,7 @@ public class TiffFloatTests
         var bound = ImageCodec.GetMaxEncodedSizeFloat(width, height, ImageFormat.Tiff);
         var encoded = new byte[bound];
         var options = new TiffFloatEncodeOptions { Compression = compression };
-        Assert.True(ImageCodec.TryEncodeFloatTiff(rgba, width, height, width * 4, options, encoded, out var written, out var encodeError), encodeError.ToString());
+        Assert.True(ImageCodec.TryEncodeFloat(rgba, width, height, width * 4, options, encoded, out var written, out var encodeError), encodeError.ToString());
 
         Assert.True(ImageCodec.TryDecodeFloat(encoded.AsSpan(0, written), out var decoded, out var info, out var decodeError, DecodeOptions.Default), decodeError.ToString());
         Assert.Equal(ImageFormat.Tiff, info.Format);
@@ -47,7 +47,7 @@ public class TiffFloatTests
         var rgba = BuildFloatRgba(width, height);
         var bound = ImageCodec.GetMaxEncodedSizeFloat(width, height, ImageFormat.Tiff);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncodeFloatTiff(rgba, width, height, width * 4, TiffFloatEncodeOptions.Default, encoded, out var written, out var encodeError), encodeError.ToString());
+        Assert.True(ImageCodec.TryEncodeFloat(rgba, width, height, width * 4, TiffFloatEncodeOptions.Default, encoded, out var written, out var encodeError), encodeError.ToString());
 
         Assert.True(ImageCodec.TryReadInfo(encoded.AsSpan(0, written), out var info, out var readError, DecodeOptions.Default), readError.ToString());
         Assert.Equal(ImageFormat.Tiff, info.Format);
@@ -64,7 +64,7 @@ public class TiffFloatTests
         var rgba = BuildFloatRgba(width, height);
         var bound = ImageCodec.GetMaxEncodedSizeFloat(width, height, ImageFormat.Tiff);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncodeFloatTiff(rgba, width, height, width * 4, TiffFloatEncodeOptions.Default, encoded, out var written, out var encodeError), encodeError.ToString());
+        Assert.True(ImageCodec.TryEncodeFloat(rgba, width, height, width * 4, TiffFloatEncodeOptions.Default, encoded, out var written, out var encodeError), encodeError.ToString());
 
         var destination = new byte[width * height * 4];
         Assert.False(ImageCodec.TryDecodeInto(encoded.AsSpan(0, written), destination, width * 4, out _, out var error, DecodeOptions.Default));
@@ -80,8 +80,8 @@ public class TiffFloatTests
         var bound = ImageCodec.GetMaxEncodedSizeFloat(width, height, ImageFormat.Tiff);
         var first = new byte[bound];
         var second = new byte[bound];
-        Assert.True(ImageCodec.TryEncodeFloatTiff(rgba, width, height, width * 4, new TiffFloatEncodeOptions { Compression = TiffCompression.Deflate }, first, out var firstWritten, out var e1), e1.ToString());
-        Assert.True(ImageCodec.TryEncodeFloatTiff(rgba, width, height, width * 4, new TiffFloatEncodeOptions { Compression = TiffCompression.Deflate }, second, out var secondWritten, out var e2), e2.ToString());
+        Assert.True(ImageCodec.TryEncodeFloat(rgba, width, height, width * 4, new TiffFloatEncodeOptions { Compression = TiffCompression.Deflate }, first, out var firstWritten, out var e1), e1.ToString());
+        Assert.True(ImageCodec.TryEncodeFloat(rgba, width, height, width * 4, new TiffFloatEncodeOptions { Compression = TiffCompression.Deflate }, second, out var secondWritten, out var e2), e2.ToString());
         Assert.Equal(firstWritten, secondWritten);
         Assert.Equal(first.AsSpan(0, firstWritten).ToArray(), second.AsSpan(0, secondWritten).ToArray());
     }
@@ -93,12 +93,12 @@ public class TiffFloatTests
         const int height = 10;
         var rgba = BuildFloatRgba(width, height);
         var tooSmall = new byte[16];
-        Assert.False(ImageCodec.TryEncodeFloatTiff(rgba, width, height, width * 4, TiffFloatEncodeOptions.Default, tooSmall, out var required, out var error));
+        Assert.False(ImageCodec.TryEncodeFloat(rgba, width, height, width * 4, TiffFloatEncodeOptions.Default, tooSmall, out var required, out var error));
         Assert.Equal(EncodeError.BufferTooSmall, error);
         Assert.True(required > 16);
 
         var exact = new byte[required];
-        Assert.True(ImageCodec.TryEncodeFloatTiff(rgba, width, height, width * 4, TiffFloatEncodeOptions.Default, exact, out var written, out var okError), okError.ToString());
+        Assert.True(ImageCodec.TryEncodeFloat(rgba, width, height, width * 4, TiffFloatEncodeOptions.Default, exact, out var written, out var okError), okError.ToString());
         Assert.Equal(required, written);
     }
 
@@ -106,7 +106,7 @@ public class TiffFloatTests
     public void InvalidStride_IsRejected()
     {
         var rgba = new float[16 * 16 * 4];
-        Assert.False(ImageCodec.TryEncodeFloatTiff(rgba, 16, 16, 16 * 4 - 1, TiffFloatEncodeOptions.Default, new byte[4096], out _, out var error));
+        Assert.False(ImageCodec.TryEncodeFloat(rgba, 16, 16, 16 * 4 - 1, TiffFloatEncodeOptions.Default, new byte[4096], out _, out var error));
         Assert.Equal(EncodeError.InvalidArgument, error);
     }
 
@@ -118,7 +118,7 @@ public class TiffFloatTests
         var rgba = BuildFloatRgba(width, height);
         var bound = ImageCodec.GetMaxEncodedSizeFloat(width, height, ImageFormat.Tiff);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncodeFloatTiff(rgba, width, height, width * 4, TiffFloatEncodeOptions.Default, encoded, out var written, out var e1), e1.ToString());
+        Assert.True(ImageCodec.TryEncodeFloat(rgba, width, height, width * 4, TiffFloatEncodeOptions.Default, encoded, out var written, out var e1), e1.ToString());
 
         Assert.True(ImageCodec.TryDecodeFloat(encoded.AsSpan(0, written), out var expected, out var expectedInfo, out var e2, DecodeOptions.Default), e2.ToString());
 
@@ -136,7 +136,7 @@ public class TiffFloatTests
         var rgba = BuildFloatRgba(width, height);
         var bound = ImageCodec.GetMaxEncodedSizeFloat(width, height, ImageFormat.Tiff);
         var encoded = new byte[bound];
-        Assert.True(ImageCodec.TryEncodeFloatTiff(rgba, width, height, width * 4, TiffFloatEncodeOptions.Default, encoded, out var written, out var e1), e1.ToString());
+        Assert.True(ImageCodec.TryEncodeFloat(rgba, width, height, width * 4, TiffFloatEncodeOptions.Default, encoded, out var written, out var e1), e1.ToString());
 
         var destination = new float[width * height * 4 - 1];
         Assert.False(ImageCodec.TryDecodeFloatInto(encoded.AsSpan(0, written), destination, width * 4, out _, out var error));

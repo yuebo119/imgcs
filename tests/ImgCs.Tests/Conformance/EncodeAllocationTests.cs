@@ -198,7 +198,7 @@ public class EncodeAllocationTests
         var bound = ImgCs.ImageCodec.GetMaxEncodedSizeFloat(640, 360, ImgCs.ImageFormat.Exr);
         var encoded = new byte[bound];
         Assert.True(
-            ImgCs.ImageCodec.TryEncodeFloatExr(floats, 640, 360, 640 * 4, ImgCs.ExrEncodeOptions.Default, encoded, out var written, out var encodeError),
+            ImgCs.ImageCodec.TryEncodeFloat(floats, 640, 360, 640 * 4, ImgCs.ExrEncodeOptions.Default, encoded, out var written, out var encodeError),
             encodeError.ToString());
         var exr = encoded.AsSpan(0, written).ToArray();
 

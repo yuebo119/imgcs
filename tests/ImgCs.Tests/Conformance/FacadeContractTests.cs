@@ -117,7 +117,7 @@ public class FacadeContractTests
         Assert.True(bound > 0);
         var product = new byte[bound];
         Assert.True(
-            ImageCodec.TryEncodeFloatExr(source, Width, Height, Width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zips }, product, out var written, out var encodeError),
+            ImageCodec.TryEncodeFloat(source, Width, Height, Width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zips }, product, out var written, out var encodeError),
             $"{ImageFormat.Exr} 编码失败：{encodeError}");
         var encoded = product.AsSpan(0, written).ToArray();
 

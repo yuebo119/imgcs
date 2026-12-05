@@ -190,8 +190,8 @@ public class CapabilityTableTests
         int written;
         var ok = format switch
         {
-            ImageFormat.Tiff => ImageCodec.TryEncodeFloatTiff(rgba, Width, Height, Width * 4, TiffFloatEncodeOptions.Default, buffer, out written, out _),
-            ImageFormat.Exr => ImageCodec.TryEncodeFloatExr(rgba, Width, Height, Width * 4, ExrEncodeOptions.Default, buffer, out written, out _),
+            ImageFormat.Tiff => ImageCodec.TryEncodeFloat(rgba, Width, Height, Width * 4, TiffFloatEncodeOptions.Default, buffer, out written, out _),
+            ImageFormat.Exr => ImageCodec.TryEncodeFloat(rgba, Width, Height, Width * 4, ExrEncodeOptions.Default, buffer, out written, out _),
             _ => throw new ArgumentOutOfRangeException(nameof(format), format, "该格式没有浮点编码样本"),
         };
 
