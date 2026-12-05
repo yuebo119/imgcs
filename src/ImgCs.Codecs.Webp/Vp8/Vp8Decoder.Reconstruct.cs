@@ -93,7 +93,7 @@ internal sealed partial class Vp8Decoder
                 var px = x0 + bx * 4;
                 var py = y0 + by * 4;
                 long blockStart = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                Predict4(modes[i], px, py, mbColumn, mbRow);
+                Predict4(modes[i], px, py);
                 if (trace)
                 {
                     var afterPredict = System.Diagnostics.Stopwatch.GetTimestamp();
