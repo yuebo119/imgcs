@@ -83,6 +83,7 @@ internal static partial class Vp8Encoder
         var chromaResidual = new int[64];
         var block = new int[16];
         var residual4 = new int[16];
+        var candidateCoeffs = new int[16];
         var recon = new int[16];
         var prediction4 = new byte[16];
         var bpModes = new byte[16];
@@ -141,16 +142,28 @@ internal static partial class Vp8Encoder
                     else bpTopRight[i] = y[y0 * yStride + x0 + 16 + i + 1];
                 }
 
-                // ---- 2. B_PRED 试算：逐块 SAD 选模式，完整重建并缓存量化系数 ----
-                // 试算不触碰上下文数组：位成本用本地副本累计，决策落地时再统一写回。
+                // ---- 2. B_PRED 试算：逐块取 SAD 前三候选，按 J = SSD + lambda * rate 精选 ----
+                // 只按 SAD 选模式会让「预测更准但系数更贵」的模式胜出，例如周期纹理上 SAD 最优的
+                // 方向模式往往要把残差拆成更多非零系数。RD 把模式位与系数位一并计入代价。
+                // 逐块进行而非先全 SAD：块 b 的预测依赖上方与左方块的当前重建结果。
+                var bpRate = (int)Vp8RateModel.KfYModeCost[4];
+                var bpSsd = 0L;
+                leftYNonZero.AsSpan(0, 4).CopyTo(bpLeftNonZero);
+                aboveYNonZero.AsSpan(mbColumn * 4, 4).CopyTo(bpAboveNonZero);
+
                 for (var b = 0; b < 16; b++)
                 {
                     var bx = b & 3;
                     var by = b >> 2;
                     var px0 = x0 + bx * 4;
                     var py0 = y0 + by * 4;
-                    var bestSad = int.MaxValue;
-                    byte bestMode = 0;
+
+                    var sad1 = int.MaxValue;
+                    var sad2 = int.MaxValue;
+                    var sad3 = int.MaxValue;
+                    byte mode1 = 0;
+                    byte mode2 = 0;
+                    byte mode3 = 0;
                     for (var mode = 0; mode < 10; mode++)
                     {
                         Vp8Prediction.Predict4(y, yStride, px0, py0, mode, bpTopRight, prediction4);
@@ -163,61 +176,97 @@ internal static partial class Vp8Encoder
                             }
                         }
 
-                        if (sad < bestSad)
+                        if (sad < sad1)
                         {
-                            bestSad = sad;
-                            bestMode = (byte)mode;
+                            sad3 = sad2;
+                            mode3 = mode2;
+                            sad2 = sad1;
+                            mode2 = mode1;
+                            sad1 = sad;
+                            mode1 = (byte)mode;
+                        }
+                        else if (sad < sad2)
+                        {
+                            sad3 = sad2;
+                            mode3 = mode2;
+                            sad2 = sad;
+                            mode2 = (byte)mode;
+                        }
+                        else if (sad < sad3)
+                        {
+                            sad3 = sad;
+                            mode3 = (byte)mode;
                         }
                     }
 
-                    bpModes[b] = bestMode;
-                }
-
-                var bpRate = Vp8RateModel.KfYModeCost[4] + Vp8RateModel.UvModeCost[0];
-                for (var b = 0; b < 16; b++)
-                {
-                    var aboveMode = b >= 4 ? bpModes[b - 4] : aboveBModes[mbColumn * 4 + (b & 3)];
+                    var aboveMode = b >= 4 ? bpModes[b - 4] : aboveBModes[mbColumn * 4 + bx];
                     var leftMode = b % 4 == 0 ? leftBModes[b >> 2] : bpModes[b - 1];
-                    bpRate += Vp8RateModel.BModeCost[((aboveMode * 10) + leftMode) * 10 + bpModes[b]];
-                }
+                    var modeContext = ((aboveMode * 10) + leftMode) * 10;
+                    var acContext = bpLeftNonZero[by] + bpAboveNonZero[bx];
 
-                leftYNonZero.AsSpan(0, 4).CopyTo(bpLeftNonZero);
-                aboveYNonZero.AsSpan(mbColumn * 4, 4).CopyTo(bpAboveNonZero);
-
-                var bpSsd = 0L;
-                for (var b = 0; b < 16; b++)
-                {
-                    var bx = b & 3;
-                    var by = b >> 2;
-                    var px0 = x0 + bx * 4;
-                    var py0 = y0 + by * 4;
-                    Vp8Prediction.Predict4(y, yStride, px0, py0, bpModes[b], bpTopRight, prediction4);
-                    for (var row = 0; row < 4; row++)
+                    var bestJ = long.MaxValue;
+                    var bestSsd = 0L;
+                    var bestBits = 0;
+                    var bestNonZero = false;
+                    var chosenMode = mode1;
+                    for (var candidate = 0; candidate < 3; candidate++)
                     {
-                        for (var col = 0; col < 4; col++)
+                        var mode = candidate == 0 ? mode1 : (candidate == 1 ? mode2 : mode3);
+                        Vp8Prediction.Predict4(y, yStride, px0, py0, mode, bpTopRight, prediction4);
+                        for (var row = 0; row < 4; row++)
                         {
-                            var residual = y[(py0 + row + 1) * yStride + px0 + col + 1] - prediction4[row * 4 + col];
-                            residual4[row * 4 + col] = residual;
-                            block[row * 4 + col] = residual;
+                            for (var col = 0; col < 4; col++)
+                            {
+                                block[(row * 4) + col] =
+                                    y[(py0 + row + 1) * yStride + px0 + col + 1] - prediction4[(row * 4) + col];
+                            }
+                        }
+
+                        ForwardDct4x4(block, block);
+                        for (var k = 0; k < 16; k++)
+                        {
+                            block[k] = Quantize(block[k], k == 0 ? dequant[2] : dequant[3]);
+                        }
+
+                        var nonZero = HasNonZero(block);
+                        var bits = EstimateBlockBits(3, 0, acContext, block, nonZero)
+                            + Vp8RateModel.BModeCost[modeContext + mode];
+                        block.AsSpan(0, 16).CopyTo(candidateCoeffs);
+
+                        for (var k = 0; k < 16; k++)
+                        {
+                            block[k] *= k == 0 ? dequant[2] : dequant[3];
+                        }
+
+                        Vp8Decoder.InverseDct(block, recon);
+                        var ssd = 0L;
+                        for (var row = 0; row < 4; row++)
+                        {
+                            for (var col = 0; col < 4; col++)
+                            {
+                                var value = Clamp(prediction4[(row * 4) + col] + recon[(row * 4) + col]);
+                                var d = y[(py0 + row + 1) * yStride + px0 + col + 1] - value;
+                                ssd += d * d;
+                            }
+                        }
+
+                        var cost = ssd + (lambda * bits);
+                        if (cost < bestJ)
+                        {
+                            bestJ = cost;
+                            bestSsd = ssd;
+                            bestBits = bits;
+                            bestNonZero = nonZero;
+                            chosenMode = (byte)mode;
+                            candidateCoeffs.CopyTo(rd.BpCoeffs.AsSpan(b * 16, 16));
                         }
                     }
 
-                    ForwardDct4x4(block, block);
+                    // 用选中模式重建本块，供下一块的预测使用。
+                    Vp8Prediction.Predict4(y, yStride, px0, py0, chosenMode, bpTopRight, prediction4);
                     for (var k = 0; k < 16; k++)
                     {
-                        block[k] = Quantize(block[k], k == 0 ? dequant[2] : dequant[3]);
-                    }
-
-                    var acNonZero = HasNonZero(block);
-                    bpRate += EstimateBlockBits(3, 0, bpLeftNonZero[by] + bpAboveNonZero[bx], block, acNonZero);
-                    bpLeftNonZero[by] = acNonZero ? (byte)1 : (byte)0;
-                    bpAboveNonZero[bx] = bpLeftNonZero[by];
-
-                    block.AsSpan(0, 16).CopyTo(rd.BpCoeffs.AsSpan(b * 16, 16));
-
-                    for (var k = 0; k < 16; k++)
-                    {
-                        block[k] *= k == 0 ? dequant[2] : dequant[3];
+                        block[k] = rd.BpCoeffs[(b * 16) + k] * (k == 0 ? dequant[2] : dequant[3]);
                     }
 
                     Vp8Decoder.InverseDct(block, recon);
@@ -225,12 +274,16 @@ internal static partial class Vp8Encoder
                     {
                         for (var col = 0; col < 4; col++)
                         {
-                            var value = Clamp(prediction4[row * 4 + col] + recon[row * 4 + col]);
-                            var err = (prediction4[row * 4 + col] + residual4[row * 4 + col]) - value;
-                            bpSsd += err * err;
-                            y[(py0 + row + 1) * yStride + px0 + col + 1] = value;
+                            y[(py0 + row + 1) * yStride + px0 + col + 1] =
+                                Clamp(prediction4[(row * 4) + col] + recon[(row * 4) + col]);
                         }
                     }
+
+                    bpModes[b] = chosenMode;
+                    bpRate += bestBits;
+                    bpSsd += bestSsd;
+                    bpLeftNonZero[by] = bestNonZero ? (byte)1 : (byte)0;
+                    bpAboveNonZero[bx] = bpLeftNonZero[by];
                 }
 
                 // ---- 3. 决策与写出：两条路径的预测像素已定，只差 token 与上下文写回 ----
