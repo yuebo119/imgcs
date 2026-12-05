@@ -93,7 +93,7 @@ PSNR 沿用 2.5 的 0.5 dB，不采用 spike 的 1.0 dB：ADR-015 实测 −0.09
 
 ### 6. 法务前置
 
-C-07 排除「按图像内容生成量化表」。VP8 的 segmentation 与 per-MB 量化器是否落入该定义需书面结论；结论前只实现 1 段路径，`Segments` 字段保留但只接受 1。alpha 行为由 W0-3 裁决：支持（VP8X + ALPH）或显式限制（忽略 alpha、输出不透明），不允许静默丢透明。
+C-07 排除「按图像内容生成量化表」。VP8 的 segmentation 已裁定不属于该定义（2026-12-05）：量化矩阵仍是规范写死的 6 个标量（Y2 DC、Y2 AC、Y DC、Y AC、UV DC、UV AC），segmentation 只在 4 个 base_q 整数偏移里选，不生成新表；C-07 列举的 Guetzli、Jpegli 自适应死区、内容自适应 QTable 都是重建整张量化矩阵的方法。专利侧由两条覆盖：WebM bitstream license 授予「implementations of the WebM Specifications」的免费不可撤销许可（不限其自有实现），MPEG LA 与 11 家专利持有人的交叉许可覆盖「whether based on Google's code or not」，风险与已实现的 I16/B_PRED/token 同源，不因多实现一个规范特性而增加；Nokia 针对 VP8 的专利诉讼已在曼海姆地方法院 2013 年 8 月 5 日（7 O 201/12）败诉。alpha 行为已按 W0-3 裁决实现 VP8X + ALPH。
 
 ## W0-2 基线结果（2026-12-05）
 
