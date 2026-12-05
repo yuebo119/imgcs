@@ -15,6 +15,9 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <Deterministic>true</Deterministic>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- 发布产物卫生：把仓库根映射为固定前缀，产品 dll 的 PDB 记录不再带开发机绝对路径。
+         同时让不同机器上的构建路径一致，与 Deterministic 的源路径要求同向。 -->
+    <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
   </PropertyGroup>
 
   <!--
@@ -29,6 +32,9 @@
     <Authors>SuperLee</Authors>
     <Product>imgcs</Product>
     <Copyright>Copyright (c) 2026 SuperLee</Copyright>
+    <!-- 包元数据：NuGet 页面显示源码仓库链接。仓库改名或迁移时同步这里。 -->
+    <RepositoryUrl>https://github.com/yuebo119/imgcs</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
   </PropertyGroup>
 
 </Project>
