@@ -61,10 +61,11 @@ public class DecodeBoundaryTests
     }
 
     [Fact]
-    public void DecodeInto_EmptyInput_ReturnsInvalidSignature()
+    public void DecodeInto_EmptyInput_ReturnsTruncated()
     {
+        // S-14：空输入没有魔数可判定，按长度不足归类。
         Assert.False(ImageCodec.TryDecodeInto([], [], 0, out _, out var error, DecodeOptions.Default));
-        Assert.Equal(DecodeError.InvalidSignature, error);
+        Assert.Equal(DecodeError.Truncated, error);
     }
 
     private static bool TryEncode(byte[] rgba, ImageFormat format, byte[] destination, out int written, out EncodeError error)

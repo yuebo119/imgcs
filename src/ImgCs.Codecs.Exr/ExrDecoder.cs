@@ -17,9 +17,16 @@ internal static class ExrDecoder
         for (var block = 0; block < header.BlockCount; block++)
         {
             var offset = header.Offsets[block];
-            if (offset < 0 || offset + 8 > data.Length)
+            if (offset < 0)
             {
                 error = DecodeError.InvalidData;
+                return false;
+            }
+
+            // 块头不完整属长度不足（S-14）。
+            if (offset + 8 > data.Length)
+            {
+                error = DecodeError.Truncated;
                 return false;
             }
 

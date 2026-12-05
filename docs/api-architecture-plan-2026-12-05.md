@@ -316,6 +316,12 @@ dotnet test tests/ImgCs.Tests -c Release --no-build --filter "FullyQualifiedName
 | 批 | commit | 日期 | 验收输出 | 偏差 |
 |---|---|---|---|---|
 | （审计） | `dc9167b` | 2026-12-05 | doc-symbol-check 通过 | 无 |
+| -1a P-0 | `cce3ee8` | 2026-12-05 | file-size 绿；WebP 测试 111 全绿；24 项编码产物 SHA256 与拆分前一致 | 无 |
+| -1b P-1..P-6 | `3548ec1` | 2026-12-05 | slnx 构建 0 警告；测试 1071 + 架构 11 全绿；pack-check 三包；解包 ImgCs 13 dll / Imaging 1 dll，无 ImgCs.Primitives.dll | file-size 基线中 WuQuantizer 路径同步为新位置 |
+| 0 C-1..C-7 | `a199558` | 2026-12-05 | 新增 9 项锁定用例；全量 1080 全绿 | 无 |
+| 1a S-1..S-5 | `9b4c1cd` | 2026-12-06 | 新增 31 项（源布局 24、页信息、方向尺寸、四 mode、Fit 边界）；全量 1111 全绿 | S-1 的 12 入口含 internal 的有损 WebP |
+| 1b S-6..S-13 | `c34ad65` | 2026-12-06 | 选项三层规则落地（Abstractions 6 枚举 + Imaging 20 余字段）；30 项旧断言改为构造抛；全量 1116 全绿 | TGA/WebP 回填、第二图布局、MaxEdge 同批 |
+| 1c S-14..S-15 | 待填 | 2026-12-06 | DecodeErrorTaxonomyTests 32 项（10 格式 × 3 类 + EXR 两例）；空输入 Truncated 统一；全量 1148 全绿 | ICO/EXR 判据按长度不足修正 |
 
 ### 8.2 待登记区
 

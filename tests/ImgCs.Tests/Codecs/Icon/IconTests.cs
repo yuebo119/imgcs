@@ -109,12 +109,13 @@ public class IcoTests
     }
 
     [Fact]
-    public void EntryOffsetBeyondEnd_IsInvalid()
+    public void EntryOffsetBeyondEnd_IsTruncated()
     {
+        // S-14：偏移声明超出已读数据属长度不足，不是结构非法。
         var ico = WrapIcon(new byte[8], 1, 1);
         BinaryPrimitives.WriteInt32LittleEndian(ico.AsSpan(18), 4096);
         Assert.False(ImageCodec.TryDecode(ico, out _, out _, out var error));
-        Assert.Equal(DecodeError.InvalidData, error);
+        Assert.Equal(DecodeError.Truncated, error);
     }
 
     [Fact]

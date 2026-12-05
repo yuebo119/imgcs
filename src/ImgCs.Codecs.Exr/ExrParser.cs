@@ -203,9 +203,16 @@ internal static class ExrParser
         {
             var offset = BinaryPrimitives.ReadInt64LittleEndian(data[(position + i * 8)..]);
             // offset + 8 的 long 加法在 offset 接近 long.MaxValue 时回绕为负（P0-A12）。
-            if (offset < position + tableLength || offset > (long)data.Length - 8)
+            if (offset < position + tableLength)
             {
-                error = DecodeError.InvalidData;
+                error = DecodeError.InvalidData; // 偏移指回表内，结构非法
+                return false;
+            }
+
+            // 偏移超出已读数据属长度不足（S-14），不是结构非法。
+            if (offset > (long)data.Length - 8)
+            {
+                error = DecodeError.Truncated;
                 return false;
             }
 

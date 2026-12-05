@@ -184,6 +184,13 @@ public static partial class ImageCodec
 
     private static bool TryDecodeCore(ReadOnlySpan<byte> data, Span<byte> destination, int stride, DecodeMode mode, in DecodeOptions options, out DecodeResult result, int rowStart, int rowEnd)
     {
+        // 空输入没有魔数可判定，按长度不足归类（S-14）：长度不足 Truncated，魔数不符才 InvalidSignature。
+        if (data.IsEmpty)
+        {
+            result = DecodeResult.Failure(DecodeError.Truncated);
+            return false;
+        }
+
         var format = FormatDetector.Detect(data);
         if (format == ImageFormat.Unknown)
         {
@@ -245,6 +252,13 @@ public static partial class ImageCodec
         in DecodeOptions options,
         out DecodeResult result)
     {
+        // 与 byte 域同判据（S-14）：空输入归长度不足。
+        if (data.IsEmpty)
+        {
+            result = DecodeResult.Failure(DecodeError.Truncated);
+            return false;
+        }
+
         var format = FormatDetector.Detect(data);
         if (format == ImageFormat.Unknown)
         {

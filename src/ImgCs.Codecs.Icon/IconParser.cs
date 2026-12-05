@@ -52,9 +52,16 @@ internal static class IconParser
             var bytesInRes = BinaryPrimitives.ReadInt32LittleEndian(data[(o + 8)..]);
             var imageOffset = BinaryPrimitives.ReadInt32LittleEndian(data[(o + 12)..]);
 
-            if (bytesInRes <= 0 || imageOffset < 0 || (long)imageOffset + bytesInRes > data.Length)
+            if (bytesInRes <= 0 || imageOffset < 0)
             {
                 error = DecodeError.InvalidData;
+                return false;
+            }
+
+            // 条目声明超出数据属长度不足（S-14）：截断归 Truncated，字段非法才归 InvalidData。
+            if ((long)imageOffset + bytesInRes > data.Length)
+            {
+                error = DecodeError.Truncated;
                 return false;
             }
 
