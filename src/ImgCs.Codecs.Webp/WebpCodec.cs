@@ -285,7 +285,64 @@ internal static class WebpCodec
             return false;
         }
 
-        var riffSize = 4 + 8 + payloadLength + (payloadLength & 1);
+        // 透明像素存在时按容器规范补 VP8X + ALPH：alpha 走无损子流（VP8L 的绿色通道），
+        // 全不透明时不写，产物与原行为逐字节一致。解码侧已由 Vp8lDecoder.TryDecodeAlpha 对接。
+        var hasAlpha = false;
+        for (var row = 0; row < height && !hasAlpha; row++)
+        {
+            var rowStart = row * stride;
+            for (var x = 3; x < width * 4; x += 4)
+            {
+                if (rgba[rowStart + x] != 255)
+                {
+                    hasAlpha = true;
+                    break;
+                }
+            }
+        }
+
+        var alphaLength = 0;
+        using var alphaSourceOwner = hasAlpha ? new PooledBuffer(width * height * 4) : default;
+        using var alphaEncodedOwner = hasAlpha ? new PooledBuffer(bound) : default;
+        if (hasAlpha)
+        {
+            var alphaSource = alphaSourceOwner.View;
+            for (var row = 0; row < height; row++)
+            {
+                var sourceRow = row * stride;
+                var targetRow = row * width * 4;
+                for (var x = 0; x < width; x++)
+                {
+                    var s = sourceRow + (x * 4);
+                    var t = targetRow + (x * 4);
+                    alphaSource[t] = 0;
+                    alphaSource[t + 1] = rgba[s + 3];
+                    alphaSource[t + 2] = 0;
+                    alphaSource[t + 3] = 255;
+                }
+            }
+
+            var alphaEncoded = alphaEncodedOwner.View;
+            if (!Vp8lEncoder.TryEncode(alphaSource, width, height, width * 4, alphaEncoded, out var encodedLength, out error)
+                || encodedLength <= 5)
+            {
+                result = new EncodeResult(encodedLength, error == EncodeError.None ? EncodeError.InvalidArgument : error);
+                return false;
+            }
+
+            // 去掉 VP8L 头（签名 8 + 宽 14 + 高 14 + alpha 标志 1 + 版本 3 = 40 位 = 5 字节），
+            // ALPH 子流从变换位开始。
+            alphaLength = encodedLength - 5;
+        }
+
+        // 有 ALPH 时 VP8 chunk 的数据长度向上取偶：帧数据按内部 frame tag 的长度读取，尾部多出的 0
+        // 被忽略；而对照解码器在多 chunk 容器里按 chunk size 推进，不会跳过最后一个 chunk 的尾部 padding。
+        // 无 alpha 的单 chunk 产物保持原行为，逐字节不变。
+        var vp8ChunkSize = hasAlpha ? payloadLength + (payloadLength & 1) : payloadLength;
+        var vp8xSize = hasAlpha ? 18 : 0;
+        var alphSize = hasAlpha ? 8 + 1 + alphaLength + ((1 + alphaLength) & 1) : 0;
+        var vp8Size = 8 + vp8ChunkSize;
+        var riffSize = 4 + vp8xSize + alphSize + vp8Size;
         var total = 8 + riffSize;
         if (destination.Length < total)
         {
@@ -302,13 +359,56 @@ internal static class WebpCodec
         destination[9] = (byte)'E';
         destination[10] = (byte)'B';
         destination[11] = (byte)'P';
-        destination[12] = (byte)'V';
-        destination[13] = (byte)'P';
-        destination[14] = (byte)'8';
-        destination[15] = (byte)' ';
-        WriteInt32(destination, 16, payloadLength);
-        rented[..payloadLength].CopyTo(destination[20..]);
-        if ((payloadLength & 1) != 0) destination[20 + payloadLength] = 0;
+
+        var offset = 12;
+        if (hasAlpha)
+        {
+            destination[offset] = (byte)'V';
+            destination[offset + 1] = (byte)'P';
+            destination[offset + 2] = (byte)'8';
+            destination[offset + 3] = (byte)'X';
+            WriteInt32(destination, offset + 4, 10);
+            destination[offset + 8] = 0x10; // flags：bit 4 = alpha
+            destination[offset + 9] = 0;
+            destination[offset + 10] = 0;
+            destination[offset + 11] = 0;
+            var canvasWidth = width - 1;
+            destination[offset + 12] = (byte)canvasWidth;
+            destination[offset + 13] = (byte)(canvasWidth >> 8);
+            destination[offset + 14] = (byte)(canvasWidth >> 16);
+            var canvasHeight = height - 1;
+            destination[offset + 15] = (byte)canvasHeight;
+            destination[offset + 16] = (byte)(canvasHeight >> 8);
+            destination[offset + 17] = (byte)(canvasHeight >> 16);
+            offset += 18;
+
+            destination[offset] = (byte)'A';
+            destination[offset + 1] = (byte)'L';
+            destination[offset + 2] = (byte)'P';
+            destination[offset + 3] = (byte)'H';
+            WriteInt32(destination, offset + 4, 1 + alphaLength);
+            destination[offset + 8] = 0x01; // compression = 1（VP8L），无预处理、无滤波
+            alphaEncodedOwner.View.Slice(5, alphaLength).CopyTo(destination[(offset + 9)..]);
+            offset += 8 + 1 + alphaLength;
+            if (((1 + alphaLength) & 1) != 0)
+            {
+                destination[offset] = 0;
+                offset++;
+            }
+        }
+
+        destination[offset] = (byte)'V';
+        destination[offset + 1] = (byte)'P';
+        destination[offset + 2] = (byte)'8';
+        destination[offset + 3] = (byte)' ';
+        WriteInt32(destination, offset + 4, vp8ChunkSize);
+        rented[..payloadLength].CopyTo(destination[(offset + 8)..]);
+        if ((payloadLength & 1) != 0)
+        {
+            destination[offset + 8 + payloadLength] = 0;
+        }
+
+        offset += 8 + vp8ChunkSize;
 
         result = new EncodeResult(total, EncodeError.None);
         return true;
