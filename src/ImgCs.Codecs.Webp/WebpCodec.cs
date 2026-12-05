@@ -286,7 +286,9 @@ internal static class WebpCodec
         }
 
         // 透明像素存在时按容器规范补 VP8X + ALPH：alpha 走无损子流（VP8L 的绿色通道），
-        // 全不透明时不写，产物与原行为逐字节一致。解码侧已由 Vp8lDecoder.TryDecodeAlpha 对接。
+        // 全不透明时不写，产物与原行为逐字节一致。解码侧由 Vp8lDecoder.TryDecodeAlpha 对接。
+        // 不做「低比例透明就丢弃」的取舍：ADR-026 明确不允许用体积换 PSNR 越线，
+        // 而丢掉 12% 的随机 alpha 会让该语料的 PSNR 差从 −0.01 掉到 −4.85 dB。
         var hasAlpha = false;
         for (var row = 0; row < height && !hasAlpha; row++)
         {
