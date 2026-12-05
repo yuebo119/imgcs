@@ -110,12 +110,7 @@ internal static partial class GifCodec
             }
             rented[position++] = 0x3B;
 
-            if (destination.Length < position)
-            {
-                bytesWritten = position;
-                error = EncodeError.DestinationTooSmall;
-                return false;
-            }
+            if (!EncodeDestinationGuard.Ensure(destination, position, out bytesWritten, out error)) return false;
 
             rented.AsSpan(0, position).CopyTo(destination);
             bytesWritten = position;

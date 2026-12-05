@@ -72,7 +72,7 @@ internal static partial class TgaCodec
 
         var bpp = hasAlpha ? 32 : 24;
         var headerSize = 18;
-        if (destination.Length < headerSize)
+        if (destination.Length < headerSize) // B-5：两级容量，完整长度由 RequiredBytes 回填，数据段流内逐块检查
         {
             error = EncodeError.DestinationTooSmall;
             bytesWritten = RequiredBytes(rgba, width, height, sourceStride, options.UseRle, bpp);

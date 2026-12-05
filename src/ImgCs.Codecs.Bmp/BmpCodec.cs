@@ -71,12 +71,7 @@ internal static partial class BmpCodec
         var rowBytes = (width * bitsPerPixel + 31) / 32 * 4;
         var pixelBytes = rowBytes * height;
         var total = 14 + 40 + pixelBytes;
-        if (destination.Length < total)
-        {
-            bytesWritten = total;
-            error = EncodeError.DestinationTooSmall;
-            return false;
-        }
+        if (!EncodeDestinationGuard.Ensure(destination, total, out bytesWritten, out error)) return false;
 
         destination[0] = (byte)'B';
         destination[1] = (byte)'M';

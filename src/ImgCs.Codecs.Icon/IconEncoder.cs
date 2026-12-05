@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using ImgCs.Core;
 
 namespace ImgCs.Codecs.Icon;
 
@@ -54,12 +55,7 @@ internal static class IconEncoder
             return false;
         }
 
-        if (destination.Length < total)
-        {
-            bytesWrittenOrRequired = (int)total;
-            error = EncodeError.DestinationTooSmall;
-            return false;
-        }
+        if (!EncodeDestinationGuard.Ensure(destination, (int)total, out bytesWrittenOrRequired, out error)) return false;
 
         BinaryPrimitives.WriteUInt16LittleEndian(destination, 0);
         BinaryPrimitives.WriteUInt16LittleEndian(destination[2..], isCursor ? (ushort)2 : (ushort)1);
@@ -114,12 +110,7 @@ internal static class IconEncoder
         }
 
         var required = ContainerOverhead + pngPayload.Length;
-        if (destination.Length < required)
-        {
-            bytesWrittenOrRequired = required;
-            error = EncodeError.DestinationTooSmall;
-            return false;
-        }
+        if (!EncodeDestinationGuard.Ensure(destination, required, out bytesWrittenOrRequired, out error)) return false;
 
         BinaryPrimitives.WriteUInt16LittleEndian(destination, 0);
         BinaryPrimitives.WriteUInt16LittleEndian(destination[2..], isCursor ? (ushort)2 : (ushort)1);

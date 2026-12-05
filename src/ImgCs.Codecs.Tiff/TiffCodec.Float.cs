@@ -1,5 +1,6 @@
 // TIFF 浮点编码（RGB float 条带，可选 Deflate）。从 TiffCodec.cs 拆出（file-size 门禁），逻辑未变。
 using System.Buffers.Binary;
+using ImgCs.Core;
 using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Codecs.Tiff;
@@ -83,12 +84,7 @@ internal static partial class TiffCodec
             }
 
             var total = pixelOffset + pixelData.Length;
-            if (destination.Length < total)
-            {
-                bytesWritten = total;
-                error = EncodeError.DestinationTooSmall;
-                return false;
-            }
+            if (!EncodeDestinationGuard.Ensure(destination, total, out bytesWritten, out error)) return false;
 
             destination[0] = (byte)'I';
             destination[1] = (byte)'I';

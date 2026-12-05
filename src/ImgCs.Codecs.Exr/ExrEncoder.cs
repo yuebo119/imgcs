@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using ImgCs.Core;
 using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Codecs.Exr;
@@ -106,12 +107,7 @@ internal static class ExrEncoder
             return false;
         }
 
-        if (destination.Length < total)
-        {
-            bytesWritten = (int)total;
-            error = EncodeError.DestinationTooSmall;
-            return false;
-        }
+        if (!EncodeDestinationGuard.Ensure(destination, (int)total, out bytesWritten, out error)) return false;
 
         header.CopyTo(destination);
         long offset = header.Length + tableLength;

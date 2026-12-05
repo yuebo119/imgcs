@@ -189,12 +189,7 @@ internal static class PbmCodec
 
             if (!direct)
             {
-                if (destination.Length < position)
-                {
-                    bytesWritten = position;
-                    error = EncodeError.DestinationTooSmall;
-                    return false;
-                }
+                if (!EncodeDestinationGuard.Ensure(destination, position, out bytesWritten, out error)) return false;
 
                 buffer[..position].CopyTo(destination);
             }

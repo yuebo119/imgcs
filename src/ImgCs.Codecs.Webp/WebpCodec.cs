@@ -153,12 +153,7 @@ internal static partial class WebpCodec
 
             var riffSize = 4 + 8 + payloadLength + (payloadLength & 1);
             var total = 8 + riffSize;
-            if (destination.Length < total)
-            {
-                bytesWritten = total;
-                error = EncodeError.DestinationTooSmall;
-                return false;
-            }
+            if (!EncodeDestinationGuard.Ensure(destination, total, out bytesWritten, out error)) return false;
 
             destination[0] = (byte)'R';
             destination[1] = (byte)'I';
@@ -270,6 +265,7 @@ internal static partial class WebpCodec
         var vp8Size = 8 + vp8ChunkSize;
         var riffSize = 4 + vp8xSize + alphSize + vp8Size;
         var total = 8 + riffSize;
+        // B-5 例外：本函数直接构造 EncodeResult（无边写变量形态），判据与回填与 EncodeDestinationGuard 一致。
         if (destination.Length < total)
         {
             result = new EncodeResult(total, EncodeError.DestinationTooSmall);

@@ -174,12 +174,7 @@ internal static partial class TiffCodec
 
             var total = pixelOffset + pixelData.Length;
 
-            if (destination.Length < total)
-            {
-                bytesWritten = total;
-                error = EncodeError.DestinationTooSmall;
-                return false;
-            }
+            if (!EncodeDestinationGuard.Ensure(destination, total, out bytesWritten, out error)) return false;
 
             destination[0] = (byte)'I';
             destination[1] = (byte)'I';
@@ -284,12 +279,7 @@ internal static partial class TiffCodec
                 return false;
             }
 
-            if (destination.Length < total)
-            {
-                bytesWritten = (int)total;
-                error = EncodeError.DestinationTooSmall;
-                return false;
-            }
+            if (!EncodeDestinationGuard.Ensure(destination, (int)total, out bytesWritten, out error)) return false;
 
             destination[0] = (byte)'I';
             destination[1] = (byte)'I';

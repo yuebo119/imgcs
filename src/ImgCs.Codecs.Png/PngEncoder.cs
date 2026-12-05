@@ -87,13 +87,8 @@ internal static partial class PngCodec
         try
         {
             var written = Encode(rgba, width, height, sourceStride, format, timing ? scanWatch!.Elapsed.TotalMilliseconds : 0, zlibLevel, buffer);
-            bytesWritten = written;
 
-            if (destination.Length < written)
-            {
-                error = EncodeError.DestinationTooSmall;
-                return false;
-            }
+            if (!EncodeDestinationGuard.Ensure(destination, written, out bytesWritten, out error)) return false;
 
             buffer.AsSpan(0, written).CopyTo(destination);
             return true;
