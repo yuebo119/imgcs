@@ -229,10 +229,18 @@ public static partial class ImageCodec
         bool isCursor,
         Span<byte> destination,
         out int bytesWritten,
-        out EncodeError error)
+        out EncodeError error,
+        PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
         bytesWritten = 0;
         if (!IsValidIconSource(rgba, width, height, sourceStride, hotspotX, hotspotY, isCursor))
+        {
+            error = EncodeError.InvalidArgument;
+            return false;
+        }
+
+        using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
+        if (!source.Ok)
         {
             error = EncodeError.InvalidArgument;
             return false;
@@ -243,7 +251,7 @@ public static partial class ImageCodec
         try
         {
             var pngRequest = new EncodeRequest<PngEncodeOptions>(
-                new PixelSource(rgba, width, height, sourceStride),
+                new PixelSource(source.Pixels, width, height, sourceStride),
                 pngView,
                 PngEncodeOptions.Default);
             if (!PngCodec.TryEncode(in pngRequest, out var pngResult))

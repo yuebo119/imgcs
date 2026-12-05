@@ -46,7 +46,7 @@ public static partial class ImageCodec
         }
 
         // 先读头信息；region 坐标按输出坐标系解释（ApplyOrientation 生效时宽高可能互换）。
-        if (!TryReadInfo(data, out var sourceInfo, out error, options)) return false;
+        if (!TryReadSourceInfo(data, out var sourceInfo, out error, options)) return false;
         var outputInfo = ResolveOutputInfo(data, sourceInfo, options);
         if ((long)region.X + region.Width > outputInfo.Width ||
             (long)region.Y + region.Height > outputInfo.Height)

@@ -102,6 +102,40 @@ public static partial class ImageCodec
         return true;
     }
 
+    /// <summary>
+    /// 读取指定页的头信息而不解码像素（ADR-019）。异尺寸多页 TIFF 的两段式分配依据：
+    /// 先逐页 <see cref="TryReadPageInfo"/> 拿到各页尺寸，再按页分配缓冲。
+    /// 页索引越界返回 <see cref="DecodeError.InvalidData"/>，未声明 Pages 的格式返回
+    /// <see cref="DecodeError.UnsupportedFeature"/>。
+    /// </summary>
+    public static bool TryReadPageInfo(
+        ReadOnlySpan<byte> data,
+        int pageIndex,
+        out ImageInfo info,
+        out DecodeError error)
+    {
+        info = default;
+        error = DecodeError.None;
+
+        if (pageIndex < 0)
+        {
+            error = DecodeError.InvalidData;
+            return false;
+        }
+
+        if (!TryResolvePageFormat(data, out error)) return false;
+
+        var request = new DecodeRequest(data, default, DecodeOptions.Default, DecodeMode.InfoOnly);
+        if (!TiffCodec.TryDecodePage(in request, pageIndex, requireSinglePage: false, out var result))
+        {
+            error = result.Error;
+            return false;
+        }
+
+        info = result.Info;
+        return true;
+    }
+
     /// <summary>页能力判定：Unknown 返回 InvalidSignature，未声明 Pages 返回 UnsupportedFeature。</summary>
     private static bool TryResolvePageFormat(ReadOnlySpan<byte> data, out DecodeError error)
     {

@@ -13,92 +13,132 @@ namespace ImgCs;
 
 public static partial class ImageCodec
 {
-    /// <summary>编码 JPEG 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
-    public static bool TryEncodeJpeg(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in JpegEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    /// <summary>
+    /// 编码 JPEG 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。
+    /// <paramref name="sourceFormat"/> 只接受 Rgba32（直通）与 Bgra32（入口转一次），其余返回 InvalidArgument（ADR-027）。
+    /// </summary>
+    public static bool TryEncodeJpeg(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in JpegEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
-        var request = new EncodeRequest<JpegEncodeOptions>(new PixelSource(rgba, width, height, sourceStride), destination, options);
+        using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
+        if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
+
+        var request = new EncodeRequest<JpegEncodeOptions>(new PixelSource(source.Pixels, width, height, sourceStride), destination, options);
         if (!JpegCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
 
-    /// <summary>编码 PNG 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
-    public static bool TryEncodePng(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in PngEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    /// <summary>编码 PNG 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。源布局契约同 <see cref="TryEncodeJpeg"/>。</summary>
+    public static bool TryEncodePng(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in PngEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
-        var request = new EncodeRequest<PngEncodeOptions>(new PixelSource(rgba, width, height, sourceStride), destination, options);
+        using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
+        if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
+
+        var request = new EncodeRequest<PngEncodeOptions>(new PixelSource(source.Pixels, width, height, sourceStride), destination, options);
         if (!PngCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
 
-    /// <summary>编码 GIF 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
-    public static bool TryEncodeGif(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in GifEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    /// <summary>编码 GIF 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。源布局契约同 <see cref="TryEncodeJpeg"/>。</summary>
+    public static bool TryEncodeGif(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in GifEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
-        var request = new EncodeRequest<GifEncodeOptions>(new PixelSource(rgba, width, height, sourceStride), destination, options);
+        using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
+        if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
+
+        var request = new EncodeRequest<GifEncodeOptions>(new PixelSource(source.Pixels, width, height, sourceStride), destination, options);
         if (!GifCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
 
-    /// <summary>编码 BMP 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
-    public static bool TryEncodeBmp(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in BmpEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    /// <summary>编码 BMP 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。源布局契约同 <see cref="TryEncodeJpeg"/>。</summary>
+    public static bool TryEncodeBmp(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in BmpEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
-        var request = new EncodeRequest<BmpEncodeOptions>(new PixelSource(rgba, width, height, sourceStride), destination, options);
+        using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
+        if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
+
+        var request = new EncodeRequest<BmpEncodeOptions>(new PixelSource(source.Pixels, width, height, sourceStride), destination, options);
         if (!BmpCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
 
-    /// <summary>编码 TIFF 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
-    public static bool TryEncodeTiff(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in TiffEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    /// <summary>编码 TIFF 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。源布局契约同 <see cref="TryEncodeJpeg"/>。</summary>
+    public static bool TryEncodeTiff(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in TiffEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
-        var request = new EncodeRequest<TiffEncodeOptions>(new PixelSource(rgba, width, height, sourceStride), destination, options);
+        using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
+        if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
+
+        var request = new EncodeRequest<TiffEncodeOptions>(new PixelSource(source.Pixels, width, height, sourceStride), destination, options);
         if (!TiffCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
 
-    /// <summary>编码 TGA 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
-    public static bool TryEncodeTga(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in TgaEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    /// <summary>编码 TGA 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。源布局契约同 <see cref="TryEncodeJpeg"/>。</summary>
+    public static bool TryEncodeTga(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in TgaEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
-        var request = new EncodeRequest<TgaEncodeOptions>(new PixelSource(rgba, width, height, sourceStride), destination, options);
+        using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
+        if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
+
+        var request = new EncodeRequest<TgaEncodeOptions>(new PixelSource(source.Pixels, width, height, sourceStride), destination, options);
         if (!TgaCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
 
-    /// <summary>编码 Netpbm 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
-    public static bool TryEncodePbm(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in PbmEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    /// <summary>编码 Netpbm 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。源布局契约同 <see cref="TryEncodeJpeg"/>。</summary>
+    public static bool TryEncodePbm(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in PbmEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
-        var request = new EncodeRequest<PbmEncodeOptions>(new PixelSource(rgba, width, height, sourceStride), destination, options);
+        using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
+        if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
+
+        var request = new EncodeRequest<PbmEncodeOptions>(new PixelSource(source.Pixels, width, height, sourceStride), destination, options);
         if (!PbmCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
 
-    /// <summary>编码 QOI 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
-    public static bool TryEncodeQoi(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    /// <summary>编码 QOI 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。源布局契约同 <see cref="TryEncodeJpeg"/>。</summary>
+    public static bool TryEncodeQoi(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
-        var request = new EncodeRequest<EmptyEncodeConfig>(new PixelSource(rgba, width, height, sourceStride), destination, default);
+        using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
+        if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
+
+        var request = new EncodeRequest<EmptyEncodeConfig>(new PixelSource(source.Pixels, width, height, sourceStride), destination, default);
         if (!QoiCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
 
-    /// <summary>编码 WebP 无损图像到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。</summary>
-    public static bool TryEncodeWebp(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    /// <summary>编码 WebP 无损图像到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。源布局契约同 <see cref="TryEncodeJpeg"/>。</summary>
+    public static bool TryEncodeWebp(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
-        var request = new EncodeRequest<EmptyEncodeConfig>(new PixelSource(rgba, width, height, sourceStride), destination, default);
+        using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
+        if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
+
+        var request = new EncodeRequest<EmptyEncodeConfig>(new PixelSource(source.Pixels, width, height, sourceStride), destination, default);
         if (!WebpCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
 
-    /// <summary>编码 ICO 到调用方缓冲；单尺寸，条目用 PNG。容量不足时回填所需字节数（FR-E-04）。</summary>
-    public static bool TryEncodeIco(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, Span<byte> destination, out int bytesWritten, out EncodeError error)
-        => TryEncodeIcon(rgba, width, height, sourceStride, 0, 0, isCursor: false, destination, out bytesWritten, out error);
+    /// <summary>编码 ICO 到调用方缓冲；单尺寸，条目用 PNG。容量不足时回填所需字节数（FR-E-04）。源布局契约同 <see cref="TryEncodeJpeg"/>。</summary>
+    public static bool TryEncodeIco(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
+        => TryEncodeIcon(rgba, width, height, sourceStride, 0, 0, isCursor: false, destination, out bytesWritten, out error, sourceFormat);
 
-    /// <summary>编码 CUR 到调用方缓冲；单尺寸，条目用 PNG，热点由选项给出。</summary>
-    public static bool TryEncodeCur(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in CurEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
-        => TryEncodeIcon(rgba, width, height, sourceStride, options.HotspotX, options.HotspotY, isCursor: true, destination, out bytesWritten, out error);
+    /// <summary>编码 CUR 到调用方缓冲；单尺寸，条目用 PNG，热点由选项给出。源布局契约同 <see cref="TryEncodeJpeg"/>。</summary>
+    public static bool TryEncodeCur(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in CurEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
+        => TryEncodeIcon(rgba, width, height, sourceStride, options.HotspotX, options.HotspotY, isCursor: true, destination, out bytesWritten, out error, sourceFormat);
 
     /// <summary>编码 WebP 有损图像到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。内部入口：ADR-026 达标前不公开。</summary>
-    internal static bool TryEncodeWebpLossy(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in WebpLossyEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    internal static bool TryEncodeWebpLossy(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in WebpLossyEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
-        var request = new EncodeRequest<WebpLossyEncodeOptions>(new PixelSource(rgba, width, height, sourceStride), destination, options);
+        using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
+        if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
+
+        var request = new EncodeRequest<WebpLossyEncodeOptions>(new PixelSource(source.Pixels, width, height, sourceStride), destination, options);
         if (!WebpCodec.TryEncodeLossy(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
+    }
+
+    private static bool FailSourceLayout(out int bytesWritten, out EncodeError error)
+    {
+        bytesWritten = 0;
+        error = EncodeError.InvalidArgument;
+        return false;
     }
 
     private static bool FailEncode(in EncodeResult result, out int bytesWritten, out EncodeError error)

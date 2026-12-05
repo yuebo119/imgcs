@@ -279,6 +279,25 @@ public class MetadataTests
     }
 
     [Fact]
+    public void ReadInfo_ApplyOrientation_ReturnsOutputDimensions()
+    {
+        var jpeg = BuildJpegWithExif(4, 2, 6);
+        var options = new ImgCs.DecodeOptions { ApplyOrientation = true };
+
+        Assert.True(ImgCs.ImageCodec.TryReadInfo(jpeg, out var info, out var error, options), error.ToString());
+        Assert.Equal(2, info.Width);
+        Assert.Equal(4, info.Height);
+
+        // 两段式：按头信息分配缓冲后解码不得被判 DestinationTooSmall。
+        var destination = new byte[info.Width * info.Height * 4];
+        Assert.True(
+            ImgCs.ImageCodec.TryDecodeInto(jpeg, destination, info.Width * 4, out var decoded, out var decodeError, options),
+            decodeError.ToString());
+        Assert.Equal(2, decoded.Width);
+        Assert.Equal(4, decoded.Height);
+    }
+
+    [Fact]
     public void ApplyOrientation_RegionUsesOutputCoordinates()
     {
         // Orientation=6 把 4×2 转成 2×4；region 坐标按转正后的图解释。

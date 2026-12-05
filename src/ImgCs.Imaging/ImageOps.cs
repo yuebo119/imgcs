@@ -266,7 +266,32 @@ public static partial class ImageOps
                 return Resize(image, destination, targetWidth, targetHeight, destinationStride, options, out error);
 
             case ResizeMode.Crop:
-                return CropToAspect(image, destination, destinationStride, targetWidth, targetHeight, out destinationWidth, out destinationHeight, out error);
+            {
+                // 按目标宽高比居中裁剪，再缩放到目标（ADR-027）：四个 mode 的输出都写满 target。
+                // 裁剪用原 span 的偏移视图，无整幅拷贝；只裁不缩的能力由 Crop 覆盖。
+                var aspect = (double)targetWidth / targetHeight;
+                int cropWidth, cropHeight;
+                if ((double)sourceWidth / sourceHeight > aspect)
+                {
+                    cropHeight = sourceHeight;
+                    cropWidth = Math.Max(1, Math.Min(sourceWidth, (int)Math.Round(sourceHeight * aspect)));
+                }
+                else
+                {
+                    cropWidth = sourceWidth;
+                    cropHeight = Math.Max(1, Math.Min(sourceHeight, (int)Math.Round(sourceWidth / aspect)));
+                }
+
+                var cropX = (sourceWidth - cropWidth) / 2;
+                var cropY = (sourceHeight - cropHeight) / 2;
+                var cropped = new ImageView(
+                    source.Slice((cropY * sourceStride) + (cropX * 4)),
+                    cropWidth,
+                    cropHeight,
+                    sourceStride,
+                    image.Format);
+                return Resize(cropped, destination, targetWidth, targetHeight, destinationStride, options, out error);
+            }
 
             case ResizeMode.Fit:
                 return FitIntoBox(image, destination, targetWidth, targetHeight, destinationStride, options, out error);
@@ -280,34 +305,6 @@ public static partial class ImageOps
         }
     }
 
-    private static bool CropToAspect(
-        in ImageView image,
-        Span<byte> destination,
-        int destinationStride,
-        int targetWidth,
-        int targetHeight,
-        out int croppedWidth,
-        out int croppedHeight,
-        out ProcessingError error)
-    {
-        var (source, sourceWidth, sourceHeight, sourceStride) = image;
-        var aspect = (double)targetWidth / targetHeight;
-        if ((double)sourceWidth / sourceHeight > aspect)
-        {
-            croppedHeight = sourceHeight;
-            croppedWidth = Math.Max(1, Math.Min(sourceWidth, (int)Math.Round(sourceHeight * aspect)));
-        }
-        else
-        {
-            croppedWidth = sourceWidth;
-            croppedHeight = Math.Max(1, Math.Min(sourceHeight, (int)Math.Round(sourceWidth / aspect)));
-        }
-
-        var x = (sourceWidth - croppedWidth) / 2;
-        var y = (sourceHeight - croppedHeight) / 2;
-        return Crop(image, x, y, croppedWidth, croppedHeight, destination, destinationStride, out error);
-    }
-
     private static bool FitIntoBox(
         in ImageView image,
         Span<byte> destination,
@@ -317,6 +314,9 @@ public static partial class ImageOps
         in ResizeOptions options,
         out ProcessingError error)
     {
+        // 目标容量先校验：后面的清零与中央区域写入都直接 Slice，容量不足会抛。
+        if (!Ensure(destination, targetWidth, targetHeight, destinationStride, out error)) return false;
+
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
         var scale = Math.Min((double)targetWidth / sourceWidth, (double)targetHeight / sourceHeight);
         var fitWidth = Math.Max(1, (int)Math.Round(sourceWidth * scale));

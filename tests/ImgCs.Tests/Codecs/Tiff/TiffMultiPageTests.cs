@@ -48,6 +48,28 @@ public class TiffMultiPageTests
     }
 
     [Fact]
+    public void ReadPageInfo_ReportsPerPageDimensions()
+    {
+        // S-3：异尺寸多页，逐页读头拿到各自尺寸（两段式分配依据）。
+        var tiff = MultiPageTiffWriter.Write(
+        [
+            (BuildRgb(6, 4, 255, 0, 0), 6, 4),
+            (BuildRgb(3, 9, 0, 255, 0), 3, 9),
+        ]);
+
+        Assert.True(ImageCodec.TryReadPageInfo(tiff, 0, out var first, out var e1), e1.ToString());
+        Assert.Equal(6, first.Width);
+        Assert.Equal(4, first.Height);
+
+        Assert.True(ImageCodec.TryReadPageInfo(tiff, 1, out var second, out var e2), e2.ToString());
+        Assert.Equal(3, second.Width);
+        Assert.Equal(9, second.Height);
+
+        Assert.False(ImageCodec.TryReadPageInfo(tiff, 2, out _, out var e3));
+        Assert.Equal(DecodeError.InvalidData, e3);
+    }
+
+    [Fact]
     public void DecodePage_ReturnsEachPagePixels()
     {
         const int width = 5;

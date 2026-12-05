@@ -23,8 +23,21 @@ public static partial class ImageCodec
     /// <summary>从前缀字节判定格式（FR-A-01）。无法识别返回 <see cref="ImageFormat.Unknown"/>。</summary>
     public static ImageFormat DetectFormat(ReadOnlySpan<byte> data) => FormatDetector.Detect(data);
 
-    /// <summary>按解码安全上限读取图像头信息而不完整解码（FR-D-03）。</summary>
+    /// <summary>
+    /// 按解码安全上限读取图像头信息而不完整解码（FR-D-03）。
+    /// <paramref name="options"/> 的 <see cref="DecodeOptions.ApplyOrientation"/> 生效时，
+    /// 返回的是输出坐标系尺寸（JPEG Orientation 5..8 宽高互换），按此分配缓冲再解码不会
+    /// 被 <see cref="DecodeError.DestinationTooSmall"/> 拒绝。
+    /// </summary>
     public static bool TryReadInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error, in DecodeOptions options = default)
+    {
+        if (!TryReadSourceInfo(data, out info, out error, options)) return false;
+        info = ResolveOutputInfo(data, info, options);
+        return true;
+    }
+
+    /// <summary>源坐标系头信息（不做 Orientation 翻转）。中转缓冲分配与 region 判定要按源尺寸。</summary>
+    private static bool TryReadSourceInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error, in DecodeOptions options)
     {
         if (!TryDecodeCore(data, default, 0, DecodeMode.InfoOnly, options, out var result)) return Fail(result, out info, out error);
         info = result.Info;
@@ -34,7 +47,7 @@ public static partial class ImageCodec
 
     /// <summary>16 位布局请求：源位深超过 8 时判定为应拒绝（ADR-022 决策 3）。头部不可读时返回 false，交由后续路径报具体错误。</summary>
     private static bool RejectsHighDepthSource(ReadOnlySpan<byte> data, in DecodeOptions options) =>
-        TryReadInfo(data, out var headerInfo, out _, options) && headerInfo.BitsPerChannel > 8;
+        TryReadSourceInfo(data, out var headerInfo, out _, options) && headerInfo.BitsPerChannel > 8;
 
     /// <summary>按解码安全上限解码到调用方缓冲；目标不足返回 DestinationTooSmall（FR-D-02）。</summary>
     public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, in DecodeOptions options = default)
@@ -65,7 +78,7 @@ public static partial class ImageCodec
         // 需要中转的情形（非 Rgba32 布局，或需按 EXIF Orientation 重排，见 ADR-016 / ADR-018）。
         // T-O04：统一池租借 RGBA8 中转（避免整图 GC 分配）；Orientation 的池 scratch 在
         // ApplyOrientationInto 内，输出直写调用方缓冲，中间物 finally 归还。
-        if (!TryReadInfo(data, out var headerInfo, out error, options))
+        if (!TryReadSourceInfo(data, out var headerInfo, out error, options))
         {
             info = default;
             return false;

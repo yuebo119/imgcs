@@ -206,8 +206,41 @@ public class ImagingTests
 
         var crop = new byte[5 * 5 * 4];
         Assert.True(ImageOps.ResizeToMode(new ImageView(source, 8, 4, 32), crop, 5, 5, 20, ResizeMode.Crop, ResizeOptions.Default, out dw, out dh, out error), error.ToString());
-        Assert.Equal(4, dw);
-        Assert.Equal(4, dh);
+        // ADR-027：Crop 改为「按目标比例居中裁剪再缩放到目标」，输出恒等于目标尺寸。
+        Assert.Equal(5, dw);
+        Assert.Equal(5, dh);
+    }
+
+    [Theory]
+    [InlineData(ResizeMode.Stretch)]
+    [InlineData(ResizeMode.Fit)]
+    [InlineData(ResizeMode.Fill)]
+    [InlineData(ResizeMode.Crop)]
+    public void ResizeToMode_AllModesFillTargetCompletely(ResizeMode mode)
+    {
+        var source = BuildRgba(8, 4);
+        var destination = new byte[5 * 5 * 4];
+        // alpha 通道预置哨兵 0x7F：源 alpha 全 255、Fit 背景为 0，任何 mode 的合法输出都不应留下哨兵。
+        for (var i = 0; i < 5 * 5; i++) destination[(i * 4) + 3] = 0x7F;
+
+        Assert.True(ImageOps.ResizeToMode(new ImageView(source, 8, 4, 32), destination, 5, 5, 20, mode, ResizeOptions.Default, out var dw, out var dh, out var error), error.ToString());
+
+        Assert.Equal(5, dw);
+        Assert.Equal(5, dh);
+        for (var i = 0; i < 5 * 5; i++)
+        {
+            Assert.NotEqual(0x7F, destination[(i * 4) + 3]);
+        }
+    }
+
+    [Fact]
+    public void ResizeToMode_Fit_TargetTooSmall_ReturnsDestinationTooSmall()
+    {
+        var source = BuildRgba(8, 4);
+        var destination = new byte[5 * 5 * 4 - 4];
+
+        Assert.False(ImageOps.ResizeToMode(new ImageView(source, 8, 4, 32), destination, 5, 5, 20, ResizeMode.Fit, ResizeOptions.Default, out _, out _, out var error));
+        Assert.Equal(ProcessingError.DestinationTooSmall, error);
     }
 
     [Fact]
