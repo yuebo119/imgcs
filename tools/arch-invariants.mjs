@@ -173,7 +173,78 @@ function checkCapabilityCoverage() {
   return { problems, tableFormats, enumFormats };
 }
 
-// 检查 5：AOT 探针覆盖全部门面方法（G-5）。缺任一方法即判红。
+// 检查 5：依赖方向（ADR-027 不变量 1）。按 csproj 的 ProjectReference 判定。
+function checkDependencyDirections() {
+  const problems = [];
+  const readRefs = (path) => {
+    const text = readFileSync(path, 'utf8');
+    return [...text.matchAll(/ProjectReference\s+Include="[^"]*?([A-Za-z0-9_.]+)\.csproj"/g)].map((m) => m[1]);
+  };
+  const allow = (path, allowed, label) => {
+    for (const ref of readRefs(path)) {
+      if (!allowed.includes(ref)) problems.push(`${label} 非法引用：${ref}`);
+    }
+  };
+
+  allow('src/ImgCs.Abstractions/ImgCs.Abstractions.csproj', [], 'Abstractions');
+  allow('src/ImgCs.Core/ImgCs.Core.csproj', ['ImgCs.Abstractions'], 'Core');
+  allow('src/ImgCs.Imaging/ImgCs.Imaging.csproj', ['ImgCs.Abstractions'], 'Imaging');
+  const codecs = codecProjects().map((name) => `src/${name}/${name}.csproj`);
+  for (const path of codecs) allow(path, ['ImgCs.Core', 'ImgCs.Abstractions'], path);
+  const facadeAllowed = ['ImgCs.Core', 'ImgCs.Abstractions', ...codecProjects()];
+  allow('src/ImgCs/ImgCs.csproj', facadeAllowed, '门面');
+  return problems;
+}
+
+// 检查 6：编码入口与上界入口成对（ADR-027 不变量 3）。
+function checkEncodeBoundPairs() {
+  const api = ['src/ImgCs/PublicAPI.Shipped.txt', 'src/ImgCs/PublicAPI.Unshipped.txt']
+    .filter((file) => existsSync(file))
+    .map((file) => readFileSync(file, 'utf8'))
+    .join('\n');
+  const problems = [];
+  const hasByteBound = api.includes('static ImgCs.ImageCodec.GetMaxEncodedSize(int width, int height, ImgCs.ImageFormat format) -> int');
+  const hasFloatBound = api.includes('static ImgCs.ImageCodec.GetMaxEncodedSizeFloat(int width, int height, ImgCs.ImageFormat format) -> int');
+  const byteEncoders = [...api.matchAll(/static ImgCs\.ImageCodec\.(TryEncode\w*)\(System\.ReadOnlySpan<byte>/g)].map((m) => m[1]);
+  const floatEncoders = [...api.matchAll(/static ImgCs\.ImageCodec\.(TryEncode\w*)\(System\.ReadOnlySpan<float>/g)].map((m) => m[1]);
+  if (byteEncoders.length > 0 && !hasByteBound) problems.push('存在字节域编码入口但缺少 GetMaxEncodedSize 上界入口');
+  if (floatEncoders.length > 0 && !hasFloatBound) problems.push('存在浮点编码入口但缺少 GetMaxEncodedSizeFloat 上界入口');
+  return { problems, byteEncoders, floatEncoders };
+}
+
+// 检查 7：门面公开方法集合（ADR-027 不变量 4）。增删方法必须显式更新基线。
+function readFacadeMethods() {
+  const api = ['src/ImgCs/PublicAPI.Shipped.txt', 'src/ImgCs/PublicAPI.Unshipped.txt']
+    .filter((file) => existsSync(file))
+    .map((file) => readFileSync(file, 'utf8'))
+    .join('\n');
+  return [...new Set([...api.matchAll(/static ImgCs\.ImageCodec\.(\w+)\(/g)].map((m) => m[1]))].sort();
+}
+
+// 检查 9：选项校验三层（F-4）：选项文件出现 init 时必须带某一层校验
+// （单字段值域与枚举未定义值走 init 抛；跨字段约束走入口）。
+function checkOptionGuards() {
+  const files = [
+    'src/ImgCs.Abstractions/EncodeOptions.cs',
+    'src/ImgCs.Imaging/ImagingTypes.cs',
+    'src/ImgCs.Imaging/ImagingFilterTypes.cs',
+    'src/ImgCs.Imaging/TransformOptions.cs',
+    'src/ImgCs.Imaging/QuantizeTypes.cs',
+  ];
+  const markers = ['OptionGuard.', 'OptionRange.', 'ArgumentOutOfRangeException'];
+  const problems = [];
+  for (const path of files) {
+    const text = readFileSync(path, 'utf8');
+    if (!text.includes('init')) continue;
+    if (!markers.some((marker) => text.includes(marker))) {
+      problems.push(`${path}：含 init 属性但没有任何值域校验（ADR-027 三层规则）`);
+    }
+  }
+
+  return problems;
+}
+
+// 检查 8：AOT 探针覆盖全部门面方法（G-5）。缺任一方法即判红。
 function checkAotCoverage() {
   const api = ['src/ImgCs/PublicAPI.Shipped.txt', 'src/ImgCs/PublicAPI.Unshipped.txt']
     .filter((file) => existsSync(file))
@@ -190,6 +261,9 @@ const facadeProblems = checkFacadeParams();
 const decodeRequestFields = readRequestFields('src/ImgCs.Core/DecodeRequest.cs', 'DecodeRequest', 'DecodeResult');
 const encodeRequestFields = readRequestFields('src/ImgCs.Core/EncodeRequest.cs', 'EncodeRequest<TConfig>', 'EncodeResult');
 const capability = checkCapabilityCoverage();
+const dependencyProblems = [...checkDependencyDirections(), ...checkOptionGuards()];
+const encodePairs = checkEncodeBoundPairs();
+const facadeMethods = readFacadeMethods();
 const aot = checkAotCoverage();
 
 /** 旧基线的字段表：兼容两种格式（数组 = 无类型旧格式；对象 = name → type）。 */
@@ -225,6 +299,7 @@ if (writeBaseline) {
     codecEntrySignature: entries.canonical,
     decodeRequestFields,
     encodeRequestFields,
+    facadeMethods,
   };
   const relaxations = baselineRelaxations(previous, next);
   if (relaxations.length > 0) {
@@ -253,6 +328,14 @@ if (aot.missing.length > 0) {
 if (entries.canonical !== baseline.codecEntrySignature) {
   problems.push(`入口签名已变更：基线 (${baseline.codecEntrySignature})，当前 (${entries.canonical ?? '多种或不一致'})`);
 }
+problems.push(...dependencyProblems, ...encodePairs.problems);
+const baselineFacade = new Set(baseline.facadeMethods ?? []);
+for (const method of baselineFacade) {
+  if (!facadeMethods.includes(method)) problems.push(`门面方法被删除或改名：${method}（基线集合只增不减）`);
+}
+for (const method of facadeMethods) {
+  if (!baselineFacade.has(method)) problems.push(`门面方法新增：${method}（更新基线并单独提交）`);
+}
 
 const baselineDecode = normalizeFieldMap(baseline.decodeRequestFields);
 const baselineEncode = normalizeFieldMap(baseline.encodeRequestFields);
@@ -277,6 +360,8 @@ if (!checkOnly) {
   console.log(`  DecodeRequest 字段：${Object.keys(decodeRequestFields).length} 个（新增 ${addedDecode.length}：${addedDecode.join(', ') || '无'}）`);
   console.log(`  EncodeRequest 字段：${Object.keys(encodeRequestFields).length} 个（新增 ${addedEncode.length}：${addedEncode.join(', ') || '无'}）`);
   console.log(`  能力表覆盖：${capability.tableFormats.length} / ${capability.enumFormats.length} 格式`);
+  console.log(`  编码入口成对：${encodePairs.byteEncoders.length} 字节 + ${encodePairs.floatEncoders.length} 浮点`);
+  console.log(`  门面方法集合：${facadeMethods.length} 个`);
   console.log(`  AOT 探针覆盖：${aot.methods.length - aot.missing.length} / ${aot.methods.length} 门面方法`);
   console.log(`  违规：${problems.length}`);
 }
@@ -287,6 +372,6 @@ if (checkOnly && problems.length > 0) {
 }
 
 if (checkOnly) {
-  console.log(`架构不变量通过（入口签名 1 种、门面参数上限 9、DecodeRequest 字段 ${Object.keys(decodeRequestFields).length} 个、EncodeRequest 字段 ${Object.keys(encodeRequestFields).length} 个、AOT 覆盖 ${aot.methods.length}/${aot.methods.length}、能力表 ${capability.tableFormats.length} 格式）`);
+  console.log(`架构不变量通过（入口签名 1 种、门面参数上限 9、依赖方向与入口成对、门面方法 ${facadeMethods.length} 个、DecodeRequest 字段 ${Object.keys(decodeRequestFields).length} 个、EncodeRequest 字段 ${Object.keys(encodeRequestFields).length} 个、AOT 覆盖 ${aot.methods.length}/${aot.methods.length}、能力表 ${capability.tableFormats.length} 格式）`);
 }
 process.exit(0);

@@ -16,5 +16,35 @@
   "Source": "PixelSource",
   "Destination": "Span<byte>",
   "Options": "TConfig"
- }
+ },
+ "facadeMethods": [
+  "DetectFormat",
+  "GetBytesPerPixel",
+  "GetMaxEncodedSize",
+  "GetMaxEncodedSizeFloat",
+  "TryDecode",
+  "TryDecodeFloat",
+  "TryDecodeFloatInto",
+  "TryDecodeInto",
+  "TryDecodePage",
+  "TryDecodeRegion",
+  "TryDecodeStream",
+  "TryEncodeBmp",
+  "TryEncodeCur",
+  "TryEncodeFloat",
+  "TryEncodeGif",
+  "TryEncodeIco",
+  "TryEncodeJpeg",
+  "TryEncodePbm",
+  "TryEncodePng",
+  "TryEncodeQoi",
+  "TryEncodeTga",
+  "TryEncodeTiff",
+  "TryEncodeWebp",
+  "TryEnumerateFrames",
+  "TryReadInfo",
+  "TryReadMetadata",
+  "TryReadPageCount",
+  "TryReadPageInfo"
+ ]
 }

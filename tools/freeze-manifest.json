@@ -1,0 +1,20 @@
+{
+ "_readme": "发布契约文件哈希清单（ADR-027 §6）。改文件必须显式重生成。",
+ "files": {
+  "README.md": "84737a42aafd23334db4fc65914b096a7b54bf19361768ee278363ec2f8b1057",
+  "docs/architecture.md": "8f142e491c94c447f5df4e2f9d6e7515dc8877c2cd2175d3dc509b725706f737",
+  "docs/format-scope.md": "f81ec09aa75db6b1c4bab0d2b6b74aab6ff7c45e94c80c0b02a22a11946cbb02",
+  "docs/decisions/ADR-027-architecture-freeze.md": "86c4ea38cdf6a6f8c5e4db19d9f03bc4c0922fa7c4de7ec85991c80c7392aac7",
+  "perf-thresholds.md": "51fa75a81ba700fae1f5d8b7229cc7c30818196b49dc5b383fff23b8ed21ce83",
+  "perf-budgets.md": "fa740ebc9a11f75e7f1bc4163c147db350711af2eac1b1b9f06e79d9490273df",
+  "src/ImgCs.Abstractions/PublicAPI.Shipped.txt": "614159f82972afa99cf09b4e95690a5759ebe3db96f5c0257f1589f45822b999",
+  "src/ImgCs.Abstractions/PublicAPI.Unshipped.txt": "d1b90c5ccfe37d39294d3642863606f69d976eb7a3ad1fa8120a48522911d808",
+  "src/ImgCs/PublicAPI.Shipped.txt": "56156ec92c831fac136e84b2b4078cd080767e579c0651526bf3bfe66e269d4e",
+  "src/ImgCs/PublicAPI.Unshipped.txt": "79afdb3dbc9194bb4699a2892ef899898946b3bfa5d1e55023b52c26b5ce7e50",
+  "src/ImgCs.Imaging/PublicAPI.Shipped.txt": "50a8ebb0e0c053ffabe55564eedb6d0dedf317bb8924b7f345c0929098b15682",
+  "src/ImgCs.Imaging/PublicAPI.Unshipped.txt": "db32b386cbb1461b0b252a010e8183f7cf5408c339eda42124e6012b0f318d69",
+  "tools/api-surface-baseline.json": "f7ed092f6d49a75c606d261889bd7ff7f14c9d8c89730a3b419d5de7688fa4be",
+  "tools/arch-invariants-baseline.json": "da48c5fea8ff5481589f853605982b3bed56148442f9b595473229903efe46f7",
+  "tools/public-struct-baseline.json": "6f18c39150429a9acfc2eaab9689392dca45196144207da88bd282818d59af02"
+ }
+}

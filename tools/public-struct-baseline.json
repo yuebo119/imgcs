@@ -1,0 +1,179 @@
+{
+  "ImgCs.AnimationFrame": {
+    "_pixels": "ReadOnlyMemory\u003C$Byte\u003E",
+    "\u003CDelayMilliseconds\u003Ek__BackingField": "Int32",
+    "\u003CLeft\u003Ek__BackingField": "Int32",
+    "\u003CTop\u003Ek__BackingField": "Int32",
+    "\u003CWidth\u003Ek__BackingField": "Int32",
+    "\u003CHeight\u003Ek__BackingField": "Int32"
+  },
+  "ImgCs.BmpEncodeOptions": {
+    "\u003CForce32Bit\u003Ek__BackingField": "Boolean"
+  },
+  "ImgCs.CurEncodeOptions": {
+    "\u003CHotspotX\u003Ek__BackingField": "Int32",
+    "\u003CHotspotY\u003Ek__BackingField": "Int32"
+  },
+  "ImgCs.DecodeOptions": {
+    "_maxEdge": "Int32",
+    "_maxPixels": "Int64",
+    "_maxInputBytes": "Int64",
+    "_pixelFormat": "PixelFormat",
+    "_applyOrientation": "Boolean",
+    "_scaleDenom": "Int32"
+  },
+  "ImgCs.ExrEncodeOptions": {
+    "_pixelType": "Nullable\u003C$ExrPixelType\u003E",
+    "_compression": "Nullable\u003C$ExrCompression\u003E"
+  },
+  "ImgCs.GifEncodeOptions": {
+    "_transparency": "Nullable\u003C$Boolean\u003E"
+  },
+  "ImgCs.IconFrame": {
+    "\u003CPixels\u003Ek__BackingField": "ReadOnlyMemory\u003C$Byte\u003E",
+    "\u003CWidth\u003Ek__BackingField": "Int32",
+    "\u003CHeight\u003Ek__BackingField": "Int32",
+    "\u003CStride\u003Ek__BackingField": "Int32",
+    "\u003CHotspotX\u003Ek__BackingField": "Int32",
+    "\u003CHotspotY\u003Ek__BackingField": "Int32"
+  },
+  "ImgCs.ImageInfo": {
+    "\u003CFormat\u003Ek__BackingField": "ImageFormat",
+    "\u003CWidth\u003Ek__BackingField": "Int32",
+    "\u003CHeight\u003Ek__BackingField": "Int32",
+    "\u003CBitsPerChannel\u003Ek__BackingField": "Byte",
+    "\u003CHasAlpha\u003Ek__BackingField": "Boolean",
+    "\u003CIsInterlaced\u003Ek__BackingField": "Boolean"
+  },
+  "ImgCs.ImageMetadata": {
+    "_iccProfile": "ReadOnlyMemory\u003C$Byte\u003E",
+    "_exif": "ReadOnlyMemory\u003C$Byte\u003E",
+    "_xmp": "ReadOnlyMemory\u003C$Byte\u003E",
+    "_orientation": "Int32"
+  },
+  "ImgCs.Imaging.AffineOptions": {
+    "_m11": "Nullable\u003C$Double\u003E",
+    "_m22": "Nullable\u003C$Double\u003E",
+    "_resampler": "Nullable\u003C$ResamplerKind\u003E",
+    "\u003CM12\u003Ek__BackingField": "Double",
+    "\u003CM21\u003Ek__BackingField": "Double",
+    "\u003COffsetX\u003Ek__BackingField": "Double",
+    "\u003COffsetY\u003Ek__BackingField": "Double"
+  },
+  "ImgCs.Imaging.BrightnessOptions": {
+    "_percent": "Nullable\u003C$Int32\u003E"
+  },
+  "ImgCs.Imaging.ColorBalanceOptions": {
+    "_red": "Nullable\u003C$Int32\u003E",
+    "_green": "Nullable\u003C$Int32\u003E",
+    "_blue": "Nullable\u003C$Int32\u003E"
+  },
+  "ImgCs.Imaging.ColorizeOptions": {
+    "_saturation": "Nullable\u003C$Double\u003E",
+    "_hue": "Nullable\u003C$Double\u003E"
+  },
+  "ImgCs.Imaging.ContrastOptions": {
+    "_percent": "Nullable\u003C$Int32\u003E"
+  },
+  "ImgCs.Imaging.GammaOptions": {
+    "_gamma": "Nullable\u003C$Double\u003E"
+  },
+  "ImgCs.Imaging.GaussianBlurOptions": {
+    "_sigma": "Nullable\u003C$Double\u003E"
+  },
+  "ImgCs.Imaging.HueOptions": {
+    "_degrees": "Nullable\u003C$Double\u003E"
+  },
+  "ImgCs.Imaging.ImageView": {
+    "\u003CPixels\u003Ek__BackingField": "ReadOnlySpan\u003C$Byte\u003E",
+    "\u003CWidth\u003Ek__BackingField": "Int32",
+    "\u003CHeight\u003Ek__BackingField": "Int32",
+    "\u003CStride\u003Ek__BackingField": "Int32",
+    "\u003CFormat\u003Ek__BackingField": "PixelFormat"
+  },
+  "ImgCs.Imaging.MaskOptions": {
+    "_opacity": "Nullable\u003C$Int32\u003E",
+    "_maskFormat": "Nullable\u003C$PixelFormat\u003E",
+    "_source": "Nullable\u003C$MaskSource\u003E"
+  },
+  "ImgCs.Imaging.OpacityOptions": {
+    "_percent": "Nullable\u003C$Int32\u003E"
+  },
+  "ImgCs.Imaging.OverlayOptions": {
+    "_opacity": "Nullable\u003C$Int32\u003E",
+    "_overlayFormat": "Nullable\u003C$PixelFormat\u003E",
+    "_mode": "Nullable\u003C$BlendMode\u003E"
+  },
+  "ImgCs.Imaging.PadOptions": {
+    "\u003CRed\u003Ek__BackingField": "Byte",
+    "\u003CGreen\u003Ek__BackingField": "Byte",
+    "\u003CBlue\u003Ek__BackingField": "Byte",
+    "\u003CAlpha\u003Ek__BackingField": "Byte"
+  },
+  "ImgCs.Imaging.PixelateOptions": {
+    "_blockSize": "Nullable\u003C$Int32\u003E"
+  },
+  "ImgCs.Imaging.QuantizeOptions": {
+    "_maxColors": "Nullable\u003C$Int32\u003E",
+    "_dither": "Nullable\u003C$Boolean\u003E"
+  },
+  "ImgCs.Imaging.QuantizeResult": {
+    "\u003CPalette\u003Ek__BackingField": "Byte[]",
+    "\u003CIndices\u003Ek__BackingField": "Byte[]",
+    "\u003CColorCount\u003Ek__BackingField": "Int32"
+  },
+  "ImgCs.Imaging.ResizeOptions": {
+    "_resampler": "Nullable\u003C$ResamplerKind\u003E"
+  },
+  "ImgCs.Imaging.RotateOptions": {
+    "_angle": "Nullable\u003C$Double\u003E",
+    "_resampler": "Nullable\u003C$ResamplerKind\u003E"
+  },
+  "ImgCs.Imaging.SaturationOptions": {
+    "_percent": "Nullable\u003C$Int32\u003E"
+  },
+  "ImgCs.Imaging.SigmoidOptions": {
+    "_contrast": "Nullable\u003C$Double\u003E",
+    "_midpoint": "Nullable\u003C$Double\u003E"
+  },
+  "ImgCs.Imaging.TransformOptions": {
+    "_rotateDegrees": "Nullable\u003C$Int32\u003E",
+    "\u003CFlipHorizontal\u003Ek__BackingField": "Boolean",
+    "\u003CFlipVertical\u003Ek__BackingField": "Boolean"
+  },
+  "ImgCs.Imaging.UnsharpMaskOptions": {
+    "_sigma": "Nullable\u003C$Double\u003E",
+    "_amount": "Nullable\u003C$Int32\u003E",
+    "_threshold": "Nullable\u003C$Int32\u003E"
+  },
+  "ImgCs.JpegEncodeOptions": {
+    "_quality": "Nullable\u003C$Int32\u003E",
+    "_sampling": "Nullable\u003C$JpegSampling\u003E"
+  },
+  "ImgCs.PbmEncodeOptions": {
+    "\u003CAscii\u003Ek__BackingField": "Boolean"
+  },
+  "ImgCs.PixelRegion": {
+    "\u003CX\u003Ek__BackingField": "Int32",
+    "\u003CY\u003Ek__BackingField": "Int32",
+    "\u003CWidth\u003Ek__BackingField": "Int32",
+    "\u003CHeight\u003Ek__BackingField": "Int32"
+  },
+  "ImgCs.PngEncodeOptions": {
+    "_paletteColors": "Int32",
+    "_colorType": "Nullable\u003C$PngColorType\u003E",
+    "_compressionLevel": "Nullable\u003C$PngCompressionLevel\u003E",
+    "\u003CDither\u003Ek__BackingField": "Boolean"
+  },
+  "ImgCs.TgaEncodeOptions": {
+    "_useRle": "Nullable\u003C$Boolean\u003E"
+  },
+  "ImgCs.TiffEncodeOptions": {
+    "_tileWidth": "Nullable\u003C$Int32\u003E",
+    "_compression": "Nullable\u003C$TiffCompression\u003E",
+    "\u003CTiling\u003Ek__BackingField": "Boolean"
+  },
+  "ImgCs.TiffFloatEncodeOptions": {
+    "_compression": "Nullable\u003C$TiffCompression\u003E"
+  }
+}

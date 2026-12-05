@@ -32,6 +32,7 @@
 | ADR-024 | 错误模型数值统一与能力缺失语义：三套枚举通用概念同数值、BufferTooSmall 并入 DestinationTooSmall、查询入口降级 | `ADR-024-error-model-and-capability-semantics.md` |
 | ADR-025 | API 面修剪与命名收敛：删除 `ResizeMode.Pad`，改名 `PngCompression`→`PngCompressionLevel`、`RgbaByteCount`→`Rgba8ByteCount`，图标源校验共用 | `ADR-025-api-surface-pruning.md` |
 | ADR-026 | WebP 有损编码产品化立项与判据单列：六语料体积中位 ≤1.30 / 最差 ≤1.40、PSNR ≤0.5 dB、耗时 ≤3×；internal 开发，达标后公开 | `ADR-026-webp-lossy-product.md` |
+| ADR-027 | v1 架构终态、公开面冻结与 struct 演进规则：四层依赖、五项裁决、不做清单、布局基线化（字段增删走主版本） | `ADR-027-architecture-freeze.md` |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限（架构第 3 节例外登记） | `ADR-JPEG-PROG.md` |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略（逐行绝对值和最小，单遍） | `ADR-PNG-FILTER.md` |
 | ADR-GIF-QUANT | GIF 编码的 256 色中位切分量化（5-5-5 缓存映射） | `ADR-GIF-QUANT.md` |

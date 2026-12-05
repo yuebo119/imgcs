@@ -384,6 +384,7 @@ node tools/ab-verify.mjs --kernel jpeg-fdct --baseline HEAD~1
 | ADR-024 | 错误模型数值统一与能力缺失语义：通用概念同数值、查询入口降级 |
 | ADR-025 | API 面修剪与命名收敛：删除 `ResizeMode.Pad`，压缩档位与字节计数两项改名为 `PngCompressionLevel` 与 `Rgba8ByteCount`，图标源校验共用 |
 | ADR-026 | WebP 有损编码产品化：判据单列（体积中位 ≤1.30 / 最差 ≤1.40、PSNR ≤0.5 dB、耗时 ≤3×）、internal 开发到达标后公开 |
+| ADR-027 | v1 架构终态与冻结：四层依赖、五项裁决、struct 布局基线化、长期不做清单、五条冻结不变量 |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限 |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略 |
 | ADR-GIF-QUANT | GIF 编码的 256 色中位切分量化 |

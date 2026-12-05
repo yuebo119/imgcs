@@ -298,16 +298,16 @@ dotnet test tests/ImgCs.Tests -c Release --no-build --filter "FullyQualifiedName
 
 全部勾选才宣布 v1 契约冻结。
 
-- [ ] 批 -1 完成，file-size 绿，两个入口包无同名程序集，只装 Imaging 可取 bpp
-- [ ] 批 0 完成，六个 P0 全有锁定测试
-- [ ] 批 1 完成，12 个编码入口有源布局契约，四 mode 尺寸一致
-- [ ] 批 2 完成，五个基线后门关闭，pre-commit 生效
-- [ ] 批 3 完成，README 示例可编译，文档三方一致
-- [ ] 批 4 完成，`ADR-027` 落盘，五条不变量有基线
-- [ ] `bash tools/verify.sh` 全绿，除第 15 步无 SKIP
-- [ ] 全量测试计数与 AOT 探针 31/31 记录在案
-- [ ] 冻结清单 `freeze-manifest` 生成并入库
-- [ ] 发布流程（三包同版本、双包共装、README 示例）演练一次
+- [x] 批 -1 完成，file-size 绿，两个入口包无同名程序集，只装 Imaging 可取 bpp
+- [x] 批 0 完成，六个 P0 全有锁定测试（Batch0LockTests 9 项）
+- [x] 批 1 完成，12 个编码入口有源布局契约，四 mode 尺寸一致
+- [x] 批 2 完成，五个基线后门关闭，pre-commit 生效
+- [x] 批 3 完成，README 示例可编译（DocSamples），文档三方一致
+- [x] 批 4 完成，`ADR-027` 落盘，五条不变量有基线
+- [x] `bash tools/verify.sh` 全绿：失败 0 步，跳过 0 步（2026-12-06 批，含 AOT 发布与 linux-arm64 跨平台构建）
+- [x] 全量测试 1149 项与 AOT 探针覆盖 28/28 门面方法记录在案（口径：28 个方法名 / 32 个签名）
+- [x] 冻结清单 `freeze-manifest` 生成（15 个关键文件）
+- [x] 发布流程演练一次：三包同版本 1.0.1；双包共装（Resize→EncodePng 通过）；只装 `ImgCs.Imaging` 可取 bpp 并缩放；README 示例由 DocSamples 编译
 
 ## 8. 执行记录
 
@@ -321,7 +321,10 @@ dotnet test tests/ImgCs.Tests -c Release --no-build --filter "FullyQualifiedName
 | 0 C-1..C-7 | `a199558` | 2026-12-05 | 新增 9 项锁定用例；全量 1080 全绿 | 无 |
 | 1a S-1..S-5 | `9b4c1cd` | 2026-12-06 | 新增 31 项（源布局 24、页信息、方向尺寸、四 mode、Fit 边界）；全量 1111 全绿 | S-1 的 12 入口含 internal 的有损 WebP |
 | 1b S-6..S-13 | `c34ad65` | 2026-12-06 | 选项三层规则落地（Abstractions 6 枚举 + Imaging 20 余字段）；30 项旧断言改为构造抛；全量 1116 全绿 | TGA/WebP 回填、第二图布局、MaxEdge 同批 |
-| 1c S-14..S-15 | 待填 | 2026-12-06 | DecodeErrorTaxonomyTests 32 项（10 格式 × 3 类 + EXR 两例）；空输入 Truncated 统一；全量 1148 全绿 | ICO/EXR 判据按长度不足修正 |
+| 1c S-14..S-15 | `6d4cad8` | 2026-12-06 | DecodeErrorTaxonomyTests 32 项（10 格式 × 3 类 + EXR 两例）；空输入 Truncated 统一；全量 1148 全绿 | ICO/EXR 判据按长度不足修正 |
+| 2 G-2..G-8 | `be0a1c4` | 2026-12-06 | 六门禁全过；AOT 覆盖 28/28；mutation-replay 分类 + 重建；pre-commit 1 秒；file-size 15 条目收紧 | 门面参数上限调 9 与 S-1 对齐 |
+| 3 D-1..D-7 | `40b1510` | 2026-12-06 | DocSamples 编译通过；doc-symbol 通过；1148 全绿 | 分配测量三类接入 BufferPool 串行集合（既有漏接线） |
+| 4 F-1..F-6 | 本批 | 2026-12-06 | ADR-027 落盘；五条不变量入基线（依赖方向/入口成对/门面方法集合/字段类型）；public-struct 布局基线（反向验证红）；freeze-check 15 文件；1149 全绿；verify.sh 20 步全 OK | 门面参数上限 9 与 S-1 对齐；本地同名版本缓存导致演练首轮取旧包，换 1.0.1 后通过（真实发布不受影响） |
 
 ### 8.2 待登记区
 
