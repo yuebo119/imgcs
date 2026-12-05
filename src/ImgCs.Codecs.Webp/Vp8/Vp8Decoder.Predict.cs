@@ -45,67 +45,7 @@ internal sealed partial class Vp8Decoder
     }
 
     private void Predict16(int mode, int x, int y)
-    {
-        var plane = _y;
-        var stride = _yStride;
-        switch (mode)
-        {
-            case 0:
-            {
-                var sum = 0;
-                if (y > 0)
-                {
-                    for (var i = 0; i < 16; i++) sum += plane[(y) * stride + x + i + 1];
-                }
-
-                if (x > 0)
-                {
-                    for (var i = 0; i < 16; i++) sum += plane[(y + i + 1) * stride + x];
-                }
-
-                int dc;
-                if (y > 0 && x > 0) dc = (sum + 16) >> 5;
-                else if (y > 0) dc = (sum + 8) >> 4;
-                else if (x > 0) dc = (sum + 8) >> 4;
-                else dc = 128;
-                for (var i = 0; i < 256; i++) _prediction16[i] = (byte)dc;
-                break;
-            }
-            case 1:
-            {
-                for (var row = 0; row < 16; row++)
-                {
-                    for (var i = 0; i < 16; i++) _prediction16[row * 16 + i] = plane[y * stride + x + i + 1];
-                }
-
-                break;
-            }
-            case 2:
-            {
-                for (var row = 0; row < 16; row++)
-                {
-                    var value = plane[(y + row + 1) * stride + x];
-                    for (var i = 0; i < 16; i++) _prediction16[row * 16 + i] = value;
-                }
-
-                break;
-            }
-            default:
-            {
-                var topLeft = plane[y * stride + x];
-                for (var row = 0; row < 16; row++)
-                {
-                    var left = plane[(y + row + 1) * stride + x];
-                    for (var i = 0; i < 16; i++)
-                    {
-                        _prediction16[row * 16 + i] = Clamp(left + plane[y * stride + x + i + 1] - topLeft);
-                    }
-                }
-
-                break;
-            }
-        }
-    }
+        => Vp8Prediction.Predict16(_y, _yStride, x, y, mode, _prediction16);
 
     private void Predict8(int mode, int x, int y, int chroma)
     {

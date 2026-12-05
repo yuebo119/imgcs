@@ -28,7 +28,6 @@ internal static partial class Vp8Encoder
             error = EncodeError.InvalidArgument;
             return false;
         }
-
         if (rgba.Length < (long)stride * (height - 1) + width * 4L)
         {
             error = EncodeError.InvalidArgument;
@@ -111,16 +110,31 @@ internal static partial class Vp8Encoder
                 var y0 = mbRow * 16;
 
                 // 阶段 1 模式决策（SAD）：I16 DC 与 B_PRED 十模式逐块比较，取较小者。
-                // I16 SAD 用重建邻居做 DC 预测；B_PRED 决策在源平面上逐块取十模式最小 SAD。
-                PredictDc16(y, yStride, x0, y0, prediction);
-                var i16Sad = 0;
-                for (var py = 0; py < 16; py++)
+                // 16×16 四模式实测体积只降 0.15%、编码耗时升 20%（W1-2b 数据），按 <5% 纪律回退到 DC；
+                // 四模式内核保留在 Vp8Prediction，供阶段 3 的 RD 模式选择复用。
+                var i16Sad = int.MaxValue;
+                var i16Mode = 0;
+                for (var mode = 0; mode < 1; mode++)
                 {
-                    for (var px = 0; px < 16; px++)
+                    Vp8Prediction.Predict16(y, yStride, x0, y0, mode, prediction);
+                    var sad = 0;
+                    for (var py = 0; py < 16; py++)
                     {
-                        i16Sad += Math.Abs(y[(y0 + py + 1) * yStride + x0 + px + 1] - prediction[py * 16 + px]);
+                        for (var px = 0; px < 16; px++)
+                        {
+                            sad += Math.Abs(y[(y0 + py + 1) * yStride + x0 + px + 1] - prediction[py * 16 + px]);
+                        }
+                    }
+
+                    if (sad < i16Sad)
+                    {
+                        i16Sad = sad;
+                        i16Mode = mode;
                     }
                 }
+
+                // 恢复选中模式的预测，供 I16 编码分支复用。
+                Vp8Prediction.Predict16(y, yStride, x0, y0, i16Mode, prediction);
 
                 for (var i = 0; i < 4; i++)
                 {
@@ -278,18 +292,19 @@ internal static partial class Vp8Encoder
                     continue;
                 }
 
-                // 宏块头：无分段、无 skip 标志（mb_no_skip_coeff=0），Y 与 UV 均为 DC_PRED。
-                header.WriteTree(Vp8Tables.KfYModeTree, Vp8Tables.KfYModeProb, 0);
+                // 宏块头：无分段、无 skip 标志（mb_no_skip_coeff=0），Y 用决策选中的 I16 模式。
+                header.WriteTree(Vp8Tables.KfYModeTree, Vp8Tables.KfYModeProb, i16Mode);
                 header.WriteTree(Vp8Tables.UvModeTree, Vp8Tables.KfUvModeProb, 0);
-                // I16 DC_PRED 的子块模式上下文按解码器映射填 B_DC。
+                // I16 的 16 个子块模式上下文按解码器映射填（yMode 0→B_DC、1→B_TM、2→B_VE、3→B_HE），
+                // 填错会让下一个宏块的 B 模式概率行错位，表现为重建严重偏移。
+                var i16BMode = i16Mode switch { 0 => 0, 1 => 2, 2 => 3, _ => 1 };
                 for (var i = 0; i < 4; i++)
                 {
-                    leftBModes[i] = 0;
-                    aboveBModes[mbColumn * 4 + i] = 0;
+                    leftBModes[i] = (byte)i16BMode;
+                    aboveBModes[mbColumn * 4 + i] = (byte)i16BMode;
                 }
 
-                // ---- 亮度：16×16 DC 预测 → 16 个 4×4 DCT → WHT ----
-                PredictDc16(y, yStride, x0, y0, prediction);
+                // ---- 亮度：16×16 预测（决策选中模式）→ 16 个 4×4 DCT → WHT ----
                 GatherResidual(y, yStride, x0, y0, prediction, residual);
                 TransformY(residual, yCoeffs, y2);
                 for (var b = 0; b < 16; b++)

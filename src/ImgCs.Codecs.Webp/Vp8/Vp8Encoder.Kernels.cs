@@ -6,27 +6,6 @@ internal static partial class Vp8Encoder
 {
     private static byte Clamp(int value) => (byte)(value < 0 ? 0 : value > 255 ? 255 : value);
 
-    /// <summary>16×16 DC 预测，与解码器 Predict16 的 mode 0 分支逐式一致。</summary>
-    private static void PredictDc16(Span<byte> y, int stride, int x0, int y0, Span<byte> prediction)
-    {
-        var sum = 0;
-        if (y0 > 0)
-        {
-            for (var i = 0; i < 16; i++) sum += y[y0 * stride + x0 + i + 1];
-        }
-
-        if (x0 > 0)
-        {
-            for (var i = 0; i < 16; i++) sum += y[(y0 + i + 1) * stride + x0];
-        }
-
-        int dc;
-        if (y0 > 0 && x0 > 0) dc = (sum + 16) >> 5;
-        else if (y0 > 0 || x0 > 0) dc = (sum + 8) >> 4;
-        else dc = 128;
-        prediction.Fill((byte)dc);
-    }
-
     /// <summary>8×8 DC 预测，与解码器 Predict8 的 mode 0 分支逐式一致。</summary>
     private static void PredictDc8(Span<byte> plane, int stride, int x0, int y0, Span<byte> prediction)
     {
