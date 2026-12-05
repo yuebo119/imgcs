@@ -11,6 +11,10 @@ namespace ImgCs.Codecs.Webp.Vp8;
 
 internal sealed partial class Vp8Decoder
 {
+    /// <summary>诊断：非 null 时在重建结束后、环路滤波之前拷出 Y 平面。</summary>
+    [ThreadStatic]
+    internal static byte[]? CaptureYPlane;
+
     private const int MaxDimension = 16383;
     private const int BModePred = 4;
 

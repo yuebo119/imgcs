@@ -10,6 +10,10 @@ namespace ImgCs.Codecs.Webp.Vp8;
 /// </summary>
 internal static partial class Vp8Encoder
 {
+    /// <summary>诊断：非 null 时在编码结束时拷出 Y 平面重建结果（校验编码器与解码器重建一致）。</summary>
+    [ThreadStatic]
+    internal static byte[]? CaptureReconstruction;
+
     private static readonly byte[] Scan = [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15];
 
     public static bool TryEncode(
@@ -472,6 +476,12 @@ internal static partial class Vp8Encoder
                     }
                 }
             }
+        }
+
+        if (CaptureReconstruction is { } captureY)
+        {
+            var planeLength = (yHeight + 2) * yStride;
+            y[..Math.Min(captureY.Length, planeLength)].CopyTo(captureY);
         }
 
         var headerLength = header.Flush();

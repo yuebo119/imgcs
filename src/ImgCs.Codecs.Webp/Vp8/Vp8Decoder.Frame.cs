@@ -152,6 +152,13 @@ internal sealed partial class Vp8Decoder
             }
         }
 
+        // 诊断捕获必须在环路滤波之前：编码器的重建是未滤波的，滤波后再比会不一致。
+        if (CaptureYPlane is { } captureY)
+        {
+            var captureLength = (_yHeight + 2) * _yStride;
+            _y.AsSpan(0, Math.Min(captureY.Length, captureLength)).CopyTo(captureY);
+        }
+
         // 环路滤波（RFC 6386 第 15 节）：规范要求的后处理，缺失时与独立解码器的
         // 最大误差约 10 LSB（需求 2.4 上限 3 LSB）。在所有宏块重建完成后、输出前执行。
         LoopFilterFrame();
