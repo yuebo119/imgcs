@@ -52,7 +52,8 @@ public class WebpLossyParityTests
         var rgba = TestCorpus.Build(profile, width, height, 7);
 
         var ours = EncodeOurs(rgba, width, height, quality);
-        var oursDecoded = DecodeOurs(ours, width, height);
+        // ADR-026 判据口径：两侧产物统一用对照解码器解码，避免本库解码器差异混入 PSNR 差。
+        var oursDecoded = DecodeReference(ours, width, height);
         var oursSummary = Oracle.Compare(rgba, oursDecoded);
 
         var reference = EncodeReference(rgba, width, height, quality);

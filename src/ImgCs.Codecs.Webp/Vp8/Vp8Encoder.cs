@@ -248,7 +248,9 @@ internal static partial class Vp8Encoder
             return false;
         }
 
-        var tag = headerLength << 5;
+        // RFC 6386 §9.1 frame tag：bit 0 frame_type=0（keyframe）、bits 1-3 version=0、
+        // bit 4 show_frame=1、bits 5-23 first_part_size。漏写 show_frame 会让标准解码器把首帧判为不可见。
+        var tag = (headerLength << 5) | 0x10;
         output[0] = (byte)tag;
         output[1] = (byte)(tag >> 8);
         output[2] = (byte)(tag >> 16);

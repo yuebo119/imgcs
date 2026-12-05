@@ -18,9 +18,9 @@
       "width": 17,
       "height": 13,
       "quality": 75,
-      "delta": -5.0049
+      "delta": -5.0038
     },
-    "q75TimeMax": 0.2253,
+    "q75TimeMax": 0.2792,
     "q75SizeMedianByProfile": {
       "Gradient": 5.3107,
       "MixedPanels": 1.8466,
@@ -37,12 +37,12 @@
       "height": 96,
       "quality": 50,
       "sizeRatio": 4.2943,
-      "psnrDelta": -0.0119,
-      "timeRatio": 0.1737,
+      "psnrDelta": -0.0143,
+      "timeRatio": 0.1962,
       "oursBytes": 4406,
       "refBytes": 1026,
-      "oursMs": 0.488,
-      "refMs": 2.8093
+      "oursMs": 1.0624,
+      "refMs": 5.4147
     },
     {
       "profile": "Gradient",
@@ -50,12 +50,12 @@
       "height": 512,
       "quality": 50,
       "sizeRatio": 10.4182,
-      "psnrDelta": 0.0377,
-      "timeRatio": 0.1715,
+      "psnrDelta": 0.0364,
+      "timeRatio": 0.1507,
       "oursBytes": 76574,
       "refBytes": 7350,
-      "oursMs": 8.9386,
-      "refMs": 52.1234
+      "oursMs": 11.3784,
+      "refMs": 75.5062
     },
     {
       "profile": "MixedPanels",
@@ -63,12 +63,12 @@
       "height": 96,
       "quality": 50,
       "sizeRatio": 1.3186,
-      "psnrDelta": -0.1594,
-      "timeRatio": 0.1518,
+      "psnrDelta": -0.1593,
+      "timeRatio": 0.1603,
       "oursBytes": 4776,
       "refBytes": 3622,
-      "oursMs": 0.5253,
-      "refMs": 3.4608
+      "oursMs": 0.5444,
+      "refMs": 3.3962
     },
     {
       "profile": "MixedPanels",
@@ -77,11 +77,11 @@
       "quality": 50,
       "sizeRatio": 1.5446,
       "psnrDelta": -0.1945,
-      "timeRatio": 0.1725,
+      "timeRatio": 0.1692,
       "oursBytes": 101542,
       "refBytes": 65740,
-      "oursMs": 11.6294,
-      "refMs": 67.4345
+      "oursMs": 11.7392,
+      "refMs": 69.38
     },
     {
       "profile": "PhotoLike",
@@ -89,12 +89,12 @@
       "height": 96,
       "quality": 50,
       "sizeRatio": 1.3382,
-      "psnrDelta": -1.0016,
-      "timeRatio": 0.1104,
+      "psnrDelta": -1.0011,
+      "timeRatio": 0.0851,
       "oursBytes": 1480,
       "refBytes": 1106,
-      "oursMs": 0.3125,
-      "refMs": 2.8301
+      "oursMs": 0.3705,
+      "refMs": 4.3542
     },
     {
       "profile": "PhotoLike",
@@ -102,12 +102,12 @@
       "height": 512,
       "quality": 50,
       "sizeRatio": 1.7316,
-      "psnrDelta": -1.0604,
-      "timeRatio": 0.3982,
+      "psnrDelta": -1.061,
+      "timeRatio": 0.1798,
       "oursBytes": 30456,
       "refBytes": 17588,
-      "oursMs": 28.244,
-      "refMs": 70.9242
+      "oursMs": 14.4258,
+      "refMs": 80.2425
     },
     {
       "profile": "TextLike",
@@ -115,12 +115,12 @@
       "height": 96,
       "quality": 50,
       "sizeRatio": 1.4091,
-      "psnrDelta": -4.4372,
-      "timeRatio": 0.1538,
+      "psnrDelta": -4.4167,
+      "timeRatio": 0.1556,
       "oursBytes": 6606,
       "refBytes": 4688,
-      "oursMs": 0.5446,
-      "refMs": 3.5415
+      "oursMs": 0.5497,
+      "refMs": 3.5333
     },
     {
       "profile": "TextLike",
@@ -128,12 +128,12 @@
       "height": 512,
       "quality": 50,
       "sizeRatio": 1.474,
-      "psnrDelta": -4.4245,
-      "timeRatio": 0.1658,
+      "psnrDelta": -4.4115,
+      "timeRatio": 0.1795,
       "oursBytes": 140118,
       "refBytes": 95060,
-      "oursMs": 12.2846,
-      "refMs": 74.0962
+      "oursMs": 22.7747,
+      "refMs": 126.8944
     },
     {
       "profile": "UiLowEntropy",
@@ -141,12 +141,12 @@
       "height": 96,
       "quality": 50,
       "sizeRatio": 0.8944,
-      "psnrDelta": -0.3383,
-      "timeRatio": 0.1217,
+      "psnrDelta": -0.3377,
+      "timeRatio": 0.1193,
       "oursBytes": 2506,
       "refBytes": 2802,
-      "oursMs": 0.4281,
-      "refMs": 3.5189
+      "oursMs": 0.7042,
+      "refMs": 5.9021
     },
     {
       "profile": "UiLowEntropy",
@@ -154,12 +154,12 @@
       "height": 512,
       "quality": 50,
       "sizeRatio": 1.3665,
-      "psnrDelta": -0.1727,
-      "timeRatio": 0.1943,
+      "psnrDelta": -0.1734,
+      "timeRatio": 0.1912,
       "oursBytes": 37728,
       "refBytes": 27610,
-      "oursMs": 8.031,
-      "refMs": 41.3294
+      "oursMs": 8.0036,
+      "refMs": 41.8567
     },
     {
       "profile": "WhiteNoise",
@@ -167,12 +167,12 @@
       "height": 96,
       "quality": 50,
       "sizeRatio": 0.3752,
-      "psnrDelta": -4.8167,
-      "timeRatio": 0.1104,
+      "psnrDelta": -4.8169,
+      "timeRatio": 0.1102,
       "oursBytes": 7220,
       "refBytes": 19244,
-      "oursMs": 0.777,
-      "refMs": 7.0372
+      "oursMs": 0.7738,
+      "refMs": 7.0206
     },
     {
       "profile": "WhiteNoise",
@@ -181,11 +181,11 @@
       "quality": 50,
       "sizeRatio": 0.3805,
       "psnrDelta": -4.764,
-      "timeRatio": 0.1235,
+      "timeRatio": 0.1564,
       "oursBytes": 153740,
       "refBytes": 404046,
-      "oursMs": 17.3921,
-      "refMs": 140.8704
+      "oursMs": 28.529,
+      "refMs": 182.3688
     },
     {
       "profile": "Gradient",
@@ -193,12 +193,12 @@
       "height": 13,
       "quality": 75,
       "sizeRatio": 1.2745,
-      "psnrDelta": -1.102,
-      "timeRatio": 0.0693,
+      "psnrDelta": -1.0861,
+      "timeRatio": 0.0717,
       "oursBytes": 130,
       "refBytes": 102,
-      "oursMs": 0.0156,
-      "refMs": 0.2251
+      "oursMs": 0.0157,
+      "refMs": 0.2191
     },
     {
       "profile": "Gradient",
@@ -206,12 +206,12 @@
       "height": 64,
       "quality": 75,
       "sizeRatio": 2.8333,
-      "psnrDelta": -0.1399,
-      "timeRatio": 0.1313,
+      "psnrDelta": -0.141,
+      "timeRatio": 0.1356,
       "oursBytes": 1904,
       "refBytes": 672,
-      "oursMs": 0.1397,
-      "refMs": 1.0639
+      "oursMs": 0.1769,
+      "refMs": 1.3046
     },
     {
       "profile": "Gradient",
@@ -219,12 +219,12 @@
       "height": 96,
       "quality": 75,
       "sizeRatio": 5.3107,
-      "psnrDelta": -0.0447,
-      "timeRatio": 0.1595,
+      "psnrDelta": -0.0446,
+      "timeRatio": 0.1578,
       "oursBytes": 6256,
       "refBytes": 1178,
-      "oursMs": 0.4478,
-      "refMs": 2.8072
+      "oursMs": 0.4626,
+      "refMs": 2.9316
     },
     {
       "profile": "Gradient",
@@ -232,12 +232,12 @@
       "height": 256,
       "quality": 75,
       "sizeRatio": 11.6724,
-      "psnrDelta": -0.248,
-      "timeRatio": 0.1681,
+      "psnrDelta": -0.2511,
+      "timeRatio": 0.1997,
       "oursBytes": 31072,
       "refBytes": 2662,
-      "oursMs": 2.3644,
-      "refMs": 14.0643
+      "oursMs": 2.587,
+      "refMs": 12.9513
     },
     {
       "profile": "Gradient",
@@ -245,12 +245,12 @@
       "height": 512,
       "quality": 75,
       "sizeRatio": 13.5875,
-      "psnrDelta": -0.1835,
-      "timeRatio": 0.1838,
+      "psnrDelta": -0.1836,
+      "timeRatio": 0.1865,
       "oursBytes": 123864,
       "refBytes": 9116,
-      "oursMs": 9.5158,
-      "refMs": 51.7716
+      "oursMs": 9.8797,
+      "refMs": 52.9821
     },
     {
       "profile": "MixedPanels",
@@ -258,12 +258,12 @@
       "height": 13,
       "quality": 75,
       "sizeRatio": 1.35,
-      "psnrDelta": 0.0193,
-      "timeRatio": 0.1488,
+      "psnrDelta": 0.026,
+      "timeRatio": 0.2058,
       "oursBytes": 270,
       "refBytes": 200,
-      "oursMs": 0.0436,
-      "refMs": 0.293
+      "oursMs": 0.1131,
+      "refMs": 0.5496
     },
     {
       "profile": "MixedPanels",
@@ -271,12 +271,12 @@
       "height": 64,
       "quality": 75,
       "sizeRatio": 1.5785,
-      "psnrDelta": -0.0273,
-      "timeRatio": 0.1445,
+      "psnrDelta": -0.0295,
+      "timeRatio": 0.1457,
       "oursBytes": 2734,
       "refBytes": 1732,
-      "oursMs": 0.1806,
-      "refMs": 1.2498
+      "oursMs": 0.222,
+      "refMs": 1.5237
     },
     {
       "profile": "MixedPanels",
@@ -284,12 +284,12 @@
       "height": 96,
       "quality": 75,
       "sizeRatio": 1.8466,
-      "psnrDelta": -0.0446,
-      "timeRatio": 0.2199,
+      "psnrDelta": -0.0447,
+      "timeRatio": 0.2792,
       "oursBytes": 7870,
       "refBytes": 4262,
-      "oursMs": 0.7719,
-      "refMs": 3.51
+      "oursMs": 1.2935,
+      "refMs": 4.6326
     },
     {
       "profile": "MixedPanels",
@@ -297,12 +297,12 @@
       "height": 256,
       "quality": 75,
       "sizeRatio": 2.0673,
-      "psnrDelta": -0.0835,
-      "timeRatio": 0.2166,
+      "psnrDelta": -0.0842,
+      "timeRatio": 0.2183,
       "oursBytes": 41760,
       "refBytes": 20200,
-      "oursMs": 3.7619,
-      "refMs": 17.3705
+      "oursMs": 3.9793,
+      "refMs": 18.2252
     },
     {
       "profile": "MixedPanels",
@@ -310,12 +310,12 @@
       "height": 512,
       "quality": 75,
       "sizeRatio": 2.205,
-      "psnrDelta": -0.0705,
-      "timeRatio": 0.2151,
+      "psnrDelta": -0.0712,
+      "timeRatio": 0.1927,
       "oursBytes": 170606,
       "refBytes": 77374,
-      "oursMs": 15.0199,
-      "refMs": 69.8378
+      "oursMs": 22.4307,
+      "refMs": 116.3928
     },
     {
       "profile": "PhotoLike",
@@ -323,12 +323,12 @@
       "height": 13,
       "quality": 75,
       "sizeRatio": 1.1948,
-      "psnrDelta": -0.1197,
-      "timeRatio": 0.0819,
+      "psnrDelta": -0.1054,
+      "timeRatio": 0.0866,
       "oursBytes": 184,
       "refBytes": 154,
-      "oursMs": 0.0179,
-      "refMs": 0.2186
+      "oursMs": 0.023,
+      "refMs": 0.2656
     },
     {
       "profile": "PhotoLike",
@@ -336,12 +336,12 @@
       "height": 64,
       "quality": 75,
       "sizeRatio": 1.8944,
-      "psnrDelta": -0.1484,
-      "timeRatio": 0.1441,
+      "psnrDelta": -0.1421,
+      "timeRatio": 0.1477,
       "oursBytes": 1076,
       "refBytes": 568,
-      "oursMs": 0.1745,
-      "refMs": 1.2106
+      "oursMs": 0.302,
+      "refMs": 2.0449
     },
     {
       "profile": "PhotoLike",
@@ -349,12 +349,12 @@
       "height": 96,
       "quality": 75,
       "sizeRatio": 2.0156,
-      "psnrDelta": -0.1752,
-      "timeRatio": 0.1507,
+      "psnrDelta": -0.1643,
+      "timeRatio": 0.1683,
       "oursBytes": 3108,
       "refBytes": 1542,
-      "oursMs": 0.4831,
-      "refMs": 3.2049
+      "oursMs": 0.9064,
+      "refMs": 5.387
     },
     {
       "profile": "PhotoLike",
@@ -362,12 +362,12 @@
       "height": 256,
       "quality": 75,
       "sizeRatio": 2.439,
-      "psnrDelta": -0.1548,
-      "timeRatio": 0.1791,
+      "psnrDelta": -0.1463,
+      "timeRatio": 0.2001,
       "oursBytes": 16190,
       "refBytes": 6638,
-      "oursMs": 2.7256,
-      "refMs": 15.2205
+      "oursMs": 5.1762,
+      "refMs": 25.8686
     },
     {
       "profile": "PhotoLike",
@@ -375,12 +375,12 @@
       "height": 512,
       "quality": 75,
       "sizeRatio": 2.5581,
-      "psnrDelta": -0.1213,
-      "timeRatio": 0.1607,
+      "psnrDelta": -0.1155,
+      "timeRatio": 0.169,
       "oursBytes": 63988,
       "refBytes": 25014,
-      "oursMs": 9.4971,
-      "refMs": 59.1093
+      "oursMs": 11.7094,
+      "refMs": 69.2737
     },
     {
       "profile": "TextLike",
@@ -388,12 +388,12 @@
       "height": 13,
       "quality": 75,
       "sizeRatio": 1.4412,
-      "psnrDelta": 0.4845,
-      "timeRatio": 0.1718,
+      "psnrDelta": 0.5526,
+      "timeRatio": 0.1308,
       "oursBytes": 294,
       "refBytes": 204,
-      "oursMs": 0.0554,
-      "refMs": 0.3224
+      "oursMs": 0.0885,
+      "refMs": 0.6765
     },
     {
       "profile": "TextLike",
@@ -401,12 +401,12 @@
       "height": 64,
       "quality": 75,
       "sizeRatio": 1.878,
-      "psnrDelta": -2.0921,
-      "timeRatio": 0.1615,
+      "psnrDelta": -2.1294,
+      "timeRatio": 0.187,
       "oursBytes": 3632,
       "refBytes": 1934,
-      "oursMs": 0.2016,
-      "refMs": 1.2486
+      "oursMs": 0.2401,
+      "refMs": 1.2837
     },
     {
       "profile": "TextLike",
@@ -414,12 +414,12 @@
       "height": 96,
       "quality": 75,
       "sizeRatio": 2.0095,
-      "psnrDelta": -2.0075,
-      "timeRatio": 0.1753,
+      "psnrDelta": -2.0298,
+      "timeRatio": 0.1771,
       "oursBytes": 10554,
       "refBytes": 5252,
-      "oursMs": 0.6649,
-      "refMs": 3.7929
+      "oursMs": 0.6709,
+      "refMs": 3.7882
     },
     {
       "profile": "TextLike",
@@ -427,12 +427,12 @@
       "height": 256,
       "quality": 75,
       "sizeRatio": 2.0608,
-      "psnrDelta": -2.1342,
-      "timeRatio": 0.1976,
+      "psnrDelta": -2.1578,
+      "timeRatio": 0.2019,
       "oursBytes": 55826,
       "refBytes": 27090,
-      "oursMs": 3.6181,
-      "refMs": 18.3069
+      "oursMs": 3.6385,
+      "refMs": 18.0215
     },
     {
       "profile": "TextLike",
@@ -440,12 +440,12 @@
       "height": 512,
       "quality": 75,
       "sizeRatio": 2.0583,
-      "psnrDelta": -1.9095,
-      "timeRatio": 0.1765,
+      "psnrDelta": -1.9293,
+      "timeRatio": 0.1894,
       "oursBytes": 218762,
       "refBytes": 106284,
-      "oursMs": 13.5608,
-      "refMs": 76.8533
+      "oursMs": 13.4734,
+      "refMs": 71.1343
     },
     {
       "profile": "UiLowEntropy",
@@ -453,12 +453,12 @@
       "height": 13,
       "quality": 75,
       "sizeRatio": 0.665,
-      "psnrDelta": -4.9608,
-      "timeRatio": 0.0744,
+      "psnrDelta": -4.9632,
+      "timeRatio": 0.0672,
       "oursBytes": 266,
       "refBytes": 400,
-      "oursMs": 0.0412,
-      "refMs": 0.5536
+      "oursMs": 0.0789,
+      "refMs": 1.1742
     },
     {
       "profile": "UiLowEntropy",
@@ -466,12 +466,12 @@
       "height": 64,
       "quality": 75,
       "sizeRatio": 0.8451,
-      "psnrDelta": -4.8513,
-      "timeRatio": 0.0796,
+      "psnrDelta": -4.8512,
+      "timeRatio": 0.092,
       "oursBytes": 1320,
       "refBytes": 1562,
-      "oursMs": 0.1229,
-      "refMs": 1.5447
+      "oursMs": 0.2701,
+      "refMs": 2.9367
     },
     {
       "profile": "UiLowEntropy",
@@ -479,12 +479,12 @@
       "height": 96,
       "quality": 75,
       "sizeRatio": 1.4744,
-      "psnrDelta": -0.0901,
-      "timeRatio": 0.1515,
+      "psnrDelta": -0.0899,
+      "timeRatio": 0.1457,
       "oursBytes": 5352,
       "refBytes": 3630,
-      "oursMs": 0.5389,
-      "refMs": 3.557
+      "oursMs": 0.5355,
+      "refMs": 3.6763
     },
     {
       "profile": "UiLowEntropy",
@@ -492,12 +492,12 @@
       "height": 256,
       "quality": 75,
       "sizeRatio": 1.9851,
-      "psnrDelta": -0.0136,
-      "timeRatio": 0.2251,
+      "psnrDelta": -0.0147,
+      "timeRatio": 0.2062,
       "oursBytes": 26318,
       "refBytes": 13258,
-      "oursMs": 3.1791,
-      "refMs": 14.1205
+      "oursMs": 5.121,
+      "refMs": 24.8383
     },
     {
       "profile": "UiLowEntropy",
@@ -505,12 +505,12 @@
       "height": 512,
       "quality": 75,
       "sizeRatio": 1.8712,
-      "psnrDelta": -0.0129,
-      "timeRatio": 0.2253,
+      "psnrDelta": -0.0136,
+      "timeRatio": 0.2244,
       "oursBytes": 62784,
       "refBytes": 33552,
-      "oursMs": 9.3802,
-      "refMs": 41.6415
+      "oursMs": 9.4912,
+      "refMs": 42.2981
     },
     {
       "profile": "WhiteNoise",
@@ -518,12 +518,12 @@
       "height": 13,
       "quality": 75,
       "sizeRatio": 0.6978,
-      "psnrDelta": -5.0049,
-      "timeRatio": 0.0663,
+      "psnrDelta": -5.0038,
+      "timeRatio": 0.0567,
       "oursBytes": 388,
       "refBytes": 556,
-      "oursMs": 0.0456,
-      "refMs": 0.6877
+      "oursMs": 0.0826,
+      "refMs": 1.4559
     },
     {
       "profile": "WhiteNoise",
@@ -531,12 +531,12 @@
       "height": 64,
       "quality": 75,
       "sizeRatio": 0.6027,
-      "psnrDelta": -4.7623,
-      "timeRatio": 0.0793,
+      "psnrDelta": -4.7626,
+      "timeRatio": 0.0732,
       "oursBytes": 4224,
       "refBytes": 7008,
-      "oursMs": 0.3322,
-      "refMs": 4.1909
+      "oursMs": 0.32,
+      "refMs": 4.3692
     },
     {
       "profile": "WhiteNoise",
@@ -545,11 +545,11 @@
       "quality": 75,
       "sizeRatio": 0.6185,
       "psnrDelta": -4.7645,
-      "timeRatio": 0.1229,
+      "timeRatio": 0.137,
       "oursBytes": 12618,
       "refBytes": 20400,
-      "oursMs": 1.1541,
-      "refMs": 9.3937
+      "oursMs": 1.5638,
+      "refMs": 11.4183
     },
     {
       "profile": "WhiteNoise",
@@ -557,12 +557,12 @@
       "height": 256,
       "quality": 75,
       "sizeRatio": 0.6285,
-      "psnrDelta": -4.723,
-      "timeRatio": 0.164,
+      "psnrDelta": -4.7228,
+      "timeRatio": 0.1606,
       "oursBytes": 67414,
       "refBytes": 107258,
-      "oursMs": 6.0201,
-      "refMs": 36.7026
+      "oursMs": 5.9155,
+      "refMs": 36.8358
     },
     {
       "profile": "WhiteNoise",
@@ -570,12 +570,12 @@
       "height": 512,
       "quality": 75,
       "sizeRatio": 0.6285,
-      "psnrDelta": -4.7208,
-      "timeRatio": 0.1793,
+      "psnrDelta": -4.7209,
+      "timeRatio": 0.181,
       "oursBytes": 268676,
       "refBytes": 427474,
-      "oursMs": 23.8481,
-      "refMs": 133.0399
+      "oursMs": 23.7056,
+      "refMs": 130.9346
     },
     {
       "profile": "Gradient",
@@ -583,12 +583,12 @@
       "height": 96,
       "quality": 90,
       "sizeRatio": 5.3775,
-      "psnrDelta": 0.0447,
-      "timeRatio": 0.1826,
+      "psnrDelta": 0.0422,
+      "timeRatio": 0.2025,
       "oursBytes": 8690,
       "refBytes": 1616,
-      "oursMs": 0.5791,
-      "refMs": 3.1711
+      "oursMs": 1.1455,
+      "refMs": 5.656
     },
     {
       "profile": "Gradient",
@@ -596,12 +596,12 @@
       "height": 512,
       "quality": 90,
       "sizeRatio": 12.7419,
-      "psnrDelta": 0.0578,
-      "timeRatio": 0.1968,
+      "psnrDelta": 0.05,
+      "timeRatio": 0.2014,
       "oursBytes": 162944,
       "refBytes": 12788,
-      "oursMs": 10.7367,
-      "refMs": 54.5624
+      "oursMs": 10.9181,
+      "refMs": 54.2007
     },
     {
       "profile": "MixedPanels",
@@ -609,12 +609,12 @@
       "height": 96,
       "quality": 90,
       "sizeRatio": 2.0112,
-      "psnrDelta": 0.0133,
-      "timeRatio": 0.2287,
+      "psnrDelta": 0.0146,
+      "timeRatio": 0.2281,
       "oursBytes": 11512,
       "refBytes": 5724,
-      "oursMs": 0.8849,
-      "refMs": 3.8688
+      "oursMs": 0.8899,
+      "refMs": 3.901
     },
     {
       "profile": "MixedPanels",
@@ -622,12 +622,12 @@
       "height": 512,
       "quality": 90,
       "sizeRatio": 2.3198,
-      "psnrDelta": 0.0035,
-      "timeRatio": 0.2423,
+      "psnrDelta": 0.0016,
+      "timeRatio": 0.2436,
       "oursBytes": 246438,
       "refBytes": 106234,
-      "oursMs": 17.9685,
-      "refMs": 74.1591
+      "oursMs": 17.5823,
+      "refMs": 72.169
     },
     {
       "profile": "PhotoLike",
@@ -635,12 +635,12 @@
       "height": 96,
       "quality": 90,
       "sizeRatio": 1.9741,
-      "psnrDelta": -0.0578,
-      "timeRatio": 0.175,
+      "psnrDelta": -0.0484,
+      "timeRatio": 0.1917,
       "oursBytes": 5484,
       "refBytes": 2778,
-      "oursMs": 0.557,
-      "refMs": 3.1837
+      "oursMs": 0.6167,
+      "refMs": 3.2164
     },
     {
       "profile": "PhotoLike",
@@ -648,12 +648,12 @@
       "height": 512,
       "quality": 90,
       "sizeRatio": 2.4434,
-      "psnrDelta": -0.0588,
-      "timeRatio": 0.1887,
+      "psnrDelta": -0.0522,
+      "timeRatio": 0.189,
       "oursBytes": 112930,
       "refBytes": 46218,
-      "oursMs": 12.2471,
-      "refMs": 64.8868
+      "oursMs": 12.1034,
+      "refMs": 64.0414
     },
     {
       "profile": "TextLike",
@@ -661,12 +661,12 @@
       "height": 96,
       "quality": 90,
       "sizeRatio": 2.0804,
-      "psnrDelta": -3.1036,
-      "timeRatio": 0.2053,
+      "psnrDelta": -3.2162,
+      "timeRatio": 0.2052,
       "oursBytes": 13980,
       "refBytes": 6720,
-      "oursMs": 0.7832,
-      "refMs": 3.8155
+      "oursMs": 0.7713,
+      "refMs": 3.758
     },
     {
       "profile": "TextLike",
@@ -674,12 +674,12 @@
       "height": 512,
       "quality": 90,
       "sizeRatio": 2.1647,
-      "psnrDelta": -3.2724,
-      "timeRatio": 0.2217,
+      "psnrDelta": -3.3531,
+      "timeRatio": 0.1962,
       "oursBytes": 290264,
       "refBytes": 134088,
-      "oursMs": 17.0279,
-      "refMs": 76.8011
+      "oursMs": 25.1309,
+      "refMs": 128.1081
     },
     {
       "profile": "UiLowEntropy",
@@ -687,12 +687,12 @@
       "height": 96,
       "quality": 90,
       "sizeRatio": 1.495,
-      "psnrDelta": -0.0463,
-      "timeRatio": 0.1963,
+      "psnrDelta": -0.0466,
+      "timeRatio": 0.198,
       "oursBytes": 8420,
       "refBytes": 5632,
-      "oursMs": 0.6926,
-      "refMs": 3.5275
+      "oursMs": 0.7366,
+      "refMs": 3.7194
     },
     {
       "profile": "UiLowEntropy",
@@ -700,12 +700,12 @@
       "height": 512,
       "quality": 90,
       "sizeRatio": 1.8999,
-      "psnrDelta": -0.0251,
-      "timeRatio": 0.2659,
+      "psnrDelta": -0.0257,
+      "timeRatio": 0.262,
       "oursBytes": 92546,
       "refBytes": 48710,
-      "oursMs": 11.0426,
-      "refMs": 41.5337
+      "oursMs": 11.5787,
+      "refMs": 44.1947
     },
     {
       "profile": "WhiteNoise",
@@ -714,11 +714,11 @@
       "quality": 90,
       "sizeRatio": 0.8291,
       "psnrDelta": -4.7734,
-      "timeRatio": 0.1854,
+      "timeRatio": 0.1874,
       "oursBytes": 19268,
       "refBytes": 23240,
-      "oursMs": 1.3696,
-      "refMs": 7.387
+      "oursMs": 1.4444,
+      "refMs": 7.7075
     },
     {
       "profile": "WhiteNoise",
@@ -727,11 +727,11 @@
       "quality": 90,
       "sizeRatio": 0.847,
       "psnrDelta": -4.7286,
-      "timeRatio": 0.2127,
+      "timeRatio": 0.2152,
       "oursBytes": 411128,
       "refBytes": 485390,
-      "oursMs": 32.3403,
-      "refMs": 152.0504
+      "oursMs": 30.3861,
+      "refMs": 141.1997
     }
   ]
 }
