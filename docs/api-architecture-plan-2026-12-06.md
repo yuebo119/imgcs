@@ -220,4 +220,5 @@ internal static class EncodeDestinationGuard
 4. `tools/freeze-manifest.json`：README、architecture、ADR-027、PublicAPI、基线的哈希重生成。
 5. `bash tools/verify.sh`：失败 0 步、跳过 0 步。
 6. 全量测试：1173 项通过。
+7. AOT 探针接入主解决方案（批 4 补充）：`tools/aot-probe` 加入 `ImgCs.slnx` 的 `/tools` 文件夹。此前它独立构建，API 签名变更只由 `verify.sh` 第 4 步暴露（批 1 实际踩中）。接入后坏输入探针成立：把探针改回 `AsMemory`，`dotnet build` 报 CS1503；恢复后绿。
 

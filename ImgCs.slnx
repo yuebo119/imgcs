@@ -25,6 +25,9 @@
   <Folder Name="/tools/">
     <Project Path="tools/ImgCs.CorpusGen/ImgCs.CorpusGen.csproj" />
     <Project Path="tools/ImgCs.CorpusMutate/ImgCs.CorpusMutate.csproj" />
+    <!-- AOT 探针接入主构建：公开 API 签名变更时由日常 build 立即暴露漂移。
+         2026-12-06 批 1 的签名变更曾漏同步本工程，verify.sh 第 4 步才发现。 -->
+    <Project Path="tools/aot-probe/ImgCs.AotProbe/ImgCs.AotProbe.csproj" />
   </Folder>
   <Folder Name="/bench/">
     <Project Path="bench/ImgCs.Benchmarks/ImgCs.Benchmarks.csproj" />
