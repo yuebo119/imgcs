@@ -596,7 +596,7 @@ public static class Program
 
         // 动画帧枚举（ADR-019）：静态 PNG 应返回单帧。
         var frames = new List<AnimationFrame>();
-        if (!ImageCodec.TryEnumerateFrames(encoded.AsMemory(0, written), frames, out _, out var framesError) ||
+        if (!ImageCodec.TryEnumerateFrames(encoded.AsSpan(0, written), frames, out _, out var framesError) ||
             frames.Count != 1)
         {
             Console.Error.WriteLine($"动画帧枚举失败：{framesError}，帧数 {frames.Count}");
@@ -787,8 +787,8 @@ public static class Program
         if (!ImageOps.GaussianBlur(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, new GaussianBlurOptions { Sigma = 2.0 }, out error) ||
             !ImageOps.UnsharpMask(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, new UnsharpMaskOptions { Sigma = 1.5, Amount = 80, Threshold = 4 }, out error) ||
             !ImageOps.Pixelate(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), filtered, size * 4, new PixelateOptions { BlockSize = 4 }, out error) ||
-            !ImageOps.Overlay(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), bgra, size * 4, filtered, size * 4, new OverlayOptions { Mode = BlendMode.Screen, Opacity = 70 }, out error) ||
-            !ImageOps.Mask(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), bgra, size * 4, filtered, size * 4, new MaskOptions { Source = MaskSource.Luminance, Opacity = 80 }, out error))
+            !ImageOps.Overlay(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), new ImageView(bgra, size, size, size * 4, PixelFormat.Bgra32), filtered, size * 4, new OverlayOptions { Mode = BlendMode.Screen, Opacity = 70 }, out error) ||
+            !ImageOps.Mask(new ImageView(rgba, size, size, size * 4, PixelFormat.Rgba32), new ImageView(bgra, size, size, size * 4, PixelFormat.Bgra32), filtered, size * 4, new MaskOptions { Source = MaskSource.Luminance, Opacity = 80 }, out error))
         {
             Console.Error.WriteLine($"Imaging 卷积/组合滤镜失败：{error}");
             return 1;
