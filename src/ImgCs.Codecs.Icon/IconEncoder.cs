@@ -57,7 +57,7 @@ internal static class IconEncoder
         if (destination.Length < total)
         {
             bytesWrittenOrRequired = (int)total;
-            error = EncodeError.BufferTooSmall;
+            error = EncodeError.DestinationTooSmall;
             return false;
         }
 
@@ -117,7 +117,7 @@ internal static class IconEncoder
         if (destination.Length < required)
         {
             bytesWrittenOrRequired = required;
-            error = EncodeError.BufferTooSmall;
+            error = EncodeError.DestinationTooSmall;
             return false;
         }
 

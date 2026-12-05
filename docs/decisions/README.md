@@ -29,6 +29,7 @@
 | ADR-021 | API 面收敛：浮点入口统一为 Float 后缀、删除 `TryEncodeStream`、方向语义只对 JPEG、区域坐标按输出坐标系 | `ADR-021-api-surface-consolidation.md` |
 | ADR-022 | 架构 v3：能力表单一事实源、统一 `DecodeJob`、16 位静默降质消除、固定文件职责、SharedSource 单点实验（已全部落地，论证见 `docs/architecture-v3-argument.md`） | `ADR-022-architecture-v3.md` |
 | ADR-023 | 像素视图统一与几何布局契约：28 个 `ImageOps` 入口收 `ImageView`、几何接受 Rgba32/Bgra32、Quantize 限 Rgba32、非 4 字节布局显式拒绝 | `ADR-023-image-view-layout-contract.md` |
+| ADR-024 | 错误模型数值统一与能力缺失语义：三套枚举通用概念同数值、BufferTooSmall 并入 DestinationTooSmall、查询入口降级 | `ADR-024-error-model-and-capability-semantics.md` |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限（架构第 3 节例外登记） | `ADR-JPEG-PROG.md` |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略（逐行绝对值和最小，单遍） | `ADR-PNG-FILTER.md` |
 | ADR-GIF-QUANT | GIF 编码的 256 色中位切分量化（5-5-5 缓存映射） | `ADR-GIF-QUANT.md` |

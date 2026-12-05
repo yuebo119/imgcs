@@ -170,7 +170,7 @@ internal static class TiffCodec
             if (destination.Length < total)
             {
                 bytesWritten = total;
-                error = EncodeError.BufferTooSmall;
+                error = EncodeError.DestinationTooSmall;
                 return false;
             }
 
@@ -291,7 +291,7 @@ internal static class TiffCodec
             if (destination.Length < total)
             {
                 bytesWritten = total;
-                error = EncodeError.BufferTooSmall;
+                error = EncodeError.DestinationTooSmall;
                 return false;
             }
 
@@ -401,7 +401,7 @@ internal static class TiffCodec
             if (destination.Length < total)
             {
                 bytesWritten = (int)total;
-                error = EncodeError.BufferTooSmall;
+                error = EncodeError.DestinationTooSmall;
                 return false;
             }
 

@@ -8,8 +8,10 @@ namespace ImgCs;
 public static partial class ImageCodec
 {
     /// <summary>
-    /// 读取页数（ADR-019）。不声明 <see cref="DecodeCapability.Pages"/> 的格式返回
-    /// <see cref="DecodeError.UnsupportedFeature"/>。
+    /// 读取页数（ADR-019）。不声明 <see cref="DecodeCapability.Pages"/> 的已知格式按单页返回 1：
+    /// 查询类入口对「格式没有多页概念」统一降级为成功，与 <see cref="TryEnumerateFrames"/> 和
+    /// <see cref="TryReadMetadata"/> 的语义一致（ADR-024）。格式无法识别仍返回
+    /// <see cref="DecodeError.InvalidSignature"/>。
     /// </summary>
     /// <remarks>
     /// 不收 <see cref="DecodeOptions"/>：本方法只沿 IFD 链计数，不分配像素缓冲，
@@ -23,7 +25,18 @@ public static partial class ImageCodec
         pageCount = 0;
         error = DecodeError.None;
 
-        if (!TryResolvePageFormat(data, out error)) return false;
+        var format = FormatDetector.Detect(data);
+        if (format == ImageFormat.Unknown)
+        {
+            error = DecodeError.InvalidSignature;
+            return false;
+        }
+
+        if (!CodecCapabilityTable.SupportsDecode(format, DecodeCapability.Pages))
+        {
+            pageCount = 1;
+            return true;
+        }
 
         if (!TiffParser.TryParsePage(data, 0, requireSinglePage: false, out _, out error)) return false;
 

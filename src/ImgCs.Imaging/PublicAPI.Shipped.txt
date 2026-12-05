@@ -99,9 +99,9 @@ ImgCs.Imaging.PixelateOptions.BlockSize.get -> int
 ImgCs.Imaging.PixelateOptions.BlockSize.init -> void
 ImgCs.Imaging.PixelateOptions.PixelateOptions() -> void
 ImgCs.Imaging.ProcessingError
-ImgCs.Imaging.ProcessingError.DestinationTooSmall = 2 -> ImgCs.Imaging.ProcessingError
-ImgCs.Imaging.ProcessingError.DimensionTooLarge = 3 -> ImgCs.Imaging.ProcessingError
-ImgCs.Imaging.ProcessingError.InvalidArgument = 1 -> ImgCs.Imaging.ProcessingError
+ImgCs.Imaging.ProcessingError.DestinationTooSmall = 6 -> ImgCs.Imaging.ProcessingError
+ImgCs.Imaging.ProcessingError.DimensionTooLarge = 5 -> ImgCs.Imaging.ProcessingError
+ImgCs.Imaging.ProcessingError.InvalidArgument = 8 -> ImgCs.Imaging.ProcessingError
 ImgCs.Imaging.ProcessingError.None = 0 -> ImgCs.Imaging.ProcessingError
 ImgCs.Imaging.ProcessingError.UnsupportedFeature = 4 -> ImgCs.Imaging.ProcessingError
 ImgCs.Imaging.QuantizeOptions

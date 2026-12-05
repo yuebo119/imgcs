@@ -97,7 +97,7 @@ public class PngEncodeTests
         var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png);
         var tooSmall = new byte[8];
         Assert.False(ImageCodec.TryEncodePng(rgba, width, height, width * 4, PngEncodeOptions.Default, tooSmall, out var required, out var error));
-        Assert.Equal(EncodeError.BufferTooSmall, error);
+        Assert.Equal(EncodeError.DestinationTooSmall, error);
         Assert.True(required > tooSmall.Length);
         Assert.True(required <= bound);
     }

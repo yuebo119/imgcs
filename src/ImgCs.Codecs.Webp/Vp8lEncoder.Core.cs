@@ -406,7 +406,7 @@ internal static partial class Vp8lEncoder
             if (destination.Length < length)
             {
                 bytesWritten = length;
-                error = EncodeError.BufferTooSmall;
+                error = EncodeError.DestinationTooSmall;
                 return false;
             }
 

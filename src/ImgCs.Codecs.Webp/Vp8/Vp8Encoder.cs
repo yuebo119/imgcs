@@ -236,7 +236,7 @@ internal static partial class Vp8Encoder
         {
             // 内部预算不足（理论不发生：768 B/宏块 > 最坏 550 B）：产物不完整，不得悄悄截断后继续写容器。
             written = output.Length;
-            error = EncodeError.BufferTooSmall;
+            error = EncodeError.DestinationTooSmall;
             return false;
         }
 
@@ -244,7 +244,7 @@ internal static partial class Vp8Encoder
         if (output.Length < total)
         {
             written = total;
-            error = EncodeError.BufferTooSmall;
+            error = EncodeError.DestinationTooSmall;
             return false;
         }
 

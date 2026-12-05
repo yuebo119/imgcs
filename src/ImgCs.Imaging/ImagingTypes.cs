@@ -1,22 +1,25 @@
 namespace ImgCs.Imaging;
 
-/// <summary>可恢复失败原因。参数非法、目标不足与超限一律返回 false 并写本枚举。</summary>
+/// <summary>
+/// 可恢复失败原因。参数非法、目标不足与超限一律返回 false 并写本枚举。
+/// 通用概念与 DecodeError、EncodeError 取同一数值（ADR-024）。
+/// </summary>
 public enum ProcessingError : byte
 {
     /// <summary>成功，无错误。</summary>
     None = 0,
 
-    /// <summary>宽高、步长、裁剪矩形或旋转角度非法。</summary>
-    InvalidArgument = 1,
-
-    /// <summary>目标缓冲不足。</summary>
-    DestinationTooSmall = 2,
-
-    /// <summary>尺寸超过处理层上限。</summary>
-    DimensionTooLarge = 3,
-
     /// <summary>当前版本不支持的操作。</summary>
     UnsupportedFeature = 4,
+
+    /// <summary>尺寸超过处理层上限。</summary>
+    DimensionTooLarge = 5,
+
+    /// <summary>目标缓冲不足。</summary>
+    DestinationTooSmall = 6,
+
+    /// <summary>宽高、步长、裁剪矩形或旋转角度非法。</summary>
+    InvalidArgument = 8,
 }
 
 /// <summary>重采样器。默认 Lanczos3。</summary>

@@ -102,7 +102,7 @@ public class JpegEncodeTests
         var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 64);
         var buffer = new byte[32];
         Assert.False(ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4, JpegEncodeOptions.Default, buffer, out var required, out var error));
-        Assert.Equal(EncodeError.BufferTooSmall, error);
+        Assert.Equal(EncodeError.DestinationTooSmall, error);
         Assert.True(required > buffer.Length);
     }
 

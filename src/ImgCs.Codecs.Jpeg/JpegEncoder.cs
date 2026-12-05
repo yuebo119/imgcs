@@ -246,7 +246,7 @@ internal static partial class JpegEncoder
             if (destination.Length < position)
             {
                 bytesWritten = position;
-                error = EncodeError.BufferTooSmall;
+                error = EncodeError.DestinationTooSmall;
                 return false;
             }
 

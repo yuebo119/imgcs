@@ -91,7 +91,7 @@ internal sealed class OurEncodeCase : IBenchCase
     {
         if (!TryEncode(_rgba, _width, _height, _width * 4, _destination, out var written, out var error))
         {
-            if (error == EncodeError.BufferTooSmall)
+            if (error == EncodeError.DestinationTooSmall)
             {
                 var bigger = new byte[written + (written / 4) + 1024];
                 if (!TryEncode(_rgba, _width, _height, _width * 4, bigger, out written, out error))

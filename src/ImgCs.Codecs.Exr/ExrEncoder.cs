@@ -109,7 +109,7 @@ internal static class ExrEncoder
         if (destination.Length < total)
         {
             bytesWritten = (int)total;
-            error = EncodeError.BufferTooSmall;
+            error = EncodeError.DestinationTooSmall;
             return false;
         }
 

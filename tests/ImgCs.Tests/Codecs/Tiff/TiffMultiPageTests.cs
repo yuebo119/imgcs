@@ -103,14 +103,15 @@ public class TiffMultiPageTests
     }
 
     [Fact]
-    public void NonTiff_ReturnsUnsupportedFeature()
+    public void NonTiff_PageCountReturnsOne_DecodePageUnsupported()
     {
         var png = new byte[ImageCodec.GetMaxEncodedSize(4, 4, ImageFormat.Png)];
         var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, 4, 4, 81);
         Assert.True(ImageCodec.TryEncodePng(rgba, 4, 4, 16, PngEncodeOptions.Default, png, out var written, out _));
 
-        Assert.False(ImageCodec.TryReadPageCount(png.AsSpan(0, written), out _, out var error));
-        Assert.Equal(DecodeError.UnsupportedFeature, error);
+        // 查询类入口降级：单页格式返回 1 页成功（ADR-024）。
+        Assert.True(ImageCodec.TryReadPageCount(png.AsSpan(0, written), out var count, out var error), error.ToString());
+        Assert.Equal(1, count);
 
         var destination = new byte[4 * 4 * 4];
         Assert.False(ImageCodec.TryDecodePage(png.AsSpan(0, written), 0, destination, 16, out _, out var error2));

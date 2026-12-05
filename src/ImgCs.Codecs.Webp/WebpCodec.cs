@@ -232,7 +232,7 @@ internal static class WebpCodec
             if (destination.Length < total)
             {
                 bytesWritten = total;
-                error = EncodeError.BufferTooSmall;
+                error = EncodeError.DestinationTooSmall;
                 return false;
             }
 
@@ -289,7 +289,7 @@ internal static class WebpCodec
         var total = 8 + riffSize;
         if (destination.Length < total)
         {
-            result = new EncodeResult(total, EncodeError.BufferTooSmall);
+            result = new EncodeResult(total, EncodeError.DestinationTooSmall);
             return false;
         }
 

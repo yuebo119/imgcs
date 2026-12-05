@@ -154,7 +154,7 @@ public class ExrTests
 
         var tooSmall = new byte[written - 1];
         Assert.False(ImageCodec.TryEncodeFloat(source, Width, Height, Width * 4, new ExrEncodeOptions { PixelType = ExrPixelType.Float, Compression = ExrCompression.Zip }, tooSmall, out var required, out var smallError));
-        Assert.Equal(EncodeError.BufferTooSmall, smallError);
+        Assert.Equal(EncodeError.DestinationTooSmall, smallError);
         Assert.True(required >= written);
     }
 

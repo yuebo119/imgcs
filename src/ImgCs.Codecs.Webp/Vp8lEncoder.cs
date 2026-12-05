@@ -191,7 +191,7 @@ internal static partial class Vp8lEncoder
                 if (destination.Length < sparseBytes)
                 {
                     bytesWritten = sparseBytes;
-                    error = EncodeError.BufferTooSmall;
+                    error = EncodeError.DestinationTooSmall;
                     return false;
                 }
 
@@ -213,7 +213,7 @@ internal static partial class Vp8lEncoder
             if (destination.Length < sparseBytes)
             {
                 bytesWritten = sparseBytes;
-                error = EncodeError.BufferTooSmall;
+                error = EncodeError.DestinationTooSmall;
                 return false;
             }
 

@@ -35,12 +35,12 @@ ImgCs.DecodeOptions.MaxInputBytes.init -> void
 ImgCs.DecodeOptions.MaxPixels.get -> long
 ImgCs.DecodeOptions.MaxPixels.init -> void
 ImgCs.EncodeError
-ImgCs.EncodeError.BufferTooSmall = 4 -> ImgCs.EncodeError
-ImgCs.EncodeError.CannotEncode = 5 -> ImgCs.EncodeError
-ImgCs.EncodeError.DimensionTooLarge = 3 -> ImgCs.EncodeError
-ImgCs.EncodeError.InvalidArgument = 2 -> ImgCs.EncodeError
+ImgCs.EncodeError.CannotEncode = 9 -> ImgCs.EncodeError
+ImgCs.EncodeError.DestinationTooSmall = 6 -> ImgCs.EncodeError
+ImgCs.EncodeError.DimensionTooLarge = 5 -> ImgCs.EncodeError
+ImgCs.EncodeError.InvalidArgument = 8 -> ImgCs.EncodeError
 ImgCs.EncodeError.None = 0 -> ImgCs.EncodeError
-ImgCs.EncodeError.UnsupportedFeature = 1 -> ImgCs.EncodeError
+ImgCs.EncodeError.UnsupportedFeature = 4 -> ImgCs.EncodeError
 ImgCs.ExrCompression
 ImgCs.ExrCompression.None = 0 -> ImgCs.ExrCompression
 ImgCs.ExrCompression.Rle = 1 -> ImgCs.ExrCompression

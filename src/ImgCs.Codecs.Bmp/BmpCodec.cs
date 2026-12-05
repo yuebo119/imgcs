@@ -74,7 +74,7 @@ internal static class BmpCodec
         if (destination.Length < total)
         {
             bytesWritten = total;
-            error = EncodeError.BufferTooSmall;
+            error = EncodeError.DestinationTooSmall;
             return false;
         }
 

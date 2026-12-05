@@ -76,7 +76,7 @@ public class WebpLossyEncodeTests
         var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 3);
         var tooSmall = new byte[8];
         Assert.False(ImageCodec.TryEncodeWebpLossy(rgba, width, height, width * 4, WebpLossyEncodeOptions.Default, tooSmall, out var required, out var error));
-        Assert.Equal(EncodeError.BufferTooSmall, error);
+        Assert.Equal(EncodeError.DestinationTooSmall, error);
         Assert.True(required > 8);
 
         var exact = new byte[required];

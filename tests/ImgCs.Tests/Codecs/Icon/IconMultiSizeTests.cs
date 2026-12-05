@@ -80,7 +80,7 @@ public class IconMultiSizeTests
 
         var tooSmall = new byte[written - 1];
         Assert.False(ImageCodec.TryEncodeIco(frames, tooSmall, out var required, out var smallError));
-        Assert.Equal(EncodeError.BufferTooSmall, smallError);
+        Assert.Equal(EncodeError.DestinationTooSmall, smallError);
         Assert.True(required >= written);
     }
 

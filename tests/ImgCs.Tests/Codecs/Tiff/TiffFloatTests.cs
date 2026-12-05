@@ -94,7 +94,7 @@ public class TiffFloatTests
         var rgba = BuildFloatRgba(width, height);
         var tooSmall = new byte[16];
         Assert.False(ImageCodec.TryEncodeFloat(rgba, width, height, width * 4, TiffFloatEncodeOptions.Default, tooSmall, out var required, out var error));
-        Assert.Equal(EncodeError.BufferTooSmall, error);
+        Assert.Equal(EncodeError.DestinationTooSmall, error);
         Assert.True(required > 16);
 
         var exact = new byte[required];

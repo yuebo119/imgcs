@@ -287,7 +287,7 @@ public class FacadeContractTests
         // 上界是硬承诺：少一个字节必须失败，且回填所需大小不低于实际产物（FR-E-04）。
         var tooSmall = new byte[written - 1];
         Assert.False(encode(tooSmall, out var required, out var smallError));
-        Assert.Equal(EncodeError.BufferTooSmall, smallError);
+        Assert.Equal(EncodeError.DestinationTooSmall, smallError);
         Assert.True(required >= written, $"{format} 失败时回填的所需大小 {required} 小于实际产物 {written}");
     }
 

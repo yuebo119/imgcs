@@ -236,7 +236,7 @@ internal readonly struct CodecEntry
 |---|---|---|
 | 输入不合法（截断、魔数错、参数越界） | 可恢复失败 | 返回 `false` 并写 `DecodeError` 枚举 |
 | 编程错误（空引用、非法参数组合） | 抛异常 | `ArgumentNullException` / `ArgumentOutOfRangeException` |
-| 资源不足（缓冲不够） | 可恢复失败，返回所需大小 | 返回 `false`，写 `EncodeError.BufferTooSmall`，`bytesWritten` 带所需字节数 |
+| 资源不足（缓冲不够） | 可恢复失败，返回所需大小 | 返回 `false`，写 `EncodeError.DestinationTooSmall`，`bytesWritten` 带所需字节数 |
 | 内部不变量破坏 | 抛异常，属缺陷 | `InvalidOperationException`，测试覆盖 |
 
 禁止：吞异常返回默认值；用异常表达正常控制流。
@@ -258,6 +258,14 @@ internal readonly struct CodecEntry
 | `UnsupportedFeature` | 能力边界 | 既非输入错误也非资源错误（格式合法但不支持） |
 
 `IsInputError` 覆盖前四行，`IsResourceError` 覆盖第五、六行；`UnsupportedFeature` 与 `None` 两者都为 false。
+
+### 12.1 三套错误枚举的数值约定
+
+`DecodeError`、`EncodeError`、`ProcessingError` 是三个类型，但通用概念取同一数值（ADR-024）：`None = 0`、`InvalidData = 3`、`UnsupportedFeature = 4`、`DimensionTooLarge = 5`、`DestinationTooSmall = 6`、`InvalidArgument = 8`。层专属值追加在其后（`InvalidSignature = 1`、`Truncated = 2`、`Incomplete = 7`、`CannotEncode = 9`）。跨层日志与错误映射可以按数值归并。
+
+### 12.2 能力缺失的语义
+
+只读查询入口不因「格式没有该能力」失败：`TryReadPageCount` 对单页格式返回 1，`TryEnumerateFrames` 对静态图返回单帧，`TryReadMetadata` 对无元数据格式返回空快照。转换类入口（`TryDecode`、`TryDecodePage`）维持 `UnsupportedFeature`。
 
 ## 13. 扩展点：新增一个格式
 
@@ -361,6 +369,7 @@ node tools/ab-verify.mjs --kernel jpeg-fdct --baseline HEAD~1
 | ADR-021 | API 面收敛：浮点入口统一为 Float 后缀、删除 `TryEncodeStream`、方向语义只对 JPEG |
 | ADR-022 | 架构 v3：能力表单一事实源、请求三输出域、后处理收敛、七职责与固定门禁 |
 | ADR-023 | 像素视图统一与几何布局契约：`ImageView`、Bgra32 接受面、Quantize 限 Rgba32 |
+| ADR-024 | 错误模型数值统一与能力缺失语义：通用概念同数值、查询入口降级 |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限 |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略 |
 | ADR-GIF-QUANT | GIF 编码的 256 色中位切分量化 |

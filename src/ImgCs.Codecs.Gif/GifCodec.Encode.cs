@@ -113,7 +113,7 @@ internal static partial class GifCodec
             if (destination.Length < position)
             {
                 bytesWritten = position;
-                error = EncodeError.BufferTooSmall;
+                error = EncodeError.DestinationTooSmall;
                 return false;
             }
 

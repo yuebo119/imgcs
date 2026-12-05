@@ -91,7 +91,7 @@ internal static partial class PngCodec
 
             if (destination.Length < written)
             {
-                error = EncodeError.BufferTooSmall;
+                error = EncodeError.DestinationTooSmall;
                 return false;
             }
 

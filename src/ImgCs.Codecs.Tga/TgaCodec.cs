@@ -74,7 +74,7 @@ internal static class TgaCodec
         var headerSize = 18;
         if (destination.Length < headerSize)
         {
-            error = EncodeError.BufferTooSmall;
+            error = EncodeError.DestinationTooSmall;
             bytesWritten = GetMaxEncodedSize(width, height);
             return false;
         }
@@ -173,7 +173,7 @@ internal static class TgaCodec
         // FR-E-04：容量不足时必须回填所需字节数，供两段式调用直接扩容重试。
         // 中途失败时实际产物未知，回填同一上界（与头部不足路径一致）。
         backfilled = required;
-        error = EncodeError.BufferTooSmall;
+        error = EncodeError.DestinationTooSmall;
         return false;
     }
 
@@ -187,7 +187,7 @@ internal static class TgaCodec
 
         if (bpp == 32)
         {
-            if (position + 4 > destination.Length) { error = EncodeError.BufferTooSmall; return position; }
+            if (position + 4 > destination.Length) { error = EncodeError.DestinationTooSmall; return position; }
             System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref destination[position], swapped);
             return position + 4;
         }
@@ -199,7 +199,7 @@ internal static class TgaCodec
             return position + 3;
         }
 
-        if (position + 3 > destination.Length) { error = EncodeError.BufferTooSmall; return position; }
+        if (position + 3 > destination.Length) { error = EncodeError.DestinationTooSmall; return position; }
         destination[position] = (byte)(value >> 16);
         destination[position + 1] = (byte)(value >> 8);
         destination[position + 2] = (byte)value;
