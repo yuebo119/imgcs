@@ -17,6 +17,4 @@ static ImgCs.ImageCodec.TryEncodeIco(System.ReadOnlySpan<ImgCs.IconFrame> frames
 static ImgCs.ImageCodec.TryReadInfo(System.ReadOnlySpan<byte> data, out ImgCs.ImageInfo info, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool
 static ImgCs.ImageCodec.TryReadMetadata(System.ReadOnlyMemory<byte> data, out ImgCs.ImageMetadata metadata, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool
 static ImgCs.ImageCodec.TryDecodeStream(System.IO.Stream! source, out byte[]! pixels, out ImgCs.ImageInfo info, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool
-static ImgCs.ImageCodec.TryEnumerateFrames(System.ReadOnlyMemory<byte> data, System.Collections.Generic.ICollection<ImgCs.AnimationFrame>! frames, out ImgCs.ImageInfo canvasInfo, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool
-static ImgCs.ImageCodec.TryReadPageCount(System.ReadOnlySpan<byte> data, out int pageCount, out ImgCs.DecodeError error) -> bool
 static ImgCs.ImageCodec.TryDecodePage(System.ReadOnlySpan<byte> data, int pageIndex, System.Span<byte> destination, int destinationStride, out ImgCs.ImageInfo info, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool

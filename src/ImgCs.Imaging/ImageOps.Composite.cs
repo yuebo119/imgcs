@@ -77,13 +77,13 @@ public static partial class ImageOps
     }
 
     /// <summary>
-    /// 图层混合：<paramref name="overlay"/> 为上层，须与 source 同尺寸同布局。
+    /// 图层混合：<paramref name="overlay"/> 为上层，须与 source 同尺寸；布局从视图取，
+    /// 接受与源相同的 5 种 8 位布局（合成内核按各自布局取通道，ADR-027 形态收口 A-5）。
     /// 四种模式 Normal/Multiply/Screen/Overlay，不透明度 0 至 100。
     /// </summary>
     public static bool Overlay(
         in ImageView image,
-        ReadOnlySpan<byte> overlay,
-        int overlayStride,
+        in ImageView overlay,
         Span<byte> destination,
         int destinationStride,
         in OverlayOptions options,
@@ -98,37 +98,33 @@ public static partial class ImageOps
         if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
 
-        // ADR-027：上层布局可显式声明（null = 与源相同）；显式声明时只接受 4 字节通道布局。
-        var overlayFormat = options.OverlayFormat;
-        PixelFormatInfo.Layout overlayLayout;
-        if (overlayFormat is null)
-        {
-            overlayLayout = layout;
-        }
-        else if (overlayFormat is PixelFormat.Rgba32 or PixelFormat.Bgra32)
-        {
-            overlayLayout = PixelFormatInfo.Describe(overlayFormat.Value);
-        }
-        else
+        var overlayLayout = PixelFormatInfo.Describe(overlay.Format);
+        if (!overlayLayout.IsValid)
         {
             error = ProcessingError.InvalidArgument;
             return false;
         }
 
-        if (!Ensure(overlay, sourceWidth, sourceHeight, overlayStride, overlayLayout.BytesPerPixel, out error)) return false;
+        if (overlay.Width != sourceWidth || overlay.Height != sourceHeight)
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
 
-        Compositing.Blend(source, sourceStride, overlay, overlayStride, destination, destinationStride, sourceWidth, sourceHeight, options.Mode, options.Opacity, layout, overlayLayout);
+        if (!Ensure(overlay.Pixels, sourceWidth, sourceHeight, overlay.Stride, overlayLayout.BytesPerPixel, out error)) return false;
+
+        Compositing.Blend(source, sourceStride, overlay.Pixels, overlay.Stride, destination, destinationStride, sourceWidth, sourceHeight, options.Mode, options.Opacity, layout, overlayLayout);
         return true;
     }
 
     /// <summary>
-    /// 遮罩：<paramref name="mask"/> 须与 source 同尺寸同布局，按 alpha 或亮度决定两层的混合比例。
-    /// 遮罩全白保留 source，全黑保留遮罩层内容。
+    /// 遮罩：<paramref name="mask"/> 须与 source 同尺寸，布局从视图取（5 种 8 位布局）；
+    /// 按 alpha 或亮度决定两层的混合比例。遮罩全白保留 source，全黑保留遮罩层内容。
+    /// alpha 来源要求遮罩布局有 alpha 通道，否则返回 UnsupportedFeature。
     /// </summary>
     public static bool Mask(
         in ImageView image,
-        ReadOnlySpan<byte> mask,
-        int maskStride,
+        in ImageView mask,
         Span<byte> destination,
         int destinationStride,
         in MaskOptions options,
@@ -143,33 +139,29 @@ public static partial class ImageOps
         if (!EnsureFilterBuffers(image, destination, destinationStride, out var layout, out error)) return false;
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
 
-        // ADR-027：遮罩布局可显式声明（null = 与源相同）；显式声明时只接受 4 字节通道布局。
-        var maskFormat = options.MaskFormat;
-        PixelFormatInfo.Layout maskLayout;
-        if (maskFormat is null)
-        {
-            maskLayout = layout;
-        }
-        else if (maskFormat is PixelFormat.Rgba32 or PixelFormat.Bgra32)
-        {
-            maskLayout = PixelFormatInfo.Describe(maskFormat.Value);
-        }
-        else
+        var maskLayout = PixelFormatInfo.Describe(mask.Format);
+        if (!maskLayout.IsValid)
         {
             error = ProcessingError.InvalidArgument;
             return false;
         }
 
-        if (!Ensure(mask, sourceWidth, sourceHeight, maskStride, maskLayout.BytesPerPixel, out error)) return false;
+        if (mask.Width != sourceWidth || mask.Height != sourceHeight)
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        if (!Ensure(mask.Pixels, sourceWidth, sourceHeight, mask.Stride, maskLayout.BytesPerPixel, out error)) return false;
 
         // alpha 遮罩在无 alpha 存储位的布局上无意义。
-        if (options.Source == MaskSource.Alpha && !layout.HasAlpha)
+        if (options.Source == MaskSource.Alpha && (!layout.HasAlpha || !maskLayout.HasAlpha))
         {
             error = ProcessingError.UnsupportedFeature;
             return false;
         }
 
-        Compositing.ApplyMask(source, sourceStride, mask, maskStride, destination, destinationStride, sourceWidth, sourceHeight, options.Source, options.Opacity, layout, maskLayout);
+        Compositing.ApplyMask(source, sourceStride, mask.Pixels, mask.Stride, destination, destinationStride, sourceWidth, sourceHeight, options.Source, options.Opacity, layout, maskLayout);
         return true;
     }
 

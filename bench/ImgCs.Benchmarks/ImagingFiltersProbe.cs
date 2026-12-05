@@ -119,10 +119,10 @@ internal sealed class ImagingFilterKernel : IKernelCase
                 ImageOps.Pixelate(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _destination, stride, new PixelateOptions { BlockSize = 8 }, out _);
                 break;
             case FilterKind.Overlay:
-                ImageOps.Overlay(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _overlay, stride, _destination, stride, new OverlayOptions { Mode = BlendMode.Overlay, Opacity = 80 }, out _);
+                ImageOps.Overlay(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), new ImageView(_overlay, w, h, stride, PixelFormat.Rgba32), _destination, stride, new OverlayOptions { Mode = BlendMode.Overlay, Opacity = 80 }, out _);
                 break;
             case FilterKind.Mask:
-                ImageOps.Mask(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), _overlay, stride, _destination, stride, new MaskOptions { Source = MaskSource.Luminance, Opacity = 80 }, out _);
+                ImageOps.Mask(new ImageView(_source, w, h, stride, PixelFormat.Rgba32), new ImageView(_overlay, w, h, stride, PixelFormat.Rgba32), _destination, stride, new MaskOptions { Source = MaskSource.Luminance, Opacity = 80 }, out _);
                 break;
         }
     }

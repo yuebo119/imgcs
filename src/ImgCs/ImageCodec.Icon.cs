@@ -221,9 +221,13 @@ public static partial class ImageCodec
 
     private static int GetMaxIconEncodedSize(int width, int height)
     {
+        // 上界入口单语义（A-1）：0 只表示「格式无编码方向」。ICO/CUR 的 256 是格式自身上限，
+        // 与全库尺寸上限同类，按非法尺寸抛，与多帧上界入口一致。
         if (width is < 1 or > MaxIconEdge || height is < 1 or > MaxIconEdge)
         {
-            return 0;
+            throw new ArgumentOutOfRangeException(
+                nameof(width),
+                $"ICO/CUR 尺寸必须在 1 到 {MaxIconEdge} 之间：{width}x{height}。");
         }
 
         return IconContainerOverhead + PngCodec.GetMaxEncodedSize(width, height);

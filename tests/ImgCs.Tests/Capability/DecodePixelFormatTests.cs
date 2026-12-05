@@ -165,4 +165,21 @@ public class DecodePixelFormatTests
                 throw new System.ArgumentOutOfRangeException(nameof(format));
         }
     }
+
+    [Fact]
+    public void ConvertLayout_CoversEveryDefinedPixelFormat()
+    {
+        // A-3：次版本新增 PixelFormat 值时，漏登记 bpp 或漏写转换分支都会让本用例变红。
+        foreach (var format in Enum.GetValues<PixelFormat>())
+        {
+            var bpp = ImageCodec.GetBytesPerPixel(format);
+            Assert.True(bpp > 0, $"{format} 缺每像素字节数登记");
+
+            var source = new byte[4];
+            var destination = new byte[bpp];
+            Assert.True(
+                FacadePost.ConvertLayout(source, new ImageInfo(ImageFormat.Png, 1, 1), destination, bpp, format, out var error),
+                $"{format}: {error}");
+        }
+    }
 }

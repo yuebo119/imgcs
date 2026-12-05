@@ -133,7 +133,7 @@ public class Batch0LockTests
     public void EnumerateFrames_NullCollection_Throws()
     {
         Assert.Throws<ArgumentNullException>(() =>
-            ImageCodec.TryEnumerateFrames(ReadOnlyMemory<byte>.Empty, null!, out _, out _));
+            ImageCodec.TryEnumerateFrames(ReadOnlySpan<byte>.Empty, null!, out _, out _));
     }
 
     [Fact]

@@ -79,7 +79,7 @@ public class ImagingComposeTests
         var baseLayer = BuildSolid(size, size, 10, 20, 30);
         var topLayer = BuildSolid(size, size, 200, 100, 50);
         var destination = new byte[baseLayer.Length];
-        Assert.True(ImageOps.Overlay(new ImageView(baseLayer, size, size, size * 4, PixelFormat.Rgba32), topLayer, size * 4, destination, size * 4, new OverlayOptions { Mode = BlendMode.Normal }, out var error), error.ToString());
+        Assert.True(ImageOps.Overlay(new ImageView(baseLayer, size, size, size * 4, PixelFormat.Rgba32), new ImageView(topLayer, size, size, size * 4, PixelFormat.Rgba32), destination, size * 4, new OverlayOptions { Mode = BlendMode.Normal }, out var error), error.ToString());
         Assert.Equal(topLayer, destination);
     }
 
@@ -90,7 +90,7 @@ public class ImagingComposeTests
         var baseLayer = BuildSolid(size, size, 10, 20, 30);
         var topLayer = BuildSolid(size, size, 200, 100, 50);
         var destination = new byte[baseLayer.Length];
-        Assert.True(ImageOps.Overlay(new ImageView(baseLayer, size, size, size * 4, PixelFormat.Rgba32), topLayer, size * 4, destination, size * 4, new OverlayOptions { Mode = BlendMode.Normal, Opacity = 0 }, out var error), error.ToString());
+        Assert.True(ImageOps.Overlay(new ImageView(baseLayer, size, size, size * 4, PixelFormat.Rgba32), new ImageView(topLayer, size, size, size * 4, PixelFormat.Rgba32), destination, size * 4, new OverlayOptions { Mode = BlendMode.Normal, Opacity = 0 }, out var error), error.ToString());
         Assert.Equal(baseLayer, destination);
     }
 
@@ -100,7 +100,7 @@ public class ImagingComposeTests
         var baseLayer = BuildSolid(1, 1, 200, 200, 200);
         var topLayer = BuildSolid(1, 1, 128, 128, 128);
         var destination = new byte[4];
-        Assert.True(ImageOps.Overlay(new ImageView(baseLayer, 1, 1, 4, PixelFormat.Rgba32), topLayer, 4, destination, 4, new OverlayOptions { Mode = BlendMode.Multiply }, out var error), error.ToString());
+        Assert.True(ImageOps.Overlay(new ImageView(baseLayer, 1, 1, 4, PixelFormat.Rgba32), new ImageView(topLayer, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new OverlayOptions { Mode = BlendMode.Multiply }, out var error), error.ToString());
         // 200 × 128 / 255 ≈ 100。
         Assert.InRange(destination[0], 98, 102);
     }
@@ -111,7 +111,7 @@ public class ImagingComposeTests
         var baseLayer = BuildSolid(1, 1, 200, 200, 200);
         var topLayer = BuildSolid(1, 1, 128, 128, 128);
         var destination = new byte[4];
-        Assert.True(ImageOps.Overlay(new ImageView(baseLayer, 1, 1, 4, PixelFormat.Rgba32), topLayer, 4, destination, 4, new OverlayOptions { Mode = BlendMode.Screen }, out var error), error.ToString());
+        Assert.True(ImageOps.Overlay(new ImageView(baseLayer, 1, 1, 4, PixelFormat.Rgba32), new ImageView(topLayer, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new OverlayOptions { Mode = BlendMode.Screen }, out var error), error.ToString());
         // 255 − (55×127)/255 ≈ 228。
         Assert.InRange(destination[0], 225, 231);
     }
@@ -122,7 +122,7 @@ public class ImagingComposeTests
         var baseLayer = BuildSolid(1, 1, 10, 20, 30);
         var topLayer = BuildSolid(1, 1, 200, 100, 50, a: 0);
         var destination = new byte[4];
-        Assert.True(ImageOps.Overlay(new ImageView(baseLayer, 1, 1, 4, PixelFormat.Rgba32), topLayer, 4, destination, 4, new OverlayOptions { Mode = BlendMode.Normal }, out var error), error.ToString());
+        Assert.True(ImageOps.Overlay(new ImageView(baseLayer, 1, 1, 4, PixelFormat.Rgba32), new ImageView(topLayer, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new OverlayOptions { Mode = BlendMode.Normal }, out var error), error.ToString());
         Assert.Equal(baseLayer, destination);
     }
 
@@ -133,7 +133,7 @@ public class ImagingComposeTests
         var baseLayer = BuildSolid(size, size, 40, 80, 120);
         var blackMask = BuildSolid(size, size, 0, 0, 0);
         var destination = new byte[baseLayer.Length];
-        Assert.True(ImageOps.Mask(new ImageView(baseLayer, size, size, size * 4, PixelFormat.Rgba32), blackMask, size * 4, destination, size * 4, new MaskOptions { Source = MaskSource.Luminance }, out var error), error.ToString());
+        Assert.True(ImageOps.Mask(new ImageView(baseLayer, size, size, size * 4, PixelFormat.Rgba32), new ImageView(blackMask, size, size, size * 4, PixelFormat.Rgba32), destination, size * 4, new MaskOptions { Source = MaskSource.Luminance }, out var error), error.ToString());
         Assert.Equal(baseLayer, destination);
     }
 
@@ -144,7 +144,7 @@ public class ImagingComposeTests
         var baseLayer = BuildSolid(size, size, 40, 80, 120);
         var whiteMask = BuildSolid(size, size, 255, 255, 255);
         var destination = new byte[baseLayer.Length];
-        Assert.True(ImageOps.Mask(new ImageView(baseLayer, size, size, size * 4, PixelFormat.Rgba32), whiteMask, size * 4, destination, size * 4, new MaskOptions { Source = MaskSource.Luminance }, out var error), error.ToString());
+        Assert.True(ImageOps.Mask(new ImageView(baseLayer, size, size, size * 4, PixelFormat.Rgba32), new ImageView(whiteMask, size, size, size * 4, PixelFormat.Rgba32), destination, size * 4, new MaskOptions { Source = MaskSource.Luminance }, out var error), error.ToString());
         for (var i = 0; i < size * size; i++)
         {
             Assert.Equal(255, destination[i * 4]);
@@ -159,7 +159,7 @@ public class ImagingComposeTests
         var baseLayer = BuildSolid(1, 1, 100, 100, 100);
         var maskLayer = BuildSolid(1, 1, 200, 200, 200, a: 0);
         var destination = new byte[4];
-        Assert.True(ImageOps.Mask(new ImageView(baseLayer, 1, 1, 4, PixelFormat.Rgba32), maskLayer, 4, destination, 4, new MaskOptions { Source = MaskSource.Alpha }, out var error), error.ToString());
+        Assert.True(ImageOps.Mask(new ImageView(baseLayer, 1, 1, 4, PixelFormat.Rgba32), new ImageView(maskLayer, 1, 1, 4, PixelFormat.Rgba32), destination, 4, new MaskOptions { Source = MaskSource.Alpha }, out var error), error.ToString());
         // alpha 0 的遮罩 => 完全透明，保留 source。
         Assert.Equal(100, destination[0]);
     }
@@ -171,7 +171,7 @@ public class ImagingComposeTests
         var baseLayer = BuildSolid(size, size, 10, 20, 30);
         var shortOverlay = new byte[size * 4]; // 只有一行
         var destination = new byte[baseLayer.Length];
-        Assert.False(ImageOps.Overlay(new ImageView(baseLayer, size, size, size * 4, PixelFormat.Rgba32), shortOverlay, size * 4, destination, size * 4, OverlayOptions.Default, out var error));
+        Assert.False(ImageOps.Overlay(new ImageView(baseLayer, size, size, size * 4, PixelFormat.Rgba32), new ImageView(shortOverlay, size, size, size * 4, PixelFormat.Rgba32), destination, size * 4, OverlayOptions.Default, out var error));
         Assert.Equal(ProcessingError.DestinationTooSmall, error);
     }
 
@@ -197,8 +197,64 @@ public class ImagingComposeTests
         const int size = 4;
         var source = new byte[size * size * 3];
         var destination = new byte[source.Length];
-        Assert.False(ImageOps.Mask(new ImageView(source, size, size, size * 3, PixelFormat.Rgb24), source, size * 3, destination, size * 3, new MaskOptions { Source = MaskSource.Alpha }, out var error));
+        Assert.False(ImageOps.Mask(new ImageView(source, size, size, size * 3, PixelFormat.Rgb24), new ImageView(source, size, size, size * 3, PixelFormat.Rgb24), destination, size * 3, new MaskOptions { Source = MaskSource.Alpha }, out var error));
         Assert.Equal(ProcessingError.UnsupportedFeature, error);
+    }
+
+    [Fact]
+    public void Overlay_Bgra32Top_MatchesRgba32Top()
+    {
+        // A-5：第二图布局由 ImageView 声明，Bgra32 上层与等价 Rgba32 上层产物一致。
+        const int size = 3;
+        var baseLayer = BuildSolid(size, size, 10, 20, 30);
+        var topRgba = BuildSolid(size, size, 200, 100, 50);
+        var topBgra = new byte[topRgba.Length];
+        for (var i = 0; i < topBgra.Length; i += 4)
+        {
+            topBgra[i] = topRgba[i + 2];
+            topBgra[i + 1] = topRgba[i + 1];
+            topBgra[i + 2] = topRgba[i];
+            topBgra[i + 3] = topRgba[i + 3];
+        }
+
+        var first = new byte[baseLayer.Length];
+        var second = new byte[baseLayer.Length];
+        Assert.True(ImageOps.Overlay(new ImageView(baseLayer, size, size, size * 4), new ImageView(topRgba, size, size, size * 4), first, size * 4, OverlayOptions.Default, out var e1), e1.ToString());
+        Assert.True(ImageOps.Overlay(new ImageView(baseLayer, size, size, size * 4), new ImageView(topBgra, size, size, size * 4, PixelFormat.Bgra32), second, size * 4, OverlayOptions.Default, out var e2), e2.ToString());
+        Assert.Equal(first, second);
+    }
+
+    [Fact]
+    public void Mask_Gray8Luminance_MatchesRgb24Equiv()
+    {
+        // A-5：Gray8 遮罩按亮度取值，与等值 Rgb24 遮罩产物一致。
+        const int size = 2;
+        var baseLayer = BuildSolid(size, size, 40, 80, 120);
+        var gray = new byte[size * size];
+        for (var i = 0; i < gray.Length; i++) gray[i] = (byte)(i * 30);
+        var rgb = new byte[gray.Length * 3];
+        for (var i = 0; i < gray.Length; i++)
+        {
+            rgb[i * 3] = gray[i];
+            rgb[i * 3 + 1] = gray[i];
+            rgb[i * 3 + 2] = gray[i];
+        }
+
+        var first = new byte[baseLayer.Length];
+        var second = new byte[baseLayer.Length];
+        Assert.True(ImageOps.Mask(new ImageView(baseLayer, size, size, size * 4), new ImageView(gray, size, size, size, PixelFormat.Gray8), first, size * 4, new MaskOptions { Source = MaskSource.Luminance }, out var e1), e1.ToString());
+        Assert.True(ImageOps.Mask(new ImageView(baseLayer, size, size, size * 4), new ImageView(rgb, size, size, size * 3, PixelFormat.Rgb24), second, size * 4, new MaskOptions { Source = MaskSource.Luminance }, out var e2), e2.ToString());
+        Assert.Equal(first, second);
+    }
+
+    [Fact]
+    public void Overlay_DifferentDimensions_IsInvalidArgument()
+    {
+        var baseLayer = BuildSolid(4, 4, 10, 20, 30);
+        var topLayer = BuildSolid(2, 2, 200, 100, 50);
+        var destination = new byte[baseLayer.Length];
+        Assert.False(ImageOps.Overlay(new ImageView(baseLayer, 4, 4, 16), new ImageView(topLayer, 2, 2, 8), destination, 16, OverlayOptions.Default, out var error));
+        Assert.Equal(ProcessingError.InvalidArgument, error);
     }
 
     [Fact]
@@ -216,8 +272,8 @@ public class ImagingComposeTests
         var first = new byte[baseLayer.Length];
         var second = new byte[baseLayer.Length];
 
-        Assert.True(ImageOps.Overlay(new ImageView(baseLayer, size, size, size * 4, PixelFormat.Rgba32), topLayer, size * 4, first, size * 4, new OverlayOptions { Mode = BlendMode.Overlay, Opacity = 70 }, out var error), error.ToString());
-        Assert.True(ImageOps.Overlay(new ImageView(baseLayer, size, size, size * 4, PixelFormat.Rgba32), topLayer, size * 4, second, size * 4, new OverlayOptions { Mode = BlendMode.Overlay, Opacity = 70 }, out error), error.ToString());
+        Assert.True(ImageOps.Overlay(new ImageView(baseLayer, size, size, size * 4, PixelFormat.Rgba32), new ImageView(topLayer, size, size, size * 4, PixelFormat.Rgba32), first, size * 4, new OverlayOptions { Mode = BlendMode.Overlay, Opacity = 70 }, out var error), error.ToString());
+        Assert.True(ImageOps.Overlay(new ImageView(baseLayer, size, size, size * 4, PixelFormat.Rgba32), new ImageView(topLayer, size, size, size * 4, PixelFormat.Rgba32), second, size * 4, new OverlayOptions { Mode = BlendMode.Overlay, Opacity = 70 }, out error), error.ToString());
         Assert.Equal(first, second);
 
         Assert.True(ImageOps.Pixelate(new ImageView(baseLayer, size, size, size * 4, PixelFormat.Rgba32), first, size * 4, new PixelateOptions { BlockSize = 3 }, out error), error.ToString());

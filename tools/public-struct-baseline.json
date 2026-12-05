@@ -93,7 +93,6 @@
   },
   "ImgCs.Imaging.MaskOptions": {
     "_opacity": "Nullable\u003C$Int32\u003E",
-    "_maskFormat": "Nullable\u003C$PixelFormat\u003E",
     "_source": "Nullable\u003C$MaskSource\u003E"
   },
   "ImgCs.Imaging.OpacityOptions": {
@@ -101,7 +100,6 @@
   },
   "ImgCs.Imaging.OverlayOptions": {
     "_opacity": "Nullable\u003C$Int32\u003E",
-    "_overlayFormat": "Nullable\u003C$PixelFormat\u003E",
     "_mode": "Nullable\u003C$BlendMode\u003E"
   },
   "ImgCs.Imaging.PadOptions": {

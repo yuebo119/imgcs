@@ -158,9 +158,10 @@ internal static class Compositing
                 var weight = maskValue * opacityPercent / 100;
 
                 // weight 表示遮罩层的权重：白 ⇒ 取遮罩层，黑 ⇒ 取 source。
-                target[p + r0] = Mix(baseRow[p + r0], maskRow[q + r0], weight);
-                target[p + g0] = Mix(baseRow[p + g0], maskRow[q + g0], weight);
-                target[p + b0] = Mix(baseRow[p + b0], maskRow[q + b0], weight);
+                // 遮罩内容的通道偏移必须用遮罩自身布局（ADR-027 A-5 后允许异布局）。
+                target[p + r0] = Mix(baseRow[p + r0], maskRow[q + maskRedOffset], weight);
+                target[p + g0] = Mix(baseRow[p + g0], maskRow[q + maskGreenOffset], weight);
+                target[p + b0] = Mix(baseRow[p + b0], maskRow[q + maskBlueOffset], weight);
                 if (a0 >= 0)
                 {
                     var baseAlpha = baseRow[p + a0];

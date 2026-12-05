@@ -317,6 +317,32 @@ public class AniTests
         Assert.Equal(source, decoded);
     }
 
+    [Theory]
+    [InlineData(257, 256)]
+    [InlineData(256, 257)]
+    [InlineData(0, 1)]
+    [InlineData(1, 0)]
+    public void GetMaxEncodedSize_IconDimensionBeyondFormatLimit_Throws(int width, int height)
+    {
+        // A-1：0 只表示「格式无编码方向」。ICO/CUR 的 256 是格式上限，按非法尺寸抛。
+        Assert.Throws<ArgumentOutOfRangeException>(() => ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Ico));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Cur));
+    }
+
+    [Fact]
+    public void GetMaxEncodedSize_IconAtFormatLimit_ReturnsPositive()
+    {
+        Assert.True(ImageCodec.GetMaxEncodedSize(256, 256, ImageFormat.Ico) > 0);
+        Assert.True(ImageCodec.GetMaxEncodedSize(256, 256, ImageFormat.Cur) > 0);
+    }
+
+    [Fact]
+    public void GetMaxEncodedSize_FormatWithoutEncoder_ReturnsZero()
+    {
+        Assert.Equal(0, ImageCodec.GetMaxEncodedSize(1, 1, ImageFormat.Ani));
+        Assert.Equal(0, ImageCodec.GetMaxEncodedSize(1, 1, ImageFormat.Unknown));
+    }
+
     private static byte[] BuildAni(byte[] ico)
     {
         var pad = ico.Length & 1;

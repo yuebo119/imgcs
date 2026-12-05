@@ -43,8 +43,11 @@ public readonly ref struct ImageView
     /// <summary>像素布局。</summary>
     public PixelFormat Format { get; }
 
-    /// <summary>解构为内部实现使用的四元组。</summary>
-    public void Deconstruct(out ReadOnlySpan<byte> pixels, out int width, out int height, out int stride)
+    /// <summary>
+    /// 解构为内部实现使用的四元组。internal：公开解构必须带 <see cref="Format"/>，
+    /// 否则重建视图会静默退回 Rgba32 语义（ADR-027 形态收口 A-4）。
+    /// </summary>
+    internal void Deconstruct(out ReadOnlySpan<byte> pixels, out int width, out int height, out int stride)
     {
         pixels = Pixels;
         width = Width;

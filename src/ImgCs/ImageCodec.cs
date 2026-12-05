@@ -297,8 +297,8 @@ public static partial class ImageCodec
 
     /// <summary>
     /// 编码所需的最大字节上界；格式未实现编码方向时返回 0。
-    /// 非法尺寸（非正或超过全库上限）抛 <see cref="ArgumentOutOfRangeException"/>：
-    /// 0 只表示「该格式没有编码方向」，不表示尺寸错误（ADR-027 裁决 2 的上界双语义）。
+    /// 非法尺寸（非正、超过全库上限，或超过格式自身上限，如 ICO/CUR 的 256）抛
+    /// <see cref="ArgumentOutOfRangeException"/>：0 只表示「该格式没有编码方向」，不表示尺寸错误（ADR-027 裁决 2 的上界双语义）。
     /// </summary>
     public static int GetMaxEncodedSize(int width, int height, ImageFormat format)
     {

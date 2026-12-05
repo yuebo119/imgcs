@@ -14,16 +14,24 @@ public static partial class ImageCodec
     /// <see cref="DecodeError.InvalidSignature"/>。
     /// </summary>
     /// <remarks>
-    /// 不收 <see cref="DecodeOptions"/>：本方法只沿 IFD 链计数，不分配像素缓冲，
-    /// 尺寸/像素上限、输出布局与转正开关都不影响结果。
+    /// 只沿 IFD 链计数，不分配像素缓冲，输出布局与转正开关不影响结果；但约束类选项照常生效：
+    /// <see cref="DecodeOptions.MaxInputBytes"/> 超限返回 <see cref="DecodeError.DimensionTooLarge"/>
+    /// （ADR-027 选项三层规则，约束类对所有入口一致）。
     /// </remarks>
     public static bool TryReadPageCount(
         ReadOnlySpan<byte> data,
         out int pageCount,
-        out DecodeError error)
+        out DecodeError error,
+        in DecodeOptions options = default)
     {
         pageCount = 0;
         error = DecodeError.None;
+
+        if (!options.IsInputLengthValid(data.Length))
+        {
+            error = DecodeError.DimensionTooLarge;
+            return false;
+        }
 
         var format = FormatDetector.Detect(data);
         if (format == ImageFormat.Unknown)
@@ -106,13 +114,16 @@ public static partial class ImageCodec
     /// 读取指定页的头信息而不解码像素（ADR-019）。异尺寸多页 TIFF 的两段式分配依据：
     /// 先逐页 <see cref="TryReadPageInfo"/> 拿到各页尺寸，再按页分配缓冲。
     /// 页索引越界返回 <see cref="DecodeError.InvalidData"/>，未声明 Pages 的格式返回
-    /// <see cref="DecodeError.UnsupportedFeature"/>。
+    /// <see cref="DecodeError.UnsupportedFeature"/>。约束类选项照常生效
+    /// （<see cref="DecodeOptions.MaxInputBytes"/>、<see cref="DecodeOptions.MaxEdge"/>、
+    /// <see cref="DecodeOptions.MaxPixels"/>），与 <see cref="TryReadInfo"/> 的拒绝口径一致。
     /// </summary>
     public static bool TryReadPageInfo(
         ReadOnlySpan<byte> data,
         int pageIndex,
         out ImageInfo info,
-        out DecodeError error)
+        out DecodeError error,
+        in DecodeOptions options = default)
     {
         info = default;
         error = DecodeError.None;
@@ -125,7 +136,7 @@ public static partial class ImageCodec
 
         if (!TryResolvePageFormat(data, out error)) return false;
 
-        var request = new DecodeRequest(data, default, DecodeOptions.Default, DecodeMode.InfoOnly);
+        var request = new DecodeRequest(data, default, options, DecodeMode.InfoOnly);
         if (!TiffCodec.TryDecodePage(in request, pageIndex, requireSinglePage: false, out var result))
         {
             error = result.Error;

@@ -14,7 +14,7 @@ internal static class WebpFrameReader
     private static ReadOnlySpan<byte> Vp8x => "VP8X"u8;
 
     public static bool TryEnumerate(
-        ReadOnlyMemory<byte> data,
+        ReadOnlySpan<byte> data,
         ICollection<AnimationFrame> frames,
         out ImageInfo canvasInfo,
         out DecodeError error,
@@ -22,7 +22,7 @@ internal static class WebpFrameReader
     {
         canvasInfo = default;
         error = DecodeError.UnsupportedFeature;
-        var span = data.Span;
+        var span = data;
 
         if (span.Length < 12 || !span[..4].SequenceEqual("RIFF"u8) || !span.Slice(8, 4).SequenceEqual("WEBP"u8))
         {
@@ -115,7 +115,7 @@ internal static class WebpFrameReader
     /// X/Y 以 2 像素为单位。
     /// </summary>
     private static bool TryReadAnmf(
-        ReadOnlyMemory<byte> data,
+        ReadOnlySpan<byte> data,
         byte[] canvas,
         int canvasWidth,
         int canvasHeight,
@@ -126,7 +126,7 @@ internal static class WebpFrameReader
         out DecodeError error)
     {
         error = DecodeError.None;
-        var span = data.Span;
+        var span = data;
 
         var left = (int)ReadUInt24(span, payloadStart) * 2;
         var top = (int)ReadUInt24(span, payloadStart + 3) * 2;

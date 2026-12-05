@@ -1,3 +1,4 @@
+using ImgCs.TestKit;
 using Xunit;
 
 namespace ImgCs.Tests;
@@ -87,6 +88,30 @@ public class DecodeOptionsFacadeTests
             error: out var error,
             options: DecodeOptions.Default));
         Assert.Equal(DecodeError.None, error);
+    }
+
+    [Fact]
+    public void TryReadPageCount_InputLimit_RejectsBeforeWalk()
+    {
+        // A-2：页查询与其他入口共用约束类选项（MaxInputBytes）。
+        var tiff = MultiPageTiffWriter.Write([(new byte[6 * 4 * 3], 6, 4)]);
+        var options = new DecodeOptions { MaxInputBytes = tiff.Length - 1 };
+
+        Assert.False(ImageCodec.TryReadPageCount(tiff, out var count, out var error, options));
+        Assert.Equal(DecodeError.DimensionTooLarge, error);
+        Assert.Equal(0, count);
+    }
+
+    [Fact]
+    public void TryReadPageInfo_DimensionLimit_RejectsAfterParse()
+    {
+        // A-2：与 TryReadInfo 同口径，收紧 MaxEdge 后逐页读头同样拒绝。
+        var tiff = MultiPageTiffWriter.Write([(new byte[6 * 4 * 3], 6, 4)]);
+        var options = new DecodeOptions { MaxEdge = 3 };
+
+        Assert.False(ImageCodec.TryReadPageInfo(tiff, 0, out var info, out var error, options));
+        Assert.Equal(DecodeError.DimensionTooLarge, error);
+        Assert.Equal(default, info);
     }
 
     private static bool TryEncode(byte[] rgba, ImageFormat format, byte[] destination, out int written, out EncodeError error)

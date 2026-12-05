@@ -14,10 +14,11 @@ public static partial class ImageCodec
     /// <remarks>
     /// 每帧是整画布大小的已合成 RGBA8 图，内存开销为「帧数 × 画布」。
     /// 参数收 <see cref="ICollection{T}"/> 而非返回数组，调用方可传自定义集合做流式消费
-    /// （只保留当前帧）。
+    /// （只保留当前帧）。输入收 <see cref="ReadOnlySpan{T}"/>：帧像素是新分配的，
+    /// 不需要 <see cref="ReadOnlyMemory{T}"/> 的所有权语义（ADR-027 形态收口 B-4）。
     /// </remarks>
     public static bool TryEnumerateFrames(
-        ReadOnlyMemory<byte> data,
+        ReadOnlySpan<byte> data,
         ICollection<AnimationFrame> frames,
         out ImageInfo canvasInfo,
         out DecodeError error,
@@ -35,12 +36,11 @@ public static partial class ImageCodec
             return false;
         }
 
-        var span = data.Span;
-        var format = FormatDetector.Detect(span);
+        var format = FormatDetector.Detect(data);
         switch (format)
         {
             case ImageFormat.Gif:
-                return GifFrameReader.TryEnumerate(span, frames, out canvasInfo, out error, options);
+                return GifFrameReader.TryEnumerate(data, frames, out canvasInfo, out error, options);
 
             case ImageFormat.Webp:
                 if (WebpFrameReader.TryEnumerate(data, frames, out canvasInfo, out error, options)) return true;
@@ -62,14 +62,14 @@ public static partial class ImageCodec
 
     /// <summary>把静态图作为单帧动画返回。</summary>
     private static bool EnumerateSingleFrame(
-        ReadOnlyMemory<byte> data,
+        ReadOnlySpan<byte> data,
         ICollection<AnimationFrame> frames,
         out ImageInfo canvasInfo,
         out DecodeError error,
         in DecodeOptions options)
     {
         canvasInfo = default;
-        if (!TryDecode(data.Span, out var pixels, out canvasInfo, out error, options)) return false;
+        if (!TryDecode(data, out var pixels, out canvasInfo, out error, options)) return false;
 
         frames.Add(new AnimationFrame(pixels, 0, 0, 0, canvasInfo.Width, canvasInfo.Height));
         return true;

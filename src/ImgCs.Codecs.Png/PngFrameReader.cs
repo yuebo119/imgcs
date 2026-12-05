@@ -14,7 +14,7 @@ internal static partial class PngFrameReader
     private const uint Iend = 0x49454E44; // IEND
 
     public static bool TryEnumerate(
-        ReadOnlyMemory<byte> data,
+        ReadOnlySpan<byte> data,
         ICollection<AnimationFrame> frames,
         out ImageInfo canvasInfo,
         out DecodeError error,
@@ -22,7 +22,7 @@ internal static partial class PngFrameReader
     {
         canvasInfo = default;
         error = DecodeError.UnsupportedFeature;
-        var span = data.Span;
+        var span = data;
 
         if (span.Length < 8)
         {
@@ -165,7 +165,7 @@ internal static partial class PngFrameReader
     }
 
     private static bool EmitFrame(
-        ReadOnlyMemory<byte> data,
+        ReadOnlySpan<byte> data,
         byte[] canvas,
         int canvasWidth,
         int canvasHeight,
@@ -201,7 +201,7 @@ internal static partial class PngFrameReader
             var offset = 0;
             foreach (var (start, length) in payloads)
             {
-                data.Span.Slice(start, length).CopyTo(payload.AsSpan(offset));
+                data.Slice(start, length).CopyTo(payload.AsSpan(offset));
                 offset += length;
             }
 

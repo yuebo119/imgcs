@@ -1,6 +1,4 @@
 #nullable enable
-ImgCs.Imaging.OverlayOptions.OverlayFormat.get -> ImgCs.PixelFormat?
-ImgCs.Imaging.OverlayOptions.OverlayFormat.init -> void
-ImgCs.Imaging.MaskOptions.MaskFormat.get -> ImgCs.PixelFormat?
-ImgCs.Imaging.MaskOptions.MaskFormat.init -> void
 ImgCs.Imaging.ImageView.Deconstruct(out System.ReadOnlySpan<byte> pixels, out int width, out int height, out int stride, out ImgCs.PixelFormat format) -> void
+static ImgCs.Imaging.ImageOps.Mask(in ImgCs.Imaging.ImageView image, in ImgCs.Imaging.ImageView mask, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.MaskOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
+static ImgCs.Imaging.ImageOps.Overlay(in ImgCs.Imaging.ImageView image, in ImgCs.Imaging.ImageView overlay, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.OverlayOptions options, out ImgCs.Imaging.ProcessingError error) -> bool

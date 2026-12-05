@@ -56,7 +56,6 @@ ImgCs.Imaging.HueOptions.Degrees.init -> void
 ImgCs.Imaging.HueOptions.HueOptions() -> void
 ImgCs.Imaging.ImageOps
 ImgCs.Imaging.ImageView
-ImgCs.Imaging.ImageView.Deconstruct(out System.ReadOnlySpan<byte> pixels, out int width, out int height, out int stride) -> void
 ImgCs.Imaging.ImageView.Format.get -> ImgCs.PixelFormat
 ImgCs.Imaging.ImageView.Height.get -> int
 ImgCs.Imaging.ImageView.ImageView() -> void
@@ -183,9 +182,7 @@ static ImgCs.Imaging.ImageOps.GetRotateSize(int sourceWidth, int sourceHeight, i
 static ImgCs.Imaging.ImageOps.Grayscale(in ImgCs.Imaging.ImageView image, System.Span<byte> destination, int destinationStride, out ImgCs.Imaging.ProcessingError error) -> bool
 static ImgCs.Imaging.ImageOps.Hue(in ImgCs.Imaging.ImageView image, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.HueOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
 static ImgCs.Imaging.ImageOps.Invert(in ImgCs.Imaging.ImageView image, System.Span<byte> destination, int destinationStride, out ImgCs.Imaging.ProcessingError error) -> bool
-static ImgCs.Imaging.ImageOps.Mask(in ImgCs.Imaging.ImageView image, System.ReadOnlySpan<byte> mask, int maskStride, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.MaskOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
 static ImgCs.Imaging.ImageOps.Opacity(in ImgCs.Imaging.ImageView image, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.OpacityOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
-static ImgCs.Imaging.ImageOps.Overlay(in ImgCs.Imaging.ImageView image, System.ReadOnlySpan<byte> overlay, int overlayStride, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.OverlayOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
 static ImgCs.Imaging.ImageOps.Pad(in ImgCs.Imaging.ImageView image, System.Span<byte> destination, int destinationWidth, int destinationHeight, int destinationStride, in ImgCs.Imaging.PadOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
 static ImgCs.Imaging.ImageOps.Pixelate(in ImgCs.Imaging.ImageView image, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.PixelateOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
 static ImgCs.Imaging.ImageOps.Quantize(in ImgCs.Imaging.ImageView image, in ImgCs.Imaging.QuantizeOptions options, out ImgCs.Imaging.QuantizeResult result, out ImgCs.Imaging.ProcessingError error) -> bool

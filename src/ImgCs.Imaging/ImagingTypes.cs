@@ -56,11 +56,10 @@ public enum BlendMode : byte
     Overlay = 3,
 }
 
-/// <summary>图层混合：模式 + 不透明度。</summary>
+/// <summary>图层混合：模式 + 不透明度。上层布局由 <see cref="ImageView.Format"/> 承载（ADR-027）。</summary>
 public readonly struct OverlayOptions
 {
     private readonly int? _opacity;
-    private readonly PixelFormat? _overlayFormat;
 
     /// <summary>默认选项（等价于 <c>default</c>）：Normal、不透明度 100。</summary>
     public static OverlayOptions Default => default;
@@ -76,16 +75,6 @@ public readonly struct OverlayOptions
             OptionRange.Defined(value, nameof(Mode));
             _mode = value;
         }
-    }
-
-    /// <summary>
-    /// 上层图的像素布局；未设置时与源图相同。只接受 Rgba32 与 Bgra32
-    /// （合成内核按 4 字节通道处理），其余布局在入口返回 InvalidArgument（ADR-027）。
-    /// </summary>
-    public PixelFormat? OverlayFormat
-    {
-        get => _overlayFormat;
-        init => _overlayFormat = value;
     }
 
     /// <summary>上层不透明度百分比，范围 0 至 100，默认 100；越界在 init 抛。</summary>
@@ -110,11 +99,10 @@ public enum MaskSource : byte
     Luminance = 1,
 }
 
-/// <summary>遮罩：按遮罩图的 alpha 或亮度混合两层。</summary>
+/// <summary>遮罩：按遮罩图的 alpha 或亮度混合两层。遮罩布局由 <see cref="ImageView.Format"/> 承载（ADR-027）。</summary>
 public readonly struct MaskOptions
 {
     private readonly int? _opacity;
-    private readonly PixelFormat? _maskFormat;
 
     /// <summary>默认选项（等价于 <c>default</c>）：Alpha 来源、强度 100。</summary>
     public static MaskOptions Default => default;
@@ -130,16 +118,6 @@ public readonly struct MaskOptions
             OptionRange.Defined(value, nameof(Source));
             _source = value;
         }
-    }
-
-    /// <summary>
-    /// 遮罩图的像素布局；未设置时与源图相同。只接受 Rgba32 与 Bgra32，
-    /// 其余布局（含 Gray8）在入口返回 InvalidArgument（ADR-027）。
-    /// </summary>
-    public PixelFormat? MaskFormat
-    {
-        get => _maskFormat;
-        init => _maskFormat = value;
     }
 
     /// <summary>遮罩强度百分比，范围 0 至 100，默认 100；越界在 init 抛。</summary>

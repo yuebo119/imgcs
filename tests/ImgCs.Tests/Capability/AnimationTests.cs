@@ -566,7 +566,7 @@ public class AnimationTests
         Assert.True(ImageCodec.TryEncodePng(rgba, width, height, width * 4, PngEncodeOptions.Default, png, out var written, out _));
 
         var frames = new List<AnimationFrame>();
-        Assert.True(ImageCodec.TryEnumerateFrames(png.AsMemory(0, written), frames, out var info, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEnumerateFrames(png.AsSpan(0, written), frames, out var info, out var error), error.ToString());
 
         Assert.Single(frames);
         Assert.Equal(width, info.Width);
@@ -583,7 +583,7 @@ public class AnimationTests
         Assert.True(ImageCodec.TryEncodeWebp(rgba, width, height, width * 4, webp, out var written, out _));
 
         var frames = new List<AnimationFrame>();
-        Assert.True(ImageCodec.TryEnumerateFrames(webp.AsMemory(0, written), frames, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEnumerateFrames(webp.AsSpan(0, written), frames, out _, out var error), error.ToString());
         Assert.Single(frames);
     }
 
@@ -598,7 +598,7 @@ public class AnimationTests
         Assert.True(ImageCodec.TryEncodeJpeg(rgba, width, height, width * 4, JpegEncodeOptions.Default, jpeg, out var written, out _));
 
         var frames = new List<AnimationFrame>();
-        Assert.True(ImageCodec.TryEnumerateFrames(jpeg.AsMemory(0, written), frames, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEnumerateFrames(jpeg.AsSpan(0, written), frames, out _, out var error), error.ToString());
         Assert.Single(frames);
     }
 
@@ -612,7 +612,7 @@ public class AnimationTests
         Assert.True(ImageCodec.TryEncodeGif(rgba, width, height, width * 4, GifEncodeOptions.Default, gif, out var written, out _));
 
         var frames = new List<AnimationFrame>();
-        Assert.True(ImageCodec.TryEnumerateFrames(gif.AsMemory(0, written), frames, out _, out var error), error.ToString());
+        Assert.True(ImageCodec.TryEnumerateFrames(gif.AsSpan(0, written), frames, out _, out var error), error.ToString());
         Assert.Single(frames);
     }
 

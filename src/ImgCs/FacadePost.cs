@@ -67,6 +67,12 @@ internal static class FacadePost
             case PixelFormat.Gray16:
                 PixelOps.RgbaToGray16(rgba, sourceStride, destination, destinationStride, info.Width, info.Height);
                 break;
+            default:
+                // 防御次版本新增枚举值（ADR-027 允许新增 PixelFormat 走次版本）：
+                // bpp 已登记但此处漏写分支时，不得「什么都没写却返回成功」。
+                // 当前不可达，因为 PixelFormatInfo.BytesPerPixel 对未定义值返回 0，入口先拦截。
+                error = DecodeError.UnsupportedFeature;
+                return false;
         }
 
         error = DecodeError.None;
