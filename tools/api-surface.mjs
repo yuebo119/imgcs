@@ -21,8 +21,8 @@ const required = [
   'static ImgCs.ImageCodec.TryDecode(',
   'static ImgCs.ImageCodec.TryDecodeFloat(',
   'static ImgCs.ImageCodec.TryDecodeFloatInto(',
-  'static ImgCs.ImageCodec.TryEncodeFloatTiff(',
-  'static ImgCs.ImageCodec.TryEncodeFloatExr(',
+  'static ImgCs.ImageCodec.TryEncodeFloat(System.ReadOnlySpan<float> rgba, int width, int height, int sourceStride, in ImgCs.TiffFloatEncodeOptions options',
+  'static ImgCs.ImageCodec.TryEncodeFloat(System.ReadOnlySpan<float> rgba, int width, int height, int sourceStride, in ImgCs.ExrEncodeOptions options',
   'static ImgCs.ImageCodec.TryDecodeStream(',
   ...['Jpeg', 'Png', 'Gif', 'Bmp', 'Tiff', 'Tga', 'Pbm', 'Qoi', 'Webp'].map((format) => `static ImgCs.ImageCodec.TryEncode${format}(`),
 ];
@@ -38,7 +38,6 @@ const forbidden = [
   'ImgCs.QoiEncodeOptions',
   'ImgCs.WebpEncodeOptions',
   'RestartInterval',
-  'CompressionLevel',
   'DeflateLevel',
   '.Effort',
   'static ImgCs.ImageCodec.TryEncode(',

@@ -314,6 +314,18 @@ else
     step_end FAIL
 fi
 
+# 21) 错误模型一致性（ADR-024）：三套错误枚举通用概念同数值、同枚举数值不重复、旧名不复活。
+step_start "错误模型一致性（error-model-check）"
+node tools/error-model-check.mjs --check >"$LOG_DIR/verify-error-model-$STAMP.log" 2>&1
+EM_EXIT=$?
+if [ $EM_EXIT -eq 0 ]; then
+    grep -E "门禁通过" "$LOG_DIR/verify-error-model-$STAMP.log" | tail -1
+    step_end OK
+else
+    cat "$LOG_DIR/verify-error-model-$STAMP.log"
+    step_end FAIL
+fi
+
 echo
 echo "================ 汇总 ================"
 for line in "${SUMMARY[@]}"; do echo "$line"; done
