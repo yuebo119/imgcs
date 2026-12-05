@@ -153,6 +153,8 @@ internal readonly struct CodecEntry
 | 约束类 | `MaxEdge`、`MaxPixels`、`MaxInputBytes` | 必须生效，所有入口一致 |
 | 形态类 | `PixelFormat`、`ApplyOrientation`、`ScaleDenom` | 只对声明了对应能力位的格式生效；不生效时忽略，不报错 |
 
+能力位的消费方式（B-3）：`Orientation` 位由门面消费，未声明时忽略开关且不走整图中转；`Scale` 位是文档位，行为由各 codec 自读选项。能力位声明必须与实现一致，由 `CapabilityTableTests` 校验。
+
 ## 9. 请求模型
 
 解码请求是 `ImgCs.Core` 的 `DecodeRequest`（内部类型），承载两种输出域与五种范围。
@@ -249,6 +251,10 @@ internal readonly struct CodecEntry
 3. **枚举未定义值**：在 `init` 抛，与第一层同规则；已定义但当前不支持的取值（如浮点域 + LZW）走第二层。
 
 规则判据：只看本属性即可判定的错误归 init；需要看其它属性或输入尺寸的归入口。
+
+例外（B-1）：`DecodeOptions.PixelFormat` 的未定义值不在 init 抛，由入口返回 `UnsupportedFeature`。`PixelFormat` 是前向扩展枚举，旧库遇到新值应可恢复地拒绝；`PixelFormatExtensions.GetBytesPerPixel` 对未定义值返回 0，入口据此拒绝。该例外登记在 `arch-invariants` 的校验白名单里。
+
+选项 struct 的默认值实现（B-10）：零值即默认的字段用普通字段（`bool`、默认 0 的数值）；非零默认用 nullable backing field 加 getter 兜底（如 `JpegEncodeOptions._quality`、`TiffEncodeOptions._tileWidth`）。
 
 解码错误分类（`DecodeErrorExtensions`，调用方不必自己写 switch）：
 

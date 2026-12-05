@@ -1,4 +1,3 @@
-using ImgCs.Codecs.Jpeg;
 using ImgCs.Core;
 using ImgCs.Core.Capabilities;
 using ImgCs.Primitives.Memory;
@@ -132,9 +131,10 @@ public static partial class ImageCodec
     private static ImageInfo ResolveOutputInfo(ReadOnlySpan<byte> data, ImageInfo sourceInfo, in DecodeOptions options)
     {
         var info = sourceInfo;
-        if (!options.ApplyOrientation || info.Format != ImageFormat.Jpeg) return info;
+        if (!options.ApplyOrientation) return info;
 
-        var orientation = JpegMetadata.ReadOrientation(data);
+        // 能力位是总开关（B-3）：未声明 Orientation 的格式忽略该选项。
+        var orientation = FacadePost.ReadOrientation(info.Format, data);
         if (orientation is < 2 or > 8 || !OrientationTransform.SwapsAxes(orientation)) return info;
 
         return new ImageInfo(

@@ -49,6 +49,14 @@ public static partial class ImageCodec
     private static bool RejectsHighDepthSource(ReadOnlySpan<byte> data, in DecodeOptions options) =>
         TryReadSourceInfo(data, out var headerInfo, out _, options) && headerInfo.BitsPerChannel > 8;
 
+    /// <summary>
+    /// 方向选项是否对该输入生效（B-3）：开关打开且格式声明 <see cref="DecodeCapability.Orientation"/>。
+    /// 未声明能力的格式忽略该开关，避免无谓的整图中转；开关关闭时不做格式探测。
+    /// </summary>
+    private static bool ShouldApplyOrientation(ReadOnlySpan<byte> data, in DecodeOptions options) =>
+        options.ApplyOrientation &&
+        CodecCapabilityTable.SupportsDecode(FormatDetector.Detect(data), DecodeCapability.Orientation);
+
     /// <summary>按解码安全上限解码到调用方缓冲；目标不足返回 DestinationTooSmall（FR-D-02）。</summary>
     public static bool TryDecodeInto(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, in DecodeOptions options = default)
     {
@@ -59,7 +67,7 @@ public static partial class ImageCodec
             return false;
         }
 
-        if (options.PixelFormat == PixelFormat.Rgba32 && !options.ApplyOrientation)
+        if (options.PixelFormat == PixelFormat.Rgba32 && !ShouldApplyOrientation(data, options))
         {
             if (!TryDecodeCore(data, destination, destinationStride, DecodeMode.DecodeInto, options, out var result)) return Fail(result, out info, out error);
             info = result.Info;
@@ -125,6 +133,11 @@ public static partial class ImageCodec
     }
 
     /// <summary>解码为新建缓冲；默认 RGBA8，<see cref="DecodeOptions.PixelFormat"/> 指定其它布局时按该布局分配。</summary>
+    /// <remarks>
+    /// 多页容器：TIFF 多页返回 <see cref="DecodeError.UnsupportedFeature"/>（单页入口不静默取第 0 页，
+    /// 测试锁定）；GIF / APNG / 动画 WebP 返回首帧。多页与动画分别走
+    /// <see cref="TryDecodePage"/> 与 <see cref="TryEnumerateFrames"/>。
+    /// </remarks>
     public static bool TryDecode(ReadOnlySpan<byte> data, out byte[] rgba, out ImageInfo info, out DecodeError error, in DecodeOptions options = default)
     {
         rgba = [];

@@ -221,23 +221,63 @@ function readFacadeMethods() {
   return [...new Set([...api.matchAll(/static ImgCs\.ImageCodec\.(\w+)\(/g)].map((m) => m[1]))].sort();
 }
 
-// 检查 9：选项校验三层（F-4）：选项文件出现 init 时必须带某一层校验
-// （单字段值域与枚举未定义值走 init 抛；跨字段约束走入口）。
+// 检查 9：选项校验三层（F-4，B-2 逐属性化）
+// 判据：每个含 init 的公开属性，块内必须有校验标记；bool/byte 全值域合法或白名单例外。
+// 文件级检查曾放过 PixelFormat 的缺校验：只要文件里出现过任意一次 throw 就绿（2026-12-06 审计 B-2）。
+const optionFiles = [
+  'src/ImgCs.Abstractions/DecodeOptions.cs',
+  'src/ImgCs.Abstractions/EncodeOptions.cs',
+  'src/ImgCs.Imaging/ImagingTypes.cs',
+  'src/ImgCs.Imaging/ImagingFilterTypes.cs',
+  'src/ImgCs.Imaging/TransformOptions.cs',
+  'src/ImgCs.Imaging/QuantizeTypes.cs',
+];
+
+// 白名单：每条都必须写明为什么 init 无法或不应校验。
+const guardExemptProperties = new Map([
+  ['PixelFormat', '前向兼容：未定义值由入口返回 UnsupportedFeature（architecture §12 例外）'],
+  ['HotspotX', '跨字段约束：依赖图像宽高，入口校验'],
+  ['HotspotY', '跨字段约束：依赖图像宽高，入口校验'],
+  ['M11', '跨字段约束：有限性与行列式，入口校验'],
+  ['M12', '跨字段约束：有限性与行列式，入口校验'],
+  ['M21', '跨字段约束：有限性与行列式，入口校验'],
+  ['M22', '跨字段约束：有限性与行列式，入口校验'],
+  ['OffsetX', '跨字段约束：有限性与行列式，入口校验'],
+  ['OffsetY', '跨字段约束：有限性与行列式，入口校验'],
+]);
+
+/** 从 openIndex 的 '{' 起做括号配对，返回块内文本。 */
+function extractBraces(text, openIndex) {
+  let depth = 0;
+  for (let i = openIndex; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return text.slice(openIndex + 1, i);
+    }
+  }
+  return null;
+}
+
 function checkOptionGuards() {
-  const files = [
-    'src/ImgCs.Abstractions/EncodeOptions.cs',
-    'src/ImgCs.Imaging/ImagingTypes.cs',
-    'src/ImgCs.Imaging/ImagingFilterTypes.cs',
-    'src/ImgCs.Imaging/TransformOptions.cs',
-    'src/ImgCs.Imaging/QuantizeTypes.cs',
-  ];
   const markers = ['OptionGuard.', 'OptionRange.', 'ArgumentOutOfRangeException'];
   const problems = [];
-  for (const path of files) {
+  for (const path of optionFiles) {
     const text = readFileSync(path, 'utf8');
-    if (!text.includes('init')) continue;
-    if (!markers.some((marker) => text.includes(marker))) {
-      problems.push(`${path}：含 init 属性但没有任何值域校验（ADR-027 三层规则）`);
+    const pattern = /public\s+(?!readonly\b|struct\b|class\b|enum\b|record\b|interface\b|static\b)([A-Za-z0-9_<>\[\], .?]+?)\s+([A-Za-z_]\w*)\s*\{/g;
+    let match;
+    while ((match = pattern.exec(text)) !== null) {
+      const type = match[1].trim();
+      const name = match[2];
+      const body = extractBraces(text, match.index + match[0].length - 1);
+      if (body === null || !body.includes('init')) continue;
+      if (name === 'get' || name === 'init') continue;
+      if (type === 'bool' || type === 'byte') continue;
+      if (guardExemptProperties.has(name)) continue;
+      if (!markers.some((marker) => body.includes(marker))) {
+        problems.push(`${path}: ${name} 的 init 缺少值域校验（ADR-027 三层规则；确需豁免请登记白名单与理由）`);
+      }
     }
   }
 

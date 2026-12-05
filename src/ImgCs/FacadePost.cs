@@ -1,5 +1,6 @@
 using ImgCs.Codecs.Jpeg;
 using ImgCs.Core;
+using ImgCs.Core.Capabilities;
 using ImgCs.Core.Pixels;
 using ImgCs.Primitives.Memory;
 using ImgCs.Primitives.Pixels;
@@ -95,13 +96,27 @@ internal static class FacadePost
     }
 
     /// <summary>
+    /// 读取方向值（B-3）：<see cref="DecodeCapability.Orientation"/> 是总开关，
+    /// 只有声明该能力的格式才解析方向；具体读取按格式分派，当前仅 JPEG 携带。
+    /// </summary>
+    internal static int ReadOrientation(ImageFormat format, ReadOnlySpan<byte> data)
+    {
+        if (!CodecCapabilityTable.SupportsDecode(format, DecodeCapability.Orientation)) return 1;
+        return format switch
+        {
+            ImageFormat.Jpeg => JpegMetadata.ReadOrientation(data),
+            _ => 1,
+        };
+    }
+
+    /// <summary>
     /// 按 EXIF Orientation 重排整幅 RGBA8 像素并同步宽高（5..8 互换）。
-    /// 只对 JPEG 生效；TIFF 的 Orientation 2..8 在解析阶段即被拒绝（format-scope 2.1），
-    /// 其余格式 Orientation 恒为 1。元数据损坏或方向为 1 时不做任何事。
+    /// 能力位未声明方向时不做任何事；TIFF 的 Orientation 2..8 在解析阶段即被拒绝（format-scope 2.1）。
+    /// 元数据损坏或方向为 1 时不做任何事。
     /// </summary>
     public static void ApplyOrientation(ref byte[] pixels, ref ImageInfo info, ReadOnlySpan<byte> data)
     {
-        var orientation = info.Format == ImageFormat.Jpeg ? JpegMetadata.ReadOrientation(data) : 1;
+        var orientation = ReadOrientation(info.Format, data);
         if (orientation is < 2 or > 8) return;
 
         var swaps = OrientationTransform.SwapsAxes(orientation);
@@ -132,7 +147,7 @@ internal static class FacadePost
         PixelFormat format,
         out DecodeError error)
     {
-        var orientation = info.Format == ImageFormat.Jpeg ? JpegMetadata.ReadOrientation(data) : 1;
+        var orientation = ReadOrientation(info.Format, data);
         if (orientation is < 2 or > 8)
         {
             return ConvertLayout(pixels, info, destination, destinationStride, format, out error);

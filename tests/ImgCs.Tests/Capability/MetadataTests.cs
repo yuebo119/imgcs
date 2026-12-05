@@ -340,6 +340,35 @@ public class MetadataTests
     }
 
     [Fact]
+    public void ApplyOrientation_IgnoredForFormatWithoutCapability()
+    {
+        // B-3：能力位是总开关。PNG 未声明 Orientation，开关打开时输出与关闭时一致。
+        const int width = 5;
+        const int height = 3;
+        var rgba = new byte[width * height * 4];
+        for (var i = 0; i < rgba.Length; i += 4)
+        {
+            rgba[i] = (byte)(i * 7);
+            rgba[i + 1] = (byte)(i * 11);
+            rgba[i + 2] = (byte)(i * 13);
+            rgba[i + 3] = 255;
+        }
+
+        var png = new byte[ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Png)];
+        Assert.True(ImgCs.ImageCodec.TryEncodePng(rgba, width, height, width * 4, ImgCs.PngEncodeOptions.Default, png, out var written, out _));
+
+        Assert.True(ImgCs.ImageCodec.TryDecode(png.AsSpan(0, written), out var plain, out var plainInfo, out _));
+        var options = new ImgCs.DecodeOptions { ApplyOrientation = true };
+        Assert.True(ImgCs.ImageCodec.TryDecode(png.AsSpan(0, written), out var withOrientation, out var withInfo, out _));
+        Assert.Equal(plainInfo, withInfo);
+        Assert.Equal(plain, withOrientation);
+
+        var destination = new byte[width * height * 4];
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(png.AsSpan(0, written), destination, width * 4, out _, out _, options));
+        Assert.Equal(plain, destination);
+    }
+
+    [Fact]
     public void ApplyOrientation_TryDecodeInto_IntermediateBufferIsPooled()
     {
         // O-20：Orientation 中转缓冲改为池租借（返回前归还），TryDecodeInto 不再为它分配整图 GC 缓冲。

@@ -36,10 +36,16 @@ internal enum DecodeCapability : ushort
     /// <summary>元数据块提取（TryReadMetadata）。</summary>
     Metadata = 1 << 7,
 
-    /// <summary><see cref="DecodeOptions.ApplyOrientation"/> 对该格式产生效果。</summary>
+    /// <summary>
+    /// <see cref="DecodeOptions.ApplyOrientation"/> 对该格式产生效果。
+    /// 门面消费此位（B-3）：未声明的格式忽略该开关，不走整图中转。
+    /// </summary>
     Orientation = 1 << 8,
 
-    /// <summary><see cref="DecodeOptions.ScaleDenom"/> 对该格式产生效果。</summary>
+    /// <summary>
+    /// <see cref="DecodeOptions.ScaleDenom"/> 对该格式产生效果。
+    /// 文档位：行为由各 codec 自读选项，门面不查此位；声明必须与 codec 实现一致（能力测试校验）。
+    /// </summary>
     Scale = 1 << 9,
 }
 

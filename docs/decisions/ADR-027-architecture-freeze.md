@@ -43,8 +43,8 @@ ImgCs.Imaging → Abstractions
 - 上界入口 `GetMaxEncodedSize*`：非法尺寸抛 `ArgumentOutOfRangeException`；格式无编码方向返回 0。
 - 两段式回填值统一为实际所需长度（TGA 用同形游程扫描测量，WebP 无损回填容器总长）。
 - `TryReadInfo` 在 `ApplyOrientation` 下返回输出坐标系尺寸；新增 `TryReadPageInfo` 支持异尺寸多页逐页读头。
-- `Overlay`/`Mask` 第二图布局可声明（`OverlayFormat`/`MaskFormat`），显式声明只接受两种 4 字节布局。
-- `ImageView.Deconstruct` 增加带 `Format` 的重载；`QuantizeResult` 构造器收回 internal。
+- `Overlay`/`Mask` 第二图统一收 `ImageView`，布局由 `Format` 声明，接受与源相同的 5 种 8 位布局（2026-12-06 形态收口 A-5；原 `OverlayFormat`/`MaskFormat` 两个 nullable 字段已删除）。
+- `ImageView.Deconstruct` 只公开带 `Format` 的重载，四元组解构收为 internal（2026-12-06 形态收口 A-4）；`QuantizeResult` 构造器收回 internal。
 
 ## 3. struct 布局基线
 

@@ -224,7 +224,7 @@ ImageOps.Grayscale(new ImageView(bgra, width, height, width * 4, PixelFormat.Bgr
 | 组合 | `Overlay` | 4 种混合模式 + 不透明度 |
 | 组合 | `Mask` | alpha 或亮度遮罩 + 不透明度 |
 
-布局能力边界：3 通道布局（`Rgb24`/`Bgr24`）没有 alpha 存储位，`Opacity` 返回 `UnsupportedFeature`；`Gray8` 上没有色彩概念，`Hue`/`Saturation`/`Sepia`/`Colorize`/`ColorBalance` 返回 `UnsupportedFeature`。`Overlay` 与 `Mask` 要求第二张图与源同尺寸；布局默认与源相同，可用 `OverlayOptions.OverlayFormat` / `MaskOptions.MaskFormat` 显式声明（只接受 `Rgba32` 与 `Bgra32`）。尺寸不一致或声明了不支持的布局返回 `InvalidArgument`，不做隐式缩放。
+布局能力边界：3 通道布局（`Rgb24`/`Bgr24`）没有 alpha 存储位，`Opacity` 返回 `UnsupportedFeature`；`Gray8` 上没有色彩概念，`Hue`/`Saturation`/`Sepia`/`Colorize`/`ColorBalance` 返回 `UnsupportedFeature`。`Overlay` 与 `Mask` 要求第二张图与源同尺寸，布局由第二个 `ImageView` 的 `Format` 声明（接受与源相同的 5 种 8 位布局）。尺寸不一致或布局不支持返回 `InvalidArgument`，不做隐式缩放；`MaskSource.Alpha` 要求源与遮罩布局都带 alpha 通道。
 
 几何操作（`Resize`/`Crop`/`Pad`/`Transform`/`Rotate`/`Affine`/`Thumbnail`）按 4 字节通道独立处理，接受 `Rgba32` 与 `Bgra32`。`ResizeToMode` 的四个 mode（Stretch/Fit/Fill/Crop）都返回并写满目标尺寸：Fit 等比放入、Fill 填满后裁剪、Crop 先按目标比例居中裁剪再缩放。
 
