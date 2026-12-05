@@ -165,14 +165,15 @@ public class ImagingComposeTests
     }
 
     [Fact]
-    public void Overlay_MismatchedOverlayLength_IsDestinationTooSmall()
+    public void Overlay_MismatchedOverlayLength_IsInvalidArgument()
     {
+        // B-6：第二图缓冲短于声明尺寸属调用方给的源不完整，返回 InvalidArgument。
         const int size = 4;
         var baseLayer = BuildSolid(size, size, 10, 20, 30);
         var shortOverlay = new byte[size * 4]; // 只有一行
         var destination = new byte[baseLayer.Length];
         Assert.False(ImageOps.Overlay(new ImageView(baseLayer, size, size, size * 4, PixelFormat.Rgba32), new ImageView(shortOverlay, size, size, size * 4, PixelFormat.Rgba32), destination, size * 4, OverlayOptions.Default, out var error));
-        Assert.Equal(ProcessingError.DestinationTooSmall, error);
+        Assert.Equal(ProcessingError.InvalidArgument, error);
     }
 
     [Theory]

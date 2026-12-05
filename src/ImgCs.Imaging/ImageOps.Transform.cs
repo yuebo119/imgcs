@@ -27,7 +27,7 @@ public static partial class ImageOps
         }
 
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
-        if (!Ensure(source, sourceWidth, sourceHeight, sourceStride, out error))
+        if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, out error))
         {
             destinationWidth = 0;
             destinationHeight = 0;
@@ -66,7 +66,7 @@ public static partial class ImageOps
         }
 
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
-        if (!Ensure(source, sourceWidth, sourceHeight, sourceStride, out error))
+        if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, out error))
         {
             destinationWidth = 0;
             destinationHeight = 0;

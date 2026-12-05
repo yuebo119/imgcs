@@ -24,12 +24,12 @@ public static partial class ImageOps
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
         if (sourceWidth == destinationWidth && sourceHeight == destinationHeight)
         {
-            if (!Ensure(source, sourceWidth, sourceHeight, sourceStride, out error))
+            if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, out error))
             {
                 return false;
             }
 
-            if (!Ensure(destination, destinationWidth, destinationHeight, destinationStride, out error))
+            if (!EnsureDestination(destination, destinationWidth, destinationHeight, destinationStride, out error))
             {
                 return false;
             }
@@ -64,8 +64,8 @@ public static partial class ImageOps
     {
         if (!EnsureGeometry(image, out error)) return false;
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
-        if (!Ensure(source, sourceWidth, sourceHeight, sourceStride, out error) ||
-            !Ensure(destination, width, height, destinationStride, out error))
+        if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, out error) ||
+            !EnsureDestination(destination, width, height, destinationStride, out error))
         {
             return false;
         }
@@ -101,8 +101,8 @@ public static partial class ImageOps
     {
         if (!EnsureGeometry(image, out error)) return false;
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
-        if (!Ensure(source, sourceWidth, sourceHeight, sourceStride, out error) ||
-            !Ensure(destination, destinationWidth, destinationHeight, destinationStride, out error))
+        if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, out error) ||
+            !EnsureDestination(destination, destinationWidth, destinationHeight, destinationStride, out error))
         {
             return false;
         }
@@ -159,7 +159,7 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!Ensure(source, sourceWidth, sourceHeight, sourceStride, out error))
+        if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, out error))
         {
             return false;
         }
@@ -168,7 +168,7 @@ public static partial class ImageOps
         var rotatedHeight = degrees is 90 or 270 ? sourceWidth : sourceHeight;
         destinationWidth = rotatedWidth;
         destinationHeight = rotatedHeight;
-        if (!Ensure(destination, rotatedWidth, rotatedHeight, destinationStride, out error))
+        if (!EnsureDestination(destination, rotatedWidth, rotatedHeight, destinationStride, out error))
         {
             return false;
         }
@@ -255,7 +255,7 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!Ensure(source, sourceWidth, sourceHeight, sourceStride, out error))
+        if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, out error))
         {
             return false;
         }
@@ -315,7 +315,7 @@ public static partial class ImageOps
         out ProcessingError error)
     {
         // 目标容量先校验：后面的清零与中央区域写入都直接 Slice，容量不足会抛。
-        if (!Ensure(destination, targetWidth, targetHeight, destinationStride, out error)) return false;
+        if (!EnsureDestination(destination, targetWidth, targetHeight, destinationStride, out error)) return false;
 
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
         var scale = Math.Min((double)targetWidth / sourceWidth, (double)targetHeight / sourceHeight);

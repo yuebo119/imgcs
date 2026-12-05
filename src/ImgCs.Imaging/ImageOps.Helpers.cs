@@ -36,16 +36,54 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!Ensure(image.Pixels, image.Width, image.Height, image.Stride, layout.BytesPerPixel, out error)) return false;
-        return Ensure(destination, image.Width, image.Height, destinationStride, layout.BytesPerPixel, out error);
+        if (!EnsureSource(image.Pixels, image.Width, image.Height, image.Stride, layout.BytesPerPixel, out error)) return false;
+        return EnsureDestination(destination, image.Width, image.Height, destinationStride, layout.BytesPerPixel, out error);
     }
 
     private static bool IsPercentValid(int percent) => percent is >= -100 and <= 100;
 
-    private static bool Ensure(ReadOnlySpan<byte> pixels, int width, int height, int stride, out ProcessingError error)
-        => Ensure(pixels, width, height, stride, 4, out error);
+    private static bool EnsureSource(ReadOnlySpan<byte> pixels, int width, int height, int stride, out ProcessingError error)
+        => EnsureSource(pixels, width, height, stride, 4, out error);
 
-    private static bool Ensure(ReadOnlySpan<byte> pixels, int width, int height, int stride, int bytesPerPixel, out ProcessingError error)
+    /// <summary>
+    /// 源缓冲校验（B-6）：尺寸与上限之外，源短于声明尺寸属调用方给的数据不完整，
+    /// 返回 InvalidArgument，与编码侧 <c>SourceGuard</c> 一致。只有目标不足才是 DestinationTooSmall。
+    /// </summary>
+    private static bool EnsureSource(ReadOnlySpan<byte> pixels, int width, int height, int stride, int bytesPerPixel, out ProcessingError error)
+    {
+        if (!EnsureShape(width, height, stride, bytesPerPixel, out error)) return false;
+
+        var required = (long)stride * (height - 1) + (long)width * bytesPerPixel;
+        if (pixels.Length < required)
+        {
+            error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        error = ProcessingError.None;
+        return true;
+    }
+
+    private static bool EnsureDestination(ReadOnlySpan<byte> pixels, int width, int height, int stride, out ProcessingError error)
+        => EnsureDestination(pixels, width, height, stride, 4, out error);
+
+    private static bool EnsureDestination(ReadOnlySpan<byte> pixels, int width, int height, int stride, int bytesPerPixel, out ProcessingError error)
+    {
+        if (!EnsureShape(width, height, stride, bytesPerPixel, out error)) return false;
+
+        var required = (long)stride * (height - 1) + (long)width * bytesPerPixel;
+        if (pixels.Length < required)
+        {
+            error = ProcessingError.DestinationTooSmall;
+            return false;
+        }
+
+        error = ProcessingError.None;
+        return true;
+    }
+
+    /// <summary>尺寸、步长与全库上限（与解码层同一条，避免「解码被拒、处理通过」的口径分裂）。</summary>
+    private static bool EnsureShape(int width, int height, int stride, int bytesPerPixel, out ProcessingError error)
     {
         if (width <= 0 || height <= 0 || stride < width * bytesPerPixel)
         {
@@ -53,18 +91,10 @@ public static partial class ImageOps
             return false;
         }
 
-        // 与解码层同一条上限：边长与总量都要过，避免「解码被拒、处理通过」的口径分裂（ADR-027）。
         if (width > ImageSizeLimits.MaxEdge || height > ImageSizeLimits.MaxEdge ||
             (long)width * height > ImageSizeLimits.MaxPixels)
         {
             error = ProcessingError.DimensionTooLarge;
-            return false;
-        }
-
-        var required = (long)stride * (height - 1) + (long)width * bytesPerPixel;
-        if (pixels.Length < required)
-        {
-            error = ProcessingError.DestinationTooSmall;
             return false;
         }
 

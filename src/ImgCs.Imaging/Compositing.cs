@@ -154,7 +154,7 @@ internal static class Compositing
                 var q = x * maskBpp;
                 var maskValue = maskSource == MaskSource.Alpha
                     ? (maskAlphaOffset >= 0 ? maskRow[q + maskAlphaOffset] : (byte)255)
-                    : Luma(maskRow[q + maskRedOffset], maskRow[q + maskGreenOffset], maskRow[q + maskBlueOffset]);
+                    : Filters.Luma(maskRow[q + maskRedOffset], maskRow[q + maskGreenOffset], maskRow[q + maskBlueOffset]);
                 var weight = maskValue * opacityPercent / 100;
 
                 // weight 表示遮罩层的权重：白 ⇒ 取遮罩层，黑 ⇒ 取 source。
@@ -193,6 +193,4 @@ internal static class Compositing
         var value = a + (b - a) * weight / 255;
         return value <= 0 ? (byte)0 : value >= 255 ? (byte)255 : (byte)value;
     }
-
-    private static byte Luma(byte r, byte g, byte b) => (byte)((299 * r + 587 * g + 114 * b + 500) / 1000);
 }

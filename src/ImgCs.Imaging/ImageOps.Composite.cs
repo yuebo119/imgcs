@@ -111,7 +111,7 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!Ensure(overlay.Pixels, sourceWidth, sourceHeight, overlay.Stride, overlayLayout.BytesPerPixel, out error)) return false;
+        if (!EnsureSource(overlay.Pixels, sourceWidth, sourceHeight, overlay.Stride, overlayLayout.BytesPerPixel, out error)) return false;
 
         Compositing.Blend(source, sourceStride, overlay.Pixels, overlay.Stride, destination, destinationStride, sourceWidth, sourceHeight, options.Mode, options.Opacity, layout, overlayLayout);
         return true;
@@ -152,7 +152,7 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!Ensure(mask.Pixels, sourceWidth, sourceHeight, mask.Stride, maskLayout.BytesPerPixel, out error)) return false;
+        if (!EnsureSource(mask.Pixels, sourceWidth, sourceHeight, mask.Stride, maskLayout.BytesPerPixel, out error)) return false;
 
         // alpha 遮罩在无 alpha 存储位的布局上无意义。
         if (options.Source == MaskSource.Alpha && (!layout.HasAlpha || !maskLayout.HasAlpha))

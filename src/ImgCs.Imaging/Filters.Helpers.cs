@@ -3,8 +3,8 @@ namespace ImgCs.Imaging;
 /// <summary>滤镜共用的数值辅助：BT.601 亮度、钳位、RGB/HSV 互转。</summary>
 internal static partial class Filters
 {
-    /// <summary>BT.601 亮度整数近似：(299R + 587G + 114B + 500) / 1000。</summary>
-    private static byte Luma(byte r, byte g, byte b) => (byte)((299 * r + 587 * g + 114 * b + 500) / 1000);
+    /// <summary>BT.601 亮度整数近似：(299R + 587G + 114B + 500) / 1000。合成与滤镜共用（B-9）。</summary>
+    internal static byte Luma(byte r, byte g, byte b) => (byte)((299 * r + 587 * g + 114 * b + 500) / 1000);
 
     private static byte Clamp(int value) => value <= 0 ? (byte)0 : value >= 255 ? (byte)255 : (byte)value;
 

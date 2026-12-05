@@ -60,13 +60,14 @@ public class ImagingFilterErrorsTests
     }
 
     [Fact]
-    public void SourceTooShort_IsDestinationTooSmall()
+    public void SourceTooShort_IsInvalidArgument()
     {
-        // 注意：源缓冲不足时报 DestinationTooSmall 是既有约定（Ensure 同时用于源与目标）。
+        // B-6：源缓冲不足是调用方给的源不完整，返回 InvalidArgument（与编码侧 SourceGuard 一致）；
+        // 只有目标不足才是 DestinationTooSmall。
         var source = new byte[Width * Height * 4 - 1];
         var destination = new byte[Width * Height * 4];
         Assert.False(ImageOps.Invert(new ImageView(source, Width, Height, Width * 4, PixelFormat.Rgba32), destination, Width * 4, out var error));
-        Assert.Equal(ProcessingError.DestinationTooSmall, error);
+        Assert.Equal(ProcessingError.InvalidArgument, error);
     }
 
     [Fact]
