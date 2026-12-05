@@ -46,6 +46,8 @@ const ALLOWED = new Set([
     // 格式与规范术语
     'EXIF', 'JPEG', 'PNG', 'GIF', 'BMP', 'TIFF', 'WebP', 'QOI', 'TGA', 'PBM', 'ICO', 'CUR', 'ANI', 'EXR',
     'Deflate', 'Inflate', 'LZW', 'RLE', 'Huffman', 'ICC', 'JFIF', 'Exif', 'XMP', 'IPTC',
+    // 项目文件与流程名
+    'README', 'CHANGELOG',
 ]);
 
 // 文件扩展名：反引号里的 `Type.cs`、`PublicAPI.Unshipped.txt` 形态是文件名，不是成员引用。

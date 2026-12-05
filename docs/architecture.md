@@ -307,6 +307,13 @@ internal readonly struct CodecEntry
 
 V1 的覆盖边界：只用本库编码器产流，验证自洽；外部流与畸形输入由 `Conformance/ExternalCorpusTests` 与 `Robustness/` 独立覆盖，两者互不替代。
 
+周期审查两项，按月与 `agents-md-reality-check` 同批执行：
+
+| 编号 | 审查项 | 判据 |
+|---|---|---|
+| R1 | 公开面形态一致性 | 每个编码入口有对应上界入口；每个解码域有对应 `Into` 变体；偏差登记原因 |
+| R2 | 文档-契约三方对齐 | `README`、`format-scope.md`、`requirements.md` 的入口名与 `PublicAPI.Shipped.txt` 逐一对齐 |
+
 `tools/verify.sh` 二十一步：构建、测试、架构测试、AOT 发布与探针、EPSL 对账、bench 自检、名称扫描、内核登记、诊断门禁、公开 API 门禁、能力矩阵、文件规模、命名、架构不变量、跨平台构建（linux-arm64 发布，校验产物 PE Machine 为 ARM64；NFR-06）、文档符号存在性（`tools/doc-symbol-check.mjs`，文档里的本库类型与成员名必须在源码中有定义，含代码块静态调用）、包面（`tools/pack-check.mjs`，`dotnet pack` 恰好三个入口包）、变异回放、判定批有效性、错误模型一致性（`tools/error-model-check.mjs`，三套错误枚举通用概念同数值）。
 
 架构不变量门禁（`tools/arch-invariants.mjs`）查四件事，补齐其它门禁之外的空缺：
