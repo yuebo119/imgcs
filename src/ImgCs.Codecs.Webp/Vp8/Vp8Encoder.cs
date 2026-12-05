@@ -79,23 +79,23 @@ internal static partial class Vp8Encoder
         var aboveY2NonZero = new byte[mbColumns];
         byte leftY2NonZero = 0;
 
-        var prediction = new byte[256];
-        var residual = new int[256];
-        var yCoeffs = new int[256];
-        var y2 = new int[16];
-        var y2Quantized = new int[16];
-        var y2Dequantized = new int[16];
-        var dcRecon = new int[16];
         var chromaPrediction = new byte[64];
         var chromaResidual = new int[64];
-        var chromaCoeffs = new int[64];
         var block = new int[16];
+        var residual4 = new int[16];
         var recon = new int[16];
         var prediction4 = new byte[16];
         var bpModes = new byte[16];
         var bpTopRight = new byte[4];
         var aboveBModes = new byte[mbColumns * 4];
         var leftBModes = new byte[4];
+        var bpLeftNonZero = new byte[4];
+        var bpAboveNonZero = new byte[4];
+        var rd = new RdWorkspace();
+        // J = SSD + lambda * rate。lambda 取 AC 量化步长平方的 1/4：一个 AC 系数改变一个量化级，
+        // 对 16 像素的 SSD 贡献约 1..4 个步长平方（4×4 基函数峰值 0.4、按列加权），一个系数
+        // 平均 4..8 bit，故「1 bit 约当 1/4 个步长平方」量级相当。具体系数见 W3-1 标定。
+        var lambda = Math.Max(1, dequant[3] * dequant[3] / 4);
 
         for (var mbRow = 0; mbRow < mbRows; mbRow++)
         {
@@ -109,32 +109,30 @@ internal static partial class Vp8Encoder
                 var x0 = mbColumn * 16;
                 var y0 = mbRow * 16;
 
-                // 阶段 1 模式决策（SAD）：I16 DC 与 B_PRED 十模式逐块比较，取较小者。
-                // 16×16 四模式实测体积只降 0.15%、编码耗时升 20%（W1-2b 数据），按 <5% 纪律回退到 DC；
-                // 四模式内核保留在 Vp8Prediction，供阶段 3 的 RD 模式选择复用。
-                var i16Sad = int.MaxValue;
-                var i16Mode = 0;
-                for (var mode = 0; mode < 1; mode++)
+                // ---- 1. I16 四模式试算：J = SSD + lambda * rate 取最小 ----
+                // 只按 SAD 比较时 B_PRED 恒胜：它每块独立选模式，SAD 总和不大于 I16 任一模式的
+                // 全宏块 SAD（同一 V/H 预测在 4×4 粒度上只会更准）。但 B_PRED 要付 16 个独立
+                // DC token 与 16 个模式位，行重复内容上远贵于 I16 的 Y2 汇总 + 16 个全零 AC 块。
+                // 两者的重建几乎相同而码率差一个量级，只有把 rate 计入代价才能分辨。
+                var aboveI16 = aboveYNonZero.AsSpan(mbColumn * 4, 4);
+                var i16Y2Context = leftY2NonZero + aboveY2NonZero[mbColumn];
+                var bestI16J = long.MaxValue;
+                for (var mode = 0; mode < 4; mode++)
                 {
-                    Vp8Prediction.Predict16(y, yStride, x0, y0, mode, prediction);
-                    var sad = 0;
-                    for (var py = 0; py < 16; py++)
+                    var rate = TrialI16Mode(
+                        rd, y, yStride, x0, y0, mode, dequant, aboveI16, leftYNonZero, i16Y2Context, out var ssd);
+                    var candidate = ssd + (lambda * rate);
+                    if (candidate >= bestI16J)
                     {
-                        for (var px = 0; px < 16; px++)
-                        {
-                            sad += Math.Abs(y[(y0 + py + 1) * yStride + x0 + px + 1] - prediction[py * 16 + px]);
-                        }
+                        continue;
                     }
 
-                    if (sad < i16Sad)
-                    {
-                        i16Sad = sad;
-                        i16Mode = mode;
-                    }
+                    bestI16J = candidate;
+                    rd.I16Mode = mode;
+                    rd.Coeffs.AsSpan(0, 256).CopyTo(rd.I16Coeffs);
+                    rd.Y2Quantized.AsSpan(0, 16).CopyTo(rd.I16Y2);
+                    rd.ReconOut.AsSpan(0, 256).CopyTo(rd.I16Recon);
                 }
-
-                // 恢复选中模式的预测，供 I16 编码分支复用。
-                Vp8Prediction.Predict16(y, yStride, x0, y0, i16Mode, prediction);
 
                 for (var i = 0; i < 4; i++)
                 {
@@ -143,7 +141,8 @@ internal static partial class Vp8Encoder
                     else bpTopRight[i] = y[y0 * yStride + x0 + 16 + i + 1];
                 }
 
-                var bpSad = 0;
+                // ---- 2. B_PRED 试算：逐块 SAD 选模式，完整重建并缓存量化系数 ----
+                // 试算不触碰上下文数组：位成本用本地副本累计，决策落地时再统一写回。
                 for (var b = 0; b < 16; b++)
                 {
                     var bx = b & 3;
@@ -172,10 +171,116 @@ internal static partial class Vp8Encoder
                     }
 
                     bpModes[b] = bestMode;
-                    bpSad += bestSad;
                 }
 
-                if (bpSad < i16Sad)
+                var bpRate = Vp8RateModel.KfYModeCost[4] + Vp8RateModel.UvModeCost[0];
+                for (var b = 0; b < 16; b++)
+                {
+                    var aboveMode = b >= 4 ? bpModes[b - 4] : aboveBModes[mbColumn * 4 + (b & 3)];
+                    var leftMode = b % 4 == 0 ? leftBModes[b >> 2] : bpModes[b - 1];
+                    bpRate += Vp8RateModel.BModeCost[((aboveMode * 10) + leftMode) * 10 + bpModes[b]];
+                }
+
+                leftYNonZero.AsSpan(0, 4).CopyTo(bpLeftNonZero);
+                aboveYNonZero.AsSpan(mbColumn * 4, 4).CopyTo(bpAboveNonZero);
+
+                var bpSsd = 0L;
+                for (var b = 0; b < 16; b++)
+                {
+                    var bx = b & 3;
+                    var by = b >> 2;
+                    var px0 = x0 + bx * 4;
+                    var py0 = y0 + by * 4;
+                    Vp8Prediction.Predict4(y, yStride, px0, py0, bpModes[b], bpTopRight, prediction4);
+                    for (var row = 0; row < 4; row++)
+                    {
+                        for (var col = 0; col < 4; col++)
+                        {
+                            var residual = y[(py0 + row + 1) * yStride + px0 + col + 1] - prediction4[row * 4 + col];
+                            residual4[row * 4 + col] = residual;
+                            block[row * 4 + col] = residual;
+                        }
+                    }
+
+                    ForwardDct4x4(block, block);
+                    for (var k = 0; k < 16; k++)
+                    {
+                        block[k] = Quantize(block[k], k == 0 ? dequant[2] : dequant[3]);
+                    }
+
+                    var acNonZero = HasNonZero(block);
+                    bpRate += EstimateBlockBits(3, 0, bpLeftNonZero[by] + bpAboveNonZero[bx], block, acNonZero);
+                    bpLeftNonZero[by] = acNonZero ? (byte)1 : (byte)0;
+                    bpAboveNonZero[bx] = bpLeftNonZero[by];
+
+                    block.AsSpan(0, 16).CopyTo(rd.BpCoeffs.AsSpan(b * 16, 16));
+
+                    for (var k = 0; k < 16; k++)
+                    {
+                        block[k] *= k == 0 ? dequant[2] : dequant[3];
+                    }
+
+                    Vp8Decoder.InverseDct(block, recon);
+                    for (var row = 0; row < 4; row++)
+                    {
+                        for (var col = 0; col < 4; col++)
+                        {
+                            var value = Clamp(prediction4[row * 4 + col] + recon[row * 4 + col]);
+                            var err = (prediction4[row * 4 + col] + residual4[row * 4 + col]) - value;
+                            bpSsd += err * err;
+                            y[(py0 + row + 1) * yStride + px0 + col + 1] = value;
+                        }
+                    }
+                }
+
+                // ---- 3. 决策与写出：两条路径的预测像素已定，只差 token 与上下文写回 ----
+                if (bestI16J <= bpSsd + (lambda * bpRate))
+                {
+                    header.WriteTree(Vp8Tables.KfYModeTree, Vp8Tables.KfYModeProb, rd.I16Mode);
+                    // I16 的 16 个子块模式上下文按解码器映射填（yMode 0→B_DC、1→B_TM、2→B_VE、3→B_HE），
+                    // 填错会让下一个宏块的 B 模式概率行错位，表现为重建严重偏移。
+                    var i16BMode = rd.I16Mode switch { 0 => 0, 1 => 2, 2 => 3, _ => 1 };
+                    for (var i = 0; i < 4; i++)
+                    {
+                        leftBModes[i] = (byte)i16BMode;
+                        aboveBModes[mbColumn * 4 + i] = (byte)i16BMode;
+                    }
+
+                    var y2NonZero = HasNonZero(rd.I16Y2);
+                    WriteBlock(tokens, plane: 1, firstCoefficient: 0, i16Y2Context, rd.I16Y2, y2NonZero);
+                    leftY2NonZero = y2NonZero ? (byte)1 : (byte)0;
+                    aboveY2NonZero[mbColumn] = leftY2NonZero;
+
+                    for (var b = 0; b < 16; b++)
+                    {
+                        var bx = b & 3;
+                        var by = b >> 2;
+                        var acNonZero = false;
+                        for (var i = 1; i < 16; i++)
+                        {
+                            if (rd.I16Coeffs[(b * 16) + i] != 0)
+                            {
+                                acNonZero = true;
+                                break;
+                            }
+                        }
+
+                        var acContext = leftYNonZero[by] + aboveYNonZero[mbColumn * 4 + bx];
+                        WriteBlock(tokens, plane: 0, firstCoefficient: 1, acContext, rd.I16Coeffs.AsSpan(b * 16, 16), acNonZero);
+                        leftYNonZero[by] = acNonZero ? (byte)1 : (byte)0;
+                        aboveYNonZero[mbColumn * 4 + bx] = leftYNonZero[by];
+                    }
+
+                    // B_PRED 试算已把平面写成自身的重建；I16 胜出时用缓存重建覆盖回来。
+                    for (var py = 0; py < 16; py++)
+                    {
+                        for (var px = 0; px < 16; px++)
+                        {
+                            y[((y0 + py + 1) * yStride) + x0 + px + 1] = rd.I16Recon[(py * 16) + px];
+                        }
+                    }
+                }
+                else
                 {
                     header.WriteTree(Vp8Tables.KfYModeTree, Vp8Tables.KfYModeProb, 4);
                     for (var b = 0; b < 16; b++)
@@ -185,243 +290,85 @@ internal static partial class Vp8Encoder
                         header.WriteTree(Vp8Tables.BModeTree, Vp8Tables.KfBModeProb.AsSpan((aboveMode * 10 + leftMode) * 9, 9), bpModes[b]);
                     }
 
-                    header.WriteTree(Vp8Tables.UvModeTree, Vp8Tables.KfUvModeProb, 0);
-
                     for (var b = 0; b < 16; b++)
                     {
                         var bx = b & 3;
                         var by = b >> 2;
-                        var px0 = x0 + bx * 4;
-                        var py0 = y0 + by * 4;
-                        Vp8Prediction.Predict4(y, yStride, px0, py0, bpModes[b], bpTopRight, prediction4);
-                        for (var row = 0; row < 4; row++)
-                        {
-                            for (var col = 0; col < 4; col++)
-                            {
-                                block[row * 4 + col] = y[(py0 + row + 1) * yStride + px0 + col + 1] - prediction4[row * 4 + col];
-                            }
-                        }
-
-                        ForwardDct4x4(block, block);
-                        for (var k = 0; k < 16; k++)
-                        {
-                            block[k] = Quantize(block[k], k == 0 ? dequant[2] : dequant[3]);
-                        }
-
+                        var coefficients = rd.BpCoeffs.AsSpan(b * 16, 16);
+                        var acNonZero = HasNonZero(coefficients);
                         var acContext = leftYNonZero[by] + aboveYNonZero[mbColumn * 4 + bx];
-                        var acNonZero = HasNonZero(block);
-                        WriteBlock(tokens, plane: 3, firstCoefficient: 0, acContext, block, acNonZero);
+                        WriteBlock(tokens, plane: 3, firstCoefficient: 0, acContext, coefficients, acNonZero);
                         leftYNonZero[by] = acNonZero ? (byte)1 : (byte)0;
                         aboveYNonZero[mbColumn * 4 + bx] = leftYNonZero[by];
-
-                        for (var k = 0; k < 16; k++)
-                        {
-                            block[k] *= k == 0 ? dequant[2] : dequant[3];
-                        }
-
-                        Vp8Decoder.InverseDct(block, recon);
-                        for (var row = 0; row < 4; row++)
-                        {
-                            for (var col = 0; col < 4; col++)
-                            {
-                                y[(py0 + row + 1) * yStride + px0 + col + 1] = Clamp(prediction4[row * 4 + col] + recon[row * 4 + col]);
-                            }
-                        }
-
-                        aboveBModes[mbColumn * 4 + bx] = bpModes[b];
-                        leftBModes[by] = bpModes[b];
                     }
 
-                    // ---- 色度：8×8 DC 预测 → 4 个 4×4 DCT（与 I16 路径相同） ----
-                    for (var plane = 0; plane < 2; plane++)
+                    for (var b = 0; b < 16; b++)
                     {
-                        var planeData = plane == 0 ? u : v;
-                        var aboveNonZero = plane == 0 ? aboveUNonZero : aboveVNonZero;
-                        var leftNonZero = plane == 0 ? leftUNonZero : leftVNonZero;
-                        var cx0 = mbColumn * 8;
-                        var cy0 = mbRow * 8;
-
-                        PredictDc8(planeData, uvStride, cx0, cy0, chromaPrediction);
-                        GatherChromaResidual(planeData, uvStride, cx0, cy0, chromaPrediction, chromaResidual);
-
-                        for (var j = 0; j < 4; j++)
-                        {
-                            var bx = j & 1;
-                            var by = j >> 1;
-                            for (var row = 0; row < 4; row++)
-                            {
-                                for (var col = 0; col < 4; col++)
-                                {
-                                    var px = bx * 4 + col;
-                                    var py = by * 4 + row;
-                                    block[row * 4 + col] = chromaResidual[py * 8 + px];
-                                }
-                            }
-
-                            ForwardDct4x4(block, block);
-                            for (var i = 0; i < 16; i++)
-                            {
-                                block[i] = Quantize(block[i], i == 0 ? dequant[4] : dequant[5]);
-                            }
-
-                            var context = leftNonZero[by] + aboveNonZero[mbColumn * 2 + bx];
-                            var nonZero = HasNonZero(block);
-                            WriteBlock(tokens, plane: 2, firstCoefficient: 0, context, block, nonZero);
-                            leftNonZero[by] = nonZero ? (byte)1 : (byte)0;
-                            aboveNonZero[mbColumn * 2 + bx] = leftNonZero[by];
-
-                            for (var i = 0; i < 16; i++)
-                            {
-                                block[i] *= i == 0 ? dequant[4] : dequant[5];
-                            }
-
-                            Vp8Decoder.InverseDct(block, recon);
-                            for (var row = 0; row < 4; row++)
-                            {
-                                for (var col = 0; col < 4; col++)
-                                {
-                                    var px = bx * 4 + col;
-                                    var py = by * 4 + row;
-                                    planeData[(cy0 + py + 1) * uvStride + cx0 + px + 1] =
-                                        Clamp(chromaPrediction[py * 8 + px] + recon[row * 4 + col]);
-                                }
-                            }
-                        }
-                    }
-
-                    continue;
-                }
-
-                // 宏块头：无分段、无 skip 标志（mb_no_skip_coeff=0），Y 用决策选中的 I16 模式。
-                header.WriteTree(Vp8Tables.KfYModeTree, Vp8Tables.KfYModeProb, i16Mode);
-                header.WriteTree(Vp8Tables.UvModeTree, Vp8Tables.KfUvModeProb, 0);
-                // I16 的 16 个子块模式上下文按解码器映射填（yMode 0→B_DC、1→B_TM、2→B_VE、3→B_HE），
-                // 填错会让下一个宏块的 B 模式概率行错位，表现为重建严重偏移。
-                var i16BMode = i16Mode switch { 0 => 0, 1 => 2, 2 => 3, _ => 1 };
-                for (var i = 0; i < 4; i++)
-                {
-                    leftBModes[i] = (byte)i16BMode;
-                    aboveBModes[mbColumn * 4 + i] = (byte)i16BMode;
-                }
-
-                // ---- 亮度：16×16 预测（决策选中模式）→ 16 个 4×4 DCT → WHT ----
-                GatherResidual(y, yStride, x0, y0, prediction, residual);
-                TransformY(residual, yCoeffs, y2);
-                for (var b = 0; b < 16; b++)
-                {
-                    for (var i = 1; i < 16; i++)
-                    {
-                        yCoeffs[b * 16 + i] = Quantize(yCoeffs[b * 16 + i], dequant[3]);
+                        aboveBModes[mbColumn * 4 + (b & 3)] = bpModes[b];
+                        leftBModes[b >> 2] = bpModes[b];
                     }
                 }
 
-                var y2Context = leftY2NonZero + aboveY2NonZero[mbColumn];
-                for (var i = 0; i < 16; i++)
+                // ---- 4. 色度：三模式联合 RD（VP8 每宏块只有一个 uv_mode，U/V 共用） ----
+                var bestChromaSum = long.MaxValue;
+                var bestChromaMode = 0;
+                for (var mode = 0; mode < 3; mode++)
                 {
-                    y2Quantized[i] = Quantize(y2[i], i == 0 ? dequant[0] : dequant[1]);
-                }
-
-                var y2NonZero = HasNonZero(y2Quantized);
-                WriteBlock(tokens, plane: 1, firstCoefficient: 0, y2Context, y2Quantized, y2NonZero);
-                leftY2NonZero = y2NonZero ? (byte)1 : (byte)0;
-                aboveY2NonZero[mbColumn] = leftY2NonZero;
-
-                // 重建 DC：反量化 → 逆 WHT，得到每块 DC 的加性项。
-                Vp8Decoder.DequantizeBlock(y2Quantized, dequant[0], dequant[1], y2Dequantized);
-                Vp8Decoder.InverseWht(y2Dequantized, dcRecon);
-
-                for (var b = 0; b < 16; b++)
-                {
-                    var bx = b & 3;
-                    var by = b >> 2;
-                    var acContext = leftYNonZero[by] + aboveYNonZero[mbColumn * 4 + bx];
-                    var acNonZero = false;
-                    for (var i = 1; i < 16; i++)
+                    var rateU = TrialChromaMode(
+                        rd, u, uvStride, mbColumn * 8, mbRow * 8, mode, dequant,
+                        aboveUNonZero.AsSpan(mbColumn * 2, 2), leftUNonZero, out var ssdU);
+                    var rateV = TrialChromaMode(
+                        rd, v, uvStride, mbColumn * 8, mbRow * 8, mode, dequant,
+                        aboveVNonZero.AsSpan(mbColumn * 2, 2), leftVNonZero, out var ssdV);
+                    var chromaCost = ssdU + ssdV + (lambda * (rateU + rateV));
+                    if (chromaCost < bestChromaSum)
                     {
-                        if (yCoeffs[b * 16 + i] != 0)
-                        {
-                            acNonZero = true;
-                            break;
-                        }
-                    }
-
-                    WriteBlock(tokens, plane: 0, firstCoefficient: 1, acContext, yCoeffs.AsSpan(b * 16, 16), acNonZero);
-                    leftYNonZero[by] = acNonZero ? (byte)1 : (byte)0;
-                    aboveYNonZero[mbColumn * 4 + bx] = leftYNonZero[by];
-
-                    // 重建：AC 反量化、DC 取逆 WHT 结果、IDCT、加预测、钳位写回平面。
-                    block[0] = dcRecon[b];
-                    for (var i = 1; i < 16; i++)
-                    {
-                        block[i] = yCoeffs[b * 16 + i] * dequant[3];
-                    }
-
-                    Vp8Decoder.InverseDct(block, recon);
-                    for (var row = 0; row < 4; row++)
-                    {
-                        for (var col = 0; col < 4; col++)
-                        {
-                            var px = bx * 4 + col;
-                            var py = by * 4 + row;
-                            y[(y0 + py + 1) * yStride + x0 + px + 1] =
-                                Clamp(prediction[py * 16 + px] + recon[row * 4 + col]);
-                        }
+                        bestChromaSum = chromaCost;
+                        bestChromaMode = mode;
                     }
                 }
 
-                // ---- 色度：8×8 DC 预测 → 4 个 4×4 DCT ----
-                for (var plane = 0; plane < 2; plane++)
+                // 用选中的模式重算一次，取两侧的量化系数与重建像素。
+                TrialChromaMode(
+                    rd, u, uvStride, mbColumn * 8, mbRow * 8, bestChromaMode, dequant,
+                    aboveUNonZero.AsSpan(mbColumn * 2, 2), leftUNonZero, out _);
+                rd.ChromaCoeffs.AsSpan(0, 64).CopyTo(rd.ChromaBestCoeffs0);
+                rd.ChromaRecon.AsSpan(0, 64).CopyTo(rd.ChromaBestRecon0);
+                TrialChromaMode(
+                    rd, v, uvStride, mbColumn * 8, mbRow * 8, bestChromaMode, dequant,
+                    aboveVNonZero.AsSpan(mbColumn * 2, 2), leftVNonZero, out _);
+                rd.ChromaCoeffs.AsSpan(0, 64).CopyTo(rd.ChromaBestCoeffs1);
+                rd.ChromaRecon.AsSpan(0, 64).CopyTo(rd.ChromaBestRecon1);
+
+                header.WriteTree(Vp8Tables.UvModeTree, Vp8Tables.KfUvModeProb, bestChromaMode);
+
+                for (var chromaPlane = 0; chromaPlane < 2; chromaPlane++)
                 {
-                    var planeData = plane == 0 ? u : v;
-                    var above = plane == 0 ? aboveUNonZero : aboveVNonZero;
-                    var left = plane == 0 ? leftUNonZero : leftVNonZero;
+                    var planeData = chromaPlane == 0 ? u : v;
+                    var aboveNonZero = chromaPlane == 0 ? aboveUNonZero : aboveVNonZero;
+                    var leftNonZero = chromaPlane == 0 ? leftUNonZero : leftVNonZero;
                     var cx0 = mbColumn * 8;
                     var cy0 = mbRow * 8;
-
-                    PredictDc8(planeData, uvStride, cx0, cy0, chromaPrediction);
-                    GatherChromaResidual(planeData, uvStride, cx0, cy0, chromaPrediction, chromaResidual);
+                    var bestCoeffs = chromaPlane == 0 ? rd.ChromaBestCoeffs0 : rd.ChromaBestCoeffs1;
+                    var bestRecon = chromaPlane == 0 ? rd.ChromaBestRecon0 : rd.ChromaBestRecon1;
 
                     for (var j = 0; j < 4; j++)
                     {
                         var bx = j & 1;
                         var by = j >> 1;
-                        for (var row = 0; row < 4; row++)
-                        {
-                            for (var col = 0; col < 4; col++)
-                            {
-                                var px = bx * 4 + col;
-                                var py = by * 4 + row;
-                                block[row * 4 + col] = chromaResidual[py * 8 + px];
-                            }
-                        }
+                        var coefficients = bestCoeffs.AsSpan(j * 16, 16);
+                        var nonZero = HasNonZero(coefficients);
+                        var context = leftNonZero[by] + aboveNonZero[mbColumn * 2 + bx];
+                        WriteBlock(tokens, plane: 2, firstCoefficient: 0, context, coefficients, nonZero);
+                        leftNonZero[by] = nonZero ? (byte)1 : (byte)0;
+                        aboveNonZero[mbColumn * 2 + bx] = leftNonZero[by];
+                    }
 
-                        ForwardDct4x4(block, block);
-                        for (var i = 0; i < 16; i++)
+                    for (var py = 0; py < 8; py++)
+                    {
+                        for (var px = 0; px < 8; px++)
                         {
-                            block[i] = Quantize(block[i], i == 0 ? dequant[4] : dequant[5]);
-                        }
-
-                        var context = left[by] + above[mbColumn * 2 + bx];
-                        var nonZero = HasNonZero(block);
-                        WriteBlock(tokens, plane: 2, firstCoefficient: 0, context, block, nonZero);
-                        left[by] = nonZero ? (byte)1 : (byte)0;
-                        above[mbColumn * 2 + bx] = left[by];
-
-                        for (var i = 0; i < 16; i++)
-                        {
-                            block[i] *= i == 0 ? dequant[4] : dequant[5];
-                        }
-
-                        Vp8Decoder.InverseDct(block, recon);
-                        for (var row = 0; row < 4; row++)
-                        {
-                            for (var col = 0; col < 4; col++)
-                            {
-                                var px = bx * 4 + col;
-                                var py = by * 4 + row;
-                                planeData[(cy0 + py + 1) * uvStride + cx0 + px + 1] =
-                                    Clamp(chromaPrediction[py * 8 + px] + recon[row * 4 + col]);
-                            }
+                            planeData[((cy0 + py + 1) * uvStride) + cx0 + px + 1] = bestRecon[(py * 8) + px];
                         }
                     }
                 }

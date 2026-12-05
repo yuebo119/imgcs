@@ -264,4 +264,17 @@ internal static class Vp8Tables
     internal static readonly byte[] Pcat5 = [180, 157, 141, 134, 130];
     internal static readonly byte[] Pcat6 = [254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129];
 
+    /// <summary>
+    /// 子树是否含指定叶值：树编码时决定走左分支（true）还是右分支。
+    /// 编码器写位与 RD 成本表共用本判定，避免两处对偶漂移。
+    /// </summary>
+    internal static bool SubtreeContains(ReadOnlySpan<sbyte> tree, int index, int value)
+    {
+        if (index <= 0)
+        {
+            return -index == value;
+        }
+
+        return SubtreeContains(tree, tree[index], value) || SubtreeContains(tree, tree[index + 1], value);
+    }
 }

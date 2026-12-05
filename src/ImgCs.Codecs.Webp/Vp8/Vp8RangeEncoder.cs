@@ -116,7 +116,7 @@ internal sealed class Vp8RangeEncoder
         {
             var left = tree[index];
             var right = tree[index + 1];
-            var goLeft = SubtreeContains(tree, left, value);
+            var goLeft = Vp8Tables.SubtreeContains(tree, left, value);
             WriteBit(probabilities[index >> 1], goLeft ? 0 : 1);
             index = goLeft ? left : right;
             if (index <= 0)
@@ -176,15 +176,5 @@ internal sealed class Vp8RangeEncoder
         {
             _output[q]++;
         }
-    }
-
-    private static bool SubtreeContains(ReadOnlySpan<sbyte> tree, int index, int value)
-    {
-        if (index <= 0)
-        {
-            return -index == value;
-        }
-
-        return SubtreeContains(tree, tree[index], value) || SubtreeContains(tree, tree[index + 1], value);
     }
 }

@@ -79,6 +79,68 @@ internal static class Vp8Prediction
         }
     }
 
+    /// <summary>8×8 色度帧内预测四模式（DC / V / H / TM），RFC 6386 第 12.2 节；编码与解码共用。</summary>
+    public static void Predict8(ReadOnlySpan<byte> plane, int stride, int x, int y, int mode, Span<byte> prediction)
+    {
+        var topRow = y * stride;
+        switch (mode)
+        {
+            case 0:
+            {
+                var sum = 0;
+                if (y > 0)
+                {
+                    for (var i = 0; i < 8; i++) sum += plane[topRow + x + i + 1];
+                }
+
+                if (x > 0)
+                {
+                    for (var i = 0; i < 8; i++) sum += plane[(y + i + 1) * stride + x];
+                }
+
+                int dc;
+                if (y > 0 && x > 0) dc = (sum + 8) >> 4;
+                else if (y > 0 || x > 0) dc = (sum + 4) >> 3;
+                else dc = 128;
+                prediction[..64].Fill((byte)dc);
+                break;
+            }
+            case 1:
+            {
+                for (var row = 0; row < 8; row++)
+                {
+                    for (var i = 0; i < 8; i++) prediction[(row * 8) + i] = plane[topRow + x + i + 1];
+                }
+
+                break;
+            }
+            case 2:
+            {
+                for (var row = 0; row < 8; row++)
+                {
+                    var value = plane[((y + row + 1) * stride) + x];
+                    for (var i = 0; i < 8; i++) prediction[(row * 8) + i] = value;
+                }
+
+                break;
+            }
+            default:
+            {
+                var topLeft = plane[topRow + x];
+                for (var row = 0; row < 8; row++)
+                {
+                    var left = plane[((y + row + 1) * stride) + x];
+                    for (var i = 0; i < 8; i++)
+                    {
+                        prediction[(row * 8) + i] = Clamp(left + plane[topRow + x + i + 1] - topLeft);
+                    }
+                }
+
+                break;
+            }
+        }
+    }
+
     /// <summary>
     /// 生成一个 4×4 预测块。plane 含 1 基边界（与解码器平面同构）；x、y 是块左上角在平面中的坐标
     /// （指向左侧邻居列与上方邻居行之间的原点）。macroblockTopRight 提供宏块右上 4 像素，
