@@ -3,7 +3,7 @@
 // 柱顶毫秒+倍数双行标签、文档基线灰虚线、纯色柱弹性占满、编码键柱下体积、悬浮明细、
 // 不支持格式不画空槽（两柱段排最右）、面板 3/4 三尺寸、面板 5 观察矩阵。
 // 同时导出三份 CSV 数据表（comparison-*.csv，UTF-8 BOM 便于 Excel）。
-// 顶部映射仅此一处：项目A = Sdcb.SimdCodecs 2.0.0；项目B = ImageSharp 3.1.12。
+// 顶部映射仅此一处：项目A = Sdcb.SimdCodecs 2.1.0；项目B = ImageSharp 3.1.12。
 // 主面板数据源：matrix3 三侧判定批（from-streams）；小尺寸面板为 imgcs 对项目B 双侧（项目A 无小尺寸批）。
 // 生成后内嵌自检：柱数与抽值核对。
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -248,7 +248,7 @@ const html = `<!DOCTYPE html>
 </style></head><body>
 <h1>imgcs 性能对比 <span class="accent" style="color:#2563eb">·</span> ${DATE_TAG} 判定批 <span style="font-size:14px;color:#64748b;font-weight:400">三柱对比，以同批最快为基准</span></h1>
 <div class="mapping"><b>项目对照说明（仅此一处，图中一律用代称）</b>：<b>imgcs</b> = 本库（Release JIT）；
-<b>项目A</b> = Sdcb.SimdCodecs 2.0.0；<b>项目B</b> = ImageSharp 3.1.12（两者均为 bench 树黑盒公开 API，版本锁定）。
+<b>项目A</b> = Sdcb.SimdCodecs 2.1.0；<b>项目B</b> = ImageSharp 3.1.12（两者均为 bench 树黑盒公开 API，版本锁定）。
 项目A 不支持 TGA 家族（图内空槽）。</div>
 <p class="note">柱高 = 耗时 ÷ 同批最快实现耗时（倍数，线性刻度，1.00 基准线 = 该键最快者）；柱顶标注实际耗时（单位 ms，带 ↑ 为超出 y 上限截断）。
 灰色虚线 = 文档基线（bench/baselines/baseline-2026-11-19.md 基线中位，静态批，与柱同为耗时换算到倍数坐标；跨日期非同轮，量级参考）。
@@ -338,7 +338,7 @@ const mdTable = (op) => {
 const mdOut = [
   `# 性能对比数据表（${DATE_TAG} 判定批 @1920×1080）`,
   '',
-  '> 项目对照说明（仅此一处）：**imgcs** = 本库（Release JIT）；**项目A** = Sdcb.SimdCodecs 2.0.0；**项目B** = ImageSharp 3.1.12（bench 树黑盒公开 API，版本锁定）。项目A 不支持 TGA 家族。',
+  '> 项目对照说明（仅此一处）：**imgcs** = 本库（Release JIT）；**项目A** = Sdcb.SimdCodecs 2.1.0；**项目B** = ImageSharp 3.1.12（bench 树黑盒公开 API，版本锁定）。项目A 不支持 TGA 家族。',
   '> 对最快 = imgcs ÷ 同批三者最快（1.00x = imgcs 最快，粗体）；体积比 = imgcs ÷ 项目B 产物。',
   '',
   `## 解码 ${main.keys.filter((k) => k.op === 'dec').length} 键`,

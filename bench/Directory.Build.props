@@ -7,9 +7,10 @@
   <PropertyGroup>
     <PlatformTarget>x64</PlatformTarget>
     <!-- 对照侧黑盒库只在基准树内引用、不进任何产品包（CR-07）。SixLabors.ImageSharp 3.1.12
-         是最后一个 MIT 许可版本（3.2.x 起要求商业 license，无 key 即构建失败），其 NuGet
-         审计告警在根 Directory.Build.props 的 TreatWarningsAsErrors 下会升级为错误并阻断
-         ab-verify 与 CI 构建。此处只对基准树关闭审计，产品代码仍受完整审计。 -->
+         许可为 Six Labors Split License 1.0（不是 MIT），开源或低收入使用按 Apache 2.0 授予；
+         3.2.x 起增加构建期 license 校验，无 key 即构建失败，3.1.12 是最后一个不要求 key 的版本。
+         其 NuGet 审计告警在根 Directory.Build.props 的 TreatWarningsAsErrors 下会升级为错误并
+         阻断 ab-verify 与 CI 构建。此处只对基准树关闭审计，产品代码仍受完整审计。 -->
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
 
