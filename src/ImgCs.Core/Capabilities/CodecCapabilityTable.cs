@@ -61,7 +61,7 @@ internal enum EncodeCapability : ushort
     /// <summary>平铺编码。</summary>
     Tiles = 1 << 3,
 
-    /// <summary>有损编码（存在质量参数）。</summary>
+    /// <summary>有损编码（存在质量参数）。保留位：ADR-026 达标前无格式声明，达标后 WebP 恢复。</summary>
     Lossy = 1 << 4,
 }
 
@@ -108,8 +108,8 @@ internal static class CodecCapabilityTable
         // TIFF：多页、浮点专用入口、平铺编码。
         new(ImageFormat.Tiff, All8 | DecodeCapability.Pages | DecodeCapability.Float32 | DecodeCapability.Metadata, EncodeCapability.Rgba8 | EncodeCapability.Float32 | EncodeCapability.Tiles),
 
-        // WebP：动画帧枚举；有损编码入口单独存在（WebpLossyEncodeOptions）。
-        new(ImageFormat.Webp, All8 | DecodeCapability.Frames | DecodeCapability.Metadata, EncodeCapability.Rgba8 | EncodeCapability.Lossy),
+        // WebP：动画帧枚举；有损编码在 ADR-026 达标前为 internal，不声明 Lossy 能力。
+        new(ImageFormat.Webp, All8 | DecodeCapability.Frames | DecodeCapability.Metadata, EncodeCapability.Rgba8),
 
         new(ImageFormat.Qoi, All8, EncodeCapability.Rgba8),
         new(ImageFormat.Tga, All8, EncodeCapability.Rgba8),

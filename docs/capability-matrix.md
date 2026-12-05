@@ -10,7 +10,7 @@
 | Gif | Info, Rgba8, Frames | Rgba8 |
 | Bmp | Info, Rgba8 | Rgba8 |
 | Tiff | Info, Rgba8, Pages, Float32, Metadata | Rgba8, Float32, Tiles |
-| Webp | Info, Rgba8, Frames, Metadata | Rgba8, Lossy |
+| Webp | Info, Rgba8, Frames, Metadata | Rgba8 |
 | Qoi | Info, Rgba8 | Rgba8 |
 | Tga | Info, Rgba8 | Rgba8 |
 | Pbm | Info, Rgba8 | Rgba8 |

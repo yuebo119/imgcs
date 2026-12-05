@@ -197,8 +197,8 @@ public enum TiffCompression : byte
     Lzw = 2,
 }
 
-/// <summary>WebP 有损编码选项。</summary>
-public readonly struct WebpLossyEncodeOptions
+/// <summary>WebP 有损编码选项。内部类型：ADR-026 达标前不公开。</summary>
+internal readonly struct WebpLossyEncodeOptions
 {
     private readonly int? _quality;
 

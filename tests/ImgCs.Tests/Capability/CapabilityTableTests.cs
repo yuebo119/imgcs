@@ -137,7 +137,8 @@ public class CapabilityTableTests
                 format is ImageFormat.Ico or ImageFormat.Cur,
                 CodecCapabilityTable.SupportsEncode(format, EncodeCapability.Frames));
             Assert.Equal(format == ImageFormat.Tiff, CodecCapabilityTable.SupportsEncode(format, EncodeCapability.Tiles));
-            Assert.Equal(format == ImageFormat.Webp, CodecCapabilityTable.SupportsEncode(format, EncodeCapability.Lossy));
+            // ADR-026：WebP 有损编码达标前是 internal 实现，无格式声明 Lossy；达标后恢复为 format == ImageFormat.Webp。
+            Assert.False(CodecCapabilityTable.SupportsEncode(format, EncodeCapability.Lossy));
         }
     }
 

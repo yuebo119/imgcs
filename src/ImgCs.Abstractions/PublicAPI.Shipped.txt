@@ -157,11 +157,6 @@ static ImgCs.TiffFloatEncodeOptions.Default.get -> ImgCs.TiffFloatEncodeOptions
 ImgCs.TiffFloatEncodeOptions.Compression.get -> ImgCs.TiffCompression
 ImgCs.TiffFloatEncodeOptions.Compression.init -> void
 ImgCs.TiffFloatEncodeOptions.TiffFloatEncodeOptions() -> void
-ImgCs.WebpLossyEncodeOptions
-static ImgCs.WebpLossyEncodeOptions.Default.get -> ImgCs.WebpLossyEncodeOptions
-ImgCs.WebpLossyEncodeOptions.Quality.get -> int
-ImgCs.WebpLossyEncodeOptions.Quality.init -> void
-ImgCs.WebpLossyEncodeOptions.WebpLossyEncodeOptions() -> void
 override ImgCs.ImageInfo.Equals(object? obj) -> bool
 override ImgCs.ImageInfo.GetHashCode() -> int
 override ImgCs.ImageInfo.ToString() -> string!

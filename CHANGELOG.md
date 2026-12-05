@@ -6,6 +6,8 @@
 
 > 破坏性变更（ADR-021）：浮点入口统一为 `TryDecodeFloat` / `TryDecodeFloatInto` / `TryEncodeFloat` / `GetMaxEncodedSizeFloat`；`TryEncodeStream` 已删除，编码侧改用 `GetMaxEncodedSize` 加强类型 span 入口再写流；`DecodeOptions.ApplyOrientation` 只对 JPEG 生效；`TryDecodeRegion` 的 region 坐标按输出坐标系解释。
 
+> 破坏性变更（ADR-026）：WebP 有损编码的 spike 入口 `TryEncodeWebpLossy` 与 `WebpLossyEncodeOptions` 回收为 internal，不作为公开能力承诺；产品级编码器达标后重新公开。
+
 ### 新功能
 
 - 编码支持按格式调用强类型入口。

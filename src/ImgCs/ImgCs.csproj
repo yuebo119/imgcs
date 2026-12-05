@@ -21,6 +21,12 @@
     <None Include="..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
 
+  <!-- WebP 有损编码在 ADR-026 达标前是 internal 实现，测试与基准靠 IVT 复用。 -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="ImgCs.Tests" />
+    <InternalsVisibleTo Include="ImgCs.Benchmarks" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\ImgCs.Abstractions\ImgCs.Abstractions.csproj" />
     <!-- 内部实现程序集随本包投递，不作为包依赖（PrivateAssets=all），见 src/Directory.Build.props。 -->
