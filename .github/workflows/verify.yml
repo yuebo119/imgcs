@@ -130,6 +130,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          # NR-06 名称扫描要查提交信息全历史（tools/name-scan.sh 的扫描范围）；
+          # 默认浅克隆只含 1 个提交，门禁会静默退化为「只查最新提交」。仓库 4 MB，全历史代价很小。
+          fetch-depth: 0
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
