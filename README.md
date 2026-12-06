@@ -15,6 +15,12 @@
 | 验收方式 | 无损格式逐字节对拍；有损格式按重建精度判据；性能同轮多实现对比 |
 | 当前状态 | 对外以 `CHANGELOG.md` 与 `docs/task-plan.md` 为准；维护者本地状态在 `.ai/`（不随仓库分发） |
 
+## 许可与专利
+
+本库以 MIT 许可发布（见 [LICENSE](LICENSE)）。MIT 只授予版权许可，不授予专利许可。对照黑盒与开发工具的许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+
+已实现格式的专利依据与排除清单见 [docs/compliance.md](docs/compliance.md) 第 5 节；WebP 无损的专利风险处置见 [ADR-028](docs/decisions/ADR-028-webp-lossless-patent-disposition.md)。这些内容是工程自评，不构成法律意见；使用者应自行评估其所在司法辖区的专利义务，商业发行前建议由法务逐项复核。本库不实现 JPEG XS、JPEG XL、JPEG 2000 Part 2 及以后、JPEG AI、按图像内容生成量化表的方法，以及并行 Huffman 解码与并行 IDCT 的组合。
+
 ## 安装
 
 三个包，内部实现程序集随入口包投递，不单独成包：

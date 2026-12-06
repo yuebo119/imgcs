@@ -13,7 +13,7 @@ internal static class RowFilter
 {
     /// <summary>
     /// 按滤波类型生成残差行，返回启发式代价（残差按有符号字节取绝对值求和）。
-    /// 代价定义与标量版本逐位等价，选出的滤波器因此与原实现一致。
+    /// 代价定义与标量版本逐位等价，选出的滤波器因此与既有标量路径一致。
     /// </summary>
     public static long Apply(int filter, int bytesPerPixel, ReadOnlySpan<byte> current, ReadOnlySpan<byte> previous, Span<byte> output) => filter switch
     {

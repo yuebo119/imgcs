@@ -100,18 +100,19 @@
 
 | 格式或能力 | 规范来源 | 专利状态 | 依据强度 |
 |---|---|---|---|
-| JPEG 基线、渐进（Huffman 熵） | ITU-T T.81（1992）、JFIF | 历史专利池（含 Forgent 等）已在 2000 年代到期；本库未实现算术编码（T.81 Annex D） | 中：到期结论未逐件核实 |
-| PNG | ISO/IEC 15948:2003、W3C PNG | 规范声明 royalty-free，无已知必要专利 | 中：规范声明为公开事实，未附检索记录 |
-| GIF（LZW） | GIF89a | Unisys LZW 专利 2003/2004 到期 | 中：到期年份为公开记录 |
-| TIFF（LZW、Deflate、PackBits） | TIFF 6.0（Adobe） | LZW 同上；Deflate 与 PackBits 无已知专利 | 中 |
-| WebP 有损（VP8） | RFC 6386、WebP 容器规范 | WebM bitstream license 免费不可撤销；MPEG LA 与 11 家持有人交叉许可覆盖非 Google 实现；Nokia 诉 VP8 于曼海姆地方法院 2013-08-05（7 O 201/12）败诉 | 强：ADR-026 记有许可条款与案号 |
-| WebP 无损（VP8L） | RFC 9649 | 无已知专利主张 | 中 |
-| BMP、TGA、PBM、QOI | 各自公开规范 | 无压缩算法专利 | 中 |
+| JPEG 基线、渐进（Huffman 熵） | ITU-T T.81（1992）、JFIF | 历史专利池已在 2000 年代到期；Forgent US 4,698,672 于 2006-10 到期并停止执行；本库未实现算术编码（T.81 Annex D，IBM/AT&T/三菱专利） | 强：ITU 期刊 2020 作者注「All JPEG-1 patents have now expired」；未逐件 FTO |
+| PNG | ISO/IEC 15948:2003、W3C PNG | 规范声明无已知必要专利；Third Edition 在 W3C RF 政策下 | 强：W3C PNG 2nd Edition 2003 声明「not aware of any royalty-bearing patents」 |
+| GIF（LZW） | GIF89a | Unisys LZW 专利到期 | 强：Unisys 官方页 US 4,558,302 于 2003-06-20 到期，欧 2004-06-18 |
+| TIFF（LZW、Deflate、PackBits） | TIFF 6.0（Adobe） | LZW 同上；Deflate 专利到期；PackBits 无已知专利 | 强：PKWARE US 5,051,745 于 2008-09-24 到期；LZW 同 GIF |
+| WebP 有损（VP8） | RFC 6386、WebP 容器规范 | WebM bitstream license 免费不可撤销；MPEG LA 与 11 家持有人 2013-03 协议授权 Google 向任何 VP8 实现者再许可；Nokia 诉 VP8 于曼海姆地方法院 2013-08-05（7 O 201/12）败诉。VP8 Patent Cross-License 要求使用者回授自身 VP8 必要专利并承诺不起诉其他许可方 | 强但有条件：ADR-026 记有许可条款与案号；回授与不起诉条款须在使用与再许可时遵守 |
+| WebP 无损（VP8L） | RFC 9649 | 可能涉及仍在有效期内的第三方专利；公开声明对独立实现的覆盖存在不确定性；无公开诉讼 | 不足：商业发行前须法务复核；处置见 ADR-028 |
+| 编码器优化（RD、trellis、分段量化、率控制） | 各格式规范之外的本库实现技术 | 部分实现技术可能涉及第三方专利，不属于格式必要专利；RDO 与 lambda 的核心专利已过期；本库未实现 trellis | 中：商业发行前须法务复核 |
+| BMP、TGA、PBM、QOI | 各自公开规范 | 无压缩算法专利 | 中：公开规范，未逐项 FTO |
 | ICO、CUR、ANI | ICONDIR/DIB、RIFF ACON 公开规范 | 无专利问题（ADR-012） | 中 |
-| EXR（NONE/RLE/ZIPS/ZIP） | OpenEXR 规范（ILM，BSD-3-Clause） | 只做上述四种压缩；PIZ/B44/DWA 与 tiled/deep/multipart 显式拒绝 | 中 |
-| 重采样、滤镜、Wu 量化、Floyd-Steinberg 抖动 | ADR-016、ADR-017 | 公开数学或已进入公有领域的算法 | 中 |
+| EXR（NONE/RLE/ZIPS/ZIP） | OpenEXR 规范（ILM，BSD-3-Clause） | BSD-3-Clause 覆盖实现；只做上述四种压缩，PIZ/B44/DWA 与 tiled/deep/multipart 显式拒绝 | 中偏强：规避专利压缩方法 |
+| 重采样、滤镜、Wu 量化、Floyd-Steinberg 抖动 | ADR-016、ADR-017 | 公开论文或已进入公有领域的算法 | 中：未逐项 FTO |
 
-维护规则：新增格式或新增编码策略时同步本表；依据强度标「强」的项须附具体条款或案号，其余项在正式商业发行前升级为法务意见。
+维护规则：新增格式或新增编码策略时同步本表，并在提交信息注明查表结论与本表行号；依据强度标「强」的项须附具体条款、案号或官方声明；标「不足」或「不确定」的项在正式商业发行前必须由法务复核。本表是工程自评，不构成法律意见。
 
 ## 6. 语料登记
 
@@ -138,6 +139,6 @@
 | 语料全部登记 | 对照 `docs/corpus-registry.md` 逐项核 |
 | 许可文件完整 | `THIRD-PARTY-NOTICES.md` 覆盖全部对照实现与测试数据 |
 | 专利清单复核 | 第 5 节逐项再过一遍 |
-| 相似性审查 | 变量名、注释、函数顺序、控制流的独立复核 |
+| 相似性审查 | 已完成（2026-12-06，隔离只读审查）：四路抽样 37 对文件（JPEG 10、PNG/WebP 12、其余格式 15），PNG/WebP 子集另做 52 个本库文件对 31 个参考文件的标识符 4-gram 比对（最大 Jaccard 0.010、containment 0.156）；结论为未发现复制迹象。残余点：JPEG 5 条通用技巧可解释；GIF LZW 骨架弱相似，有连续自研优化记录（BL-99/BL-100）；两处注释已修正。审查未做法律实质相似性分析，未固定参考实现版本 |
 | git 历史名称清理 | 已完成（2026-11-19）：filter-branch 重写 79 提交，历史 blob 中基准项目真名 13 处全部替换为代称，新链 `git log --all -S` 与全 blob grep 终扫零命中；备份 bundle 已于 2026-11-20 经项目负责人授权删除（删除前新链 fsck 与全量测试多轮验证）。**补充清理（2026-11-22）**：提交信息中的对照实现名称 34 个提交、56 处（11-19 起写入，11-19 那次清理只覆盖基准项目真名，未覆盖对照实现名）经项目负责人授权重写，从 `18cb466` 重写至 HEAD 共 168 个提交，重写后名称扫描 0 命中；备份 bundle 在仓库外（路径记于项目本地记录，不随仓库分发）。两次清理均已闭环 |
-| 本库许可 | 已定案（2026-11-20，D-10 关闭）：MIT，全文见仓库根 `LICENSE`；审查索引备于 `bench/reports/similarity-review-index-2026-11-20.md`（相似性审查行按项目负责人裁决延后，需要时执行） |
+| 本库许可 | 已定案（2026-11-20，D-10 关闭）：MIT，全文见仓库根 `LICENSE`；审查索引备于 `bench/reports/similarity-review-index-2026-11-20.md`（审查已于 2026-12-06 完成，见上表相似性审查行） |
