@@ -1,58 +1,57 @@
 # imgcs
 
-纯托管 C# 图像编解码与基础图像处理库。面向 .NET 11，全库 Native AOT 兼容，13 种格式，span 入口零分配，无第三方运行时依赖。
+纯托管 C# 图像编解码与图像处理库。面向 .NET 11，全库 Native AOT 兼容，13 种格式，span 入口零分配，无第三方运行时依赖。
 
 [![.NET](https://img.shields.io/badge/.NET-net11.0-512BD4)](https://dotnet.microsoft.com/)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-## 简介
+## 特性
 
-imgcs 是面向 .NET 11 的 Native AOT 图像编解码库。
-
-- 13 种格式：JPEG、PNG、GIF、BMP、TIFF、WebP、QOI、TGA、PBM、ICO、CUR、ANI、EXR
-- 8 种解码输出布局，5 种采样器与 17 项滤镜
-- 元数据、区域解码、动画帧枚举、JPEG DCT 缩放、TIFF 多页
+- 13 种格式，除 ANI 外均可编码；解码输出 8 种像素布局，RGBA8 零拷贝直写
+- 5 种重采样器与 17 项滤镜，覆盖缩放、裁剪、填充、旋转、仿射、量化与合成
+- 元数据（ICC/EXIF/XMP）、区域解码、动画帧枚举、JPEG DCT 缩放（1/2、1/4、1/8）、TIFF 多页
 - 仅 `net11.0`，MIT 许可
 
 ## 格式支持
 
-| 格式 | 解码 | 编码 | 覆盖范围 |
-|---|:---:|:---:|---|
-| JPEG | ✓ | ✓ | 基线/扩展/渐进解码；YCbCr 4:4:4、4:2:2、4:2:0；灰度 |
-| PNG | ✓ | ✓ | 全部 5 种滤波、Adam7；1/2/4/8/16 位；可选有损调色板 |
-| GIF | ✓ | ✓ | 单帧编解码；全部帧枚举与 4 种 disposal |
-| BMP | ✓ | ✓ | 1/4/8/16/24/32 位；未压缩、RLE4、RLE8、位域 |
-| TIFF | ✓ | ✓ | LZW/Deflate/PackBits；条带与平铺；多页；BigTIFF 解码；浮点 |
-| WebP | ✓ | ✓ | VP8 有损与 VP8L 无损解码；无损编码；ANMF 帧枚举 |
-| QOI | ✓ | ✓ | 全部操作码 |
-| TGA | ✓ | ✓ | 类型 1/2/3/9/10/11；RLE |
-| PBM | ✓ | ✓ | P1–P6，ASCII 与二进制 |
-| ICO | ✓ | ✓ | PNG 与 DIB 条目；单尺寸与多尺寸 |
-| CUR | ✓ | ✓ | 同 ICO，含热点 |
-| ANI | ✓ | — | 首帧解码 |
-| EXR | ✓ | ✓ | HALF/FLOAT/UINT；NONE/RLE/ZIPS/ZIP；scanline 与单 level tiled 解码 |
+| 格式 | 解码 | 编码 |
+|---|---|---|
+| JPEG | 基线、扩展、渐进；YCbCr 4:4:4/4:2:2/4:2:0；灰度 | 基线；4:4:4/4:2:0；灰度 |
+| PNG | 1/2/4/8/16 位，5 种滤波，Adam7 | 8 位直彩与 1/2/4/8 位调色板，可选有损调色板 |
+| GIF | 单帧，全部帧枚举与 4 种 disposal | 单帧 |
+| BMP | 1/4/8/16/24/32 位，未压缩、RLE4、RLE8、位域 | 24/32 位未压缩 |
+| TIFF | LZW/Deflate/PackBits，条带与平铺，多页，BigTIFF，32 位浮点 | 单页，None/Deflate/LZW，条带与平铺，浮点条带 None/Deflate |
+| WebP | VP8 有损，VP8L 无损，ANMF 帧枚举 | VP8L 无损 |
+| QOI | 全部操作码 | 全部操作码 |
+| TGA | 类型 1/2/3/9/10/11，RLE | 类型 2/10，24/32 位 |
+| PBM | P1–P6，ASCII 与二进制 | P2/P3/P5/P6 |
+| ICO | PNG 与 DIB 条目，多尺寸取面积最大 | PNG 条目，单尺寸与多尺寸 |
+| CUR | 同 ICO | PNG 条目，热点可设 |
+| ANI | 首帧 | 不支持 |
+| EXR | HALF/FLOAT/UINT，NONE/RLE/ZIPS/ZIP，scanline 与单 level tiled | HALF/FLOAT，scanline，四种压缩 |
 
 能力边界与显式排除项见 [format-scope.md](https://github.com/yuebo119/imgcs/blob/main/docs/format-scope.md)。
 
-## 主要能力
+## 性能
 
-| 域 | 内容 |
-|---|---|
-| 解码入口 | 分配式、直写缓冲、区域裁剪、按页、`Stream` 输入 |
-| 输出布局 | RGBA8 零拷贝直写；Bgra32/Rgb24/Bgr24/Gray8；Rgba64/Rgb48/Gray16 |
-| 元数据 | ICC、EXIF、XMP 原始块；EXIF Orientation 转正 |
-| 动画 | GIF、动画 WebP、APNG 帧枚举，每帧已合成到画布 |
-| 快速预览 | JPEG 1/2、1/4、1/8 缩减 IDCT 解码 |
-| 图像处理 | 缩放、裁剪、填充、旋转、仿射、量化、17 项滤镜与合成 |
+单图 1920×1080 耗时（ms），越低越快；比值 <1 表示 imgcs 快于项目B。
 
-## 安装
+| 格式 | 操作 | imgcs | 项目A | 项目B | imgcs / 项目B |
+|---|---|---:|---:|---:|---:|
+| JPEG | 解码 | 9.10 | 7.17 | 12.3 | 0.74× |
+| PNG | 解码 | 9.77 | 12.9 | 11.0 | 0.89× |
+| GIF | 解码 | 19.2 | 15.7 | 19.0 | 1.01× |
+| WebP 无损 | 解码 | 9.17 | 4.60 | 9.15 | 1.00× |
+| WebP 有损 | 解码 | 126.3 | 73.6 | 92.5 | 1.37× |
+| TIFF Deflate | 解码 | 5.99 | 9.08 | 6.76 | 0.89× |
+| JPEG | 编码 | 13.8 | 4.98 | 13.0 | 1.06× |
+| PNG | 编码 | 19.2 | 42.3 | 29.3 | 0.65× |
+| GIF | 编码 | 12.9 | 28.6 | 28.1 | 0.46× |
+| WebP 无损 | 编码 | 60.2 | 513.5 | 166.8 | 0.36× |
 
-```bash
-dotnet add package ImgCs             # 编解码
-dotnet add package ImgCs.Imaging     # 需要重采样、滤镜、几何变换时
-```
+![关键格式单图耗时对比](docs/assets/perf-overview.svg)
 
-三个包：`ImgCs`（入口）、`ImgCs.Abstractions`（公开契约）、`ImgCs.Imaging`（图像处理）。内部实现程序集随入口包投递，不单独成包。
+口径：同批交错采集取中位，JIT 运行形态，AOT 形态由 `bench/reports/` 的 aot-probe 单独验收。项目A 为 SIMD 优化实现，项目B 为通用托管实现，版本与代称映射见 `bench/baselines/`；判定线与逐格式阈值见 [perf-thresholds.md](https://github.com/yuebo119/imgcs/blob/main/perf-thresholds.md)。
 
 ## 快速开始
 
@@ -97,20 +96,27 @@ if (ImageOps.Resize(new ImageView(pixels, width, height, width * 4), scaled,
 }
 ```
 
-完整参数、边界条件与错误语义见 [使用指南](https://github.com/yuebo119/imgcs/blob/main/docs/usage.md)。
+安装：
+
+```bash
+dotnet add package ImgCs             # 编解码
+dotnet add package ImgCs.Imaging     # 重采样、滤镜、几何变换
+```
+
+三个包：`ImgCs`（入口）、`ImgCs.Abstractions`（公开契约）、`ImgCs.Imaging`（图像处理）。内部实现程序集随入口包投递，不单独成包。完整参数与错误语义见 [使用指南](https://github.com/yuebo119/imgcs/blob/main/docs/usage.md)。
 
 ## 平台与约束
 
 | 项 | 说明 |
 |---|---|
-| 运行时 | 仅 `net11.0`。net8/net9 应用不能直接引用；多目标需重跑 AOT 与性能口径 |
-| 发布形态 | NativeAOT 优先，AOT/裁剪分析器零警告；托管发布同样支持 |
-| 线程 | 库不创建线程，可在任意线程调用；无跨调用共享的可变状态 |
-| 依赖 | 零第三方运行时包；只依赖 BCL |
+| 运行时 | 仅 `net11.0`；多目标需重跑 AOT 与性能口径 |
+| 发布形态 | NativeAOT 优先，AOT/裁剪/单文件分析器零警告；托管发布同样支持 |
+| 线程 | 库不创建线程，可在任意线程调用；内部诊断字段不对外暴露 |
+| 依赖 | 零第三方运行时包，只依赖 BCL |
 | 安全上限 | `DecodeOptions` 限制输入字节、边长与像素总数，只收紧不放宽 |
 | 实现方式 | 净室：只读公开规范正文，不打开参考实现源码 |
 
-已知限制：WebP 有损编码未公开；动画编码不做；AVIF、JPEG 2000、BigTIFF 编码、EXR tiled 编码与多级 tiled/PIZ/DWA、JPEG CMYK 与 12 位不支持，均显式报错。
+已知限制：WebP 有损编码为 internal，未公开；动画编码不做；AVIF 与 JPEG 2000 不识别，返回 `InvalidSignature`；BigTIFF 与 EXR tiled 无编码入口；多级 tiled、PIZ/DWA、JPEG CMYK 与 12 位、算术编码显式返回 `UnsupportedFeature`。
 
 ## 文档
 
@@ -125,7 +131,7 @@ if (ImageOps.Resize(new ImageView(pixels, width, height, width * 4), scaled,
 
 ## 构建与验证
 
-需要 .NET 11 SDK 与 Git Bash。验证入口一条命令串起构建、测试、AOT 探针、API 门禁与性能对账：
+需要 .NET 11 SDK 与 Git Bash。验证入口串起构建、测试、AOT 探针、API 门禁与性能对账：
 
 ```bash
 git clone https://github.com/yuebo119/imgcs.git
@@ -141,7 +147,7 @@ bash tools/verify.sh
 git config core.hooksPath tools/githooks
 ```
 
-维护者的版本发布步骤与门禁判据见 [docs/release-process.md](https://github.com/yuebo119/imgcs/blob/main/docs/release-process.md)。
+版本发布步骤与门禁判据见 [docs/release-process.md](https://github.com/yuebo119/imgcs/blob/main/docs/release-process.md)。
 
 ## 许可与专利
 
