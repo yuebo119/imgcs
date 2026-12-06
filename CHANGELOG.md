@@ -4,8 +4,7 @@
 
 ### 新功能
 
-- WebP 有损编码公开：`TryEncodeWebpLossy` 与 `WebpLossyEncodeOptions`（ADR-026 2026-12-06 发布裁决）。产物是标准 VP8、可被独立解码器读回、编码确定性逐字节一致；体积与 PSNR 低于参考实现，属已知差距。
-- GIF 动画编码：`TryEncodeGifFrames` 与 `GetMaxEncodedSizeGifFrames`，每帧独立局部调色板，循环次数可设（ADR-030）；与 `TryEnumerateFrames` 输出直接对接。
+- 无。
 
 ### 优化
 
@@ -21,7 +20,9 @@
 
 ### 新功能
 
-- 13 种格式：JPEG、PNG、GIF、BMP、TIFF、WebP（无损）、QOI、TGA、PBM 的编解码；ICO/CUR 的单尺寸与多尺寸编码；ANI 首帧解码；EXR 的 half/float 编解码。
+- 13 种格式：JPEG、PNG、GIF、BMP、TIFF、WebP（无损与有损）、QOI、TGA、PBM 的编解码；ICO/CUR 的单尺寸与多尺寸编码；ANI 首帧解码；EXR 的 half/float 编解码。
+- WebP 有损编码：`TryEncodeWebpLossy` 与 `WebpLossyEncodeOptions`（ADR-026）。产物是标准 VP8、可被独立解码器读回、编码确定性逐字节一致；体积与 PSNR 低于参考实现，属已知差距。
+- GIF 动画编码：`TryEncodeGifFrames` 与 `GetMaxEncodedSizeGifFrames`，每帧独立局部调色板，循环次数可设（ADR-030）；与 `TryEnumerateFrames` 输出直接对接。
 - 解码入口：整图分配、直写缓冲、区域裁剪、按页解码（TIFF 多页）、流式读取；8 种输出布局（Rgba32/Bgra32/Rgb24/Bgr24/Gray8/Rgba64/Rgb48/Gray16）。
 - 元数据：ICC、EXIF、XMP 原始块读取；EXIF Orientation 转正；JPEG DCT 缩放（1/2、1/4、1/8）。
 - 动画帧枚举：GIF、动画 WebP、APNG，每帧已合成到整画布。
@@ -41,7 +42,8 @@
 
 已知限制：
 
-- WebP 有损编码未公开（内部实现，体积与 PSNR 未达既定判据）。
-- 仅 `net11.0`；ARM64 确定性验证环境未建立，跨平台承诺为部分验证。
-- 16 位源解码未启用（返回 `UnsupportedFeature`），16 位输出布局由 8 位源升位。
-- 不支持 AVIF、JPEG 2000、BigTIFF 编码、EXR tiled/PIZ/DWA、JPEG CMYK 与 12 位、GIF 动画编码、多线程并行。
+- WebP 有损编码的体积与 PSNR 低于参考实现，属已知差距（ADR-026）；继续优化是独立里程碑。
+- 仅 `net11.0`；ARM64 的单元测试与 AOT 探针由 CI 覆盖，性能承诺只覆盖 x64。
+- 16 位输出布局只接受 8 位源；16 位源请求 16 位布局返回 `UnsupportedFeature`（按 8 位布局降位解码可用）。
+- 不支持 AVIF、JPEG 2000、BigTIFF 编码、EXR tiled 编码与 PIZ/DWA、JPEG CMYK 与 12 位、APNG 与动画 WebP 编码、多线程并行。
+- 商业发行或二进制发布前需确认 VP8L 相关专利许可（ADR-028）。
