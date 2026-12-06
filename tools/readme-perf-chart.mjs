@@ -56,10 +56,10 @@ const ratio = (k) => k.oursMs / Math.min(k.oursMs, k.sdcbMs, k.refMs);
 
 if (STRICT) {
   const lines = [
-    '| 格式 | 操作 | imgcs | 项目A | 项目B | imgcs / 最快 |',
+    '| 格式 | 操作 | imgcs | 项目A | 项目B | imgcs / 项目B |',
     '|---|---|---:|---:|---:|---:|',
     ...TABLE.map(([fmt, op, k]) => {
-      const r = k.oursMs / Math.min(k.oursMs, k.sdcbMs, k.refMs);
+      const r = k.oursMs / k.refMs;
       const tag = r.toFixed(2) + '×';
       return `| ${fmt} | ${op} | ${ms(k.oursMs)} ms | ${ms(k.sdcbMs)} ms | ${ms(k.refMs)} ms | ${tag} |`;
     }),
