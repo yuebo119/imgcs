@@ -38,10 +38,10 @@
 | JPEG | CMYK、12 位 | 8/12 | — | 不支持，显式报错 |
 | JPEG | 算术编码熵流 | 8 | — | 不支持，显式报错 |
 | PNG | 灰度、RGB、调色板、灰度+Alpha、RGBA | 1/2/4/8/16（按 `PixelFormat` 输出 8 位或 16 位） | 无交错、Adam7 交错；全部 5 种滤波 | 全支持 |
-| GIF | 调色板（≤256 色）、透明索引 | 1~8 | 单帧解码；帧枚举支持全部帧与 4 种 disposal（ADR-019） | 全支持（解码）；编码单帧 |
+| GIF | 调色板（≤256 色）、透明索引 | 1~8 | 单帧解码；帧枚举支持全部帧与 4 种 disposal（ADR-019） | 全支持（解码）；编码单帧与动画（ADR-030） |
 | BMP | 1/4/8/16/24/32 位 | 1~32 | 未压缩、RLE4、RLE8、位域 | 全支持 |
 | TIFF | 灰度、RGB、调色板、Alpha；浮点 RGB/灰度专用入口 | 8/16（按 `PixelFormat` 输出 8 位或 16 位）；32 位浮点走 `TryDecodeFloat` | 无压缩、LZW、Deflate、PackBits；条带与平铺；Predictor 1/2（浮点不支持差分预测）；Orientation 1；多页与 BigTIFF（ADR-019/020） | 全支持；浮点仅 SampleFormat=3；Orientation 2-8、内嵌 JPEG 显式拒绝 |
-| WebP | 有损 YUV420、无损 RGBA | 8 | VP8、VP8L、Alpha 块；帧枚举支持 ANMF（ADR-019） | 全支持（静态解码 + 动画帧枚举） |
+| WebP | 有损 YUV420、无损 RGBA | 8 | VP8、VP8L、Alpha 块；帧枚举支持 ANMF（ADR-019） | VP8L 无损 + VP8 有损（ADR-026）；动画编码不做 |
 | QOI | RGBA / RGB | 8 | 全部操作码 | 全支持 |
 | TGA | 灰度、调色板、真彩 | 8/16/24/32 | 类型 1/2/3/9/10/11；RLE；类型 32/33 显式拒绝（ADR-TGA-32-33） | 全支持（类型 32/33 除外） |
 | PBM | 位图、灰度、RGB（P1~P6） | 1/8/16（按 `PixelFormat` 输出 8 位或 16 位） | ASCII 与二进制 | 全支持 |
@@ -61,11 +61,11 @@
 | JPEG | 灰度、YCbCr 4:4:4 / 4:2:0 | 1~100，默认 85 | 基线、标准 Huffman（重启间隔不写，见第 6 节） | 全支持 |
 | JPEG | 渐进式 | — | — | 不做（解码支持） |
 | PNG | 灰度、RGB、RGBA、调色板 | 无损；`PaletteColors` 2–256 时 opt-in 有损调色板 | 滤波自适应；压缩档按第 6 节钉死 | 全支持 |
-| GIF | 调色板 256 色 | 无损 | 单帧；量化算法为中位切分（MedianCut，ADR-GIF-QUANT；M4 已落地） | 全支持（单帧） |
+| GIF | 调色板 256 色 | 无损 | 单帧与动画；量化算法为中位切分（MedianCut，ADR-GIF-QUANT）；动画编码每帧局部调色板（ADR-030） | 全支持（单帧与动画） |
 | BMP | 24 / 32 位 | 无损 | 未压缩 | 全支持 |
 | TIFF | RGB 8 位；浮点 RGB 走 `TryEncodeFloat` | 无损 | 无压缩、Deflate、LZW；条带与平铺（TileWidth 16–256 的 16 倍数）；浮点条带 None/Deflate | 全支持（ADR-016） |
 | WebP | 无损 RGBA | 无损 | VP8L | 全支持（P3） |
-| WebP | 有损 | 0~100 | VP8 | internal（ADR-026 M16：B_PRED、RD、分段已实现；2026-12-06 判定体积最差 1.489 与 PSNR −3.009 未达标，不公开） |
+| WebP | 有损 | 0~100 | VP8 | 已公开（ADR-026 2026-12-06 发布裁决；体积最差 1.489 与 PSNR −3.009 为已知差距；B_PRED、RD、分段已实现） |
 | QOI | RGBA / RGB | 无损 | — | 全支持 |
 | TGA | 24 / 32 位 | 无损 | 类型 2、类型 10（RLE） | 全支持 |
 | PBM | P5 / P6（二进制）或 P2 / P3（ASCII，`PbmEncodeOptions.Ascii`） | 无损 | 二进制与 ASCII | 全支持 |
@@ -80,7 +80,7 @@
 | JPEG 算术编码熵流 | 实现复杂度高，且首版无对照需求 | 工作量 |
 | JPEG 12 位、CMYK | 语料稀少，收益低 | 工作量 |
 | JPEG 渐进式编码 | 需要多扫描系数缓冲，首版只做解码 | 工作量 |
-| GIF / WebP / APNG 动画编码 | 帧解码已支持（`TryEnumerateFrames`，ADR-019）；编码需要帧差与 disposal 决策，见需求文档「明确不做」 | 范围 |
+| APNG / 动画 WebP 编码 | 帧解码已支持（`TryEnumerateFrames`，ADR-019）；GIF 动画编码已按 ADR-030 落地；其余两格式的容器与帧语义差异大，见需求文档 §6 | 范围 |
 | BigTIFF **编码** | 解码已支持（ADR-020）；编码侧无对应需求 | 范围 |
 | TIFF Orientation 2-8 | 旋转属显示语义，非解码语义；可用 `DecodeOptions.ApplyOrientation` 读取后由调用方转正 | 范围 |
 | ANI 编码 | 动画时间轴与帧合成属 `requirements.md` §6 明确不做 | 范围 |

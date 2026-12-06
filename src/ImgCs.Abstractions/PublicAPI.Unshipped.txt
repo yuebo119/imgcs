@@ -1,3 +1,13 @@
 #nullable enable
 ImgCs.PixelFormatExtensions
 static ImgCs.PixelFormatExtensions.GetBytesPerPixel(this ImgCs.PixelFormat format) -> int
+ImgCs.WebpLossyEncodeOptions
+static ImgCs.WebpLossyEncodeOptions.Default.get -> ImgCs.WebpLossyEncodeOptions
+ImgCs.WebpLossyEncodeOptions.WebpLossyEncodeOptions() -> void
+ImgCs.WebpLossyEncodeOptions.Quality.get -> int
+ImgCs.WebpLossyEncodeOptions.Quality.init -> void
+ImgCs.GifAnimationEncodeOptions
+static ImgCs.GifAnimationEncodeOptions.Default.get -> ImgCs.GifAnimationEncodeOptions
+ImgCs.GifAnimationEncodeOptions.GifAnimationEncodeOptions() -> void
+ImgCs.GifAnimationEncodeOptions.LoopCount.get -> int
+ImgCs.GifAnimationEncodeOptions.LoopCount.init -> void

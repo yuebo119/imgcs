@@ -141,7 +141,7 @@ public static bool TryDecodeTiffPage(
 ## 未决
 
 - 真流式解码（不读满）：需要重写全部解析器，不在本 ADR 范围。
-- 动画编码与跨格式转换：需统一时间轴模型，另立 ADR。
+- 动画编码与跨格式转换：需统一时间轴模型，另立 ADR。**2026-12-06 修订：GIF 动画编码已按 ADR-030 落地（`TryEncodeGifFrames`）；APNG 与动画 WebP 编码、跨格式转换仍未做。**
 - JPEG 1/2 与 1/4 缩放：需缩减 IDCT 族，留待 1/8 落地后评估。
 - BigTIFF：需双轨解析器。
 

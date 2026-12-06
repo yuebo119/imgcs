@@ -18,10 +18,10 @@
 |---|---|---|
 | JPEG | 基线、扩展、渐进；YCbCr 4:4:4/4:2:2/4:2:0；灰度 | 基线；4:4:4/4:2:0；灰度 |
 | PNG | 1/2/4/8/16 位，5 种滤波，Adam7 | 8 位直彩与 1/2/4/8 位调色板，可选有损调色板 |
-| GIF | 单帧，全部帧枚举与 4 种 disposal | 单帧 |
+| GIF | 单帧，全部帧枚举与 4 种 disposal | 单帧，动画（ADR-030） |
 | BMP | 1/4/8/16/24/32 位，未压缩、RLE4、RLE8、位域 | 24/32 位未压缩 |
 | TIFF | LZW/Deflate/PackBits，条带与平铺，多页，BigTIFF，32 位浮点 | 单页，None/Deflate/LZW，条带与平铺，浮点条带 None/Deflate |
-| WebP | VP8 有损，VP8L 无损，ANMF 帧枚举 | VP8L 无损 |
+| WebP | VP8 有损，VP8L 无损，ANMF 帧枚举 | VP8L 无损，VP8 有损（ADR-026） |
 | QOI | 全部操作码 | 全部操作码 |
 | TGA | 类型 1/2/3/9/10/11，RLE | 类型 2/10，24/32 位 |
 | PBM | P1–P6，ASCII 与二进制 | P2/P3/P5/P6 |
@@ -120,7 +120,7 @@ dotnet add package ImgCs.Imaging     # 重采样、滤镜、几何变换
 | 安全上限 | `DecodeOptions` 限制输入字节、边长与像素总数，只收紧不放宽 |
 | 实现方式 | 净室：只读公开规范正文，不打开参考实现源码 |
 
-已知限制：WebP 有损编码为 internal，未公开；动画编码不做；AVIF 与 JPEG 2000 不识别，返回 `InvalidSignature`；BigTIFF 与 EXR tiled 无编码入口；多级 tiled、PIZ/DWA、JPEG CMYK 与 12 位、算术编码显式返回 `UnsupportedFeature`。
+已知限制：WebP 有损编码已公开，但体积与 PSNR 低于参考实现（已知差距见 ADR-026）；APNG 与动画 WebP 编码不做；AVIF 与 JPEG 2000 不识别，返回 `InvalidSignature`；BigTIFF 与 EXR tiled 无编码入口；多级 tiled、PIZ/DWA、JPEG CMYK 与 12 位、算术编码显式返回 `UnsupportedFeature`。
 
 ## 文档
 

@@ -179,6 +179,27 @@ public readonly struct GifEncodeOptions
     }
 }
 
+/// <summary>GIF 动画编码选项（ADR-030）。</summary>
+public readonly struct GifAnimationEncodeOptions
+{
+    private readonly int? _loopCount;
+
+    /// <summary>默认选项（等价于 <c>default</c>）：无限循环。</summary>
+    public static GifAnimationEncodeOptions Default => default;
+
+    /// <summary>循环次数：0 表示无限循环（默认），1 至 65535 为有限次。超出范围在 init 抛。</summary>
+    public int LoopCount
+    {
+        get => _loopCount ?? 0;
+        init
+        {
+            if (value is < 0 or > 65535)
+                throw new ArgumentOutOfRangeException(nameof(value), "LoopCount 范围 0 至 65535");
+            _loopCount = value;
+        }
+    }
+}
+
 /// <summary>BMP 编码选项。</summary>
 public readonly struct BmpEncodeOptions
 {
@@ -259,8 +280,11 @@ public enum TiffCompression : byte
     Lzw = 2,
 }
 
-/// <summary>WebP 有损编码选项。内部类型：ADR-026 达标前不公开。</summary>
-internal readonly struct WebpLossyEncodeOptions
+/// <summary>
+/// WebP 有损编码选项。产品能力按 ADR-026 于 2026-12-06 公开：
+/// 体积与 PSNR 判据未达标，质量/体积低于参考实现，调用方按需选型。
+/// </summary>
+public readonly struct WebpLossyEncodeOptions
 {
     private readonly int? _quality;
 

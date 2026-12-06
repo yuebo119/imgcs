@@ -345,7 +345,8 @@ public static class Program
 
     /// <summary>
     /// 门面入口覆盖（G-5）：GetBytesPerPixel、TryReadInfo、TryReadPageInfo、TryReadPageCount、
-    /// TryDecodeFloatInto、TryEncodeIco/TryEncodeCur（单帧与多帧）。arch-invariants 会核对
+    /// TryDecodeFloatInto、TryEncodeIco/TryEncodeCur（单帧与多帧）、TryEncodeWebpLossy、
+    /// TryEncodeGifFrames/GetMaxEncodedSizeGifFrames。arch-invariants 会核对
     /// PublicAPI 里的每个 ImageCodec 方法都在本文件被调用。
     /// </summary>
     private static int FacadeCoverageCase()
@@ -436,6 +437,28 @@ public static class Program
         if (!ImageCodec.TryEncodeCur(frames, curMulti, out _, out var curMultiError))
         {
             Console.Error.WriteLine($"多帧 TryEncodeCur 失败：{curMultiError}");
+            failures++;
+        }
+
+        // WebP 有损编码（ADR-026 2026-12-06 发布裁决公开）。
+        var lossy = new byte[ImageCodec.GetMaxEncodedSize(size, size, ImageFormat.Webp)];
+        if (!ImageCodec.TryEncodeWebpLossy(rgba, size, size, size * 4, WebpLossyEncodeOptions.Default, lossy, out _, out var lossyError))
+        {
+            Console.Error.WriteLine($"TryEncodeWebpLossy 失败：{lossyError}");
+            failures++;
+        }
+
+        // GIF 动画编码（ADR-030）：两帧整画布 + 帧序列上界查询。
+        var animationFrames = new[]
+        {
+            new AnimationFrame(rgba, 100, 0, 0, size, size),
+            new AnimationFrame(rgba, 100, 0, 0, size, size),
+        };
+        var gifAnimationBound = ImageCodec.GetMaxEncodedSizeGifFrames(size, size, animationFrames.Length);
+        var gifAnimation = new byte[gifAnimationBound];
+        if (!ImageCodec.TryEncodeGifFrames(animationFrames, size, size, GifAnimationEncodeOptions.Default, gifAnimation, out _, out var gifAnimationError))
+        {
+            Console.Error.WriteLine($"TryEncodeGifFrames 失败：{gifAnimationError}");
             failures++;
         }
 

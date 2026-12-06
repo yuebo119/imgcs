@@ -1,4 +1,7 @@
 #nullable enable
+static ImgCs.ImageCodec.TryEncodeWebpLossy(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in ImgCs.WebpLossyEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error, ImgCs.PixelFormat sourceFormat = ImgCs.PixelFormat.Rgba32) -> bool
+static ImgCs.ImageCodec.TryEncodeGifFrames(System.ReadOnlySpan<ImgCs.AnimationFrame> frames, int canvasWidth, int canvasHeight, in ImgCs.GifAnimationEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
+static ImgCs.ImageCodec.GetMaxEncodedSizeGifFrames(int canvasWidth, int canvasHeight, int frameCount) -> int
 static ImgCs.ImageCodec.TryEncodeBmp(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in ImgCs.BmpEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error, ImgCs.PixelFormat sourceFormat = ImgCs.PixelFormat.Rgba32) -> bool
 static ImgCs.ImageCodec.TryEncodeGif(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in ImgCs.GifEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error, ImgCs.PixelFormat sourceFormat = ImgCs.PixelFormat.Rgba32) -> bool
 static ImgCs.ImageCodec.TryEncodeCur(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in ImgCs.CurEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error, ImgCs.PixelFormat sourceFormat = ImgCs.PixelFormat.Rgba32) -> bool

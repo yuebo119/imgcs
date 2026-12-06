@@ -1,5 +1,20 @@
 # 更新日志
 
+## 未发布
+
+### 新功能
+
+- WebP 有损编码公开：`TryEncodeWebpLossy` 与 `WebpLossyEncodeOptions`（ADR-026 2026-12-06 发布裁决）。产物是标准 VP8、可被独立解码器读回、编码确定性逐字节一致；体积与 PSNR 低于参考实现，属已知差距。
+- GIF 动画编码：`TryEncodeGifFrames` 与 `GetMaxEncodedSizeGifFrames`，每帧独立局部调色板，循环次数可设（ADR-030）；与 `TryEnumerateFrames` 输出直接对接。
+
+### 优化
+
+- 无。
+
+### 问题修复
+
+- 无。
+
 ## v0.1.0（2026-12-06）
 
 首个公开版本。

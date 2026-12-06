@@ -49,6 +49,75 @@ public static partial class ImageCodec
         return CompleteEncode(result, out bytesWritten, out error);
     }
 
+    /// <summary>
+    /// 编码 GIF 动画到调用方缓冲（ADR-030）。每帧的 <see cref="AnimationFrame.Pixels"/> 必须是
+    /// canvasWidth × canvasHeight 的已合成 RGBA8（与 <see cref="TryEnumerateFrames"/> 的输出对接）；
+    /// 每帧带独立局部调色板，帧间 disposal=2。容量不足时回填所需字节数（FR-E-04）。
+    /// </summary>
+    public static bool TryEncodeGifFrames(
+        ReadOnlySpan<AnimationFrame> frames,
+        int canvasWidth,
+        int canvasHeight,
+        in GifAnimationEncodeOptions options,
+        Span<byte> destination,
+        out int bytesWritten,
+        out EncodeError error)
+    {
+        bytesWritten = 0;
+        error = EncodeError.None;
+
+        if (frames.Length < 1)
+        {
+            error = EncodeError.InvalidArgument;
+            return false;
+        }
+
+        if (!ImageSizeLimits.IsValid(canvasWidth, canvasHeight))
+        {
+            error = EncodeError.DimensionTooLarge;
+            return false;
+        }
+
+        var expected = (long)canvasWidth * canvasHeight * 4;
+        foreach (var frame in frames)
+        {
+            if (frame.Pixels.Length != expected)
+            {
+                error = EncodeError.InvalidArgument;
+                return false;
+            }
+        }
+
+        if (!GifCodec.TryEncodeAnimation(frames, canvasWidth, canvasHeight, options, destination, out var result))
+            return FailEncode(result, out bytesWritten, out error);
+        return CompleteEncode(result, out bytesWritten, out error);
+    }
+
+    /// <summary>
+    /// GIF 动画产物的最大字节数（ADR-030）：头、循环扩展、每帧局部色表与 LZW 上界之和。
+    /// 参数非法时抛 <see cref="ArgumentOutOfRangeException"/>，与 <see cref="GetMaxEncodedSize(int, int, ImageFormat)"/> 一致。
+    /// </summary>
+    public static int GetMaxEncodedSizeGifFrames(int canvasWidth, int canvasHeight, int frameCount)
+    {
+        if (!ImageSizeLimits.IsValid(canvasWidth, canvasHeight))
+        {
+            throw new ArgumentOutOfRangeException(nameof(canvasWidth), $"画布尺寸 {canvasWidth}x{canvasHeight} 超出编码上界允许的范围。");
+        }
+
+        if (frameCount < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(frameCount), "帧数至少为 1。");
+        }
+
+        var bound = GifCodec.GetAnimationMaxEncodedSize(canvasWidth, canvasHeight, frameCount);
+        if (bound > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(frameCount), "帧数与画布尺寸的乘积超出编码上界允许的范围。");
+        }
+
+        return (int)bound;
+    }
+
     /// <summary>编码 BMP 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。源布局契约同 <see cref="TryEncodeJpeg"/>。</summary>
     public static bool TryEncodeBmp(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in BmpEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
@@ -123,8 +192,12 @@ public static partial class ImageCodec
     public static bool TryEncodeCur(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in CurEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
         => TryEncodeIcon(rgba, width, height, sourceStride, options.HotspotX, options.HotspotY, isCursor: true, destination, out bytesWritten, out error, sourceFormat);
 
-    /// <summary>编码 WebP 有损图像到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。内部入口：ADR-026 达标前不公开。</summary>
-    internal static bool TryEncodeWebpLossy(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in WebpLossyEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
+    /// <summary>
+    /// 编码 WebP 有损图像到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。
+    /// 产品能力按 ADR-026 于 2026-12-06 公开；体积与 PSNR 未达公开判据，属已知差距。
+    /// 源布局契约同 <see cref="TryEncodeJpeg"/>。
+    /// </summary>
+    public static bool TryEncodeWebpLossy(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in WebpLossyEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
         using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
         if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);

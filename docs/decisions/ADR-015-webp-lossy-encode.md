@@ -57,3 +57,5 @@ T-M6-E1 评估报告结论为「先做 2 至 3 周可行性 spike（I16-only、q
 本 ADR 的 D-07 结论被 ADR-026 取代：WebP 有损编码立项为 M16 里程碑（B_PRED、环路滤波、RD、分段），编码器在 internal 开发，五条判据全过才公开。spike 继续作为回归资产保留。本 ADR 第 4 节的「维持 D-07」保留为 2026-12-02 时的历史裁决，不改写。
 
 公开面处置（ADR-026 W0-5 已执行）：`TryEncodeWebpLossy` 与 `WebpLossyEncodeOptions` 已回收为 internal，两份 `PublicAPI.Shipped.txt` 的对应行已删除，Webp 的 `EncodeCapability.Lossy` 位已清除，README 宣传段已移除。bench 与 tests 靠 `InternalsVisibleTo` 复用内部编码器。
+
+**2026-12-06 修订**：ADR-026 发布裁决提前公开，两个入口已恢复 public 并进 `PublicAPI.Unshipped.txt`，Lossy 能力位已恢复。体积最差 1.489 与 PSNR −3.009 未达判据，登记为已知差距。

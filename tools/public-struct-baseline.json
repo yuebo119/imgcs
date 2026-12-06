@@ -26,6 +26,9 @@
     "_pixelType": "Nullable\u003C$ExrPixelType\u003E",
     "_compression": "Nullable\u003C$ExrCompression\u003E"
   },
+  "ImgCs.GifAnimationEncodeOptions": {
+    "_loopCount": "Nullable\u003C$Int32\u003E"
+  },
   "ImgCs.GifEncodeOptions": {
     "_transparency": "Nullable\u003C$Boolean\u003E"
   },
@@ -173,5 +176,8 @@
   },
   "ImgCs.TiffFloatEncodeOptions": {
     "_compression": "Nullable\u003C$TiffCompression\u003E"
+  },
+  "ImgCs.WebpLossyEncodeOptions": {
+    "_quality": "Nullable\u003C$Int32\u003E"
   }
 }
