@@ -33,8 +33,11 @@ bench/results/matrix-*.json
 bench/results/matrix3-*.json
 bench/results/external-*.json
 
-# 本地语料树（登记见 docs/corpus-registry.md；pixels/streams 为可再生产物不入库；外部数据集入库 tests/testdata/<格式>/<来源>/）
+# 本地语料树（登记见 docs/corpus-registry.md；pixels/streams 为可再生产物不入库）
 bench/corpus/
+
+# 外部测试语料（不入库；运行 tools/fetch-corpus.sh 按需下载到 tests/testdata/）
+tests/testdata/
 
 # 跨项目分发测试集（可再生产物，生成参数与哈希锚定见 corpus-registry 一之二；zip 交付）
 bench/corpus-set/

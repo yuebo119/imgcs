@@ -94,8 +94,8 @@
 | 来源 | 用途 | 许可 |
 |---|---|---|
 | 自行生成（确定性 PRNG，固定种子） | 吞吐与稳定性主测（判定口径） | 自有，无限制 |
-| PngSuite（已引入，`tests/testdata/png/pngsuite/`） | PNG 正确性与边界覆盖 | van Schaik 免费许可（任意目的使用与再分发） |
-| GB82 / GB82-SC（已引入，`tests/testdata/png/{gb82,gb82-sc}/`） | 正确性对拍（ExternalCorpusTests）+ 性能观察口径（不进判定） | CC0-1.0 |
+| PngSuite（按需下载，`tools/fetch-corpus.sh`，不随库分发） | PNG 正确性与边界覆盖 | van Schaik 免费许可（任意目的使用与再分发） |
+| GB82 / GB82-SC（按需下载；2026-12-06 发布前审计已移出仓库与历史，避免第三方个人信息与许可冲突） | 正确性对拍（ExternalCorpusTests）+ 性能观察（不进判定） | CC0-1.0（数据集标注；肖像权、隐私权与截图内 CC BY-SA 内容不在 CC0 覆盖范围） |
 | JPEG 官方测试图集 | JPEG 正确性（未引入） | 需核对随附许可 |
 | TIFF 官方测试图集 | TIFF 正确性（未引入） | 需核对随附许可 |
 | WebP 官方测试图集 | WebP 正确性（未引入） | 需核对随附许可 |

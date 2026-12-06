@@ -26,7 +26,8 @@
     <ProjectReference Include="..\..\src\ImgCs.Codecs.Webp\ImgCs.Codecs.Webp.csproj" />
   </ItemGroup>
 
-  <!-- 外部语料（GB82/GB82-SC，CC0）随测试输出分发：对拍测试从 testdata/png/<来源>/ 读取（登记 docs/corpus-registry.md） -->
+  <!-- 外部语料不随仓库分发：运行 tools/fetch-corpus.sh 下载到 testdata/（.gitignore 内）后，
+       下列规则把图片复制到测试输出；未下载时 glob 为空，不影响构建与其余用例。 -->
   <ItemGroup>
     <None Include="..\testdata\png\gb82\*.png;..\testdata\png\gb82\LICENSE" LinkBase="testdata\png\gb82" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\testdata\png\gb82-sc\*.png;..\testdata\png\gb82-sc\LICENSE" LinkBase="testdata\png\gb82-sc" CopyToOutputDirectory="PreserveNewest" />

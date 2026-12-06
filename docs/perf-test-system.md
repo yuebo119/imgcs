@@ -24,11 +24,11 @@ flowchart LR
 | 项 | 设计 |
 |---|---|
 | 像素真源 | `tools/ImgCs.CorpusGen`（实现复用 `tests/ImgCs.TestKit/TestCorpus.cs`，单一实现不复制）；SplitMix64 + 固定种子，同参数重跑逐字节一致 |
-| 目录结构 | `bench/corpus/pixels/`（RGBA 裸像素）、`bench/corpus/streams/<格式>/`（解码输入流），均不入库；外部数据集入库 `tests/testdata/<格式>/<来源>/`（来源目录隔离：许可与 manifest 随行） |
+| 目录结构 | `bench/corpus/pixels/`（RGBA 裸像素）、`bench/corpus/streams/<格式>/`（解码输入流），均不入库；外部数据集按需下载到 `tests/testdata/<格式>/<来源>/`（来源目录隔离；不入库，见 corpus-registry 第二节） |
 | 分发集 | `bench/corpus-set/v1/`：15 PNG + 双哈希 manifest（像素 SHA-256 判定锚 + PNG 文件 SHA-256 分发完整性），生成时内嵌往返校验；zip 交付 |
 | 解码输入流集 | `MATRIX_DUMP=bench/corpus/streams dotnet run --project bench/ImgCs.Benchmarks -- --matrix` 生成：按格式分目录 + `manifest.json` 逐流哈希；imgcs 编不出的流（渐进式 JPEG）由诊断侧黑盒产 |
-| 外部数据集 | GB82（25 张照片）+ GB82-SC（10 张截图），CC0-1.0，入库 `tests/testdata/png/`：正确性对拍（`ExternalCorpusTests`）+ 性能观察口径；PngSuite（176 张 PNG 特性图）同层入库供正确性用。登记与净室边界见 `docs/corpus-registry.md` 第二节 |
-| 入库策略 | 可再生产物不入库（`.gitignore`）；外部数据集（许可明确）入库并登记逐文件哈希 |
+| 外部数据集 | GB82（25 张照片）+ GB82-SC（10 张截图），CC0-1.0，按需下载到 `tests/testdata/png/`：正确性对拍（`ExternalCorpusTests`）+ 性能观察；PngSuite（176 张 PNG 特性图）同层下载供正确性用。均不随仓库分发，未下载时相关用例跳过。登记与净室边界见 `docs/corpus-registry.md` 第二节 |
+| 入库策略 | 可再生产物与外部语料均不入库（`.gitignore`）；外部语料由 `tools/fetch-corpus.sh` 按需下载，manifest 由脚本生成 |
 
 ## 2.5 基准键总表（v1.1，2026-11-21 补 TIFF-tiled 与 PBM 流形态定案）
 
@@ -84,7 +84,7 @@ flowchart LR
 | 外部图观察数据 | `bench/results/external-*.json` | 每类最新两批（观察口径可重跑） | 观察口径真源（不进判定） |
 | 基线表 | `bench/baselines/baseline-*.md` | 是 | 比值分母真源（外部采集，静态批，量级参考） |
 | 测试集与流集 | `bench/corpus-set/`、`bench/corpus/` | 否（可再生） | 生成参数与哈希锚在 corpus-registry；流 manifest 由 MATRIX_DUMP 产 |
-| 外部数据集 | `tests/testdata/png/<来源>/` | 是 | GB82/GB82-SC（对拍 + 观察）、PngSuite（正确性）；许可与 manifest 随库 |
+| 外部数据集 | `tests/testdata/png/<来源>/` | 否（按需下载） | GB82/GB82-SC（对拍 + 观察）、PngSuite（正确性）；由 `tools/fetch-corpus.sh` 下载，manifest 由脚本生成 |
 | 对比报告 | `bench/reports/*.md` | 否（可再生） | 人读结论；格式为章按常用度序，参照只在表头标识 |
 
 ## 5. 判定层（perf-thresholds.md）

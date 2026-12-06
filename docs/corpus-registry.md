@@ -40,23 +40,25 @@
 | 消费 | `--matrix --from-streams`（哈希不符即失败）；本库编不出的流（JPEG-progressive）由诊断侧黑盒产出，manifest 记 reference |
 | 入库 | 不入库（可再生产物，种子 0xBEEF 与参照版本锁定）；基线侧分发随 v2 分发集 |
 
-## 二、外部语料（入库，按格式与来源分层：`tests/testdata/<格式>/<来源>/`）
+## 二、外部语料（按需下载，不随仓库分发；本地路径 `tests/testdata/<格式>/<来源>/`）
 
-| 名称 | 来源 URL | 版本或日期 | SHA-256 | 许可 | 用途 |
+> 2026-12-06 发布前审计裁决：全部外部语料移出仓库与 git 历史。理由是公开再分发第三方图片、人物照片与含个人信息的真实截图存在肖像权、隐私权与许可冲突风险。获取脚本 `tools/fetch-corpus.sh`，下载目录在 `.gitignore` 内；未下载时相关测试自动跳过。
+
+| 名称 | 来源 URL | 版本或日期 | 校验 | 许可 | 用途 |
 |---|---|---|---|---|---|
-| PngSuite | `http://www.schaik.com/pngsuite/PngSuite-2017jul19.zip` | 2017-07-19 版 | 逐文件清单见 `tests/testdata/png/pngsuite/manifest.txt`（176 个 PNG） | van Schaik 许可：任意目的使用、复制、修改、分发且免费用（原文随库：`tests/testdata/png/pngsuite/PngSuite.LICENSE`） | PNG 正确性与边界覆盖 |
-| GB82（25 张 576×576 真实照片） | `https://github.com/imazen/codec-corpus`（稀疏 checkout，仅图片目录） | 获取日期见 manifest | 逐文件清单见 `tests/testdata/png/gb82/manifest.json` | CC0-1.0 Universal（原文随库：`tests/testdata/png/gb82/LICENSE`） | 正确性对拍（`ExternalCorpusTests`）+ 性能观察口径 |
-| GB82-SC（10 张真实截图） | 同上 | 同上 | 逐文件清单见 `tests/testdata/png/gb82-sc/manifest.json` | CC0-1.0 Universal（原文随库：`tests/testdata/png/gb82-sc/LICENSE`） | 同上 |
+| PngSuite | `http://www.schaik.com/pngsuite/PngSuite-2017jul19.zip` | 2017-07-19 版 | 脚本生成 `manifest.txt`（176 个 PNG） | van Schaik 许可：任意目的使用、复制、修改、分发且免费用 | PNG 正确性与边界覆盖 |
+| GB82（25 张 576×576 真实照片） | `https://github.com/imazen/codec-corpus`（稀疏 checkout，仅图片目录） | 获取日期见 manifest | 脚本生成 `manifest.json` | CC0-1.0 Universal（数据集标注；肖像权未在 CC0 覆盖范围） | 正确性对拍（`ExternalCorpusTests`）+ 性能观察 |
+| GB82-SC（10 张真实截图） | 同上 | 同上 | 脚本生成 `manifest.json` | CC0-1.0 Universal（数据集标注；截图中的第三方通信、个人信息与 CC BY-SA 内容不在 CC0 覆盖范围） | 同上 |
 
 登记规则：
 
-1. 许可必须明确允许再分发；不明确的一律不入库。
+1. 外部语料默认不入库；确需入库的必须许可明确、许可链可验证且不含个人信息，逐文件登记。
 2. 只取需要的文件，不整包引入。
-3. 每个文件单独一行，便于发布前逐项核对；成套数据集（同源同许可的规范测试套件）可整 suite 登一行，逐文件哈希以随库 manifest 承载（`docs/compliance.md` 第 6 节）。
-4. 数据集目录以来源命名（gb82、pngsuite 等），格式层在上一层（png/）；许可文件与 manifest 随数据集目录。
+3. 每个文件单独一行，便于发布前逐项核对；成套数据集（同源同许可的规范测试套件）可整 suite 登一行，逐文件哈希由下载脚本生成的 manifest 承载（`docs/compliance.md` 第 6 节）。
+4. 数据集目录以来源命名（gb82、pngsuite 等），格式层在上一层（png/）；许可文件与 manifest 随下载目录。
 
 净室边界：`fetch-corpus.sh` 对 codec-corpus 只稀疏 checkout `gb82`、`gb82-sc` 图片目录，不取任何源码目录（NR-01/CR-02）。该仓库其余子集（QOI pngimg 为 CC BY-NC 禁商用、HEIC Nokia 一致性文件无明确许可）不引入。
 
-## 三、不入库的大语料
+## 三、按需下载的语料
 
-超过仓库体积上限的语料通过脚本下载，脚本记录 URL、校验和与许可，下载目录在 `.gitignore` 内。（当前无登记项；GB82/GB82-SC 已改为入库，见第二节。）
+外部语料统一通过 `tools/fetch-corpus.sh` 下载到 `tests/testdata/`（`.gitignore` 内），不入库。脚本记录 URL、许可与逐文件哈希，manifest 在下载目录内。当前登记项见第二节。

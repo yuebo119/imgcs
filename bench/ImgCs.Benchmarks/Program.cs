@@ -597,7 +597,14 @@ public static class Program
         if (string.Equals(kernel, "webp-graph", StringComparison.Ordinal))
         {
             // graph.png（796×481，gb82-sc）真实流的有损解码段归因：external 批 WebP dec 最差图。
+            // 语料不随仓库分发；未下载时跳过该诊断入口。
             var pngPath = Path.Combine("tests", "testdata", "png", "gb82-sc", "graph.png");
+            if (!File.Exists(pngPath))
+            {
+                Console.WriteLine("webp-graph 跳过：tests/testdata/png/gb82-sc/graph.png 不存在（运行 bash tools/fetch-corpus.sh）。");
+                return 0;
+            }
+
             using var graphImage = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(pngPath);
             var gw = graphImage.Width;
             var gh = graphImage.Height;
