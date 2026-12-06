@@ -111,6 +111,13 @@ jobs:
           --version "${{ steps.ver.outputs.version }}"
           --commit "$GITHUB_SHA"
 
+      - name: Generate SHA256SUMS
+        # 发布流程 4.2 要求产物目录附 SHA256SUMS；CI 打包路径同样提供，供上传后复核。
+        run: |
+          cd artifacts/packages
+          sha256sum ./*.nupkg > SHA256SUMS
+          cat SHA256SUMS
+
       - name: Detect NuGet credentials
         id: nuget
         env:
@@ -170,5 +177,6 @@ jobs:
           body_path: release-body.md
           files: |
             artifacts/packages/*.nupkg
+            artifacts/packages/SHA256SUMS
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
