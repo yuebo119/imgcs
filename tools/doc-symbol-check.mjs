@@ -47,7 +47,7 @@ const ALLOWED = new Set([
     'EXIF', 'JPEG', 'PNG', 'GIF', 'BMP', 'TIFF', 'WebP', 'QOI', 'TGA', 'PBM', 'ICO', 'CUR', 'ANI', 'EXR',
     'Deflate', 'Inflate', 'LZW', 'RLE', 'Huffman', 'ICC', 'JFIF', 'Exif', 'XMP', 'IPTC',
     // 项目文件与流程名
-    'README', 'CHANGELOG',
+    'README', 'CHANGELOG', 'LICENSE',
 ]);
 
 // 文件扩展名：反引号里的 `Type.cs`、`PublicAPI.Unshipped.txt` 形态是文件名，不是成员引用。
