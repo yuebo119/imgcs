@@ -102,6 +102,8 @@
 | structure-limit | 连续 2 轮 <5% / 已登记下界 / 理论下界清晰 | 禁止点优化，出架构提案 |
 | review | 目标本身需重审（新手法、基线更新、范围变更、口径不齐） | 人裁决后更新本表 |
 
+不参与判定的键（图标容器、Imaging 处理层、EXR）判定列写「观察（依据）」，不属于四态，不计入分布；`node tools/threshold-tally.mjs` 把该类行与「首版不做」并列单独统计，`--check` 只比对四态数字。
+
 ## 5. 复议条款
 
 `stop` 与 `structure-limit` 不是永久结论。命中任一条即可复议：
@@ -192,6 +194,7 @@
 | 2026-11-30 | /goal 轮（用户重启「直到超过对手」：7 慢键链路逐步骤 + 逐数据流转分析 + JitDisasm 反编译汇编审查 + 一次填充/整链共享/免搬运候选攻坚）：五个候选实测，两项累积接入（ENC-N1 JPEG enc Huffman 双表合并单表，每符号 2 load+2 null check→1 load+1，JitDisasm 实证；WP-N1 WebP-lossy ReadTokenWithoutEob 内联，JitDisasm 显示其为 DecodeBlock 热路径唯一残留 call），三项证伪回退（J-N3 FDCT 两趟全展开消 scratch 慢 2.14×；WP-N2 m12 topPrev 前馈 1.0048 偏负；DEC-N1 JPEG dec 块界面参数化 refill 1.0146 偏负——字段/L1 搬运族在双泵 Zen4 上第四次被 OoO 隐藏）。判定批两批（011907/012406，src 含两项累积接入）：7 键 >1 键集不变、无判定翻转；JPEG enc 两键 1.079/1.117 与 1.423/1.421 为 BL-116 以来区间新低沿（ENC-N1 累积方向，批间波动内不可分离）；444 dec 0.964/0.897 两批同向 <1.00 回到 119 轮翻盘区间（122 轮第一批 1.252 系 ours 单批摆动未复现）；WebP-lossy dec 1.621/1.358 跨 1.00 系 ours 侧慢批。verify.sh 八步全绿、390 测试全绿、JPEG 六语料与 WebP 五语料产物逐字节一致。优化明细 bench/reports/goal-2026-11-30-optimization-log.md（工作产物不入库） | 行数 37；**stop 24 / structure-limit 9 / review 0 / continue 3 / 首版不做 1**（tally 实测；本轮无判定翻转） |
 | 2026-11-30 | /goal 轮续（用户指令「从 L1/L2/L3 出发充分使用 SIMD 寄存器 API、一次搬运、全寄存器操作」）：**IDCT 具名局部 SROA 化接入**（J-N4）。JitDisasm 与代码审查发现 IdctVector.Transform 的 stackalloc Span<Vector256<int>>[8] 不走 JIT SROA，两趟蝶形加两次转置共 64 次 32 B L1 栈往返/块；改 8 个具名局部（ref 参数 + AggressiveInlining）后沙盒 4096 块 **1.032 → 0.460 ms（2.25×）**、ab-verify JPEG-baseline WhiteNoise 单流 **0.9168 ±2.00% 出带（快 1.09×）**、idct-vec 对拍 0 差异、390 测试全绿。判定批两批（023208/023704）：**JPEG-baseline dec 0.716/0.758 两批同向 <1.00 满足 stop 判据，提请负责人裁决由 continue 翻回 stop**（121 轮翻 continue 系六语料口径效应，本改进为 src 真实改进）；444 dec 0.823/0.760 stop 维持（区间 0.760–0.997）；progressive 1.195/0.937 跨 1.00 系第二批两侧同向慢批，structure-limit 维持。本轮 /goal 累计接入三项（ENC-N1、WP-N1、J-N4），其中 J-N4 为本轮唯一达阈值单项 | 行数 37；**stop 24 / structure-limit 9 / review 0 / continue 3 / 首版不做 1**（tally 实测；JPEG-baseline dec 翻 stop 待负责人裁决，若翻转则 stop 25 / continue 2） |
 | 2026-11-30 | 完整一轮全面重测（用户第三次要求完整测试：两批三侧判定 123325/123843 + 256/64 quick 123909/123919 + external 124523，src 含 J-N4+ENC-N1+WP-N1）：**7 键 >1 结构不变、无判定翻转**（JPEG-progressive dec 1.204/0.956、JPEG-baseline enc 1.045/1.144、JPEG-baseline-444 enc 1.341/1.376、WebP-lossless dec 1.107/1.143、WebP-lossy dec 1.393/1.361；JPEG-baseline dec 0.725/0.734 与 444 dec 0.819/0.777 已翻到 <1 侧）。**JPEG-baseline dec 八批同向 <1.00**（023208 轮以来 0.716–0.759 区间），continue→stop 翻转数据持续充分，再次提请负责人裁决；**PNG-noninterlaced dec 0.955/0.950 两批同向 <1.00** 但无 src 支撑（口径拉锯），同轮提请裁决；**PNG-adam7 dec 第二批 1.362** 系 ours 侧单批摆动（ours 10.95 对 7.09 ×1.54、ref 持平），stop 维持并标记观察（同 105901 骑线先例）。报告产物：matrix-allsizes-2026-11-30.html（143 柱 29 基线线，脚本自检 PASS）、comparison-tables-2026-11-30.md、3 份 CSV | 行数 37；**stop 24 / structure-limit 9 / review 0 / continue 3 / 首版不做 1**（tally 实测；两项翻转待负责人裁决：JPEG-baseline dec 有 src 支撑、PNG-noninterlaced dec 无 src 支撑属口径拉锯） |
+| 2026-12-06 | **文档-代码一致性审计（用户指令：全面确认文档注释与代码实现一致）**：修正 architecture.md 5 处（Core 行数快照 ZlibCompressor 132→134、PixelOps 引用面 8→10 个 Codec 文件、Crc32 引用面 3 处→4 文件 5 处、JPEG 编码系数容器 int16→int32、WebP 有损状态「首版不做」→「已实现 internal 入口」）与 format-scope.md 1 处（GIF 量化算法「Wu 中位切分」→「中位切分 MedianCut」）；判定口径补「观察」类单列统计（`threshold-tally` 识别，不进四态分布） | 行数 40（37 行有判定 + 3 行「观察」）；stop 24 / structure-limit 9 / review 1 / continue 3 |
 
 ## 8. 多轮变化（本库绝对值）
 

@@ -8,6 +8,8 @@ import { readFileSync } from 'node:fs';
 
 const VERDICTS = ['continue', 'stop', 'structure-limit', 'review'];
 const NOT_APPLICABLE = '首版不做';
+// 不参与判定的键（图标容器、Imaging、EXR）判定列写「观察（依据）」：不属于四态，单独统计。
+const OBSERVE = '观察';
 
 function parseRows(text) {
   const lines = text.split('\n');
@@ -29,7 +31,7 @@ function parseRows(text) {
     const key = (cells[1] || '').trim();
     const judge = (cells[6] || '').replace(/\*\*/g, '').trim();
     const verdict = VERDICTS.find((v) => judge.startsWith(v))
-      ?? (judge.startsWith(NOT_APPLICABLE) ? NOT_APPLICABLE : null);
+      ?? (judge.startsWith(NOT_APPLICABLE) ? NOT_APPLICABLE : (judge.startsWith(OBSERVE) ? OBSERVE : null));
 
     rows.push({ line: i + 1, key, op: mode === 1 ? 'dec' : 'enc', verdict, judge: judge.slice(0, 40) });
   }
@@ -49,10 +51,11 @@ if (unknown.length > 0) {
 
 const tally = Object.fromEntries(VERDICTS.map((v) => [v, 0]));
 tally[NOT_APPLICABLE] = 0;
+tally[OBSERVE] = 0;
 for (const r of rows) tally[r.verdict]++;
 
-const judged = rows.length - tally[NOT_APPLICABLE];
-const summary = `行数 ${rows.length}（${judged} 行有判定 + ${tally[NOT_APPLICABLE]} 行「${NOT_APPLICABLE}」）`
+const judged = rows.length - tally[NOT_APPLICABLE] - tally[OBSERVE];
+const summary = `行数 ${rows.length}（${judged} 行有判定 + ${tally[NOT_APPLICABLE]} 行「${NOT_APPLICABLE}」+ ${tally[OBSERVE]} 行「${OBSERVE}」）`
   + `；stop ${tally.stop} / structure-limit ${tally['structure-limit']} / review ${tally.review} / continue ${tally.continue}`;
 
 console.log(summary);

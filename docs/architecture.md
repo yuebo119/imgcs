@@ -44,11 +44,11 @@ src/
 
 `ImgCs.Core` 是平台无关的共享原语层。一个类型留在 Core 还是迁回格式项目，按语义判断，不按引用计数判断——引用计数会把通用原语误迁，等第二个消费者出现再迁回，规则本身制造抖动。
 
-| Core 类型 | 行数（2026-12-02 快照） | 引用面 | 语义归属 |
+| Core 类型 | 行数（2026-12-06 快照） | 引用面 | 语义归属 |
 |---|---:|---|---|
-| `PixelOps` | 以 `file-size-check` 基线为准 | 8 个 Codec 文件 | 跨格式共用，合法 |
-| `ZlibCompressor` | 132 | Png、Tiff | 跨格式共用，合法 |
-| `Crc32` | 244 | 仅 Png 3 处 | 通用校验原语，不属 PNG |
+| `PixelOps` | 以 `file-size-check` 基线为准 | 10 个 Codec 文件（另有 2 处门面引用） | 跨格式共用，合法 |
+| `ZlibCompressor` | 134 | Png、Tiff | 跨格式共用，合法 |
+| `Crc32` | 244 | 仅 Png 4 文件 5 处 | 通用校验原语，不属 PNG |
 | `JpegHuffmanTable` | 281 | 仅 Jpeg | JPEG 语义，**已知妥协** |
 | `EntropyBitReader` | 223 | 仅 Jpeg | JPEG 语义，**已知妥协** |
 
@@ -112,11 +112,11 @@ src/SharedSource 目录（机制未启用，当前不存在）是为「热路径
 
 | 格式 | 解码链路类型流 | 编码链路类型流 | 依据 |
 |---|---|---|---|
-| JPEG | byte 流 → 系数 int32 → IDCT `Vector256<int>` → 平面 byte → 色彩 `Vector128<short>`（Q7）→ 上采样 `Vector256<ushort>`（16 lane） | RGBA byte → 采样 `Vector128<int>`/`<short>` → FDCT `Vector256<int>` → 系数容器 int16 | 系数与二趟 scratch 量程需 int32（int16 存储已实测净负）；IDCT Vector128 比 Vector256 慢 2.69×；Q7 是 int16 色彩通路的上限 |
+| JPEG | byte 流 → 系数 int32 → IDCT `Vector256<int>` → 平面 byte → 色彩 `Vector128<short>`（Q7）→ 上采样 `Vector256<ushort>`（16 lane） | RGBA byte → 采样 `Vector128<int>`/`<short>` → FDCT `Vector256<int>` → 系数容器 int32 | 系数与二趟 scratch 量程需 int32（int16 存储已实测净负）；IDCT Vector128 比 Vector256 慢 2.69×；Q7 是 int16 色彩通路的上限 |
 | PNG | byte 流 → inflate byte（跨度入口，零拼接）→ 反滤波 `Vector128<short>`（bpp=4，一轮一像素）→ 目标 byte | byte → 行滤波 → zlib byte | 反滤波并行度上限等于通道数 4，256 位的 8 lane 装不满 |
 | GIF | byte 索引 → LZW 串行 → 调色板 32 位查表 → 目标 byte | RGBA byte → 量化 → LZW → byte | 数据域 8 位，升 16 位只增流量 |
 | WebP 无损 | 位流 → 8 位快表 → ARGB `uint` 累加器 → 逆变换同通道 SWAR → 输出 `Vector128` shuffle | RGBA byte → 预测/减绿 → 位流 | 单通道运算，SWAR 与 32 位累加器已覆盖 |
-| WebP 有损 | 位流 → 布尔解码 → 系数 int（409×128=52352 超 int16）→ 标量紧凑 IDCT → YUV→RGBA `Vector256` | 首版不做（D-07） | 系数上界超 int16；IDCT 向量化 0.48× 已证伪 |
+| WebP 有损 | 位流 → 布尔解码 → 系数 int（409×128=52352 超 int16）→ 标量紧凑 IDCT → YUV→RGBA `Vector256` | 已实现 internal 入口（ADR-026 M16；判据未达标前不声明 Lossy 能力位、选项与门面入口均 internal） | 系数上界超 int16；IDCT 向量化 0.48× 已证伪 |
 | QOI / BMP / TGA / PBM | byte 或 uint 直读直写，操作码或行程分派 | 同上 | 8 位格式，链路内不设 16 位中间表示 |
 
 ## 8. 能力模型
