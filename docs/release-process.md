@@ -100,6 +100,27 @@ annotated tag，指向 4.1 的发布提交。核对 `git rev-list -n1 v$V` 等�
 NUGET_PACKAGES=/tmp/imgcs-probe dotnet add package ImgCs --version $V
 ```
 
+### 4.6 GitHub Actions 自动发布（可选路径）
+
+推送 `v*` tag 或手动触发 `Release` 工作流后，4.2 至 4.4 的验证、打包、上传由 CI 执行：
+
+| 环节 | 工作流 | 说明 |
+|---|---|---|
+| 验证 | `.github/workflows/verify.yml` | 与 PR 同一套：构建、全量测试、linux-x64 AOT 探针、全部仓库门禁、arm64 交叉构建。跳过 `eps-perf-check`（依赖本机私有脚本） |
+| 审批 | `environment: production` | 发布前在 GitHub Actions 页面等待 `yuebo119` 批准；未批准不执行 |
+| 版本校验 | `release.yml` | tag 名（或 dispatch 输入）必须等于 `Directory.Build.props` 的 `<Version>` |
+| 打包 | `release.yml` | 三个入口包；`package-verify.mjs` 校验版本、README/LICENSE 投递与 nuspec 的 `RepositoryCommit` 等于发布提交 |
+| NuGet 上传 | `release.yml` | 优先 Trusted Publishing（`production` environment secret `NUGET_USER`，OIDC 换短效密钥）；否则回退 `NUGET_API_KEY`；两者都无则跳过并留 notice |
+| GitHub Release | `release.yml` | `tools/release-notes.mjs` 从 CHANGELOG 提取版本节作为正文，附三个 nupkg |
+
+前置配置（仓库外，仅一次）：
+
+1. `Settings → Environments → production` 已配置 required reviewer `yuebo119`（API 已创建）。
+2. NuGet 凭据二选一：`production` environment secret `NUGET_USER`（nuget.org 用户名，配合 nuget.org 的 Trusted Publishing policy：owner `yuebo119`、repo `imgcs`、workflow `release.yml`、environment `production`），或 `NUGET_API_KEY`。
+3. 若用 Trusted Publishing，`release.yml` 的 `id-token: write` 权限已就位，无需额外配置。
+
+自动路径不替代 4.1 的发布提交与 tag：tag 仍由人工创建并推送，推送时按 4.4 单独授权。自动路径执行后按 4.5 核对。
+
 ## 5. 发布说明
 
 每个版本一份，路径 `docs/releases/v$V.md`，随发布提交入库。正文结构固定：

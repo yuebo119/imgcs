@@ -1,0 +1,174 @@
+# 自动发布：tag v* 或手动 dispatch（补发）触发。
+# 顺序：先跑与 PR 相同的完整验证（verify.yml），再在 production environment 的审批门后打包、
+# 推送 NuGet、创建 GitHub Release。三个环境动作缺一不可：
+#   1) Settings -> Environments -> production 配 required reviewers（仓库内无法声明审批人）；
+#   2) NuGet 凭据二选一：production environment secret NUGET_USER（Trusted Publishing，推荐）
+#      或 NUGET_API_KEY（静态密钥回退）；两者都没有时跳过 NuGet 推送，只发 GitHub Release；
+#   3) 仓库 Settings -> Actions -> Workflow permissions 允许 Actions 创建 Release（或用下方 permissions）。
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（必须与 Directory.Build.props 的 <Version> 一致）'
+        required: true
+        type: string
+
+# 同一 tag/ref 并发触发只跑一个，不取消进行中的发布（避免半成品）。
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_NOLOGO: true
+
+jobs:
+  verify:
+    name: Full verification before publish
+    uses: ./.github/workflows/verify.yml
+
+  publish:
+    name: Pack + NuGet + GitHub Release
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # 发布审批门：production environment 的 required reviewers 在 GitHub 仓库设置里配置。
+    environment: production
+    permissions:
+      contents: write # 创建 GitHub Release
+      id-token: write # Trusted Publishing（OIDC）换取短效 NuGet API key
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # SourceLink 需要完整 git 历史
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ github.event.inputs.version }}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Resolved version: $VERSION"
+
+      - name: Verify version matches Directory.Build.props
+        run: |
+          EXPECTED="${{ steps.ver.outputs.version }}"
+          ACTUAL=$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' Directory.Build.props | head -1)
+          echo "Expected (tag/input): $EXPECTED"
+          echo "Actual (props):       $ACTUAL"
+          if [ "$EXPECTED" != "$ACTUAL" ]; then
+            echo "::error::版本不一致：tag=$EXPECTED props=$ACTUAL"
+            exit 1
+          fi
+
+      - name: Restore
+        run: dotnet restore ImgCs.slnx
+
+      - name: Build (Release)
+        run: dotnet build ImgCs.slnx -c Release --no-restore --no-incremental
+
+      - name: Freeze check
+        run: node tools/freeze-check.mjs --check
+
+      - name: Pack three entry packages
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          mkdir -p artifacts/packages
+          for proj in ImgCs ImgCs.Abstractions ImgCs.Imaging; do
+            dotnet pack "src/$proj/$proj.csproj" \
+              -c Release --no-build \
+              -o artifacts/packages \
+              -p:Version="$VERSION"
+          done
+
+      - name: Verify package count
+        run: |
+          COUNT=$(find artifacts/packages -name "*.nupkg" | wc -l)
+          echo "Package count: $COUNT (expected 3)"
+          if [ "$COUNT" -ne 3 ]; then
+            echo "::error::预期 3 个 nupkg（ImgCs / ImgCs.Abstractions / ImgCs.Imaging），实际 $COUNT 个"
+            exit 1
+          fi
+
+      - name: Verify package contents
+        # 版本、README/LICENSE 投递、nuspec 的 repository commit 与发布提交一致。
+        run: >-
+          node tools/package-verify.mjs
+          --dir artifacts/packages
+          --version "${{ steps.ver.outputs.version }}"
+          --commit "$GITHUB_SHA"
+
+      - name: Detect NuGet credentials
+        id: nuget
+        env:
+          NUGET_USER: ${{ secrets.NUGET_USER }}
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [ -n "$NUGET_USER" ]; then
+            echo "mode=oidc" >> "$GITHUB_OUTPUT"
+          elif [ -n "$NUGET_API_KEY" ]; then
+            echo "mode=key" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=none" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置 NUGET_USER 或 NUGET_API_KEY，跳过 NuGet 推送，仅创建 GitHub Release"
+          fi
+
+      - name: NuGet login (OIDC)
+        if: steps.nuget.outputs.mode == 'oidc'
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      - name: Push to NuGet.org (OIDC)
+        if: steps.nuget.outputs.mode == 'oidc'
+        env:
+          NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: >-
+          dotnet nuget push "artifacts/packages/*.nupkg"
+          --source https://api.nuget.org/v3/index.json
+          --api-key "$NUGET_KEY"
+          --skip-duplicate
+
+      - name: Push to NuGet.org (API key)
+        if: steps.nuget.outputs.mode == 'key'
+        env:
+          NUGET_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: >-
+          dotnet nuget push "artifacts/packages/*.nupkg"
+          --source https://api.nuget.org/v3/index.json
+          --api-key "$NUGET_KEY"
+          --skip-duplicate
+
+      - name: Extract release notes
+        run: >-
+          node tools/release-notes.mjs
+          --version "${{ steps.ver.outputs.version }}"
+          --write release-body.md
+          --check
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: imgcs v${{ steps.ver.outputs.version }}
+          # SemVer：带先行版本号（如 v0.2.0-preview.1）是预发布，不标 Latest。
+          prerelease: ${{ contains(steps.ver.outputs.version, '-') }}
+          body_path: release-body.md
+          files: |
+            artifacts/packages/*.nupkg
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

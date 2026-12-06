@@ -1,0 +1,134 @@
+# 可复用验证流水线：ci.yml 与 release.yml 共享同一套验证（发布所验 = PR 所验）。
+# 与本地 tools/verify.sh 的差异（仅两处，均为环境限制）：
+#   1) AOT 用 linux-x64 产物，Windows 的 win-x64 AOT 仍由本地 verify.sh 覆盖；
+#   2) 跳过 eps-perf-check（依赖本机 ~/.zcode 私有脚本，不在仓库内）。
+name: Verify
+
+on:
+  workflow_call:
+    outputs:
+      verified-sha:
+        description: 被本流水线验证的 commit SHA
+        value: ${{ jobs.build-test.outputs.sha }}
+  workflow_dispatch:
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_NOLOGO: true
+
+jobs:
+  build-test:
+    name: Build & Test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      sha: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore ImgCs.slnx
+
+      - name: Build (Release)
+        run: dotnet build ImgCs.slnx -c Release --no-restore --no-incremental
+
+      - name: Test (全量)
+        run: dotnet test -c Release --no-build
+
+      - name: Architecture tests
+        run: dotnet test tests/ImgCs.ArchitectureTests -c Release --no-build
+
+      - name: Bench selfcheck
+        run: dotnet run -c Release --no-build --project bench/ImgCs.Benchmarks -- --selfcheck all
+
+  aot:
+    name: Native AOT (linux-x64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Install native toolchain
+        # Native AOT 在 Linux 上需要 clang 与 zlib 开发头文件；clang 已随 runner 预装。
+        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev
+
+      - name: Publish AOT probe
+        run: dotnet publish tools/aot-probe/ImgCs.AotProbe -c Release -r linux-x64 -p:PublishAot=true
+
+      - name: Run AOT probe
+        run: ./tools/aot-probe/ImgCs.AotProbe/bin/Release/net11.0/linux-x64/publish/ImgCs.AotProbe
+
+  gates:
+    name: Repository gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore and build
+        # pack-check 与 mutation-replay 都依赖已构建产物。
+        run: |
+          dotnet restore ImgCs.slnx
+          dotnet build ImgCs.slnx -c Release --no-restore
+
+      - name: NR-06 name scan
+        run: bash tools/name-scan.sh
+
+      - name: Kernel index
+        run: node tools/kernel-index.mjs --check
+
+      - name: Diagnostic guard
+        run: node tools/diagnostic-guard.mjs
+
+      - name: API surface
+        run: node tools/api-surface.mjs --check
+
+      - name: Capability matrix
+        run: node tools/capability-matrix.mjs --check
+
+      - name: File size
+        run: node tools/file-size-check.mjs --check
+
+      - name: Naming
+        run: node tools/naming-check.mjs --check
+
+      - name: Architecture invariants
+        run: node tools/arch-invariants.mjs --check
+
+      - name: Doc symbol
+        run: node tools/doc-symbol-check.mjs --check
+
+      - name: Pack check (three entry packages)
+        run: node tools/pack-check.mjs --check
+
+      - name: Mutation replay
+        run: node tools/mutation-replay.mjs
+
+      - name: Compare batches
+        run: node tools/compare-batches.mjs --check-latest
+
+      - name: Error model
+        run: node tools/error-model-check.mjs --check
+
+      - name: linux-arm64 cross build (NFR-06)
+        run: |
+          dotnet publish src/ImgCs/ImgCs.csproj -r linux-arm64 -c Release -p:PublishAot=false
+          DLL=src/ImgCs/bin/Release/net11.0/linux-arm64/publish/ImgCs.dll
+          MACHINE=$(node -e "const fs=require('fs');const b=fs.readFileSync(process.argv[1]);const lfanew=b.readUInt32LE(0x3c);process.stdout.write('0x'+b.readUInt16LE(lfanew+4).toString('hex'));" "$DLL")
+          echo "PE Machine=$MACHINE（期望 0xaa64）"
+          [ "$MACHINE" = "0xaa64" ]
