@@ -1,4 +1,5 @@
 // 16 位展开内核（BL-144）与标量归一化的等价性：全值域归一化公式 + 随机行逐字节对拍。
+using System.Runtime.Intrinsics.X86;
 using ImgCs.Codecs.Png.Kernels;
 using Xunit;
 
@@ -41,7 +42,9 @@ public class Expand16EquivalenceTests
         var destination = new byte[width * 4];
         var handled = Expand16.Rgb48ToRgba(source, width, destination);
 
-        Assert.Equal(width - width % 8, handled);
+        // 内核用 Ssse3.Shuffle 实现，无 SSSE3 的平台（如 ARM64）按契约返回 0，由调用方走标量。
+        // 断言的是内核能力契约：有 SSSE3 时处理完整 8 像素批，否则不处理任何像素。
+        Assert.Equal(Ssse3.IsSupported ? width - width % 8 : 0, handled);
         for (var i = 0; i < handled; i++)
         {
             for (var c = 0; c < 3; c++)
@@ -68,7 +71,8 @@ public class Expand16EquivalenceTests
 
         var handled = Expand16.Gray16ToRgba(source, width, destination);
 
-        Assert.Equal(width - width % 8, handled);
+        // 同 Rgb48：无 SSSE3 时内核返回 0（调用方走标量），有 SSSE3 时处理完整 8 像素批。
+        Assert.Equal(Ssse3.IsSupported ? width - width % 8 : 0, handled);
         for (var i = 0; i < handled; i++)
         {
             var value = (source[i * 2] << 8) | source[i * 2 + 1];

@@ -233,8 +233,10 @@ public class DependencyDirectionTests
         var content = File.ReadAllText(full);
 
         // 取 ProjectReference 的 Include 属性，去掉可能的前导反斜杠与目录，得到程序集名。
+        // csproj 里的路径是 Windows 风格反斜杠：先统一为正斜杠再取文件名，否则 Linux 上
+        // Path.GetFileNameWithoutExtension 会把整串当文件名（7 个依赖方向测试在 CI 上因此失败）。
         var refs = Regex.Matches(content, @"ProjectReference\s+Include=""(?<path>[^""]+?\.csproj)""")
-            .Select(m => Path.GetFileNameWithoutExtension(m.Groups["path"].Value))
+            .Select(m => Path.GetFileNameWithoutExtension(m.Groups["path"].Value.Replace('\\', '/')))
             .Distinct()
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToArray();

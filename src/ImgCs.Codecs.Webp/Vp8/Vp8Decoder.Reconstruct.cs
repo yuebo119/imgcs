@@ -169,7 +169,10 @@ internal sealed partial class Vp8Decoder
         byte[] prediction, int predictionOffset, int predictionStride,
         byte[] plane, int stride, int x, int y)
     {
-        if (!Vector128.IsHardwareAccelerated)
+        // 融合路径的 WriteFusedRow 用 Sse2 饱和打包（PackUnsignedSaturate）把一行 4 字节
+        // 一次写出。ARM64 上 Vector128 同样硬件加速，不能只查 IsHardwareAccelerated
+        // （2026-12-06 CI 首跑暴露）；按 X86 能力判断，非 X86 回退标量解量化 + IdctAdd。
+        if (!Sse2.IsSupported)
         {
             DequantizeBlock(coefficients, dcFactor, acFactor, _dequantized);
             if (whtAdd != 0) _dequantized[0] += whtAdd;

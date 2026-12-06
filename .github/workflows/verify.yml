@@ -185,6 +185,6 @@ jobs:
         run: |
           dotnet publish src/ImgCs/ImgCs.csproj -r linux-arm64 -c Release -p:PublishAot=false
           DLL=src/ImgCs/bin/Release/net11.0/linux-arm64/publish/ImgCs.dll
-          MACHINE=$(node -e "const fs=require('fs');const b=fs.readFileSync(process.argv[1]);const lfanew=b.readUInt32LE(0x3c);process.stdout.write('0x'+b.readUInt16LE(lfanew+4).toString('hex'));" "$DLL")
+          MACHINE=$(node -e "const fs=require('fs');const b=fs.readFileSync(process.argv[1]);const lfanew=b.readUInt32LE(0x3c);process.stdout.write('0x'+b.readUInt16LE(lfanew+4).toString(16));" "$DLL")
           echo "PE Machine=$MACHINE（期望 0xaa64）"
           [ "$MACHINE" = "0xaa64" ]

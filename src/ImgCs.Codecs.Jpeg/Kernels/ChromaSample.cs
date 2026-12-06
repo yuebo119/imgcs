@@ -40,6 +40,9 @@ internal static class ChromaSample
     /// <summary>8×8 色度块 Vector128 采样（2×2 降采样）：每行 8 个源像素配对求和后两行合并。</summary>
     public static void SampleBlockVector128(ReadOnlySpan<byte> rgba, int sourceStride, Span<int> block, bool isCr)
     {
+        // PairSums 用 SSSE3 phaddd：非 X86（含 ARM64）回退标量等价实现。
+        if (!Ssse3.IsSupported) { SampleBlock(rgba, sourceStride, block, isCr); return; }
+
         var redIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[0, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
         var greenIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[1, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
         var blueIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[2, 6, 10, 14, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
@@ -88,6 +91,9 @@ internal static class ChromaSample
     /// <summary>8×8 色度块 Vector128 采样（1×1，无降采样，用于 4:4:4）。</summary>
     public static void SampleBlock444Vector128(ReadOnlySpan<byte> rgba, int sourceStride, Span<int> block, bool isCr)
     {
+        // Convert8/Widen8 用 AVX2 指令（vpshufb 跨 lane + vpmovzxbd）：非 X86 回退标量。
+        if (!Avx2.IsSupported) { SampleBlock444(rgba, sourceStride, block, isCr); return; }
+
         var redIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[0, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
         var greenIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[1, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
         var blueIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[2, 6, 10, 14, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
@@ -218,6 +224,14 @@ internal static class ChromaSample
 
     public static void SampleBlock444DualVector128(ReadOnlySpan<byte> rgba, int sourceStride, Span<int> cbBlock, Span<int> crBlock)
     {
+        // Convert8/Widen8 用 AVX2 专有指令：非 X86 平台回退到两次单分量标量采样（逐值等价）。
+        if (!Avx2.IsSupported)
+        {
+            SampleBlock444(rgba, sourceStride, cbBlock, isCr: false);
+            SampleBlock444(rgba, sourceStride, crBlock, isCr: true);
+            return;
+        }
+
         var redIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[0, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
         var greenIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[1, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
         var blueIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[2, 6, 10, 14, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
@@ -270,6 +284,14 @@ internal static class ChromaSample
     /// </summary>
     public static void SampleBlockDualVector128(ReadOnlySpan<byte> rgba, int sourceStride, Span<int> cbBlock, Span<int> crBlock)
     {
+        // PairSums 用 SSSE3 专有指令：非 X86 平台回退到两次单分量标量采样（注释所述逐值等价）。
+        if (!Ssse3.IsSupported)
+        {
+            SampleBlock(rgba, sourceStride, cbBlock, isCr: false);
+            SampleBlock(rgba, sourceStride, crBlock, isCr: true);
+            return;
+        }
+
         var redIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[0, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
         var greenIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[1, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
         var blueIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[2, 6, 10, 14, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);

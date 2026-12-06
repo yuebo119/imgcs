@@ -60,7 +60,11 @@ internal sealed partial class Vp8Decoder
     /// </summary>
     internal static void InverseDct(ReadOnlySpan<int> input, Span<int> output)
     {
-        if (!Vector128.IsHardwareAccelerated)
+        // Transpose4x4 用 Sse2 的 punpck 指令做 4×4 转置。ARM64 上 Vector128 同样是
+        // 硬件加速的（AdvSimd），只查 IsHardwareAccelerated 会让 X86 指令在 arm64
+        // 上抛 PlatformNotSupportedException（2026-12-06 CI 首跑暴露）。此处按 X86
+        // 能力判断，非 X86 回退标量；后续如需 arm64 性能再加 AdvSimd 转置路径。
+        if (!Sse2.IsSupported)
         {
             InverseDctScalar(input, output);
             return;
