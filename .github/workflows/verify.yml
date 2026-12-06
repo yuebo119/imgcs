@@ -49,10 +49,17 @@ jobs:
   test-native:
     name: Tests on ${{ matrix.os }}
     strategy:
-      # 三个平台各自独立报告，一个平台失败不掩盖其余平台的结论。
+      # 五个目标各自独立报告，一个平台失败不掩盖其余平台的结论。
+      # 全部选 .NET 11 官方支持的最低系统版本（Ubuntu 22.04、Windows Server 2022、
+      # macOS 15）：最低系统上的测试通过才有兼容性证据，新系统上的通过不能证明旧系统。
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04-arm, windows-11-arm, macos-latest]
+        include:
+          - { os: ubuntu-22.04, label: linux-x64 }
+          - { os: ubuntu-22.04-arm, label: linux-arm64 }
+          - { os: windows-2022, label: win-x64 }
+          - { os: macos-15-intel, label: osx-x64 }
+          - { os: macos-15, label: osx-arm64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -78,19 +85,19 @@ jobs:
   aot:
     name: Native AOT (${{ matrix.rid }})
     strategy:
-      # 六平台原生编译并运行：.NET 9+ Native AOT 支持
-      # win-x64/win-arm64、linux-x64/linux-arm64、osx-x64/osx-arm64。
-      # 每个 job 用对应架构的托管 runner，不做交叉编译，产物可直接运行。
+      # 五平台原生编译并运行（win-arm64 不在测试范围）：
+      # linux-x64/arm64、win-x64、osx-x64/arm64。
+      # 版本选择依据前向兼容方向：Native AOT 在旧系统上编译的产物可运行于同版本或更新
+      # 系统，反向不成立。因此每个 RID 都选 .NET 11 官方支持的最低系统（Ubuntu 22.04、
+      # Windows Server 2022、macOS 15），让产物覆盖尽可能广的消费者系统。
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, rid: linux-x64 }
-          - { os: ubuntu-24.04-arm, rid: linux-arm64 }
-          - { os: macos-latest, rid: osx-arm64 }
+          - { os: ubuntu-22.04, rid: linux-x64 }
+          - { os: ubuntu-22.04-arm, rid: linux-arm64 }
+          - { os: macos-15, rid: osx-arm64 }
           - { os: macos-15-intel, rid: osx-x64 }
-          - { os: windows-2025, rid: win-x64 }
-          # AOT 需要 MSVC 的 ARM64 工具链，用带 VS 2026 的镜像更稳。
-          - { os: windows-11-vs2026-arm, rid: win-arm64 }
+          - { os: windows-2022, rid: win-x64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
