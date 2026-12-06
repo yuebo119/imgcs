@@ -17,9 +17,11 @@
 
 ## 许可与专利
 
-本库以 MIT 许可发布（见 [LICENSE](LICENSE)）。MIT 只授予版权许可，不授予专利许可。对照黑盒与开发工具的许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+本项目以 MIT 许可发布（见 [LICENSE](LICENSE)）。MIT 许可仅授予版权许可，不授予任何专利许可，也不包含对专利权的明示或默示担保。
 
-已实现格式的专利依据与排除清单见 [docs/compliance.md](docs/compliance.md) 第 5 节；WebP 无损的专利风险处置见 [ADR-028](docs/decisions/ADR-028-webp-lossless-patent-disposition.md)。这些内容是工程自评，不构成法律意见；使用者应自行评估其所在司法辖区的专利义务，商业发行前建议由法务逐项复核。本库不实现 JPEG XS、JPEG XL、JPEG 2000 Part 2 及以后、JPEG AI、按图像内容生成量化表的方法，以及并行 Huffman 解码与并行 IDCT 的组合。
+本项目以源码形式公开发布，通过 NuGet 获取的二进制包同样适用本条。使用者因实施本项目而需要的专利许可，由使用者自行评估、自行取得并承担相应责任。项目维护者不提供专利许可、专利赔偿担保或可专利性保证；本声明不约束任何第三方专利权人依法主张其权利。
+
+已实现格式的专利状态与排除清单见 [docs/compliance.md](docs/compliance.md) 第 5 节；对照黑盒与开发工具的许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)；WebP 无损的处置见 [ADR-028](docs/decisions/ADR-028-webp-lossless-patent-disposition.md)。上述内容为工程自评，不构成法律意见；商业发行前建议由法务逐项复核。本库不实现 JPEG XS、JPEG XL、JPEG 2000 Part 2 及以后、JPEG AI、按图像内容生成量化表的方法，以及并行 Huffman 解码与并行 IDCT 的组合。
 
 ## 安装
 
