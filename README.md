@@ -1,13 +1,13 @@
 # imgcs
 
-纯托管 C# 图像编解码与基础图像处理库。13 种格式、NativeAOT 优先、span 入口零分配、无第三方运行时依赖。
+纯托管 C# 图像编解码与基础图像处理库。面向 .NET 11，全库 Native AOT 兼容，13 种格式，span 入口零分配，无第三方运行时依赖。
 
 [![.NET](https://img.shields.io/badge/.NET-net11.0-512BD4)](https://dotnet.microsoft.com/)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ## 简介
 
-imgcs 从公开格式规范出发独立实现，不阅读任何参考实现源码。设计取舍围绕三条主线：正确性用无损逐字节对拍与有损重建精度验证；性能以 `bench/baselines/` 外部基线为唯一对照，逐格式逐操作设验收线；内存以「解码写出到调用方缓冲」为零分配默认路径，AOT 分析器全开并作为默认发布形态。
+imgcs 是面向 .NET 11 的 Native AOT 图像编解码库。AOT 是默认发布形态而非附加选项：全库启用 `IsAotCompatible`，AOT、裁剪与单文件分析器零警告，带 RID 的 `dotnet publish` 直接产出原生程序，产物由独立探针验证编解码往返。解码默认写出到调用方缓冲，span 入口零分配。实现从公开格式规范独立完成，不阅读参考实现源码；性能以 `bench/baselines/` 外部基线为唯一对照，逐格式逐操作设验收线。
 
 - 13 种格式：JPEG、PNG、GIF、BMP、TIFF、WebP、QOI、TGA、PBM、ICO、CUR、ANI、EXR
 - 8 种解码输出布局，5 种采样器与 17 项滤镜

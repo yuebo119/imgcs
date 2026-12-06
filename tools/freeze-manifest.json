@@ -1,7 +1,7 @@
 {
  "_readme": "发布契约文件哈希清单（ADR-027 §6）。改文件必须显式重生成。",
  "files": {
-  "README.md": "61e3d56473b1495ab4ce4cf5e0def680acecf83b5d7e3c08006a1b962485eff8",
+  "README.md": "0c3cee43ee95f1d872aa5a72ce69b63daf73c47e2abfbb5ceeffc3d2227ba6ff",
   "docs/architecture.md": "cfa945449641922c82d5287b21d31a3de0e94efbb886ce44261550c7e3d88655",
   "docs/format-scope.md": "36c81a54e4d5489ed1ebf3e1a4e95dd23066767bfe0b85a8dc32c5ab100a523a",
   "docs/decisions/ADR-027-architecture-freeze.md": "72757cef1a86610ba87dd28733eaecfb0c9357d1695eb47c010e806c1e5fb641",
