@@ -52,10 +52,22 @@ else
 fi
 
 echo "== 源码与文档正文 =="
-BODY_HITS=$(git grep -nEI "$NAMES" -- \
-    src docs tools perf-thresholds.md README.md AGENTS.md perf-falsified-index.json \
-    ':!THIRD-PARTY-NOTICES.md' ':!docs/corpus-registry.md' ':!docs/compliance-log.md' \
-    ':!tools/aot-probe' ':!tools/report-chart.mjs' ':!tools/forbidden-names.txt' || true)
+# README 性能节的对照代称映射按 CR-07 允许；扫描前剔除标记区段，其余 README 正文照常扫描。
+README_SCAN="$(mktemp)"
+awk '
+    /<!-- name-scan: allowed start -->/ { skip = 1; next }
+    /<!-- name-scan: allowed end -->/ { skip = 0; next }
+    !skip { print "README.md:" NR ":" $0 }
+' README.md > "$README_SCAN"
+BODY_HITS=$(
+    { git grep -nEI "$NAMES" -- \
+        src docs tools perf-thresholds.md AGENTS.md perf-falsified-index.json \
+        ':!THIRD-PARTY-NOTICES.md' ':!docs/corpus-registry.md' ':!docs/compliance-log.md' \
+        ':!tools/aot-probe' ':!tools/report-chart.mjs' ':!tools/forbidden-names.txt' || true
+      grep -EI "$NAMES" "$README_SCAN" || true
+    }
+)
+rm -f "$README_SCAN"
 if [ -n "$BODY_HITS" ]; then
     echo "$BODY_HITS"
     FAIL=1

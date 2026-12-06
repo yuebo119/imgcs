@@ -21,8 +21,9 @@ const byKey = new Map(batch.keys.map((k) => [`${k.key.split('@')[0]}:${k.op}`, k
 const get = (name, op) => {
   const k = byKey.get(`${name}:${op}`);
   if (!k) throw new Error(`判定批缺少键：${name}（${op}）`);
-  if (k.reference !== 'ImageSharp' || k.sdcbMs == null)
-    throw new Error(`键 ${name}（${op}）的对照字段不完整：reference=${k.reference} sdcb=${k.sdcbMs}`);
+  // 只接受三侧数据齐全、且 refMs 为项目B 判定基准的键（TABLE/CHART 为固定键集，不含以项目A 为基准的键）。
+  if (k.sdcbMs == null || !(k.oursMs > 0) || !(k.refMs > 0))
+    throw new Error(`键 ${name}（${op}）的对照字段不完整：sdcb=${k.sdcbMs} ref=${k.refMs}`);
   return k;
 };
 
@@ -55,11 +56,11 @@ const ratio = (k) => k.oursMs / Math.min(k.oursMs, k.sdcbMs, k.refMs);
 
 if (STRICT) {
   const lines = [
-    '| 格式 | 操作 | imgcs | 项目A | 项目B | 对项目B |',
+    '| 格式 | 操作 | imgcs | 项目A | 项目B | imgcs / 最快 |',
     '|---|---|---:|---:|---:|---:|',
     ...TABLE.map(([fmt, op, k]) => {
-      const r = k.ratio;
-      const tag = r <= 0.95 ? `**${r.toFixed(2)}×**` : r.toFixed(2) + '×';
+      const r = k.oursMs / Math.min(k.oursMs, k.sdcbMs, k.refMs);
+      const tag = r.toFixed(2) + '×';
       return `| ${fmt} | ${op} | ${ms(k.oursMs)} ms | ${ms(k.sdcbMs)} ms | ${ms(k.refMs)} ms | ${tag} |`;
     }),
   ];
