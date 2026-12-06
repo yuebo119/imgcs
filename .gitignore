@@ -84,3 +84,5 @@ architecture/
 .serena/
 .cortex/
 .zcode/
+# 代码知识图谱数据库（含本机绝对路径；工具自带 .gitignore 只作兜底，项目级显式声明防工具升级丢规则）
+.code-review-graph/
