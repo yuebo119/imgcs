@@ -146,7 +146,3 @@ git config core.hooksPath tools/githooks
 ## 许可与专利
 
 本项目以 MIT 许可发布，见 [LICENSE](LICENSE)。MIT 仅授予版权许可，不授予专利许可，也不包含专利权的明示或默示担保；NuGet 分发的二进制包同样适用。使用者实施本项目所需的专利许可由其自行评估与取得，项目维护者不提供专利许可、赔偿担保或可专利性保证。第三方许可声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
-
-## 状态
-
-版本历史与最新版本见 [CHANGELOG.md](CHANGELOG.md)；版本号单一事实源是 `Directory.Build.props`。
