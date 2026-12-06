@@ -39,6 +39,8 @@ const ALLOWED = new Set([
     'ArrayPool', 'ConditionalWeakTable', 'ConcurrentBag', 'ICollection', 'IEnumerable', 'IReadOnlyList',
     'IOException', 'NotSupportedException', 'ArgumentOutOfRangeException', 'ArgumentNullException', 'InvalidOperationException',
     'OverflowException', 'FormatException', 'ObjectDisposedException', 'Activator',
+    // MSBuild / 发布属性（不是 C# 符号）
+    'IsAotCompatible',
     // 语言、编译器与特性
     'InternalsVisibleTo', 'AggressiveInlining', 'AggressiveOptimization', 'MethodImpl', 'MethodImplOptions',
     'Nullable', 'RuntimeHelpers', 'GetTimestamp', 'NativeAOT', 'DOTNET_TieredPGO', 'DOTNET_TieredCompilation',
