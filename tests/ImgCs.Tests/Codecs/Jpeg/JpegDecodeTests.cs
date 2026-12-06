@@ -119,10 +119,15 @@ public class JpegDecodeTests
 
         Upsample.Horizontal2Scalar(source, scalar);
         Upsample.Horizontal2Vector128(source, v128);
-        Upsample.Horizontal2Vector256(source, v256);
 
         Assert.Equal(scalar, v128);
-        Assert.Equal(scalar, v256);
+
+        // Vector256 档是 X86 专属实现（Sse2 交错），非 X86 平台（ARM64）没有对应形态。
+        if (System.Runtime.Intrinsics.X86.Sse2.IsSupported)
+        {
+            Upsample.Horizontal2Vector256(source, v256);
+            Assert.Equal(scalar, v256);
+        }
     }
 
     [Fact]
@@ -165,10 +170,15 @@ public class JpegDecodeTests
 
         Upsample.VerticalRowScalar(above, current, below, evenRow: true, scalar);
         Upsample.VerticalRowVector128(above, current, below, evenRow: true, v128);
-        Upsample.VerticalRowVector256(above, current, below, evenRow: true, v256);
 
         Assert.Equal(scalar, v128);
-        Assert.Equal(scalar, v256);
+
+        // Vector256 档是 X86 专属实现（Avx2 宽装载），非 X86 平台（ARM64）没有对应形态。
+        if (System.Runtime.Intrinsics.X86.Avx2.IsSupported)
+        {
+            Upsample.VerticalRowVector256(above, current, below, evenRow: true, v256);
+            Assert.Equal(scalar, v256);
+        }
     }
 
     private static (ImageInfo Info, byte[] Pixels) Decode(byte[] jpeg, int? width = null, int? height = null)

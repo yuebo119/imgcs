@@ -139,31 +139,62 @@ public class DependencyDirectionTests
     [Fact]
     public void SimdCalls_AreGuardedByCapabilityOrIsSupported()
     {
-        var files = SourceFiles("src").ToArray();
-
-        // 类型名 → 任一同名 partial 声明内是否出现守卫（helper 模式：入口守卫、private/内部 helper 执行）。
-        var guardedTypes = new Dictionary<string, bool>(StringComparer.Ordinal);
-        foreach (var file in files)
+        // 判据按方法粒度，不按类型：一个类型里某个方法带守卫不能掩护同类型其他方法。
+        // 2026-12-06 CI 首跑 arm64 暴露过类型级掩护导致的漏报（同类型的 X86 内核在
+        // ARM64 上抛 PlatformNotSupportedException，本测试却通过）。
+        // 三个放行条件：① 类型显式暴露 IsSupported 能力属性（调用方按能力分派，如 IdctVector）；
+        // ② 方法自身引用 SimdCaps/IsSupported；③ 被放行方法直接调用（分派器 → 实现方法、
+        // 入口守卫 → 私有 helper），沿调用边求闭包。
+        var byType = new Dictionary<string, List<TypeDeclarationSyntax>>(StringComparer.Ordinal);
+        foreach (var file in SourceFiles("src"))
         {
             foreach (var type in ParseFile(file).DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
-                var hasGuard = type.DescendantNodes().OfType<IdentifierNameSyntax>()
-                    .Any(id => id.Identifier.Text is "IsSupported" or "SimdCaps");
-                guardedTypes[type.Identifier.Text] = guardedTypes.GetValueOrDefault(type.Identifier.Text) || hasGuard;
+                var types = byType.GetValueOrDefault(type.Identifier.Text);
+                if (types is null) byType[type.Identifier.Text] = types = [];
+                types.Add(type);
             }
         }
 
         var offenders = new List<string>();
-        foreach (var file in files)
+        foreach (var (typeName, types) in byType)
         {
-            foreach (var method in ParseFile(file).DescendantNodes().OfType<MethodDeclarationSyntax>())
+            var methods = types.SelectMany(t => t.DescendantNodes().OfType<MethodDeclarationSyntax>()).ToArray();
+            var simdMethods = methods
+                .Where(m => m.DescendantNodes().OfType<MemberAccessExpressionSyntax>().Any(IsSimdInstructionCall))
+                .ToArray();
+            if (simdMethods.Length == 0) continue;
+
+            if (types.SelectMany(t => t.Members).OfType<PropertyDeclarationSyntax>()
+                .Any(p => p.Identifier.Text == "IsSupported"))
             {
-                if (method.Modifiers.Any(SyntaxKind.PrivateKeyword)) continue;
-                if (!method.DescendantNodes().OfType<MemberAccessExpressionSyntax>().Any(IsSimdInstructionCall)) continue;
-                if (IsGuarded(method)) continue;
-                var typeName = method.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault()?.Identifier.Text;
-                if (typeName is not null && guardedTypes.GetValueOrDefault(typeName)) continue;
-                offenders.Add($"{Path.GetFileName(file)}:{method.Identifier.Text}");
+                continue;
+            }
+
+            var allowed = new HashSet<string>(
+                methods.Where(IsGuarded).Select(m => m.Identifier.Text), StringComparer.Ordinal);
+            bool grown;
+            do
+            {
+                grown = false;
+                foreach (var method in simdMethods)
+                {
+                    if (allowed.Contains(method.Identifier.Text)) continue;
+                    var name = method.Identifier.Text;
+                    if (methods.Where(m => allowed.Contains(m.Identifier.Text))
+                        .Any(m => m.ToString().Contains(name + "(", StringComparison.Ordinal)))
+                    {
+                        allowed.Add(name);
+                        grown = true;
+                    }
+                }
+            }
+            while (grown);
+
+            foreach (var method in simdMethods)
+            {
+                if (allowed.Contains(method.Identifier.Text)) continue;
+                offenders.Add($"{typeName}.{method.Identifier.Text}");
             }
         }
 

@@ -143,7 +143,7 @@ internal sealed partial class Vp8Decoder
     }
 
     /// <summary>标量路径（回退与正确性基准）。</summary>
-    private static void InverseDctScalar(ReadOnlySpan<int> input, Span<int> output)
+    internal static void InverseDctScalar(ReadOnlySpan<int> input, Span<int> output)
     {
         // RFC 6386 14.4：两趟 1-D 变换，第二趟带 +4 与 >>3
         Span<int> first = stackalloc int[16];
