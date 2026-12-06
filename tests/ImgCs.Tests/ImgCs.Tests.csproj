@@ -4,6 +4,11 @@
     <AssemblyName>ImgCs.Tests</AssemblyName>
     <RootNamespace>ImgCs.Tests</RootNamespace>
     <OutputType>Exe</OutputType>
+    <!-- 对照实现只作黑盒对拍，版本固定 3.1.12（不能升的理由见 tests/Directory.Packages.props）。
+         3.1.12 的 NuGet 审计告警在根 Directory.Build.props 的 TreatWarningsAsErrors 下会
+         升级为错误并阻断 restore（CI 首跑实测 NU1902/NU1903）。只在本项目关闭审计，
+         与 bench/Directory.Build.props 的既有裁决同源；产品代码与其余测试项目仍受完整审计。 -->
+    <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
 
   <ItemGroup>

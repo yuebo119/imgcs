@@ -5,6 +5,10 @@
     <RootNamespace>ImgCs.AotProbe</RootNamespace>
     <OutputType>Exe</OutputType>
     <PublishAot Condition="'$(RuntimeIdentifier)' != ''">true</PublishAot>
+    <!-- 五平台 AOT 矩阵按 RID 发布：tools/Directory.Build.props 固定 x64，会让
+         -r linux-arm64 / osx-arm64 报 NETSDK1032（PlatformTarget 与 RID 不兼容）。
+         带 RID 时置空，交由 SDK 的 RuntimeIdentifierInference 按 RID 推断平台。 -->
+    <PlatformTarget Condition="'$(RuntimeIdentifier)' != ''"></PlatformTarget>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
