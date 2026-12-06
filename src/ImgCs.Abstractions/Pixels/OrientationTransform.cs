@@ -78,6 +78,8 @@ internal static class OrientationTransform
                 return;
         }
 
+        // T-F20：5..8 的块转置形态已证伪（`--kernel orientation`：块式 10.94 ms 对逐像素
+        // 2.97 ms，0.27×），根因是块缓冲多一次往返且每像素仍有方向分支；保留逐像素路径。
         for (var y = 0; y < destinationHeight; y++)
         {
             var destinationRow = destination.Slice(y * destinationStride, destinationWidth * bytesPerPixel);

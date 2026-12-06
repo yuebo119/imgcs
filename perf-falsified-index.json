@@ -2342,6 +2342,22 @@
    "baselineKey": "",
    "shareAtRound": "",
    "source": "2026-12-04 --kernel png-dec <构造 RGB48 流>"
+  },
+  {
+   "id": "BL-151",
+   "class": "falsified",
+   "module": "imaging",
+   "segment": "post.orientation",
+   "technique": "restructure",
+   "variant": "Orientation 5..8 由逐像素映射改为 16×16 块转置：块内按源行连续读、散写块缓冲、整块写目标",
+   "verdict": "negative",
+   "reason": "1920×1080 RGBA、方向 6：块式 10.9382 ms 对逐像素 2.9705 ms（B/A 0.27×，远低于 1.3× 准入门槛）。块缓冲多一次往返，且每像素仍要做方向分支与目标地址计算；逐像素路径的跨行读由硬件预取器吸收。回退。",
+   "revival": "出现能消除每像素方向分支的形态（四个方向各自专用块循环），且块缓冲往返被证明不进 DRAM 时可重测。",
+   "type": "形态",
+   "proofType": "measured_slower",
+   "baselineKey": "",
+   "shareAtRound": "",
+   "source": "2026-12-06 --kernel orientation（T-F20 探针，随回退删除）"
   }
  ]
 }
