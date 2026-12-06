@@ -1,7 +1,0 @@
-{
-  "width": 256,
-  "height": 256,
-  "keys": [
-    { "key": "TIFF-packbits@256x256", "op": "dec", "oursMs": 0.4483, "refMs": 0.1607, "ratio": 2.7897, "reference": "ImageSharp" }
-  ]
-}

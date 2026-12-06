@@ -1,8 +1,0 @@
-{
-  "width": 1920,
-  "height": 1080,
-  "keys": [
-    { "key": "TIFF-deflate@1920x1080", "op": "dec", "oursMs": 4.4272, "refMs": 4.7524, "ratio": 0.9316, "reference": "ImageSharp" },
-    { "key": "TIFF-deflate@1920x1080", "op": "enc", "oursMs": 138.2292, "refMs": 62.2936, "ratio": 2.2190, "oursBytes": 6222846, "refBytes": 6232896, "reference": "ImageSharp" }
-  ]
-}

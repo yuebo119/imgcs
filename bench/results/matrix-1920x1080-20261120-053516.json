@@ -1,7 +1,0 @@
-{
-  "width": 1920,
-  "height": 1080,
-  "keys": [
-    { "key": "TIFF-packbits@1920x1080", "op": "dec", "oursMs": 0.6594, "refMs": 1.1259, "ratio": 0.5857, "reference": "ImageSharp" }
-  ]
-}

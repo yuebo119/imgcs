@@ -69,7 +69,7 @@ flowchart LR
 | 五机制 | 确定性语料 / 逐字节对拍 / 哨兵 / GC 屏障（非压实 gen2）/ 自适应预热与迭代（两档门槛见上） |
 | 采样 | 每键五语料取最差（比值与耗时）；编码体积按体积比最差语料独立记录 |
 | 观察口径 | `--corpus external`：每格式主键 × GB82/GB82-SC（读 `tests/testdata/png/`）每图采集 ours/ref 同批比值，产出 `external-*.json`；不进 perf-thresholds 判定，固定 quick 口径（2026-11-21，观察只需方向性比值；严格观察批属口径切换另行裁决） |
-| 产物 | `bench/results/matrix-*.json`（三侧批前缀 matrix3、快速批带 -quick 后缀）与 `external-*.json` 入库（数据真源） |
+| 产物 | `bench/results/matrix-*.json`（三侧批前缀 matrix3、快速批带 -quick 后缀）与 `external-*.json`；入库集见第 4 节（2026-12-06 起只跟踪证据批） |
 | 单点优化验证 | `node tools/ab-verify.mjs --kernel <名称> --baseline <ref>`：worktree 检出基线、两侧独立构建、24 轮交替取末 6 轮中位、噪声带内判「不可判定」，附端到端一栏（`--e2e <格式>`，quick 口径只报方向）。口径与偏差说明见 `docs/architecture.md` 第 12 节（ADR-009 决策 5） |
 
 ### 3.2 基准项目侧（一次性或换版时）
@@ -80,8 +80,8 @@ flowchart LR
 
 | 数据 | 位置 | 入库 | 角色 |
 |---|---|---|---|
-| 矩阵原始数据 | `bench/results/matrix-*.json`、`matrix3-*.json` | 是（quick 批除外） | 本库耗时与同批参照比值真源；quick 迭代探测批不入库（`.gitignore` 模式 `*-quick-*.json`） |
-| 外部图观察数据 | `bench/results/external-*.json` | 是 | 观察口径真源（不进判定） |
+| 矩阵原始数据 | `bench/results/matrix-*.json`、`matrix3-*.json` | 证据批（被 `perf-thresholds.md` 或文档引用的判定批、每类最新两批、非矩阵命名的专项验证批）；日常迭代批不入库 | 本库耗时与同批参照比值真源；quick 迭代探测批不入库（`.gitignore` 模式 `*-quick-*.json`）；2026-12-06 发布前审计把 548 个无引用迭代批移出跟踪，文件仍在本地可重跑 |
+| 外部图观察数据 | `bench/results/external-*.json` | 每类最新两批（观察口径可重跑） | 观察口径真源（不进判定） |
 | 基线表 | `bench/baselines/baseline-*.md` | 是 | 比值分母真源（外部采集，静态批，量级参考） |
 | 测试集与流集 | `bench/corpus-set/`、`bench/corpus/` | 否（可再生） | 生成参数与哈希锚在 corpus-registry；流 manifest 由 MATRIX_DUMP 产 |
 | 外部数据集 | `tests/testdata/png/<来源>/` | 是 | GB82/GB82-SC（对拍 + 观察）、PngSuite（正确性）；许可与 manifest 随库 |

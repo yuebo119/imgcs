@@ -1,8 +1,0 @@
-{
-  "width": 1920,
-  "height": 1080,
-  "keys": [
-    { "key": "WebP-lossless@1920x1080", "op": "dec", "oursMs": 115.2730, "refMs": 38.3326, "ratio": 3.0072, "reference": "ImageSharp" },
-    { "key": "WebP-lossless@1920x1080", "op": "enc", "oursMs": 21.7276, "refMs": 65.3020, "ratio": 0.3327, "oursBytes": 86456, "refBytes": 1074, "reference": "ImageSharp" }
-  ]
-}

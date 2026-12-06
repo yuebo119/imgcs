@@ -1,8 +1,0 @@
-{
-  "width": 1920,
-  "height": 1080,
-  "keys": [
-    { "key": "QOI@1920x1080", "op": "dec", "oursMs": 10.9217, "refMs": 5.9343, "ratio": 1.8405, "reference": "ImageSharp" },
-    { "key": "QOI@1920x1080", "op": "enc", "oursMs": 4.6405, "refMs": 4.7911, "ratio": 0.9686, "oursBytes": 714284, "refBytes": 715355, "reference": "ImageSharp" }
-  ]
-}

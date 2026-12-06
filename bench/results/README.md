@@ -1,6 +1,17 @@
 # bench/results 数据说明
 
-本目录是性能采集的过程数据真源（判定基准另见 `bench/baselines/`，ADR-008）。每个 JSON 记录一批（同机同轮）的键级耗时与比值。
+本目录是性能采集的过程数据（判定基准另见 `bench/baselines/`，ADR-008）。每个 JSON 记录一批（同机同轮）的键级耗时与比值。
+
+## 入库范围（2026-12-06 起）
+
+| 类别 | 入库 | 理由 |
+|---|---|---|
+| 被 `perf-thresholds.md` 或文档引用的判定批 | 是 | 判定依据的证据链 |
+| 每类最新两批（matrix、matrix3、各尺寸、external） | 是 | `compare-batches` 取相邻批 |
+| 非矩阵命名的专项验证批（unified-api、extreme-redesign、webp-lossy、zlib-overhead、simd-width、crc-fold、baseline-raw） | 是 | 命名即结论，被 ADR 或交付记录引用 |
+| 其余日常迭代批与 quick 批 | 否（`.gitignore` 覆盖，文件可重跑） | 公开仓库只保留证据批 |
+
+新判定批需要入库时显式加：`git add -f bench/results/<文件名>`。
 
 ## 字段
 
