@@ -111,12 +111,13 @@ public class ExrTests
     }
 
     [Fact]
-    public void TiledFlag_IsUnsupported()
+    public void TiledFlagWithoutTilesAttribute_IsInvalid()
     {
+        // 只有 version 的 tiled 标志、没有 tiles 属性属结构非法；完整 tiled 流见 ExrTiledTests。
         var encoded = Encode(BuildSource(), ExrPixelType.Half, ExrCompression.Zips);
         encoded[5] |= 0x02; // version flag 0x200
         Assert.False(ImageCodec.TryDecodeFloat(encoded, out _, out _, out var error));
-        Assert.Equal(DecodeError.UnsupportedFeature, error);
+        Assert.Equal(DecodeError.InvalidData, error);
     }
 
     [Fact]

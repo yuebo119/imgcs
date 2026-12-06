@@ -1,10 +1,9 @@
 using System.Buffers.Binary;
-using System.Text;
 
 namespace ImgCs.Codecs.Exr;
 
-/// <summary>EXR 头部解析：scanline、单部件、RGBA 通道；拒绝 tiled/deep/multipart。</summary>
-internal static class ExrParser
+/// <summary>EXR 头部解析：scanline 与单 level tiled、单部件、RGBA 通道；拒绝 deep/multipart/多级 tiled。</summary>
+internal static partial class ExrParser
 {
     private const int MaxNameLength = 255;
 
@@ -31,11 +30,15 @@ internal static class ExrParser
             return false;
         }
 
-        if ((version & (ExrConstants.TiledFlag | ExrConstants.DeepFlag | ExrConstants.MultipartFlag)) != 0)
+        if ((version & (ExrConstants.DeepFlag | ExrConstants.MultipartFlag)) != 0)
         {
             error = DecodeError.UnsupportedFeature;
             return false;
         }
+
+        // tiled 与 scanline 的块表结构不同，由 version 标志决定；多级 tiled 由 tiles 属性的
+        // level mode 再拒绝（见下）。
+        var isTiled = (version & ExrConstants.TiledFlag) != 0;
 
         var position = 8;
         var channels = new List<ExrChannel>();
@@ -46,6 +49,10 @@ internal static class ExrParser
         var yMin = 0;
         var xMax = 0;
         var yMax = 0;
+        var hasTiles = false;
+        var tileWidth = 0;
+        var tileHeight = 0;
+        var tileLevelMode = 0;
 
         while (true)
         {
@@ -134,6 +141,30 @@ internal static class ExrParser
 
                     lineOrder = value[0];
                     break;
+
+                case "tiles":
+                    // tiledesc：xSize uint32、ySize uint32、mode uint8。mode 低 4 位是 level
+                    // mode（0 = ONE_LEVEL），高 4 位是 rounding（只对 mipmap 有意义）。
+                    if (type != "tiledesc" || size < 9)
+                    {
+                        error = DecodeError.InvalidData;
+                        return false;
+                    }
+
+                    var tileWidthValue = BinaryPrimitives.ReadUInt32LittleEndian(value);
+                    var tileHeightValue = BinaryPrimitives.ReadUInt32LittleEndian(value[4..]);
+                    if (tileWidthValue == 0 || tileHeightValue == 0 ||
+                        tileWidthValue > int.MaxValue || tileHeightValue > int.MaxValue)
+                    {
+                        error = DecodeError.InvalidData;
+                        return false;
+                    }
+
+                    tileWidth = (int)tileWidthValue;
+                    tileHeight = (int)tileHeightValue;
+                    tileLevelMode = value[8] & 0x0F;
+                    hasTiles = true;
+                    break;
             }
         }
 
@@ -189,8 +220,50 @@ internal static class ExrParser
             }
         }
 
-        var blockHeight = compression == ExrConstants.CompressionZip ? 16 : 1;
-        var blockCount = ((int)height + blockHeight - 1) / blockHeight;
+        int blockHeight;
+        int blockCount;
+        var tileColumns = 0;
+        var tileRows = 0;
+        if (isTiled)
+        {
+            if (!hasTiles)
+            {
+                error = DecodeError.InvalidData;
+                return false;
+            }
+
+            // 只做 ONE_LEVEL。MIPMAP/RIPMAP 每级有自己的 tile 网格与偏移表，属独立结构。
+            if (tileLevelMode != 0)
+            {
+                error = DecodeError.UnsupportedFeature;
+                return false;
+            }
+
+            // 规范要求 tiled 图像的 lineOrder 为 INCREASING_Y。
+            if (lineOrder != 0)
+            {
+                error = DecodeError.UnsupportedFeature;
+                return false;
+            }
+
+            tileColumns = (int)((width + tileWidth - 1) / tileWidth);
+            tileRows = (int)((height + tileHeight - 1) / tileHeight);
+            var tileTotal = (long)tileColumns * tileRows;
+            if (tileTotal <= 0 || tileTotal > int.MaxValue)
+            {
+                error = DecodeError.DimensionTooLarge;
+                return false;
+            }
+
+            blockHeight = tileHeight;
+            blockCount = (int)tileTotal;
+        }
+        else
+        {
+            blockHeight = compression == ExrConstants.CompressionZip ? 16 : 1;
+            blockCount = ((int)height + blockHeight - 1) / blockHeight;
+        }
+
         var tableLength = (long)blockCount * 8;
         if (position + tableLength > data.Length)
         {
@@ -236,103 +309,13 @@ internal static class ExrParser
             bitsPerChannel,
             blockHeight,
             offsets,
-            position);
+            position,
+            isTiled,
+            tileWidth,
+            tileHeight,
+            tileColumns,
+            tileRows);
         error = DecodeError.None;
-        return true;
-    }
-
-    private static bool TryParseChannels(ReadOnlySpan<byte> value, List<ExrChannel> channels, out DecodeError error)
-    {
-        var position = 0;
-        while (position < value.Length)
-        {
-            if (!TryReadCString(value, ref position, out var name))
-            {
-                error = DecodeError.InvalidData;
-                return false;
-            }
-
-            if (name.Length == 0)
-            {
-                break;
-            }
-
-            if (position + 16 > value.Length)
-            {
-                error = DecodeError.Truncated;
-                return false;
-            }
-
-            var pixelType = BinaryPrimitives.ReadInt32LittleEndian(value[position..]);
-            position += 4;
-            position += 4; // pLinear + reserved
-            var xSampling = BinaryPrimitives.ReadInt32LittleEndian(value[position..]);
-            var ySampling = BinaryPrimitives.ReadInt32LittleEndian(value[(position + 4)..]);
-            position += 8;
-
-            if (pixelType is not (ExrConstants.PixelTypeUint or ExrConstants.PixelTypeHalf or ExrConstants.PixelTypeFloat))
-            {
-                error = DecodeError.UnsupportedFeature;
-                return false;
-            }
-
-            if (xSampling != 1 || ySampling != 1)
-            {
-                error = DecodeError.UnsupportedFeature;
-                return false;
-            }
-
-            foreach (var existing in channels)
-            {
-                if (existing.Name == name)
-                {
-                    error = DecodeError.InvalidData;
-                    return false;
-                }
-            }
-
-            var bytes = pixelType == ExrConstants.PixelTypeHalf ? 2 : 4;
-            channels.Add(new ExrChannel(name, pixelType, bytes));
-        }
-
-        error = DecodeError.None;
-        return true;
-    }
-
-    private static int FindChannel(List<ExrChannel> channels, string name)
-    {
-        for (var i = 0; i < channels.Count; i++)
-        {
-            if (channels[i].Name == name)
-            {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
-    private static bool TryReadCString(ReadOnlySpan<byte> data, ref int position, out string value)
-    {
-        var start = position;
-        while (position < data.Length && data[position] != 0)
-        {
-            position++;
-            if (position - start > MaxNameLength)
-            {
-                value = string.Empty;
-                return false;
-            }
-        }
-
-        if (position >= data.Length)
-        {
-            value = string.Empty;
-            return false;
-        }
-
-        value = Encoding.ASCII.GetString(data.Slice(start, position - start));
-        position++;
         return true;
     }
 }

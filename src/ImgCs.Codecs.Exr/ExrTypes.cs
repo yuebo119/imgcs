@@ -55,6 +55,11 @@ internal sealed class ExrHeader
     public readonly int BlockCount;
     public readonly long[] Offsets;
     public readonly int HeaderEnd;
+    public readonly bool IsTiled;
+    public readonly int TileWidth;
+    public readonly int TileHeight;
+    public readonly int TileColumns;
+    public readonly int TileRows;
 
     public ExrHeader(
         int width,
@@ -73,7 +78,12 @@ internal sealed class ExrHeader
         int bitsPerChannel,
         int blockHeight,
         long[] offsets,
-        int headerEnd)
+        int headerEnd,
+        bool isTiled,
+        int tileWidth,
+        int tileHeight,
+        int tileColumns,
+        int tileRows)
     {
         Width = width;
         Height = height;
@@ -91,8 +101,15 @@ internal sealed class ExrHeader
         HasAlpha = aIndex >= 0;
         BitsPerChannel = bitsPerChannel;
         BlockHeight = blockHeight;
-        BlockCount = (height + blockHeight - 1) / blockHeight;
+        BlockCount = isTiled
+            ? tileColumns * tileRows
+            : (height + blockHeight - 1) / blockHeight;
         Offsets = offsets;
         HeaderEnd = headerEnd;
+        IsTiled = isTiled;
+        TileWidth = tileWidth;
+        TileHeight = tileHeight;
+        TileColumns = tileColumns;
+        TileRows = tileRows;
     }
 }

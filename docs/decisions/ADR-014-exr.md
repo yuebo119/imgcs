@@ -14,7 +14,8 @@
 ### 1. 支持范围
 
 - 解码与编码：scanline、单部件、RGBA 通道、HALF/FLOAT、NONE/RLE/ZIPS/ZIP。
-- 明确拒绝：tiled、multipart、deep、PIZ/PXR24/B44/B44A/DWAA/DWAB、子采样通道、随机行序。
+- 明确拒绝：multipart、deep、PIZ/PXR24/B44/B44A/DWAA/DWAB、子采样通道、随机行序。
+- tiled：原决策拒绝；2026-12-06 由 ADR-029 修订为「解码支持单 level tiled，编码仍不做」，多级 tiled 继续拒绝。
 - 数据窗口原点可为非零；行序支持 increasing/decreasing。
 
 ### 2. 像素 API

@@ -24,7 +24,7 @@
 | P2 | GIF、TIFF | GIF 需要调色板与 LZW；TIFF 是容器嵌套结构，压缩组合多 |
 | P3 | WebP 无损 | VP8L 比特流与回溯匹配，工作量接近 JPEG |
 | P4 | ICO、CUR、ANI（首帧） | 图标容器，依赖 PNG 与 DIB 解码；首版末追加 |
-| P5 | EXR（浮点 HDR） | scanline RGBA half/float；压缩子集 NONE/RLE/ZIPS/ZIP |
+| P5 | EXR（浮点 HDR） | scanline/tiled RGBA half/float；压缩子集 NONE/RLE/ZIPS/ZIP |
 
 实施顺序按批推进，每批完成后跑该批的性能验收线，不积累到项目末。
 
@@ -48,7 +48,7 @@
 | ICO | 内嵌 PNG 或 DIB（1/4/8/16/24/32 位） | 8 | 多尺寸取像素面积最大；AND 掩码转 alpha | 全支持（单条目输出） |
 | CUR | 同 ICO，条目含热点 | 8 | 多尺寸取最大 | 全支持（热点不解码为像素语义） |
 | ANI | RIFF/ACON，内嵌 ICO 首帧 | 8 | 只解首帧 | 支持首帧；动画时间轴不做 |
-| EXR | 浮点 RGBA（HALF/FLOAT/UINT） | 16/32 | scanline、单部件；NONE/RLE/ZIPS/ZIP | 全支持（tiled/deep/multipart/PIZ/B44/DWA 显式拒绝） |
+| EXR | 浮点 RGBA（HALF/FLOAT/UINT） | 16/32 | scanline 与单 level tiled、单部件；NONE/RLE/ZIPS/ZIP | 全支持（deep/multipart/多级 tiled/PIZ/B44/DWA 显式拒绝） |
 
 位深列标注「按 `PixelFormat` 输出 8 位或 16 位」表示内部按原位深解码；输出位深由 `DecodeOptions.PixelFormat` 决定。8 位布局按 `docs/requirements.md` FR-D-08 降位；16 位布局（Rgba64/Rgb48/Gray16）只接受 8 位源并按 `v * 257` 升位，源位深大于 8 时返回 `UnsupportedFeature`，不做有损中转（ADR-022）。有损格式的重建精度判据见 `docs/requirements.md` 2.4。
 

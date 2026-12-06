@@ -30,7 +30,7 @@ imgcs 是面向 .NET 11 的 Native AOT 图像编解码库。AOT 是默认发布�
 | ICO | ✓ | ✓ | PNG 与 DIB 条目；单尺寸与多尺寸 |
 | CUR | ✓ | ✓ | 同 ICO，含热点 |
 | ANI | ✓ | — | 首帧解码 |
-| EXR | ✓ | ✓ | HALF/FLOAT/UINT；NONE/RLE/ZIPS/ZIP；scanline |
+| EXR | ✓ | ✓ | HALF/FLOAT/UINT；NONE/RLE/ZIPS/ZIP；scanline 与单 level tiled 解码 |
 
 能力边界与显式排除项见 [format-scope.md](https://github.com/yuebo119/imgcs/blob/main/docs/format-scope.md)。
 
@@ -110,7 +110,7 @@ if (ImageOps.Resize(new ImageView(pixels, width, height, width * 4), scaled,
 | 安全上限 | `DecodeOptions` 限制输入字节、边长与像素总数，只收紧不放宽 |
 | 实现方式 | 净室：只读公开规范正文，不打开参考实现源码 |
 
-已知限制：WebP 有损编码未公开；动画编码不做；AVIF、JPEG 2000、BigTIFF 编码、EXR tiled/PIZ/DWA、JPEG CMYK 与 12 位不支持，均显式报错。
+已知限制：WebP 有损编码未公开；动画编码不做；AVIF、JPEG 2000、BigTIFF 编码、EXR tiled 编码与多级 tiled/PIZ/DWA、JPEG CMYK 与 12 位不支持，均显式报错。
 
 ## 文档
 

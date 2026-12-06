@@ -9,6 +9,7 @@
     <ProjectReference Include="..\..\src\ImgCs\ImgCs.csproj" />
     <!-- 测试工具直接使用内部类型（InternalsVisibleTo），入口包的 PrivateAssets 不再传递这些引用。 -->
     <ProjectReference Include="..\..\src\ImgCs.Core\ImgCs.Core.csproj" />
+    <ProjectReference Include="..\..\src\ImgCs.Codecs.Exr\ImgCs.Codecs.Exr.csproj" />
     <ProjectReference Include="..\..\src\ImgCs.Codecs.Jpeg\ImgCs.Codecs.Jpeg.csproj" />
     <ProjectReference Include="..\..\src\ImgCs.Codecs.Webp\ImgCs.Codecs.Webp.csproj" />
   </ItemGroup>

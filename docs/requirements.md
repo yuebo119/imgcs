@@ -111,10 +111,10 @@ WebP 有损编码的体积判据单列（ADR-026）：六语料 q75 产物字节
 
 | 编号 | 需求 | 验收方式 |
 |---|---|---|
-| FR-X-01 | 解码 scanline、单部件、RGBA HALF/FLOAT，压缩 NONE/RLE/ZIPS/ZIP | 四种压缩 × HALF/FLOAT 往返；oracle 双向对拍 |
+| FR-X-01 | 解码 scanline 与单 level tiled、单部件、RGBA HALF/FLOAT，压缩 NONE/RLE/ZIPS/ZIP | 四种压缩 × HALF/FLOAT 往返；tiled 四种压缩与 scanline 逐像素一致；oracle 双向对拍 |
 | FR-X-02 | 编码 scanline、RGBA，`ExrEncodeOptions` 可选 HALF/FLOAT 与四种压缩 | 产物可被独立实现读回；确定性 |
 | FR-X-03 | 专用浮点入口；通用 RGBA8 对 EXR 返回 `UnsupportedFeature` | 契约测试；不静默 tone mapping |
-| FR-X-04 | 拒绝 tiled/deep/multipart/PIZ/PXR24/B44/DWA/子采样 | 畸形与显式拒绝用例 |
+| FR-X-04 | 拒绝 deep/multipart/多级 tiled（MIPMAP/RIPMAP）/PIZ/PXR24/B44/DWA/子采样 | 畸形与显式拒绝用例 |
 | FR-X-05 | 截断与坏 offset 返回失败，不抛异常 | 截断 ≥3、畸形 ≥2 |
 
 ## 3. 非功能需求
