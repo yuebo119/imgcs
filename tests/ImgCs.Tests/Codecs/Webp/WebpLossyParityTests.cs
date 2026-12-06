@@ -55,6 +55,18 @@ public class WebpLossyParityTests
         // ADR-026 判据口径：两侧产物统一用对照解码器解码，避免本库解码器差异混入 PSNR 差。
         var oursDecoded = DecodeReference(ours, width, height);
 
+        // 诊断：本库解码器解 ours 产物的 PSNR。与对照解码器口径差 >0.5 dB 说明产物有规范歧义
+        // （自洽但不是标准解码），此时 PSNR 判据不能直接归因于编码效率。
+        double selfPsnr;
+        if (ImageCodec.TryDecode(ours, out var selfPixels, out _, out _))
+        {
+            selfPsnr = RgbPsnr(rgba, selfPixels);
+        }
+        else
+        {
+            selfPsnr = double.NaN;
+        }
+
         var reference = EncodeReference(rgba, width, height, quality);
         var referenceDecoded = DecodeReference(reference, width, height);
 
@@ -75,8 +87,18 @@ public class WebpLossyParityTests
 
         // 结构化基线行供 W0-2 数据入库解析，字段顺序固定：bytes 与 sizeRatio 是 VP8 chunk 口径，
         // totalRatio 是含 ALPH 的总长比（诊断用，不作判据）。
-        _output.WriteLine(
-            $"PARITY|{profile}|{width}|{height}|{quality}|{sizeRatio:F4}|{psnrDelta:F4}|{timeRatio:F4}|{oursPayload}|{refPayload}|{oursMs:F4}|{refMs:F4}|{totalRatio:F4}");
+        var parityLine =
+            $"PARITY|{profile}|{width}|{height}|{quality}|{sizeRatio:F4}|{psnrDelta:F4}|{timeRatio:F4}|{oursPayload}|{refPayload}|{oursMs:F4}|{refMs:F4}|{totalRatio:F4}";
+        _output.WriteLine(parityLine);
+        var selfLine = $"SELFDEC|{profile}|{width}|{height}|{quality}|{RgbPsnr(rgba, oursDecoded):F4}|{selfPsnr:F4}";
+        _output.WriteLine(selfLine);
+
+        // W4-4 判定需要可解析的批量数据；设 WEBP_LOSSY_DUMP=<path> 时追加一行。
+        var dumpPath = Environment.GetEnvironmentVariable("WEBP_LOSSY_DUMP");
+        if (!string.IsNullOrEmpty(dumpPath))
+        {
+            File.AppendAllText(dumpPath, parityLine + Environment.NewLine + selfLine + Environment.NewLine);
+        }
 
         // 阈值只防灾难性回归，公开判据（体积中位 ≤1.30 / 最差 ≤1.40、PSNR ≤0.5 dB）在 W4-4 判定。
         Assert.True(psnrDelta >= -6.0, $"{profile} {width}x{height} q{quality}: PSNR 差 {psnrDelta:F2} dB（RGB 口径）");

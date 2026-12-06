@@ -202,6 +202,7 @@ internal static partial class Vp8Encoder
             mbSegment[i] = variance[i] > medianVariance ? (byte)1 : (byte)0;
         }
 
+        // 段 0 用 base+delta、段 1 用 base；头部按此顺序写段量化器，不可对调。
         dequantBySegment = new int[2][];
         dequantBySegment[0] = ConfigureDequant(Math.Clamp(quantizer + segmentDelta, 0, 127));
         dequantBySegment[1] = dequantBase;
