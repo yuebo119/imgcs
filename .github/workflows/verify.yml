@@ -46,10 +46,15 @@ jobs:
       - name: Bench selfcheck
         run: dotnet run -c Release --no-build --project bench/ImgCs.Benchmarks -- --selfcheck all
 
-  aot:
-    name: Native AOT (linux-x64)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+  test-native:
+    name: Tests on ${{ matrix.os }}
+    strategy:
+      # 三个平台各自独立报告，一个平台失败不掩盖其余平台的结论。
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, windows-11-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
@@ -58,15 +63,59 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Install native toolchain
-        # Native AOT 在 Linux 上需要 clang 与 zlib 开发头文件；clang 已随 runner 预装。
+      - name: Restore
+        run: dotnet restore ImgCs.slnx
+
+      - name: Build (Release)
+        run: dotnet build ImgCs.slnx -c Release --no-restore --no-incremental
+
+      - name: Test (全量)
+        run: dotnet test -c Release --no-build
+
+      - name: Architecture tests
+        run: dotnet test tests/ImgCs.ArchitectureTests -c Release --no-build
+
+  aot:
+    name: Native AOT (${{ matrix.rid }})
+    strategy:
+      # 六平台原生编译并运行：.NET 9+ Native AOT 支持
+      # win-x64/win-arm64、linux-x64/linux-arm64、osx-x64/osx-arm64。
+      # 每个 job 用对应架构的托管 runner，不做交叉编译，产物可直接运行。
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, rid: linux-x64 }
+          - { os: ubuntu-24.04-arm, rid: linux-arm64 }
+          - { os: macos-latest, rid: osx-arm64 }
+          - { os: macos-15-intel, rid: osx-x64 }
+          - { os: windows-2025, rid: win-x64 }
+          # AOT 需要 MSVC 的 ARM64 工具链，用带 VS 2026 的镜像更稳。
+          - { os: windows-11-vs2026-arm, rid: win-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Install native toolchain (Linux)
+        # Linux 的 Native AOT 需要 clang 与 zlib 开发头文件；clang 已随 runner 预装。
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y zlib1g-dev
 
       - name: Publish AOT probe
-        run: dotnet publish tools/aot-probe/ImgCs.AotProbe -c Release -r linux-x64 -p:PublishAot=true
+        run: dotnet publish tools/aot-probe/ImgCs.AotProbe -c Release -r ${{ matrix.rid }} -p:PublishAot=true
 
       - name: Run AOT probe
-        run: ./tools/aot-probe/ImgCs.AotProbe/bin/Release/net11.0/linux-x64/publish/ImgCs.AotProbe
+        shell: bash
+        run: |
+          EXE="tools/aot-probe/ImgCs.AotProbe/bin/Release/net11.0/${{ matrix.rid }}/publish/ImgCs.AotProbe"
+          if [ -f "$EXE.exe" ]; then EXE="$EXE.exe"; fi
+          "$EXE"
+
 
   gates:
     name: Repository gates

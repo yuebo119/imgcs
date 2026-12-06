@@ -106,7 +106,7 @@ NUGET_PACKAGES=/tmp/imgcs-probe dotnet add package ImgCs --version $V
 
 | 环节 | 工作流 | 说明 |
 |---|---|---|
-| 验证 | `.github/workflows/verify.yml` | 与 PR 同一套：构建、全量测试、linux-x64 AOT 探针、全部仓库门禁、arm64 交叉构建。跳过 `eps-perf-check`（依赖本机私有脚本） |
+| 验证 | `.github/workflows/verify.yml` | 与 PR 同一套：构建、全量测试（linux-x64 与 Linux/Windows/macOS 三个 ARM64 平台）、六平台 Native AOT 探针（linux-x64/arm64、win-x64/arm64、osx-x64/arm64，各自原生 runner）、全部仓库门禁、arm64 交叉构建。跳过 `eps-perf-check`（依赖本机私有脚本） |
 | 审批 | `environment: production` | 发布前在 GitHub Actions 页面等待 `yuebo119` 批准；未批准不执行 |
 | 版本校验 | `release.yml` | tag 名（或 dispatch 输入）必须等于 `Directory.Build.props` 的 `<Version>` |
 | 打包 | `release.yml` | 三个入口包；`package-verify.mjs` 校验版本、README/LICENSE 投递与 nuspec 的 `RepositoryCommit` 等于发布提交 |
