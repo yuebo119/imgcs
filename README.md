@@ -7,7 +7,7 @@
 
 ## 简介
 
-imgcs 是面向 .NET 11 的 Native AOT 图像编解码库。AOT 是默认发布形态而非附加选项：全库启用 `IsAotCompatible`，AOT、裁剪与单文件分析器零警告，带 RID 的 `dotnet publish` 直接产出原生程序，产物由独立探针验证编解码往返。解码默认写出到调用方缓冲，span 入口零分配。实现从公开格式规范独立完成，不阅读参考实现源码；性能以 `bench/baselines/` 外部基线为唯一对照，逐格式逐操作设验收线。
+imgcs 是面向 .NET 11 的 Native AOT 图像编解码库。
 
 - 13 种格式：JPEG、PNG、GIF、BMP、TIFF、WebP、QOI、TGA、PBM、ICO、CUR、ANI、EXR
 - 8 种解码输出布局，5 种采样器与 17 项滤镜
