@@ -1,0 +1,132 @@
+# 发布流程
+
+> 适用范围：`ImgCs`、`ImgCs.Abstractions`、`ImgCs.Imaging` 三个 NuGet 包的版本发布。
+> 版本号单一事实源是 [Directory.Build.props](../Directory.Build.props)；本文件只规定动作与判据，不重复版本值。
+
+## 1. 原则
+
+| 原则 | 落地方式 |
+|---|---|
+| 发布提交可追溯 | 包内 nuspec 的 `RepositoryCommit` 必须等于发布提交；打包在提交之后执行 |
+| 门禁先于产物 | `tools/verify.sh` 全量通过后才允许打包；任一 FAIL 停止发布 |
+| 外发需显式授权 | tag 推送、NuGet 上传、Release 发布都单独确认，不因「继续」等泛化指令自动执行 |
+| 产物可校验 | 每个版本目录附 `SHA256SUMS`；上传后按哈希复核 |
+| 历史不重写 | tag 与已发布包只增不改；撤回走 unlist，不删包、不删 tag、不 force push |
+
+## 2. 版本号
+
+SemVer 2.0，当前处于 `0.x`：
+
+| 变更类型 | 版本位 | 例子 |
+|---|---|---|
+| 不兼容的公开 API 或行为变更 | `0.MINOR.0` | 0.1.0 → 0.2.0 |
+| 向后兼容的新功能 | `0.MINOR.0` | 0.2.0 → 0.3.0 |
+| 向后兼容的缺陷修复 | `0.MINOR.PATCH` | 0.3.0 → 0.3.1 |
+| 预发布 | 后缀 | `0.4.0-rc.1` |
+
+只改 `Directory.Build.props` 的 `Version`、`AssemblyVersion`、`FileVersion` 三处，三者保持同源。程序集绑定版本在 1.0 之前保持 `0.x.0.0`，补丁版不改 `AssemblyVersion`。
+
+## 3. 发布前检查
+
+按顺序执行，任一项不满足即停止：
+
+1. 工作树干净，`git status` 无未提交改动；当前分支为 `main`。
+2. `CHANGELOG.md` 的「未发布」节已改写为目标版本标题与日期；条目按使用者可感知的变化表述。
+3. 公开 API 变更已更新 `PublicAPI.*.txt` 与 `tools/api-surface-baseline.json`；`dotnet build -c Release` 零警告。
+4. `bash tools/verify.sh` 全量通过。允许 SKIP 的只有环境依赖项（如缺 MSVC 的 AOT 链接），记录在发布说明中。
+5. `node tools/freeze-check.mjs --check` 通过。改过冻结文件（README、架构、格式矩阵、门禁基线）时先 `--write` 重生成清单并单独提交。
+6. `bash tools/name-scan.sh` 零命中。
+7. 消费者探针可在仓库外安装上一版本并完成一次解码（发布后对新版本复跑，见第 7 节）。
+
+## 4. 发布步骤
+
+以下命令在仓库根目录执行，`$V` 为目标版本，如 `0.2.0`。
+
+### 4.1 提交版本与日志
+
+```bash
+# 1) 改版本号（三处同源）
+# 2) CHANGELOG：「未发布」→「## v$V（YYYY-MM-DD）」，并新开空的「未发布」
+git add Directory.Build.props CHANGELOG.md README.md
+git commit -m "chore：发布 v$V"
+```
+
+发布提交必须是普通提交，不 amend、不 rebase。提交后记下完整哈希，包内 `RepositoryCommit` 由该提交生成。
+
+### 4.2 打包与校验
+
+```bash
+bash tools/release.sh --version $V
+```
+
+脚本依次完成：干净检查 → Release 构建 → 测试 → `verify.sh` → `freeze-check` → `pack-check` → `dotnet pack` 到 `artifacts/v$V/` → 生成 `SHA256SUMS`。脚本不提交、不打 tag、不上传。
+
+产物必须恰好三个：
+
+```
+artifacts/v$V/ImgCs.$V.nupkg
+artifacts/v$V/ImgCs.Abstractions.$V.nupkg
+artifacts/v$V/ImgCs.Imaging.$V.nupkg
+artifacts/v$V/SHA256SUMS
+```
+
+### 4.3 打 tag
+
+```bash
+git tag -a v$V -m "v$V"
+```
+
+annotated tag，指向 4.1 的发布提交。核对 `git rev-list -n1 v$V` 等于该提交。
+
+### 4.4 外发（逐项授权）
+
+| 动作 | 命令 | 授权 |
+|---|---|---|
+| 推送提交与 tag | `git push origin main --follow-tags` | 单独确认 |
+| 上传契约包 | `dotnet nuget push artifacts/v$V/ImgCs.Abstractions.$V.nupkg --api-key … --source https://api.nuget.org/v3/index.json` | 单独确认 |
+| 上传处理包 | 同上，`ImgCs.Imaging` | 单独确认 |
+| 上传入口包 | 同上，`ImgCs` | 单独确认 |
+| 创建 Release | `gh release create v$V --notes-file docs/releases/v$V.md artifacts/v$V/*` | 单独确认 |
+
+上传顺序固定为 `Abstractions` → `Imaging` → `ImgCs`，保证消费者 restore 时依赖已存在。API key 只从环境变量读取，不写入命令历史、不写入仓库。
+
+### 4.5 上传后核对
+
+1. NuGet 页面三个包的版本、README、许可与依赖关系正确。
+2. `SHA256SUMS` 与下载产物一致。
+3. 仓库外新建探针工程，使用隔离包目录安装刚上传的版本，跑一次解码与一次编码：
+
+```bash
+NUGET_PACKAGES=/tmp/imgcs-probe dotnet add package ImgCs --version $V
+```
+
+## 5. 发布说明
+
+每个版本一份，路径 `docs/releases/v$V.md`，随发布提交入库。正文结构固定：
+
+1. 一句话定位本版本。
+2. 变化摘要，按「新功能」「优化」「问题修复」三节，条目写使用者可见的变化。
+3. 安装命令。
+4. 已知限制与本版显式排除项。
+5. 验证方式（门禁清单与结果，不写无出处的数字）。
+6. 许可与专利声明一段。
+7. 产物校验和。
+
+`CHANGELOG.md` 是长期累积的简版；`docs/releases/v$V.md` 是面向本次发布的完整说明，可以多出格式矩阵与升级注意事项。
+
+## 6. 撤回与修复
+
+| 情形 | 动作 |
+|---|---|
+| 包已上传但发现缺陷 | 在 NuGet 上 unlist 该版本；发布补丁版；不删除已上传包 |
+| tag 打错（未推送） | 本地删除 tag 后重打；已推送的 tag 不移动 |
+| 发布提交含缺陷 | 新增修复提交与补丁版本；不 amend、不 force push |
+| 产物哈希不符 | 停止发布，重新打包并在发布说明记录原因 |
+
+## 7. 禁止事项
+
+- 不在脏工作树上打包，不用 `--no-build` 打包未经本轮构建的产物。
+- 不以 `--no-verify` 绕过提交门禁发版。
+- 不把 `.nupkg`、API key、`artifacts/` 提交进仓库（`.gitignore` 已覆盖）。
+- 不在发布说明或包元数据中写对照实现名称（NR-06）。
+- 不自行合并 PR、不自行推送 tag、不自行调用 NuGet 上传；三项都需用户对具体动作授权。

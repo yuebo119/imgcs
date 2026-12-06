@@ -25,6 +25,7 @@ const SCANNED_DOCS = [
     'docs/requirements.md',
     'docs/format-scope.md',
     'docs/performance-plan.md',
+    'docs/usage.md',
     'README.md',
     '.ai/state.md',
 ];

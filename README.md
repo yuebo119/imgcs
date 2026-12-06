@@ -1,333 +1,152 @@
 # imgcs
 
-一个从零实现的 C# 图像编解码与基础图像处理库，首版支持 13 种格式，目标是在同机同语料下不慢于 `bench/baselines/` 的外部基线（ADR-008）。
+纯托管 C# 图像编解码与基础图像处理库。13 种格式、NativeAOT 优先、span 入口零分配、无第三方运行时依赖。
 
-## 项目定位
+[![.NET](https://img.shields.io/badge/.NET-net11.0-512BD4)](https://dotnet.microsoft.com/)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-| 项 | 内容 |
+## 简介
+
+imgcs 从公开格式规范出发独立实现，不阅读任何参考实现源码。设计取舍围绕三条主线：正确性用无损逐字节对拍与有损重建精度验证；性能以 `bench/baselines/` 外部基线为唯一对照，逐格式逐操作设验收线；内存以「解码写出到调用方缓冲」为零分配默认路径，AOT 分析器全开并作为默认发布形态。
+
+- 13 种格式：JPEG、PNG、GIF、BMP、TIFF、WebP、QOI、TGA、PBM、ICO、CUR、ANI、EXR
+- 8 种解码输出布局，5 种采样器与 17 项滤镜
+- 元数据、区域解码、动画帧枚举、JPEG DCT 缩放、TIFF 多页
+- 仅 `net11.0`，MIT 许可
+
+## 格式支持
+
+| 格式 | 解码 | 编码 | 覆盖范围 |
+|---|:---:|:---:|---|
+| JPEG | ✓ | ✓ | 基线/扩展/渐进解码；YCbCr 4:4:4、4:2:2、4:2:0；灰度 |
+| PNG | ✓ | ✓ | 全部 5 种滤波、Adam7；1/2/4/8/16 位；可选有损调色板 |
+| GIF | ✓ | ✓ | 单帧编解码；全部帧枚举与 4 种 disposal |
+| BMP | ✓ | ✓ | 1/4/8/16/24/32 位；未压缩、RLE4、RLE8、位域 |
+| TIFF | ✓ | ✓ | LZW/Deflate/PackBits；条带与平铺；多页；BigTIFF 解码；浮点 |
+| WebP | ✓ | ✓ | VP8 有损与 VP8L 无损解码；无损编码；ANMF 帧枚举 |
+| QOI | ✓ | ✓ | 全部操作码 |
+| TGA | ✓ | ✓ | 类型 1/2/3/9/10/11；RLE |
+| PBM | ✓ | ✓ | P1–P6，ASCII 与二进制 |
+| ICO | ✓ | ✓ | PNG 与 DIB 条目；单尺寸与多尺寸 |
+| CUR | ✓ | ✓ | 同 ICO，含热点 |
+| ANI | ✓ | — | 首帧解码 |
+| EXR | ✓ | ✓ | HALF/FLOAT/UINT；NONE/RLE/ZIPS/ZIP；scanline |
+
+能力边界与显式排除项见 [format-scope.md](https://github.com/yuebo119/imgcs/blob/main/docs/format-scope.md)。
+
+## 主要能力
+
+| 域 | 内容 |
 |---|---|
-| 语言与运行时 | C# / .NET 11（`net11.0`） |
-| 目标框架 | 仅 `net11.0`：不提供 netstandard 或 net8/net9 资产，net8/net9 应用不能直接引用。多目标需重跑 AOT 与性能口径，列入未来评估 |
-| 首版格式 | JPEG、PNG、GIF、BMP、TIFF、WebP、QOI、TGA、PBM、ICO、CUR、ANI、EXR |
-| 性能目标 | 每个格式每个操作都有明确的对照实现与验收线 |
-| 实现方式 | 净室：只读公开规范，不打开任何参考实现源码 |
-| 许可 | MIT（见 [LICENSE](LICENSE)；开发侧对照实现的许可声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)） |
-| 验收方式 | 无损格式逐字节对拍；有损格式按重建精度判据；性能同轮多实现对比 |
-| 当前状态 | 对外以 `CHANGELOG.md` 与 `docs/task-plan.md` 为准；维护者本地状态在 `.ai/`（不随仓库分发） |
-
-## 许可与专利
-
-本项目以 MIT 许可发布（见 [LICENSE](LICENSE)）。MIT 许可仅授予版权许可，不授予任何专利许可，也不包含对专利权的明示或默示担保。
-
-本项目以源码形式公开发布，通过 NuGet 获取的二进制包同样适用本条。使用者因实施本项目而需要的专利许可，由使用者自行评估、自行取得并承担相应责任。项目维护者不提供专利许可、专利赔偿担保或可专利性保证；本声明不约束任何第三方专利权人依法主张其权利。
+| 解码入口 | 分配式、直写缓冲、区域裁剪、按页、`Stream` 输入 |
+| 输出布局 | RGBA8 零拷贝直写；Bgra32/Rgb24/Bgr24/Gray8；Rgba64/Rgb48/Gray16 |
+| 元数据 | ICC、EXIF、XMP 原始块；EXIF Orientation 转正 |
+| 动画 | GIF、动画 WebP、APNG 帧枚举，每帧已合成到画布 |
+| 快速预览 | JPEG 1/2、1/4、1/8 缩减 IDCT 解码 |
+| 图像处理 | 缩放、裁剪、填充、旋转、仿射、量化、17 项滤镜与合成 |
 
 ## 安装
 
-三个包，内部实现程序集随入口包投递，不单独成包：
-
-| 包 | 内容 |
-|---|---|
-| `ImgCs` | 编解码入口 `ImageCodec` + Core 与 11 个 codec 程序集；依赖 `ImgCs.Abstractions` |
-| `ImgCs.Abstractions` | 公开契约：`ImageFormat`、`DecodeOptions`、各格式独立的编码选项结构、错误码；`PixelFormatExtensions` 提供布局字节数（能力表在 `ImgCs` 包内，internal） |
-| `ImgCs.Imaging` | 图像处理层 `ImageOps`；只依赖 `ImgCs.Abstractions` |
-
 ```bash
-dotnet add package ImgCs
-dotnet add package ImgCs.Imaging   # 需要重采样、滤镜、几何变换时
+dotnet add package ImgCs             # 编解码
+dotnet add package ImgCs.Imaging     # 需要重采样、滤镜、几何变换时
 ```
 
-## 文档阅读顺序
+三个包：`ImgCs`（入口）、`ImgCs.Abstractions`（公开契约）、`ImgCs.Imaging`（图像处理）。内部实现程序集随入口包投递，不单独成包。
 
-| # | 文档 | 回答什么 |
-|---|---|---|
-| 1 | [docs/requirements.md](docs/requirements.md) | 要做什么、做到什么程度算完成 |
-| 2 | [docs/format-scope.md](docs/format-scope.md) | 13 个格式各自支持到什么能力边界 |
-| 3 | [docs/architecture.md](docs/architecture.md) | 代码怎么分层、数据怎么流、内存怎么管 |
-| 4 | [docs/performance-plan.md](docs/performance-plan.md) | 性能怎么测、怎么比、什么时候停 |
-| 5 | [docs/compliance.md](docs/compliance.md) | 哪些不能看、哪些不能实现、语料怎么来的 |
-| 6 | [docs/decisions/](docs/decisions/) | 每个架构选择当时的理由与放弃的选项 |
-| 7 | [docs/task-plan.md](docs/task-plan.md) | 执行入口：任务、依赖、验收命令与裁决记录 |
-| 8 | [AGENTS.md](AGENTS.md) | 在本仓库工作时每次会话必须遵守的规则 |
+## 快速开始
 
-## 目录约定
-
-```
-imgcs/
-├── src/                      # 库代码（分层见 docs/architecture.md）
-├── tests/                    # 单元与行为测试
-├── bench/                    # 基准工程与语料
-│   ├── ImgCs.Benchmarks/     # 基准用例
-│   ├── results/              # 数据真源（入库）
-│   ├── reports/              # 结论报告（不入库）
-│   └── logs/                 # 过程日志（不入库）
-├── docs/                     # 方案与需求文档
-├── .ai/                      # 项目状态与性能台账
-└── tools/                    # 语料生成、报告渲染等脚本
-```
-
-## 解码安全上限
-
-需要收紧输入字节、边长或像素总数时，传入 `DecodeOptions`；省略时使用项目硬上限：
+解码到调用方缓冲：
 
 ```csharp
-var options = new DecodeOptions
-{
-    MaxInputBytes = 16 * 1024 * 1024,
-    MaxEdge = 4096,
-    MaxPixels = 8_000_000,
-};
+using ImgCs;
 
-if (ImageCodec.TryDecodeInto(data, destination, stride, out var info, out var error, options))
+byte[] image = File.ReadAllBytes("photo.jpg");
+var format = ImageCodec.DetectFormat(image);
+ImageCodec.TryReadInfo(image, out var info, out _);
+
+var pixels = new byte[info.Width * info.Height * 4];
+if (ImageCodec.TryDecodeInto(image, pixels, info.Width * 4, out var decoded, out var error))
 {
-    // destination 已写入 RGBA8 像素。
+    // decoded.Width × decoded.Height，紧凑 RGBA8。
 }
 ```
 
-`DecodeOptions` 只能收紧项目硬上限，不能放宽。输入字节或尺寸超限返回 `DecodeError.DimensionTooLarge`；目标缓冲不足返回 `DestinationTooSmall`。`DecodeOptions.Default` 等价于 `default`。
-
-## 解码输出布局
-
-默认输出 RGBA8。需要其它布局时设 `DecodeOptions.PixelFormat`，8 位布局可选 `Rgba32`（默认）、`Bgra32`、`Rgb24`、`Bgr24`、`Gray8`，16 位布局可选 `Rgba64`、`Rgb48`、`Gray16`：
-
-```csharp
-var rgb24 = new byte[width * height * 3];
-if (ImageCodec.TryDecodeInto(data, rgb24, width * 3, out var info, out var error, new DecodeOptions { PixelFormat = PixelFormat.Rgb24 }))
-{
-    // rgb24 为紧凑 RGB 像素。
-}
-
-// 16 位输出：保留 16 位源的精度，8 位源按 v * 257 升位铺满 0..65535。
-var rgba64 = new byte[width * height * 8];
-if (ImageCodec.TryDecodeInto(data, rgba64, width * 8, out info, out error, new DecodeOptions { PixelFormat = PixelFormat.Rgba64 }))
-{
-    // 每通道 16 位无符号，小端序。
-}
-```
-
-Rgba32 走零拷贝直写；其它布局先解到 RGBA8 再经 SIMD 内核转换，因此多一次中间缓冲与一次转换拷贝。`stride` 按目标布局的每像素字节数计算，用 `ImageCodec.GetBytesPerPixel(PixelFormat)` 取值（位深为该值乘 8，未定义的枚举值返回 0）。
-
-## 元数据
-
-`TryReadMetadata` 读取 ICC / EXIF / XMP 原始块与 EXIF Orientation，不解析字段、不做色彩空间转换：
-
-```csharp
-if (ImageCodec.TryReadMetadata(data, out var metadata, out var error))
-{
-    if (metadata.HasIccProfile) { /* metadata.IccProfile.Span 是原始 profile 字节 */ }
-    if (metadata.Orientation != 1) { /* EXIF 方向 2..8 */ }
-}
-```
-
-覆盖 PNG（`iCCP` / `eXIf` / XMP 的 `iTXt`）、JPEG（`APP1` Exif 与 XMP、`APP2` ICC 多段拼接）、TIFF（tag 274/700/34665/34675）、WebP（`ICCP` / `EXIF` / `XMP ` 块）。其它格式返回空快照且 `error` 为 `None`，不是失败。
-
-返回的 `ReadOnlyMemory<byte>` 引用输入缓冲（PNG 的 `iCCP` 例外，zlib 解压结果必然是新数组）；需要长期持有请自行 `ToArray()`。
-
-按 EXIF 方向自动转正：
-
-```csharp
-ImageCodec.TryDecodeInto(data, pixels, stride, out info, out error, new DecodeOptions { ApplyOrientation = true });
-```
-
-置 `true` 时对 Orientation 2..8 重排像素，5..8 宽高互换；只对 JPEG 生效（TIFF 的 Orientation 2..8 在解析阶段即被拒绝）。`TryReadInfo` 在该开关下返回输出坐标系尺寸，两段式分配不会因宽高互换被判 `DestinationTooSmall`。
-
-## 区域解码
-
-`TryDecodeRegion` 输出指定像素矩形，布局随 `DecodeOptions.PixelFormat`：
-
-```csharp
-var region = new PixelRegion(x: 16, y: 16, width: 64, height: 64);
-var pixels = new byte[region.Width * region.Height * 4];
-if (ImageCodec.TryDecodeRegion(data, region, pixels, region.Width * 4, out var info, out var error))
-{
-    // pixels 为该矩形内容。
-}
-```
-
-策略按格式分级：PNG 在「整宽 + 8 位 RGBA」时走按需行窗口——反滤波仍须做到窗口末行（行间有依赖），但窗口外的展开与写出跳过；其余情形为整图解码后裁剪。越界返回 `InvalidData`，容量不足返回 `DestinationTooSmall`。
-
-## 编码入口
-
-编码按格式调用强类型入口，选项为 `readonly struct`：
+编码：
 
 ```csharp
 var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png);
 var output = new byte[bound];
-if (ImageCodec.TryEncodePng(rgba, width, height, stride, PngEncodeOptions.Default, output, out var written, out var error))
+if (ImageCodec.TryEncodePng(pixels, width, height, width * 4, PngEncodeOptions.Default,
+        output, out var written, out var error))
 {
-    // output[..written] 是 PNG 产物。
+    File.WriteAllBytes("out.png", output.AsSpan(0, written).ToArray());
 }
 ```
 
-JPEG、PNG、GIF、BMP、TIFF、TGA、PBM 各自接收对应选项；QOI 与 WebP 无损无选项。目标不足时返回 `false`、`EncodeError.DestinationTooSmall`，并回填所需字节数。核心 API 只接收 `ReadOnlySpan<byte>` 与 `Span<byte>`；流式入口只有解码侧 `TryDecodeStream`（ADR-019），编码侧不提供 Stream 形态。编码入口接受 `Rgba32`（默认）与 `Bgra32` 源布局，其余布局返回 `InvalidArgument`；`Bgra32` 在入口转一次，产物与同像素 RGBA8 输入逐字节相等。ICO/CUR 支持单尺寸与多尺寸编码，多尺寸时由调用方提供各尺寸帧（可用 `ImageOps.Resize` 生成）。
-
-## 浮点入口（EXR 与 TIFF）
-
-EXR 与浮点 TIFF 共用一套 float API（stride 以 float 计），按数据魔数分派：
-
-```csharp
-var product = new byte[ImageCodec.GetMaxEncodedSizeFloat(width, height, ImageFormat.Exr)];
-if (ImageCodec.TryEncodeFloat(pixels, width, height, width * 4, ExrEncodeOptions.Default, product, out var written, out var error))
-{
-    // product[..written] 是 EXR 产物。
-}
-
-if (ImageCodec.TryDecodeFloat(product.AsSpan(0, written), out float[] rgba, out var info, out error))
-{
-    // rgba 为 RGBA float。
-}
-```
-
-编码时目标格式由选项类型决定（`ExrEncodeOptions` 写 EXR，`TiffFloatEncodeOptions` 写 TIFF）。
-通用 `TryDecode` / `TryDecodeInto` 对 EXR 与浮点 TIFF 返回 `UnsupportedFeature`，不做 tone mapping。
-
-## 图像处理
-
-`ImgCs.Imaging` 的入口统一收 `ImageView`（像素 + 尺寸 + 步长 + 布局）。几何操作按 4 字节通道独立处理，接受 `Rgba32` 与 `Bgra32`；其它布局返回 `UnsupportedFeature`，不会静默按 4 字节解释：
+图像处理：
 
 ```csharp
 using ImgCs.Imaging;
 
 var scaled = new byte[newWidth * newHeight * 4];
-if (ImageOps.Resize(new ImageView(rgba, width, height, width * 4), scaled, newWidth, newHeight, newWidth * 4, ResizeOptions.Default, out var error))
+if (ImageOps.Resize(new ImageView(pixels, width, height, width * 4), scaled,
+        newWidth, newHeight, newWidth * 4, ResizeOptions.Default, out var resizeError))
 {
-    // scaled 已写入 RGBA8。
+    // scaled 为缩放后的 RGBA8。
 }
 ```
 
-采样器可选 `Nearest`、`Bilinear`、`Bicubic`、`Lanczos2`、`Lanczos3`（默认）。处理层是独立程序集，只依赖 `ImgCs.Abstractions`，不引用编解码代码；布局契约见 [ADR-023](docs/decisions/ADR-023-image-view-layout-contract.md)。
+完整参数、边界条件与错误语义见 [使用指南](https://github.com/yuebo119/imgcs/blob/main/docs/usage.md)。
 
-除缩放与裁剪外，`ImgCs.Imaging` 还提供：
+## 平台与约束
 
-| 能力 | 入口 |
+| 项 | 说明 |
 |---|---|
-| 任意角度旋转（外接框输出、框外透明） | `ImageOps.GetRotateSize` / `ImageOps.Rotate` |
-| 仿射变换（六参数矩阵） | `ImageOps.GetAffineSize` / `ImageOps.Affine` |
-| 颜色量化（Wu 正交二分，可选 Floyd-Steinberg 抖动） | `ImageOps.Quantize` |
+| 运行时 | 仅 `net11.0`。net8/net9 应用不能直接引用；多目标需重跑 AOT 与性能口径 |
+| 发布形态 | NativeAOT 优先，AOT/裁剪分析器零警告；托管发布同样支持 |
+| 线程 | 库不创建线程，可在任意线程调用；无跨调用共享的可变状态 |
+| 依赖 | 零第三方运行时包；只依赖 BCL |
+| 安全上限 | `DecodeOptions` 限制输入字节、边长与像素总数，只收紧不放宽 |
+| 实现方式 | 净室：只读公开规范正文，不打开参考实现源码 |
 
-### 滤镜（17 项，支持 5 种像素布局）
+已知限制：WebP 有损编码未公开；动画编码不做；AVIF、JPEG 2000、BigTIFF 编码、EXR tiled/PIZ/DWA、JPEG CMYK 与 12 位不支持，均显式报错。
 
-滤镜的布局随 `ImageView.Format` 传入（`Rgba32`/`Bgra32`/`Rgb24`/`Bgr24`/`Gray8`），与解码输出布局是同一个枚举，解码后可直接喂滤镜：
+## 文档
 
-```csharp
-// 解码到 BGRA32，再直接做灰度化，无需中间转换。
-ImageCodec.TryDecodeInto(data, bgra, width * 4, out var info, out var decodeError, new DecodeOptions { PixelFormat = PixelFormat.Bgra32 });
-ImageOps.Grayscale(new ImageView(bgra, width, height, width * 4, PixelFormat.Bgra32), output, width * 4, out var error);
+| 文档 | 内容 |
+|---|---|
+| [使用指南](https://github.com/yuebo119/imgcs/blob/main/docs/usage.md) | 全部入口、参数与错误语义 |
+| [格式范围](https://github.com/yuebo119/imgcs/blob/main/docs/format-scope.md) | 每格式能力矩阵与排除项 |
+| [架构](https://github.com/yuebo119/imgcs/blob/main/docs/architecture.md) | 分层、数据流、内存管理 |
+| [性能方案](https://github.com/yuebo119/imgcs/blob/main/docs/performance-plan.md) | 测法、对照口径与验收线 |
+| [合规](https://github.com/yuebo119/imgcs/blob/main/docs/compliance.md) | 净室边界与语料来源 |
+| [决策记录](https://github.com/yuebo119/imgcs/tree/main/docs/decisions) | 每个架构选择的理由与被否选项 |
+
+## 构建与验证
+
+需要 .NET 11 SDK 与 Git Bash。验证入口一条命令串起构建、测试、AOT 探针、API 门禁与性能对账：
+
+```bash
+git clone https://github.com/yuebo119/imgcs.git
+cd imgcs
+dotnet build -c Release
+dotnet test -c Release
+bash tools/verify.sh
 ```
 
-| 分组 | 滤镜 | 主要参数 |
-|---|---|---|
-| 逐像素 | `Grayscale` `Invert` `Sepia` | — |
-| 逐像素 | `Brightness` `Contrast` `Saturation` | 百分比 −100..100 |
-| 逐像素 | `Gamma` | 0.1..10 |
-| 色彩变换 | `Hue` | 角度 −180..180 |
-| 色彩变换 | `ColorBalance` | 三通道各 −100..100 |
-| 色彩变换 | `Colorize` | 色相 + 饱和度 |
-| 色彩变换 | `Opacity` | 0..100 |
-| 色彩变换 | `Sigmoid` | 陡度 0.1..20 + 拐点 0..1 |
-| 卷积 | `GaussianBlur` | σ 0.1..50 |
-| 卷积 | `UnsharpMask` | σ + 强度 0..500 + 阈值 0..255 |
-| 组合 | `Pixelate` | 块边长 1..256 |
-| 组合 | `Overlay` | 4 种混合模式 + 不透明度 |
-| 组合 | `Mask` | alpha 或亮度遮罩 + 不透明度 |
+首次克隆后安装提交钩子（净室名称检查与提交级门禁）：
 
-布局能力边界：3 通道布局（`Rgb24`/`Bgr24`）没有 alpha 存储位，`Opacity` 返回 `UnsupportedFeature`；`Gray8` 上没有色彩概念，`Hue`/`Saturation`/`Sepia`/`Colorize`/`ColorBalance` 返回 `UnsupportedFeature`。`Overlay` 与 `Mask` 要求第二张图与源同尺寸，布局由第二个 `ImageView` 的 `Format` 声明（接受与源相同的 5 种 8 位布局）。尺寸不一致或布局不支持返回 `InvalidArgument`，不做隐式缩放；`MaskSource.Alpha` 要求源与遮罩布局都带 alpha 通道。
-
-几何操作（`Resize`/`Crop`/`Pad`/`Transform`/`Rotate`/`Affine`/`Thumbnail`）按 4 字节通道独立处理，接受 `Rgba32` 与 `Bgra32`。`ResizeToMode` 的四个 mode（Stretch/Fit/Fill/Crop）都返回并写满目标尺寸：Fit 等比放入、Fill 填满后裁剪、Crop 先按目标比例居中裁剪再缩放。
-
-## PNG 有损调色板
-
-PNG 默认无损。需要更小体积时设 `PaletteColors`（2–256），编码器用 Wu 量化生成调色板并写索引色：
-
-```csharp
-var options = new PngEncodeOptions { PaletteColors = 64, Dither = true };
-var output = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Png)];
-if (ImageCodec.TryEncodePng(rgba, width, height, width * 4, options, output, out var written, out var error))
-{
-    // output[..written] 为索引色 PNG，颜色数不超过 64。
-}
+```bash
+git config core.hooksPath tools/githooks
 ```
 
-只对全不透明输入生效：含透明像素时自动落回无损形态并保留 alpha。`PaletteColors` 为 0 时关闭该功能；2 至 256 之外的取值在选项 `init` 抛 `ArgumentOutOfRangeException`（ADR-027 选项三层规则）。
+维护者的版本发布步骤与门禁判据见 [docs/release-process.md](https://github.com/yuebo119/imgcs/blob/main/docs/release-process.md)。
 
-## TIFF 平铺与浮点
+## 许可与专利
 
-`TiffEncodeOptions` 增 `Tiling` 与 `TileWidth`（16–256，须为 16 的倍数）输出平铺布局；浮点 TIFF 走专用 float 入口，与 EXR 形态一致：
+本项目以 MIT 许可发布，见 [LICENSE](LICENSE)。MIT 仅授予版权许可，不授予专利许可，也不包含专利权的明示或默示担保；NuGet 分发的二进制包同样适用。使用者实施本项目所需的专利许可由其自行评估与取得，项目维护者不提供专利许可、赔偿担保或可专利性保证。第三方许可声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
-```csharp
-var tiled = new TiffEncodeOptions { Tiling = true, TileWidth = 128, Compression = TiffCompression.Deflate };
+## 状态
 
-var product = new byte[ImageCodec.GetMaxEncodedSizeFloat(width, height, ImageFormat.Tiff)];
-if (ImageCodec.TryEncodeFloat(pixels, width, height, width * 4, TiffFloatEncodeOptions.Default, product, out var written, out var error))
-{
-    // product[..written] 为 SampleFormat=IEEEFP、32 位的 TIFF。
-}
-```
-
-通用 RGBA8 解码对浮点 TIFF 返回 `UnsupportedFeature`，不做 tone mapping。
-
-## 流式解码
-
-`TryDecodeStream` 从 `Stream` 读取并解码：
-
-```csharp
-using var input = File.OpenRead("photo.jpg");
-if (ImageCodec.TryDecodeStream(input, out var pixels, out var info, out var error))
-{
-    // pixels 为 RGBA8。
-}
-```
-
-实现是「先读满整份输入，再走既有 span 路径」，因此**不保证零分配**：零分配承诺（NFR-02 的 <1KB 判据）只对 span 入口成立。输入长度受 `DecodeOptions.MaxInputBytes` 约束，超限返回 `DimensionTooLarge`。编码侧不提供 Stream 入口：用 `GetMaxEncodedSize` 算上界后调强类型 span 入口，再把结果写入流。
-
-## 动画
-
-`TryEnumerateFrames` 枚举 GIF、动画 WebP（ANMF）与 APNG 的全部帧，每帧是**已合成到画布**的完整 RGBA8，调用方不需要处理 disposal 或 blend：
-
-```csharp
-var frames = new List<AnimationFrame>();
-if (ImageCodec.TryEnumerateFrames(data, frames, out var canvasInfo, out var error))
-{
-    foreach (var frame in frames)
-    {
-        // frame.Pixels 是画布大小的 RGBA8；frame.DelayMilliseconds 是显示时长。
-    }
-}
-```
-
-接口收 `ICollection<AnimationFrame>` 而非返回数组：每帧都是整画布大小，100 帧 1080p 约 830 MB。需要低内存时传自定义集合实现，只保留当前帧。静态图返回单帧。动画**编码**不做。
-
-## 缩略图快速解码
-
-JPEG 可以只解 1/2、1/4 或 1/8 尺寸，跳过大部分 IDCT：
-
-```csharp
-var w = (width + 3) / 4;   // 1/4 缩放
-var h = (height + 3) / 4;
-var preview = new byte[w * h * 4];
-if (ImageCodec.TryDecodeInto(jpeg, preview, w * 4, out var info, out var error,
-        new DecodeOptions { ScaleDenom = 4 }))
-{
-    // info.Width/Height 已是缩放后尺寸。
-}
-```
-
-`ScaleDenom` 接受 1（默认）、2、4、8：2 与 4 走 N×N 缩减 IDCT（只保留低频系数），8 只取每块的 DC。支持灰度、4:4:4、4:2:0 与 4:2:2；缩放后每像素语义上是「原 8×8 尺度的平均值」，因此极小尺寸也不会整体偏移。需要非整数倍时在此基础上再用 `ImageOps.Resize`。
-
-## TIFF 多页与 BigTIFF
-
-```csharp
-if (ImageCodec.TryReadPageCount(data, out var pageCount, out var error))
-{
-    for (var page = 0; page < pageCount; page++)
-    {
-        var destination = new byte[width * height * 4];
-        ImageCodec.TryDecodePage(data, page, destination, width * 4, out var info, out var pageError);
-    }
-}
-```
-
-既有 `TryDecode` 仍只解第 0 页，遇多页返回 `UnsupportedFeature`；多页需走 `TryDecodePage`。BigTIFF（魔数 43）的解码与经典 TIFF 共用同一入口，大端与小端均支持；BigTIFF **编码**不支持。
-
-## 当前进展
-
-时点状态不写死在本文件。对外以 `CHANGELOG.md` 与 `docs/task-plan.md` 为准；维护者本地状态在 `.ai/`（`.gitignore` 内，不随仓库分发）。
+版本历史与最新版本见 [CHANGELOG.md](CHANGELOG.md)；版本号单一事实源是 `Directory.Build.props`。
