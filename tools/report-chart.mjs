@@ -24,7 +24,8 @@ const DATA = {
 // 三尺寸列的取数源（2026-11-21 砍重复批）：1920 列直接用主批 ours/ref（键集与双侧批相同），不再单独跑 1920 双侧批
 const SIZE_COLS = ['1920x1080', ...Object.keys(DATA)];
 const keysFor = (size) => (size === '1920x1080' ? main.keys : batches[size].keys);
-const EXTERNAL = argOf('external', 'bench/results/external-20261121-202031.json');
+// 2026-12-06：原默认外部批随发布前审计移出仓库，改指最新入库批（调用方可显式覆盖）。
+const EXTERNAL = argOf('external', 'bench/results/external-20261203-175524.json');
 const ORDER = ['JPEG', 'PNG', 'GIF', 'WebP', 'BMP', 'TIFF', 'TGA', 'PBM', 'QOI'];
 const DATE_TAG = argOf('date', '2026-11-21');
 const OUT = argOf('out', `bench/reports/matrix-allsizes-${DATE_TAG}.html`);
