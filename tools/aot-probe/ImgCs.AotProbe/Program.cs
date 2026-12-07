@@ -635,10 +635,11 @@ public static class Program
         }
 
         // 动画帧编码（ADR-031）：APNG 与动画 WebP 各两帧，回读帧数为 2。
+        var framePixels = BuildCorpus(size, size);
         AnimationFrame[] animFrames =
         [
-            new AnimationFrame(encoded.AsMemory(0, size * size * 4), 100, 0, 0, size, size),
-            new AnimationFrame(encoded.AsMemory(0, size * size * 4), 100, 0, 0, size, size),
+            new AnimationFrame(framePixels, 100, 0, 0, size, size),
+            new AnimationFrame(framePixels, 100, 0, 0, size, size),
         ];
         var apngBound = ImageCodec.GetMaxEncodedSizePngFrames(size, size, 2);
         var apng = new byte[apngBound];

@@ -4,6 +4,9 @@ using Xunit;
 namespace ImgCs.Tests;
 
 [Trait("Category", "Facade")]
+// 分配差分用 GC.GetAllocatedBytesForCurrentThread：必须与其它测试隔离，
+// 否则并行调度会把别的用例的分配算进本用例（2026-12-07 verify 实测偶发假红）。
+[Collection("BufferPool")]
 public class EncodeSourceLayoutTests
 {
     private const int Width = 17;
