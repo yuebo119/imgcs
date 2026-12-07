@@ -1,6 +1,7 @@
 // VP8 宏块重建：量化选择、skip 快路径、Y2/Y/色度的预测加逆变换，以及反量化融合 IDCT 的写出。
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
 
 namespace ImgCs.Codecs.Webp.Vp8;
@@ -169,10 +170,9 @@ internal sealed partial class Vp8Decoder
         byte[] prediction, int predictionOffset, int predictionStride,
         byte[] plane, int stride, int x, int y)
     {
-        // 融合路径的 WriteFusedRow 用 Sse2 饱和打包（PackUnsignedSaturate）把一行 4 字节
-        // 一次写出。ARM64 上 Vector128 同样硬件加速，不能只查 IsHardwareAccelerated
-        // （2026-12-06 CI 首跑暴露）；按 X86 能力判断，非 X86 回退标量解量化 + IdctAdd。
-        if (!Sse2.IsSupported)
+        // 融合路径的写出用 Vector128 饱和窄化；x64 走 SSE2，ARM64 走 AdvSimd
+        // （无两类 SIMD 的平台回退标量解量化 + IdctAdd）。
+        if (!Sse2.IsSupported && !AdvSimd.IsSupported)
         {
             DequantizeBlock(coefficients, dcFactor, acFactor, _dequantized);
             if (whtAdd != 0) _dequantized[0] += whtAdd;
@@ -222,8 +222,8 @@ internal sealed partial class Vp8Decoder
         var predicted = Vector128.Shuffle(Vector128.Create(raw).AsByte(), ByteToInt32).AsInt32();
         var sum = Vector128.Add(predicted, coefficientRow);
         var clamped = Vector128.Min(Vector128.Max(sum, Vector128<int>.Zero), Vector128.Create(255));
-        var bytes = Sse2.PackUnsignedSaturate(
-            Sse2.PackSignedSaturate(clamped, clamped), Sse2.PackSignedSaturate(clamped, clamped));
+        var packed16 = Vector128.Narrow(clamped, clamped);
+        var bytes = Vector128.Narrow(packed16.AsUInt16(), packed16.AsUInt16());
         System.Runtime.CompilerServices.Unsafe.WriteUnaligned(
             ref plane[(y + 1) * stride + x + 1], bytes.AsUInt32().GetElement(0));
     }
@@ -231,7 +231,7 @@ internal sealed partial class Vp8Decoder
     private void IdctAdd(ReadOnlySpan<int> coefficients, byte[] prediction, int predictionOffset, int predictionStride, byte[] plane, int stride, int x, int y)
     {
         InverseDct(coefficients, _idctScratch);
-        if (Vector128.IsHardwareAccelerated && Sse41.IsSupported)
+        if (Vector128.IsHardwareAccelerated && (Sse41.IsSupported || AdvSimd.IsSupported))
         {
             var scratchVectors = MemoryMarshal.Cast<int, Vector128<int>>(_idctScratch.AsSpan());
             for (var row = 0; row < 4; row++)
@@ -242,8 +242,8 @@ internal sealed partial class Vp8Decoder
                 var predicted = Vector128.Shuffle(Vector128.Create(raw).AsByte(), ByteToInt32).AsInt32();
                 var sum = Vector128.Add(predicted, scratchVectors[row]);
                 var clamped = Vector128.Min(Vector128.Max(sum, Vector128<int>.Zero), Vector128.Create(255));
-                var bytes = Sse2.PackUnsignedSaturate(
-                    Sse2.PackSignedSaturate(clamped, clamped), Sse2.PackSignedSaturate(clamped, clamped));
+                var packed16 = Vector128.Narrow(clamped, clamped);
+                var bytes = Vector128.Narrow(packed16.AsUInt16(), packed16.AsUInt16());
                 System.Runtime.CompilerServices.Unsafe.WriteUnaligned(
                     ref plane[(y + row + 1) * stride + x + 1], bytes.AsUInt32().GetElement(0));
             }

@@ -128,10 +128,23 @@ internal sealed partial class Vp8Decoder
         o3 = Vector128.ShiftRightArithmetic(Vector128.Add(o3, rounding), roundingShift);
     }
 
-    /// <summary>4×4 int32 转置：32 位粒度交错取列对，再以 64 位粒度拼成完整列。</summary>
+    /// <summary>4×4 int32 转置：x64 用 32/64 位粒度 unpack；ARM64 用标量构造（纯重排、无算术）。</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static void Transpose4x4(ref Vector128<int> r0, ref Vector128<int> r1, ref Vector128<int> r2, ref Vector128<int> r3)
     {
+        if (!Sse2.IsSupported)
+        {
+            var c0 = Vector128.Create(r0.GetElement(0), r1.GetElement(0), r2.GetElement(0), r3.GetElement(0));
+            var c1 = Vector128.Create(r0.GetElement(1), r1.GetElement(1), r2.GetElement(1), r3.GetElement(1));
+            var c2 = Vector128.Create(r0.GetElement(2), r1.GetElement(2), r2.GetElement(2), r3.GetElement(2));
+            var c3 = Vector128.Create(r0.GetElement(3), r1.GetElement(3), r2.GetElement(3), r3.GetElement(3));
+            r0 = c0;
+            r1 = c1;
+            r2 = c2;
+            r3 = c3;
+            return;
+        }
+
         var t0 = Sse2.UnpackLow(r0, r1);
         var t1 = Sse2.UnpackHigh(r0, r1);
         var t2 = Sse2.UnpackLow(r2, r3);
