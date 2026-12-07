@@ -2,10 +2,10 @@
  "_readme": "发布契约文件哈希清单（ADR-027 §6）。改文件必须显式重生成。",
  "files": {
   "README.md": "75223ff02f6e06f940a9e5e669e055dad78ffeab299d4e8c46d150ee5f4fba1e",
-  "docs/architecture.md": "00e576d003a9584a4a6b66f1ba6a0be6dc908194070acef2a40bc468d7135d23",
+  "docs/architecture.md": "ae13599a6c3dee3dbd679f86e17a5ed41a27b24ee70d0861ff305eb8798ce5bf",
   "docs/format-scope.md": "49ff7860c70d1f9dd8a8ce2e950a538fe74342336c6e7cc9d455165766cfb3eb",
   "docs/decisions/ADR-027-architecture-freeze.md": "72757cef1a86610ba87dd28733eaecfb0c9357d1695eb47c010e806c1e5fb641",
-  "perf-thresholds.md": "740feabc16206b2ea05d6a054d75b4956d7e936048622a21ae790d08797664bb",
+  "perf-thresholds.md": "de8440eb69fa0930ce73f98da1ccebc62075da1eac2d4a91a4227d543e453682",
   "perf-budgets.md": "69ef63ec1540c85cd5dc7284b3d07ebabc71b44de4106f4906ec61c88c1c8489",
   "src/ImgCs.Abstractions/PublicAPI.Shipped.txt": "614159f82972afa99cf09b4e95690a5759ebe3db96f5c0257f1589f45822b999",
   "src/ImgCs.Abstractions/PublicAPI.Unshipped.txt": "06f7ea836a60411984f96bae1bc67554ba60f197df001fd19909a50447ef5512",

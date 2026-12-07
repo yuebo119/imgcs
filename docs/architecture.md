@@ -325,7 +325,7 @@ V1 的覆盖边界：只用本库编码器产流，验证自洽；外部流与�
 | R1 | 公开面形态一致性 | 每个编码入口有对应上界入口；每个解码域有对应 `Into` 变体；偏差登记原因 |
 | R2 | 文档-契约三方对齐 | `README`、`format-scope.md`、`requirements.md` 的入口名与 `PublicAPI.Shipped.txt` 逐一对齐 |
 
-`tools/scripts/verify.cs` 全量检查（步数以脚本步骤输出为准）：构建、测试、架构测试、AOT 发布与探针、EPSL 对账、bench 自检、名称扫描、内核登记、诊断门禁、公开 API 门禁、能力矩阵、文件规模、命名、架构不变量、跨平台构建（linux-arm64 发布，校验产物 PE Machine 为 ARM64；NFR-06）、文档符号存在性（`tools/scripts/doc-symbol-check.cs`，文档里的本库类型与成员名必须在源码中有定义，含代码块静态调用）、包面（`tools/scripts/pack-check.cs`，`dotnet pack` 恰好三个入口包）、变异回放、判定批有效性、错误模型一致性（`tools/scripts/error-model-check.cs`，三套错误枚举通用概念同数值）。
+`tools/scripts/verify.cs` 全量检查（步数以脚本步骤输出为准）：构建、测试、架构测试、AOT 发布与探针、EPSL 对账、bench 自检、名称扫描、内核登记、诊断门禁、公开 API 门禁、能力矩阵、文件规模、命名、架构不变量、跨平台构建（linux-arm64 发布，校验产物 PE Machine 为 ARM64；NFR-06）、文档符号存在性（`tools/scripts/doc-symbol-check.cs`，文档里的本库类型与成员名必须在源码中有定义，含代码块静态调用）、包面（`tools/scripts/pack-check.cs`，`dotnet pack` 恰好三个入口包）、变异回放、判定批有效性、错误模型一致性（`tools/scripts/error-model-check.cs`，三套错误枚举通用概念同数值）、阈值分布一致性（`tools/scripts/threshold-tally.cs`，§7 声明的四态分布与表格实测一致）。
 
 架构不变量门禁（`tools/scripts/arch-invariants.cs`）查四件事，补齐其它门禁之外的空缺：
 

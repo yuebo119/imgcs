@@ -509,6 +509,26 @@ internal static class Verify
             StepEnd("FAIL");
         }
 
+        // 22) 阈值分布一致性：perf-thresholds.md §7 最后一行声明的四态分布必须与表格实测一致。
+        // 2026-12-07 接入：6bdf7aa 改了 WebP-lossy 判定列但未同步 §7 声明，该脚本此前不在任何
+        // 流程里，漂移无人发现（旧 node 脚本同样红）。fail-closed。
+        StepStart("阈值分布一致性（threshold-tally）");
+        var tallyLog = RunLogged("verify-threshold-tally", "dotnet", ["tools/scripts/threshold-tally.cs", "--check"]);
+        if (LastExit == 0)
+        {
+            foreach (var line in tallyLog.Replace("\r\n", "\n").Split('\n').Where(line => line.Contains("分布声明与实测一致", StringComparison.Ordinal)).TakeLast(1))
+            {
+                Console.WriteLine(line);
+            }
+
+            StepEnd("OK");
+        }
+        else
+        {
+            Console.WriteLine(tallyLog.TrimEnd('\n'));
+            StepEnd("FAIL");
+        }
+
         Console.WriteLine();
         Console.WriteLine("================ 汇总 ================");
         foreach (var line in summary)

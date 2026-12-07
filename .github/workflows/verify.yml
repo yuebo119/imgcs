@@ -185,6 +185,9 @@ jobs:
       - name: Error model
         run: dotnet tools/scripts/error-model-check.cs --check
 
+      - name: Threshold tally
+        run: dotnet tools/scripts/threshold-tally.cs --check
+
       - name: linux-arm64 cross build (NFR-06)
         run: |
           dotnet publish src/ImgCs/ImgCs.csproj -r linux-arm64 -c Release -p:PublishAot=false
