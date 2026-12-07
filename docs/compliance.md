@@ -111,6 +111,7 @@
 | ICO、CUR、ANI | ICONDIR/DIB、RIFF ACON 公开规范 | 无专利问题（ADR-012） | 中 |
 | EXR（NONE/RLE/ZIPS/ZIP） | OpenEXR 规范（ILM，BSD-3-Clause） | BSD-3-Clause 覆盖实现；只做上述四种压缩，PIZ/B44/DWA 与 tiled/deep/multipart 显式拒绝 | 中偏强：规避专利压缩方法 |
 | 重采样、滤镜、Wu 量化、Floyd-Steinberg 抖动 | ADR-016、ADR-017 | 公开论文或已进入公有领域的算法 | 中：未逐项 FTO |
+| 动画容器写出（GIF 循环扩展、APNG acTL/fcTL/fdAT、WebP ANIM/ANMF） | GIF89a、ISO/IEC 15948、WebP 容器规范 | 容器语法属规范正文，无新增算法专利；复用各格式既有的 LZW/VP8/VP8L 编码路径 | 中：与对应格式同源（见上表 GIF/PNG/WebP 行） |
 
 维护规则：新增格式或新增编码策略时同步本表，并在提交信息注明查表结论与本表行号；依据强度标「强」的项须附具体条款、案号或官方声明；标「不足」或「不确定」的项在正式商业发行前必须由法务复核。本表是工程自评，不构成法律意见。
 
