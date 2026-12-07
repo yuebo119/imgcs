@@ -66,7 +66,7 @@
 | BMP | 24 / 32 位 | 无损 | 未压缩 | 全支持 |
 | TIFF | RGB 8 位；浮点 RGB 走 `TryEncodeFloat` | 无损 | 无压缩、Deflate、LZW；条带与平铺（TileWidth 16–256 的 16 倍数）；浮点条带 None/Deflate | 全支持（ADR-016） |
 | WebP | 无损 RGBA | 无损 | VP8L；帧序列动画（ADR-031） | 全支持（P3） |
-| WebP | 有损 | 0~100 | VP8；帧序列动画（ADR-031） | 已公开（ADR-026 2026-12-06 发布裁决；体积最差 1.489 与 PSNR −3.009 为已知差距；B_PRED、RD、分段、环路滤波已实现，trellis 与概率更新未做） |
+| WebP | 有损 | 0~100 | VP8；帧序列动画（ADR-031） | 已公开；2026-12-07 阶段 2-4 后 q75 主判据全过（中位 1.118 / 最差 1.354 / PSNR −0.457 dB）；B_PRED、RD、分段、环路滤波、系数概率更新已实现，trellis 未做（ADR-026） |
 | QOI | RGBA / RGB | 无损 | — | 全支持 |
 | TGA | 24 / 32 位 | 无损 | 类型 2、类型 10（RLE） | 全支持 |
 | PBM | P5 / P6（二进制）或 P2 / P3（ASCII，`PbmEncodeOptions.Ascii`） | 无损 | 二进制与 ASCII | 全支持 |

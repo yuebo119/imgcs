@@ -31,7 +31,7 @@
 | ADR-023 | 像素视图统一与几何布局契约：28 个 `ImageOps` 入口收 `ImageView`、几何接受 Rgba32/Bgra32、Quantize 限 Rgba32、非 4 字节布局显式拒绝 | `ADR-023-image-view-layout-contract.md` |
 | ADR-024 | 错误模型数值统一与能力缺失语义：三套枚举通用概念同数值、BufferTooSmall 并入 DestinationTooSmall、查询入口降级 | `ADR-024-error-model-and-capability-semantics.md` |
 | ADR-025 | API 面修剪与命名收敛：删除 `ResizeMode.Pad`，改名 `PngCompression`→`PngCompressionLevel`、`RgbaByteCount`→`Rgba8ByteCount`，图标源校验共用 | `ADR-025-api-surface-pruning.md` |
-| ADR-026 | WebP 有损编码产品化立项与判据单列：六语料体积中位 ≤1.30 / 最差 ≤1.40、PSNR ≤0.5 dB、耗时 ≤3×；2026-12-06 发布裁决提前公开（体积最差 1.489 与 PSNR −3.009 为已知差距） | `ADR-026-webp-lossy-product.md` |
+| ADR-026 | WebP 有损编码产品化立项与判据单列：六语料体积中位 ≤1.30 / 最差 ≤1.40、PSNR ≤0.5 dB、耗时 ≤3×；2026-12-06 发布裁决提前公开；2026-12-07 系数概率更新与质量映射后 q75 主判据全过 | `ADR-026-webp-lossy-product.md` |
 | ADR-027 | v1 架构终态、公开面冻结与 struct 演进规则：四层依赖、五项裁决、不做清单、布局基线化（字段增删走主版本） | `ADR-027-architecture-freeze.md` |
 | ADR-028 | WebP 无损专利风险处置：保留实现、MIT 只授版权、源码分发、商业发行前另行确认 | `ADR-028-webp-lossless-patent-disposition.md` |
 | ADR-029 | EXR tiled 解码：单 level、四种压缩复用、只解不编、多级 tiled 拒绝 | `ADR-029-exr-tiled-decode.md` |

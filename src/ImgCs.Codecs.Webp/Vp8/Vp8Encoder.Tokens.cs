@@ -9,12 +9,14 @@ internal static partial class Vp8Encoder
         int firstCoefficient,
         int context,
         ReadOnlySpan<int> block,
-        bool hasNonZero)
+        bool hasNonZero,
+        byte[] coeffProbs,
+        Vp8TokenStats? stats)
     {
         if (!hasNonZero)
         {
             // 全零块：单个 EOB token，位置取首系数、沿用宏块上下文、EOB 分支可达。
-            WriteTokenAt(tokens, plane, firstCoefficient, context, skipEob: false, 11);
+            WriteTokenAt(tokens, plane, firstCoefficient, context, skipEob: false, 11, coeffProbs, stats);
             return;
         }
 
@@ -34,7 +36,7 @@ internal static partial class Vp8Encoder
         {
             var value = block[Scan[position]];
             var token = TokenFor(value);
-            WriteTokenAt(tokens, plane, position, tokenContext, previousWasZero, token);
+            WriteTokenAt(tokens, plane, position, tokenContext, previousWasZero, token, coeffProbs, stats);
             if (token != 0)
             {
                 WriteMagnitude(tokens, token, Math.Abs(value));
@@ -48,7 +50,7 @@ internal static partial class Vp8Encoder
         // last 之后还有系数位时补 EOB；last==15 时循环已覆盖全部位置，无需 EOB。
         if (last < 15)
         {
-            WriteTokenAt(tokens, plane, last + 1, tokenContext, previousWasZero, 11);
+            WriteTokenAt(tokens, plane, last + 1, tokenContext, previousWasZero, 11, coeffProbs, stats);
         }
     }
 
@@ -113,11 +115,42 @@ internal static partial class Vp8Encoder
     /// 按 (plane, 位置→band, context) 定位概率行并写 token；
     /// <paramref name="skipEob"/> 为真时从树索引 2 起（前系数为零，EOB 分支不可达）。
     /// </summary>
-    private static void WriteTokenAt(Vp8RangeEncoder tokens, int plane, int position, int context, bool skipEob, int token)
+    private static void WriteTokenAt(
+        Vp8RangeEncoder tokens,
+        int plane,
+        int position,
+        int context,
+        bool skipEob,
+        int token,
+        byte[] coeffProbs,
+        Vp8TokenStats? stats)
     {
         var band = Vp8Tables.CoeffBands[Math.Clamp(position, 0, 15)];
         var row = Vp8Tables.CoeffProbabilityIndex(plane, band, context);
-        var probabilities = Vp8Tables.DefaultCoeffProbs.AsSpan(row, 11);
-        tokens.WriteTree(Vp8Tables.CoeffTree, probabilities, token, skipEob ? 2 : 0);
+        var probabilities = coeffProbs.AsSpan(row, 11);
+        var start = skipEob ? 2 : 0;
+        if (stats is not null)
+        {
+            CountTree(stats, row, probabilities, token, start);
+        }
+
+        tokens.WriteTree(Vp8Tables.CoeffTree, probabilities, token, start);
+    }
+
+    /// <summary>按与 <see cref="Vp8RangeEncoder.WriteTree"/> 相同的路径统计 0/1 分支。</summary>
+    private static void CountTree(Vp8TokenStats stats, int row, ReadOnlySpan<byte> probabilities, int value, int startIndex)
+    {
+        var index = startIndex;
+        while (true)
+        {
+            var left = Vp8Tables.CoeffTree[index];
+            var goLeft = Vp8Tables.SubtreeContains(Vp8Tables.CoeffTree, left, value);
+            stats.Count(row + (index >> 1), goLeft ? 0 : 1);
+            index = goLeft ? left : Vp8Tables.CoeffTree[index + 1];
+            if (index <= 0)
+            {
+                return;
+            }
+        }
     }
 }

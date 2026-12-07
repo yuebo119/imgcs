@@ -5,7 +5,10 @@ namespace ImgCs.Codecs.Webp.Vp8;
 internal static partial class Vp8Encoder
 {
     // 调用方（WebpLossyEncodeOptions.Quality）已在 init 校验 0..100，入口校验兜住直接调用。
-    private static int QualityToQuantizer(int quality) => Math.Clamp(127 - quality * 123 / 100, 4, 127);
+    // 质量 → 量化器映射带 -13 偏移（ADR-026 2026-12-07 阶段 3/4 标定）：系数概率更新把 q75
+    // 体积中位从 1.15 降到 0.91，等量预算换回更细的量化器；q75 对应 qi 22，六语料五尺寸的
+    // 中位 1.118 / 最差 1.354 / PSNR 最差 -0.457 dB，体积与质量判据同时满足。
+    private static int QualityToQuantizer(int quality) => Math.Clamp(127 - (quality * 123 / 100) - 13, 4, 127);
 
     private static int[] ConfigureDequant(int quantizer)
     {
@@ -21,7 +24,7 @@ internal static partial class Vp8Encoder
         ];
     }
 
-    private static void WriteHeader(Vp8RangeEncoder header, int quantizer, int segmentDelta)
+    private static void WriteHeader(Vp8RangeEncoder header, int quantizer, int segmentDelta, byte[] coeffProbs)
     {
         header.WriteBit(128, 0); // color_space
         header.WriteBit(128, 0); // clamping_type
@@ -63,9 +66,19 @@ internal static partial class Vp8Encoder
         header.WriteDelta(0);
         header.WriteDelta(0);
         header.WriteBit(128, 0); // refresh_entropy_probs
-        for (var i = 0; i < 4 * 8 * 3 * 11; i++)
+        // 系数概率更新（RFC 6386 §13.4）：第二遍编码把第一遍统计出的表写进关键帧头，
+        // token 分区随即使用更新表。未变化的条目只写 1 位「不更新」。
+        for (var i = 0; i < Vp8TokenStats.ProbabilityCount; i++)
         {
-            header.WriteBit(Vp8Tables.CoeffUpdateProbs[i], 0);
+            if (coeffProbs[i] != Vp8Tables.DefaultCoeffProbs[i])
+            {
+                header.WriteBit(Vp8Tables.CoeffUpdateProbs[i], 1);
+                header.WriteLiteral(8, coeffProbs[i]);
+            }
+            else
+            {
+                header.WriteBit(Vp8Tables.CoeffUpdateProbs[i], 0);
+            }
         }
 
         header.WriteBit(128, 0); // mb_no_skip_coeff = 0

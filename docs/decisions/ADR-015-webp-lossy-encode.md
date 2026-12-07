@@ -59,3 +59,5 @@ T-M6-E1 评估报告结论为「先做 2 至 3 周可行性 spike（I16-only、q
 公开面处置（ADR-026 W0-5 已执行）：`TryEncodeWebpLossy` 与 `WebpLossyEncodeOptions` 已回收为 internal，两份 `PublicAPI.Shipped.txt` 的对应行已删除，Webp 的 `EncodeCapability.Lossy` 位已清除，README 宣传段已移除。bench 与 tests 靠 `InternalsVisibleTo` 复用内部编码器。
 
 **2026-12-06 修订**：ADR-026 发布裁决提前公开，两个入口已恢复 public 并进 `PublicAPI.Unshipped.txt`，Lossy 能力位已恢复。体积最差 1.489 与 PSNR −3.009 未达判据，登记为已知差距。
+
+**2026-12-07 修订**：ADR-026 阶段 2-4 补齐后（环路滤波、系数概率更新、质量映射），q75 主判据全部通过：体积中位 1.118、最差 1.354、PSNR 最差 −0.457 dB、耗时 2.37×。spike 结论保留为历史，最终状态见 ADR-026 末节。

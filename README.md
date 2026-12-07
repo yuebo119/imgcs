@@ -120,7 +120,7 @@ dotnet add package ImgCs.Imaging     # 重采样、滤镜、几何变换
 | 安全上限 | `DecodeOptions` 限制输入字节、边长与像素总数，只收紧不放宽 |
 | 实现方式 | 净室：只读公开规范正文，不打开参考实现源码 |
 
-已知限制：WebP 有损编码已公开，但体积与 PSNR 低于参考实现（已知差距见 ADR-026）；AVIF 与 JPEG 2000 不识别，返回 `InvalidSignature`；BigTIFF 与 EXR tiled 无编码入口；多级 tiled、PIZ/DWA、JPEG 12 位、算术编码显式返回 `UnsupportedFeature`；JPEG 4:2:0 的色度上限与同参数主流编码器一致（棋盘/分界判据的处置见 ADR-034）；跨格式动画转换不做。
+已知限制：WebP 有损编码已公开，2026-12-07 后 q75 主判据全部通过（ADR-026）；AVIF 与 JPEG 2000 不识别，返回 `InvalidSignature`；BigTIFF 与 EXR tiled 无编码入口；多级 tiled、PIZ/DWA、JPEG 12 位、算术编码显式返回 `UnsupportedFeature`；JPEG 4:2:0 的色度上限与同参数主流编码器一致（棋盘/分界判据的处置见 ADR-034）；跨格式动画转换不做。
 
 ## 文档
 
