@@ -1,27 +1,22 @@
-// 单遍 VP8 关键帧编码：模式决策、重建、token 写出。两遍调用时第一遍收集概率统计，
-// 第二遍用更新后的系数概率表输出（RFC 6386 §13.4）。
+// 分析遍：模式决策、重建与量化，把帧头决策和块系数记入 Vp8AnalysisRecords。
+// 第二遍（Emit）只按记录写位流，不再重复预测/变换/IDCT。
 using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Codecs.Webp.Vp8;
 
 internal static partial class Vp8Encoder
 {
-    private static bool EncodePass(
+    private static bool AnalyzePass(
         ReadOnlySpan<byte> rgba,
         int width,
         int height,
         int stride,
         int quantizer,
         byte[] coeffProbs,
-        Vp8TokenStats? stats,
-        byte[] headerBytes,
-        byte[] tokenBytes,
-        out int headerLength,
-        out int tokenLength,
+        Vp8TokenStats stats,
+        Vp8AnalysisRecords records,
         out EncodeError error)
     {
-        headerLength = 0;
-        tokenLength = 0;
         error = EncodeError.None;
 
         var mbColumns = (width + 15) >> 4;
@@ -42,14 +37,12 @@ internal static partial class Vp8Encoder
         ConvertToYCbCr(rgba, width, height, stride, y, yStride, u, v, uvStride, mbColumns, mbRows);
 
         const int segmentDelta = 8;
-        var header = new Vp8RangeEncoder(headerBytes, 0);
-        var tokens = new Vp8RangeEncoder(tokenBytes, 0);
-        WriteHeader(header, quantizer, segmentDelta, coeffProbs);
 
         var dequantBase = ConfigureDequant(quantizer);
         ComputeSegments(
             y, yStride, mbColumns, mbRows, quantizer, segmentDelta, dequantBase,
             out var mbSegment, out var dequantBySegment, out var segmentProbs);
+        segmentProbs.CopyTo(records.SegmentProbs, 0);
 
         var aboveYNonZero = new byte[mbColumns * 4];
         var leftYNonZero = new byte[4];
@@ -88,7 +81,9 @@ internal static partial class Vp8Encoder
                 var y0 = mbRow * 16;
                 var segment = mbSegment[(mbRow * mbColumns) + mbColumn];
                 var dequant = dequantBySegment[segment];
-                header.WriteTree(Vp8Tables.SegmentTree, segmentProbs, segment);
+                var startBlock = records.BlockCount;
+                var chosenYMode = 4;
+                var hasBModes = false;
 
                 // ---- 1. I16 四模式试算：J = SSD + lambda * rate 取最小 ----
                 var aboveI16 = aboveYNonZero.AsSpan(mbColumn * 4, 4);
@@ -113,7 +108,7 @@ internal static partial class Vp8Encoder
                 // ---- 3. 决策与写出：两条路径的预测像素已定，只差 token 与上下文写回 ----
                 if (bestI16J <= bpSsd + (lambda * bpRate))
                 {
-                    header.WriteTree(Vp8Tables.KfYModeTree, Vp8Tables.KfYModeProb, rd.I16Mode);
+                    chosenYMode = rd.I16Mode;
                     var i16BMode = rd.I16Mode switch { 0 => 0, 1 => 2, 2 => 3, _ => 1 };
                     for (var i = 0; i < 4; i++)
                     {
@@ -122,7 +117,7 @@ internal static partial class Vp8Encoder
                     }
 
                     var y2NonZero = HasNonZero(rd.I16Y2);
-                    WriteBlock(tokens, plane: 1, firstCoefficient: 0, i16Y2Context, rd.I16Y2, y2NonZero, coeffProbs, stats);
+                    RecordBlock(records, stats, coeffProbs, plane: 1, firstCoefficient: 0, i16Y2Context, rd.I16Y2, y2NonZero);
                     leftY2NonZero = y2NonZero ? (byte)1 : (byte)0;
                     aboveY2NonZero[mbColumn] = leftY2NonZero;
 
@@ -141,7 +136,7 @@ internal static partial class Vp8Encoder
                         }
 
                         var acContext = leftYNonZero[by] + aboveYNonZero[mbColumn * 4 + bx];
-                        WriteBlock(tokens, plane: 0, firstCoefficient: 1, acContext, rd.I16Coeffs.AsSpan(b * 16, 16), acNonZero, coeffProbs, stats);
+                        RecordBlock(records, stats, coeffProbs, plane: 0, firstCoefficient: 1, acContext, rd.I16Coeffs.AsSpan(b * 16, 16), acNonZero);
                         leftYNonZero[by] = acNonZero ? (byte)1 : (byte)0;
                         aboveYNonZero[mbColumn * 4 + bx] = leftYNonZero[by];
                     }
@@ -156,14 +151,8 @@ internal static partial class Vp8Encoder
                 }
                 else
                 {
-                    header.WriteTree(Vp8Tables.KfYModeTree, Vp8Tables.KfYModeProb, 4);
-                    for (var b = 0; b < 16; b++)
-                    {
-                        var aboveMode = b >= 4 ? bpModes[b - 4] : aboveBModes[mbColumn * 4 + (b & 3)];
-                        var leftMode = b % 4 == 0 ? leftBModes[b >> 2] : bpModes[b - 1];
-                        header.WriteTree(Vp8Tables.BModeTree, Vp8Tables.KfBModeProb.AsSpan((aboveMode * 10 + leftMode) * 9, 9), bpModes[b]);
-                    }
-
+                    chosenYMode = 4;
+                    hasBModes = true;
                     for (var b = 0; b < 16; b++)
                     {
                         var bx = b & 3;
@@ -171,7 +160,7 @@ internal static partial class Vp8Encoder
                         var coefficients = rd.BpCoeffs.AsSpan(b * 16, 16);
                         var acNonZero = HasNonZero(coefficients);
                         var acContext = leftYNonZero[by] + aboveYNonZero[mbColumn * 4 + bx];
-                        WriteBlock(tokens, plane: 3, firstCoefficient: 0, acContext, coefficients, acNonZero, coeffProbs, stats);
+                        RecordBlock(records, stats, coeffProbs, plane: 3, firstCoefficient: 0, acContext, coefficients, acNonZero);
                         leftYNonZero[by] = acNonZero ? (byte)1 : (byte)0;
                         aboveYNonZero[mbColumn * 4 + bx] = leftYNonZero[by];
                     }
@@ -213,8 +202,6 @@ internal static partial class Vp8Encoder
                 rd.ChromaCoeffs.AsSpan(0, 64).CopyTo(rd.ChromaBestCoeffs1);
                 rd.ChromaRecon.AsSpan(0, 64).CopyTo(rd.ChromaBestRecon1);
 
-                header.WriteTree(Vp8Tables.UvModeTree, Vp8Tables.KfUvModeProb, bestChromaMode);
-
                 for (var chromaPlane = 0; chromaPlane < 2; chromaPlane++)
                 {
                     var planeData = chromaPlane == 0 ? u : v;
@@ -232,7 +219,7 @@ internal static partial class Vp8Encoder
                         var coefficients = bestCoeffs.AsSpan(j * 16, 16);
                         var nonZero = HasNonZero(coefficients);
                         var context = leftNonZero[by] + aboveNonZero[mbColumn * 2 + bx];
-                        WriteBlock(tokens, plane: 2, firstCoefficient: 0, context, coefficients, nonZero, coeffProbs, stats);
+                        RecordBlock(records, stats, coeffProbs, plane: 2, firstCoefficient: 0, context, coefficients, nonZero);
                         leftNonZero[by] = nonZero ? (byte)1 : (byte)0;
                         aboveNonZero[mbColumn * 2 + bx] = leftNonZero[by];
                     }
@@ -245,23 +232,35 @@ internal static partial class Vp8Encoder
                         }
                     }
                 }
+
+                records.AddMb(
+                    segment, chosenYMode, bestChromaMode,
+                    hasBModes ? bpModes.AsSpan(0, 16) : default,
+                    startBlock);
             }
         }
 
-        if (stats is null && CaptureReconstruction is { } captureY)
+        if (CaptureReconstruction is { } captureY)
         {
             var planeLength = (yHeight + 2) * yStride;
             y[..Math.Min(captureY.Length, planeLength)].CopyTo(captureY);
         }
 
-        headerLength = header.Flush();
-        tokenLength = tokens.Flush();
-        if (header.Overflowed || tokens.Overflowed)
-        {
-            error = EncodeError.DestinationTooSmall;
-            return false;
-        }
-
         return true;
+    }
+
+    /// <summary>记录一个块的量化系数，并用默认概率表累计 token 树统计（不写位流）。</summary>
+    private static void RecordBlock(
+        Vp8AnalysisRecords records,
+        Vp8TokenStats stats,
+        byte[] coeffProbs,
+        int plane,
+        int firstCoefficient,
+        int context,
+        ReadOnlySpan<int> coefficients,
+        bool hasNonZero)
+    {
+        records.AddBlock(plane, firstCoefficient, context, hasNonZero, coefficients);
+        WriteBlock(null, plane, firstCoefficient, context, coefficients, hasNonZero, coeffProbs, stats);
     }
 }

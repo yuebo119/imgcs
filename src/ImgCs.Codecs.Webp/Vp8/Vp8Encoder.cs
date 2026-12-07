@@ -58,11 +58,11 @@ internal static partial class Vp8Encoder
         var coeffProbs = new byte[Vp8TokenStats.ProbabilityCount];
         Array.Copy(Vp8Tables.DefaultCoeffProbs, coeffProbs, coeffProbs.Length);
         var stats = new Vp8TokenStats();
+        using var records = new Vp8AnalysisRecords(mbCount);
 
-        // 第一遍：默认概率，收集 token 树的分支统计。
-        if (!EncodePass(
-                rgba, width, height, stride, quantizer, coeffProbs, stats,
-                headerBytes, tokenBytes, out _, out _, out error))
+        // 第一遍：模式决策、重建、量化与概率统计；不写位流。
+        if (!AnalyzePass(
+                rgba, width, height, stride, quantizer, coeffProbs, stats, records, out error))
         {
             written = output.Length;
             return false;
@@ -70,9 +70,9 @@ internal static partial class Vp8Encoder
 
         stats.ApplyTo(coeffProbs);
 
-        // 第二遍：帧头写概率更新，token 分区使用更新表。
-        if (!EncodePass(
-                rgba, width, height, stride, quantizer, coeffProbs, null,
+        // 第二遍：只按记录写帧头（含概率更新）与 token 分区。
+        if (!EmitPass(
+                records, width, height, quantizer, coeffProbs,
                 headerBytes, tokenBytes, out var headerLength, out var tokenLength, out error))
         {
             written = output.Length;

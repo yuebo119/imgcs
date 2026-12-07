@@ -3,8 +3,12 @@ namespace ImgCs.Codecs.Webp.Vp8;
 
 internal static partial class Vp8Encoder
 {
+    /// <summary>
+    /// 写出（或只统计）一个系数块的 token。<paramref name="tokens"/> 为 null 时只累计概率统计，
+    /// 供「分析一遍 + 令牌回放」的第一遍使用。
+    /// </summary>
     private static void WriteBlock(
-        Vp8RangeEncoder tokens,
+        Vp8RangeEncoder? tokens,
         int plane,
         int firstCoefficient,
         int context,
@@ -40,7 +44,7 @@ internal static partial class Vp8Encoder
             if (token != 0)
             {
                 WriteMagnitude(tokens, token, Math.Abs(value));
-                tokens.WriteBit(128, value < 0 ? 1 : 0);
+                tokens?.WriteBit(128, value < 0 ? 1 : 0);
             }
 
             tokenContext = Math.Min(Math.Abs(value), 2);
@@ -73,8 +77,9 @@ internal static partial class Vp8Encoder
         };
     }
 
-    private static void WriteMagnitude(Vp8RangeEncoder tokens, int token, int magnitude)
+    private static void WriteMagnitude(Vp8RangeEncoder? tokens, int token, int magnitude)
     {
+        if (tokens is null) return;
         switch (token)
         {
             case 5:
@@ -116,7 +121,7 @@ internal static partial class Vp8Encoder
     /// <paramref name="skipEob"/> 为真时从树索引 2 起（前系数为零，EOB 分支不可达）。
     /// </summary>
     private static void WriteTokenAt(
-        Vp8RangeEncoder tokens,
+        Vp8RangeEncoder? tokens,
         int plane,
         int position,
         int context,
@@ -134,7 +139,10 @@ internal static partial class Vp8Encoder
             CountTree(stats, row, probabilities, token, start);
         }
 
-        tokens.WriteTree(Vp8Tables.CoeffTree, probabilities, token, start);
+        if (tokens is not null)
+        {
+            tokens.WriteTree(Vp8Tables.CoeffTree, probabilities, token, start);
+        }
     }
 
     /// <summary>按与 <see cref="Vp8RangeEncoder.WriteTree"/> 相同的路径统计 0/1 分支。</summary>
