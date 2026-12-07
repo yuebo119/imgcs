@@ -8,6 +8,9 @@ namespace ImgCs.Codecs.Webp;
 
 internal static partial class Vp8lDecoder
 {
+    /// <summary>诊断：强制逆色彩走 Vector128 路径（本地验证 ARM 通用路径与 x64 对比用）。</summary>
+    internal static bool PreferVector128;
+
     private static void InverseSubtractGreen(Span<uint> pixels)
     {
         if (SubtractGreenSimdEnabled && SimdCaps.Vector256Accelerated)
@@ -55,7 +58,8 @@ internal static partial class Vp8lDecoder
         var blockWidth = (width + (1 << sizeBits) - 1) >> sizeBits;
         var data = transform.Data;
         var dataLength = data.Length;
-        var simd = ColorSimdEnabled && SimdCaps.Avx2;
+        var simd256 = ColorSimdEnabled && !PreferVector128 && SimdCaps.Avx2;
+        var simd128 = ColorSimdEnabled && SimdCaps.Vector128Accelerated;
 
         for (var y = 0; y < height; y++)
         {
@@ -78,7 +82,7 @@ internal static partial class Vp8lDecoder
                 var g2b = (sbyte)(int)((element >> 8) & 0xFF);
                 var r2b = (sbyte)(int)((element >> 16) & 0xFF);
 
-                if (simd)
+                if (simd256)
                 {
                     var vg2r = Vector256.Create((int)g2r);
                     var vg2b = Vector256.Create((int)g2b);
@@ -105,6 +109,41 @@ internal static partial class Vp8lDecoder
                             | Vector256.ShiftLeft(newRed.AsUInt32(), 16)
                             | newBlue.AsUInt32();
                         Vector256.StoreUnsafe(result, ref pixelRef, (nuint)(rowStart + i));
+                    }
+
+                    for (; i < blockEnd; i++)
+                    {
+                        ScalarColor(pixels, rowStart + i, g2r, g2b, r2b);
+                    }
+                }
+                else if (simd128)
+                {
+                    // 128 位路径：4 像素一批（ARM64 映射 Neon，x64 无 AVX2 同路）。
+                    var vg2r = Vector128.Create((int)g2r);
+                    var vg2b = Vector128.Create((int)g2b);
+                    var vr2b = Vector128.Create((int)r2b);
+                    var lowByte = Vector128.Create(0xFF);
+                    var lowByteU = Vector128.Create(0xFFu);
+                    var keepU = Vector128.Create(0xFF00FF00u);
+                    ref var pixelRef = ref MemoryMarshal.GetReference(pixels);
+                    var i = x;
+                    for (; i + 4 <= blockEnd; i += 4)
+                    {
+                        var v = Vector128.LoadUnsafe(ref pixelRef, (nuint)(rowStart + i));
+                        var green = Vector128.ShiftRightLogical(v, 8) & lowByteU;
+                        var red = Vector128.ShiftRightLogical(v, 16) & lowByteU;
+                        var blue = v & lowByteU;
+                        var sg = Vector128.ShiftRightArithmetic(Vector128.ShiftLeft(green, 24).AsInt32(), 24);
+                        var newRed = (red.AsInt32()
+                            + Vector128.ShiftRightArithmetic(Vector128.Multiply(vg2r, sg), 5)) & lowByte;
+                        var sr = Vector128.ShiftRightArithmetic(Vector128.ShiftLeft(newRed.AsUInt32(), 24).AsInt32(), 24);
+                        var newBlue = (blue.AsInt32()
+                            + Vector128.ShiftRightArithmetic(Vector128.Multiply(vg2b, sg), 5)
+                            + Vector128.ShiftRightArithmetic(Vector128.Multiply(vr2b, sr), 5)) & lowByte;
+                        var result = (v & keepU)
+                            | Vector128.ShiftLeft(newRed.AsUInt32(), 16)
+                            | newBlue.AsUInt32();
+                        Vector128.StoreUnsafe(result, ref pixelRef, (nuint)(rowStart + i));
                     }
 
                     for (; i < blockEnd; i++)

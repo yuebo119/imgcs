@@ -1,7 +1,7 @@
 // VP8L 逆预测：按 tile 分派，m1（左邻）与 m12（clamp 前缀和）与 m2（上邻）各有专用路径。
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
-using System.Runtime.Intrinsics.X86;
+using System.Runtime.Intrinsics.Arm;
 using ImgCs.Core.Simd;
 
 namespace ImgCs.Codecs.Webp;
@@ -14,7 +14,10 @@ internal static partial class Vp8lDecoder
         var blockWidth = (width + (1 << sizeBits) - 1) >> sizeBits;
         var modes = transform.Data;
         var modeCount = modes.Length;
-        var useM12Prefix = M12PrefixEnabled && SimdCaps.Ssse3 && SimdCaps.Sse41;
+        // m12 前缀和原为 Sse2/Ssse3 专有指令；改用通用 Vector128（x64 映射同一组指令，
+        // ARM64 映射 Neon tbl/bsl），守卫保留 SSSE3 以维持 x64 无 SSSE3 机器的原标量行为。
+        var useM12Prefix = M12PrefixEnabled && Vector128.IsHardwareAccelerated
+            && (SimdCaps.Ssse3 || AdvSimd.IsSupported);
         var useM2Vector = M2VectorEnabled && SimdCaps.Avx2;
         if (PhaseTrace) PredictModeHistogram[0] = modeCount;
 
@@ -100,43 +103,46 @@ internal static partial class Vp8lDecoder
                             ref System.Runtime.CompilerServices.Unsafe.Add(ref pixRef, (nint)((topStart + i) * 4)));
 
                         // topShifted[i] = top[i-1]（lane0 为界外值，单独插入）
-                        var topShifted = Ssse3.Shuffle(topVec, M12Shift1Ctrl);
+                        var topShifted = Vector128.Shuffle(topVec, M12Shift1Ctrl);
                         var topPrevVec = Vector128.CreateScalarUnsafe(System.Runtime.CompilerServices.Unsafe.Add(
                             ref MemoryMarshal.GetReference(pixels), topStart + i - 1)).AsByte();
-                        // 原形态 Or(AndNot(Mask, prev), And(Mask, shifted)) 依赖 CreateScalarUnsafe
-                        // 未定义的高 lane，混合方向也与注释意图相反；1920×1080 无损流上产出错误
-                        // 预测（与标量路径差 255、PSNR 7.79 dB）。BlendVariable 只用 prev 的低
-                        // 4 字节与 shifted 的高 12 字节，输入已定义。
-                        topShifted = Sse41.BlendVariable(topShifted, topPrevVec, M12Pixel0Mask);
+                        // 2026-12-07 修正：原形态 Or(AndNot(Mask, prev), And(Mask, shifted)) 依赖
+                        // CreateScalarUnsafe 未定义的高 lane，且混合方向与注释意图相反；在
+                        // 1920×1080 无损流上会产出错误预测（与标量路径差 255、PSNR 7.79 dB）。
+                        // ConditionalSelect 只用 prev 的低 4 字节与 shifted 的高 12 字节，
+                        // 输入已定义，两路产物逐字节一致。
+                        topShifted = Vector128.ConditionalSelect(M12Pixel0Mask, topPrevVec, topShifted);
 
                         // a = top - topShifted（byte 域模 256），d = a + r
-                        var aVec = Sse2.Subtract(topVec, topShifted);
-                        var dVec = Sse2.Add(aVec, rVec);
+                        var aVec = Vector128.Subtract(topVec, topShifted);
+                        var dVec = Vector128.Add(aVec, rVec);
 
                         // byte 域前缀和：shift1（4 字节）+ shift2（8 字节）两级
-                        var v1 = Sse2.Add(dVec, Ssse3.Shuffle(dVec, M12Shift1Ctrl));
-                        var v2 = Sse2.Add(v1, Ssse3.Shuffle(v1, M12Shift2Ctrl));
+                        var v1 = Vector128.Add(dVec, Vector128.Shuffle(dVec, M12Shift1Ctrl));
+                        var v2 = Vector128.Add(v1, Vector128.Shuffle(v1, M12Shift2Ctrl));
 
                         // X = carry + 前缀和（byte 域模 256，即无 clamp 假设下的重建值）
-                        var xVec = Sse2.Add(v2, Ssse3.Shuffle(carryVec, M12BcastCtrl));
+                        var xVec = Vector128.Add(v2, Vector128.Shuffle(carryVec, M12BcastCtrl));
 
                         // clamp 检测：P[j] = X[j-1] + a[j]，X[-1] = carry。
                         // xExt = [carry, X0, X1, X2]（vX 右移 1 像素，lane0 插 carry）
-                        var xShuffled = Ssse3.Shuffle(xVec, M12ShiftRightCtrl);
-                        var xExt = Sse41.BlendVariable(xShuffled, carryVec, M12Pixel0Mask);
+                        var xShuffled = Vector128.Shuffle(xVec, M12ShiftRightCtrl);
+                        var xExt = Vector128.ConditionalSelect(M12Pixel0Mask, carryVec, xShuffled);
                         var xLo = M12ZeroExtendWiden(xExt, lower: true);
                         var xHi = M12ZeroExtendWiden(xExt, lower: false);
                         // a 的真值域是 [-255,255]（top - topLeft 的 byte 域差），原形态对 aVec
                         // 符号扩展只还原 [-128,127]，|真值|>127 时检测近似（真实语料实测漏判 0 批，
                         // 但理论上不完备）。改为零扩展 top/topShifted 后 int16 相减，检测域与真值一致。
-                        var aLo = Sse2.Subtract(M12ZeroExtendWiden(topVec, lower: true), M12ZeroExtendWiden(topShifted, lower: true));
-                        var aHi = Sse2.Subtract(M12ZeroExtendWiden(topVec, lower: false), M12ZeroExtendWiden(topShifted, lower: false));
-                        var dLo = Sse2.Add(xLo, aLo);
-                        var dHi = Sse2.Add(xHi, aHi);
-                        var bad = Sse2.Or(
-                            Sse2.Or(Sse2.CompareGreaterThan(dLo, M12Max255), Sse2.CompareGreaterThan(M12Zero, dLo)),
-                            Sse2.Or(Sse2.CompareGreaterThan(dHi, M12Max255), Sse2.CompareGreaterThan(M12Zero, dHi)));
-                        var badMask = Sse2.MoveMask(Sse2.PackSignedSaturate(bad, bad));
+                        var aLo = Vector128.Subtract(M12ZeroExtendWiden(topVec, lower: true), M12ZeroExtendWiden(topShifted, lower: true));
+                        var aHi = Vector128.Subtract(M12ZeroExtendWiden(topVec, lower: false), M12ZeroExtendWiden(topShifted, lower: false));
+                        var dLo = Vector128.Add(xLo, aLo);
+                        var dHi = Vector128.Add(xHi, aHi);
+                        var bad = Vector128.BitwiseOr(
+                            Vector128.BitwiseOr(Vector128.GreaterThan(dLo, M12Max255), Vector128.GreaterThan(M12Zero, dLo)),
+                            Vector128.BitwiseOr(Vector128.GreaterThan(dHi, M12Max255), Vector128.GreaterThan(M12Zero, dHi)));
+                        // 原形态 PackSignedSaturate + MoveMask；bad 每 lane 只有 0 / -1，
+                        // 直接取 8 个 short 的符号位，零判据等价且少一步打包。
+                        var badMask = Vector128.ExtractMostSignificantBits(bad);
                         if (PhaseTrace) M12Batches++;
 
                         if (badMask == 0)
