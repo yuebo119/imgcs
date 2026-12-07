@@ -28,11 +28,16 @@ internal static class FetchCorpus
         }
         finally
         {
+            // git clone 的对象文件只读，Windows 上递归删除可能抛 UnauthorizedAccessException；
+            // 临时目录清理失败不影响已完成的下载与校验结果。
             try
             {
                 Directory.Delete(work, recursive: true);
             }
             catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
             {
             }
         }

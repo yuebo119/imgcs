@@ -58,7 +58,9 @@ internal static class AotEnvironment
             return null;
         }
 
-        var msvcRoot = Path.GetFullPath(Path.Combine(msvcBin, "..", "..", "..", ".."));
+        // msvcBin 形如 .../MSVC/<版本>/bin/Hostx64/x64；向上三级得到 .../MSVC/<版本>
+        // （旧 env.sh 是去掉 /bin/Hostx64/x64 后缀，等价）。
+        var msvcRoot = Path.GetFullPath(Path.Combine(msvcBin, "..", "..", ".."));
         var sdkLib = Path.Combine(kitsLib, sdkVersion);
         var sdkInclude = Path.Combine(@"C:\Program Files (x86)\Windows Kits\10\Include", sdkVersion);
         var path = Environment.GetEnvironmentVariable("PATH") ?? "";

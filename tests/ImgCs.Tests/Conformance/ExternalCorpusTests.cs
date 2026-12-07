@@ -1,5 +1,5 @@
 // 外部真实图对拍（GB82 照片 25 张 + GB82-SC 截图 10 张）：本库解码与参照解码器逐字节一致（requirements 2.4 无损判据）。
-// 语料不随仓库分发：本地运行 tools/fetch-corpus.sh 下载到 testdata/（.gitignore 内）；未下载时用例标记跳过。
+// 语料不随仓库分发：本地运行 dotnet tools/scripts/fetch-corpus.cs 下载到 testdata/（.gitignore 内）；未下载时用例标记跳过。
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
@@ -33,7 +33,7 @@ public class ExternalCorpusTests
     {
         if (relativePath == MissingCorpus)
         {
-            Assert.Skip("外部语料未下载：运行 bash tools/fetch-corpus.sh 后重试。");
+            Assert.Skip("外部语料未下载：运行 dotnet tools/scripts/fetch-corpus.cs 后重试。");
             return;
         }
 

@@ -31,7 +31,7 @@
     <ProjectReference Include="..\..\src\ImgCs.Codecs.Webp\ImgCs.Codecs.Webp.csproj" />
   </ItemGroup>
 
-  <!-- 外部语料不随仓库分发：运行 tools/fetch-corpus.sh 下载到 testdata/（.gitignore 内）后，
+  <!-- 外部语料不随仓库分发：运行 dotnet tools/scripts/fetch-corpus.cs 下载到 testdata/（.gitignore 内）后，
        下列规则把图片复制到测试输出；未下载时条件为假，不影响构建与其余用例。 -->
   <ItemGroup>
     <None Include="..\testdata\png\gb82\*.png" LinkBase="testdata\png\gb82" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\testdata\png\gb82')" />
