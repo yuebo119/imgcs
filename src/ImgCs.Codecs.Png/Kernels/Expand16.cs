@@ -9,6 +9,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
 
 namespace ImgCs.Codecs.Png.Kernels;
@@ -38,7 +39,9 @@ internal static class Expand16
     /// <summary>RGB48 行展开为 RGBA8。返回已处理像素数（8 的倍数），尾像素由调用方处理。</summary>
     public static int Rgb48ToRgba(ReadOnlySpan<byte> source, int width, Span<byte> destination)
     {
-        if (!Ssse3.IsSupported) return 0;
+        // 通用 Vector128.Shuffle 在 x64 映射 pshufb、ARM64 映射 tbl，0x80 索引两者都清零；
+        // 无 SSSE3 的 x64 与无 AdvSimd 的平台保持标量回退。
+        if (!Vector128.IsHardwareAccelerated || (!Ssse3.IsSupported && !AdvSimd.IsSupported)) return 0;
         Span<byte> rgb = stackalloc byte[24];
         ref var srcRef = ref MemoryMarshal.GetReference(source);
         ref var dstRef = ref MemoryMarshal.GetReference(destination);
@@ -46,9 +49,9 @@ internal static class Expand16
         for (; i + 8 <= width; i += 8)
         {
             var s = i * 6;
-            var a = Ssse3.Shuffle(Vector128.LoadUnsafe(ref srcRef, (nuint)s), Bswap);
-            var b = Ssse3.Shuffle(Vector128.LoadUnsafe(ref srcRef, (nuint)(s + 16)), Bswap);
-            var c = Ssse3.Shuffle(Vector128.LoadUnsafe(ref srcRef, (nuint)(s + 32)), Bswap);
+            var a = Vector128.Shuffle(Vector128.LoadUnsafe(ref srcRef, (nuint)s), Bswap);
+            var b = Vector128.Shuffle(Vector128.LoadUnsafe(ref srcRef, (nuint)(s + 16)), Bswap);
+            var c = Vector128.Shuffle(Vector128.LoadUnsafe(ref srcRef, (nuint)(s + 32)), Bswap);
             Normalize8(a.AsUInt16(), rgb[..8]);
             Normalize8(b.AsUInt16(), rgb[8..16]);
             Normalize8(c.AsUInt16(), rgb[16..24]);
@@ -56,8 +59,8 @@ internal static class Expand16
             ref var rgbRef = ref MemoryMarshal.GetReference(rgb);
             var lo = Vector128.LoadUnsafe(ref rgbRef, 0);
             var hi = Vector128.LoadUnsafe(ref rgbRef, 8);
-            Vector128.StoreUnsafe(Sse2.Or(Ssse3.Shuffle(lo, RgbShuffle0), AlphaByte.AsByte()), ref dstRef, (nuint)(i * 4));
-            Vector128.StoreUnsafe(Sse2.Or(Ssse3.Shuffle(hi, RgbShuffle1), AlphaByte.AsByte()), ref dstRef, (nuint)(i * 4 + 16));
+            Vector128.StoreUnsafe(Vector128.BitwiseOr(Vector128.Shuffle(lo, RgbShuffle0), AlphaByte.AsByte()), ref dstRef, (nuint)(i * 4));
+            Vector128.StoreUnsafe(Vector128.BitwiseOr(Vector128.Shuffle(hi, RgbShuffle1), AlphaByte.AsByte()), ref dstRef, (nuint)(i * 4 + 16));
         }
 
         return i;
@@ -66,20 +69,20 @@ internal static class Expand16
     /// <summary>Gray16 行展开为 RGBA8。返回已处理像素数（8 的倍数）。</summary>
     public static int Gray16ToRgba(ReadOnlySpan<byte> source, int width, Span<byte> destination)
     {
-        if (!Ssse3.IsSupported) return 0;
+        if (!Vector128.IsHardwareAccelerated || (!Ssse3.IsSupported && !AdvSimd.IsSupported)) return 0;
         Span<byte> gray = stackalloc byte[16];
         ref var srcRef = ref MemoryMarshal.GetReference(source);
         ref var dstRef = ref MemoryMarshal.GetReference(destination);
         var i = 0;
         for (; i + 8 <= width; i += 8)
         {
-            var raw = Ssse3.Shuffle(Vector128.LoadUnsafe(ref srcRef, (nuint)(i * 2)), Bswap);
+            var raw = Vector128.Shuffle(Vector128.LoadUnsafe(ref srcRef, (nuint)(i * 2)), Bswap);
             Normalize8(raw.AsUInt16(), gray[..8]);
             var packed = Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(gray), 0);
             Vector128.StoreUnsafe(
-                Sse2.Or(Ssse3.Shuffle(packed, GrayShuffle0), AlphaByte.AsByte()), ref dstRef, (nuint)(i * 4));
+                Vector128.BitwiseOr(Vector128.Shuffle(packed, GrayShuffle0), AlphaByte.AsByte()), ref dstRef, (nuint)(i * 4));
             Vector128.StoreUnsafe(
-                Sse2.Or(Ssse3.Shuffle(packed, GrayShuffle1), AlphaByte.AsByte()), ref dstRef, (nuint)(i * 4 + 16));
+                Vector128.BitwiseOr(Vector128.Shuffle(packed, GrayShuffle1), AlphaByte.AsByte()), ref dstRef, (nuint)(i * 4 + 16));
         }
 
         return i;
