@@ -103,7 +103,11 @@ internal static partial class Vp8lDecoder
                         var topShifted = Ssse3.Shuffle(topVec, M12Shift1Ctrl);
                         var topPrevVec = Vector128.CreateScalarUnsafe(System.Runtime.CompilerServices.Unsafe.Add(
                             ref MemoryMarshal.GetReference(pixels), topStart + i - 1)).AsByte();
-                        topShifted = Sse2.Or(Sse2.AndNot(M12Pixel0Mask, topPrevVec), Sse2.And(M12Pixel0Mask, topShifted));
+                        // 原形态 Or(AndNot(Mask, prev), And(Mask, shifted)) 依赖 CreateScalarUnsafe
+                        // 未定义的高 lane，混合方向也与注释意图相反；1920×1080 无损流上产出错误
+                        // 预测（与标量路径差 255、PSNR 7.79 dB）。BlendVariable 只用 prev 的低
+                        // 4 字节与 shifted 的高 12 字节，输入已定义。
+                        topShifted = Sse41.BlendVariable(topShifted, topPrevVec, M12Pixel0Mask);
 
                         // a = top - topShifted（byte 域模 256），d = a + r
                         var aVec = Sse2.Subtract(topVec, topShifted);
@@ -119,7 +123,7 @@ internal static partial class Vp8lDecoder
                         // clamp 检测：P[j] = X[j-1] + a[j]，X[-1] = carry。
                         // xExt = [carry, X0, X1, X2]（vX 右移 1 像素，lane0 插 carry）
                         var xShuffled = Ssse3.Shuffle(xVec, M12ShiftRightCtrl);
-                        var xExt = Sse2.Or(Sse2.AndNot(M12Pixel0Mask, carryVec), Sse2.And(M12Pixel0Mask, xShuffled));
+                        var xExt = Sse41.BlendVariable(xShuffled, carryVec, M12Pixel0Mask);
                         var xLo = M12ZeroExtendWiden(xExt, lower: true);
                         var xHi = M12ZeroExtendWiden(xExt, lower: false);
                         // a 的真值域是 [-255,255]（top - topLeft 的 byte 域差），原形态对 aVec
