@@ -1,20 +1,20 @@
 {
  "_readme": "发布契约文件哈希清单（ADR-027 §6）。改文件必须显式重生成。",
  "files": {
-  "README.md": "75223ff02f6e06f940a9e5e669e055dad78ffeab299d4e8c46d150ee5f4fba1e",
-  "docs/architecture.md": "ae13599a6c3dee3dbd679f86e17a5ed41a27b24ee70d0861ff305eb8798ce5bf",
-  "docs/format-scope.md": "49ff7860c70d1f9dd8a8ce2e950a538fe74342336c6e7cc9d455165766cfb3eb",
+  "README.md": "4cea8771cac39b431e50c07795aa22b72c5fb06c0c6c1cb8a3e21f1f0749e4e1",
+  "docs/architecture.md": "6320ae1c2628915798da019fd8a9d4c38015d00276d55f88246fae867452a570",
+  "docs/format-scope.md": "6bdfbe39d356a1966ed722a6edd5f2296c9367be85b5548c5e76e43354fc5dd8",
   "docs/decisions/ADR-027-architecture-freeze.md": "72757cef1a86610ba87dd28733eaecfb0c9357d1695eb47c010e806c1e5fb641",
-  "perf-thresholds.md": "de8440eb69fa0930ce73f98da1ccebc62075da1eac2d4a91a4227d543e453682",
+  "perf-thresholds.md": "fae96d56849e69f291e56ba7e54d8534304028f968a314f93e0c852dd4ed2a55",
   "perf-budgets.md": "69ef63ec1540c85cd5dc7284b3d07ebabc71b44de4106f4906ec61c88c1c8489",
   "src/ImgCs.Abstractions/PublicAPI.Shipped.txt": "614159f82972afa99cf09b4e95690a5759ebe3db96f5c0257f1589f45822b999",
-  "src/ImgCs.Abstractions/PublicAPI.Unshipped.txt": "06f7ea836a60411984f96bae1bc67554ba60f197df001fd19909a50447ef5512",
+  "src/ImgCs.Abstractions/PublicAPI.Unshipped.txt": "564344731474536f59b5c2c9e76c0cdcbf08a22348e53785f168d778f8edc9cd",
   "src/ImgCs/PublicAPI.Shipped.txt": "bddd95397b5539a49b7d7599e980c70a33da3470e47bcba5cb9913331cc7408f",
-  "src/ImgCs/PublicAPI.Unshipped.txt": "0416884449370413e78741387f461e0eadb2d3aec428f416acbbe494e3c2644f",
+  "src/ImgCs/PublicAPI.Unshipped.txt": "9fc449b3219f1d0ef33a9fc511a67ea4af4c335b8bf732ec49ae080575993993",
   "src/ImgCs.Imaging/PublicAPI.Shipped.txt": "d5fb287c25f9e8bf056a41b73db95caf838db81d1b63c229045ca09b87cc42e5",
   "src/ImgCs.Imaging/PublicAPI.Unshipped.txt": "04c715b2a244af70461d104cd77ab9a6402a379d5f5c4b6fb35d6edbd4e5694b",
-  "tools/api-surface-baseline.json": "e146a9c38d0b08813d550ad40f8f2b315d7372b6027764fd122fb73cb38fe6a0",
-  "tools/arch-invariants-baseline.json": "f02f3f92d966c710f630dd5916ad12bd7b599878eeac7f910209b9c2a60c9c4d",
-  "tools/public-struct-baseline.json": "6cf0c42fff3b675787a327c8806b59f23dfa0030f7df6b80ffa238cc9e612ac4"
+  "tools/api-surface-baseline.json": "484b0fcfdb008a3f71456b5efdf5358ffea540efbadce6e1f3ef6cab3c34ca95",
+  "tools/arch-invariants-baseline.json": "1a38fde0b240d3106941c1fcf890b377b093f05de4e623cf91b9d1a20d05c4d4",
+  "tools/public-struct-baseline.json": "14d5153f071f6e0ea31b6521d0597af20bc6beada84d83a49b1f0e319d2eb2da"
  }
 }
