@@ -1,4 +1,5 @@
 // 16 位展开内核（BL-144）与标量归一化的等价性：全值域归一化公式 + 随机行逐字节对拍。
+using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
 using ImgCs.Codecs.Png.Kernels;
 using Xunit;
@@ -8,6 +9,9 @@ namespace ImgCs.Tests;
 [Trait("Category", "Png")]
 public class Expand16EquivalenceTests
 {
+    // 与内核守卫一致：x64 走 SSSE3，ARM64 走 AdvSimd。
+    private static bool SimdSupported => Ssse3.IsSupported || AdvSimd.IsSupported;
+
     [Fact]
     public void Divide65535ShiftForm_MatchesIntegerDivisionOverFullDomain()
     {
@@ -42,9 +46,10 @@ public class Expand16EquivalenceTests
         var destination = new byte[width * 4];
         var handled = Expand16.Rgb48ToRgba(source, width, destination);
 
-        // 内核用 Ssse3.Shuffle 实现，无 SSSE3 的平台（如 ARM64）按契约返回 0，由调用方走标量。
-        // 断言的是内核能力契约：有 SSSE3 时处理完整 8 像素批，否则不处理任何像素。
-        Assert.Equal(Ssse3.IsSupported ? width - width % 8 : 0, handled);
+        // 内核用通用 Vector128.Shuffle（x64 映射 pshufb、ARM64 映射 tbl）实现；
+        // 无 SIMD 的平台按契约返回 0，由调用方走标量。断言的是内核能力契约：
+        // 有 SIMD 时处理完整 8 像素批，否则不处理任何像素。
+        Assert.Equal(SimdSupported ? width - width % 8 : 0, handled);
         for (var i = 0; i < handled; i++)
         {
             for (var c = 0; c < 3; c++)
@@ -71,8 +76,8 @@ public class Expand16EquivalenceTests
 
         var handled = Expand16.Gray16ToRgba(source, width, destination);
 
-        // 同 Rgb48：无 SSSE3 时内核返回 0（调用方走标量），有 SSSE3 时处理完整 8 像素批。
-        Assert.Equal(Ssse3.IsSupported ? width - width % 8 : 0, handled);
+        // 同 Rgb48：无 SIMD 时内核返回 0（调用方走标量），有 SIMD 时处理完整 8 像素批。
+        Assert.Equal(SimdSupported ? width - width % 8 : 0, handled);
         for (var i = 0; i < handled; i++)
         {
             var value = (source[i * 2] << 8) | source[i * 2 + 1];
