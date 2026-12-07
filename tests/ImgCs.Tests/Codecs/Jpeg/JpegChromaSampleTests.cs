@@ -69,6 +69,46 @@ public class JpegChromaSampleTests
         }
     }
 
+    [Theory]
+    [InlineData(8)]
+    [InlineData(64)]
+    [InlineData(1920)]
+    public void SampleBlock444_PortableTiersMatch(int width)
+    {
+        // 强制 Vector128 路径（ARM64 与无 AVX2 的 x64 走它），与标量逐值一致。
+        var random = new Random(41);
+        var height = 16;
+        var stride = width * 4;
+        var rgba = new byte[stride * height];
+        random.NextBytes(rgba);
+
+        var scalar = new int[64];
+        var portable = new int[64];
+        try
+        {
+            ChromaSample.ForceVector128 = true;
+            for (var y = 0; y + 8 <= height; y += 8)
+            {
+                for (var x = 0; x + 8 <= width; x += 8)
+                {
+                    var offset = (y * stride) + (x * 4);
+                    foreach (var isCr in new[] { false, true })
+                    {
+                        Array.Clear(scalar);
+                        Array.Clear(portable);
+                        ChromaSample.SampleBlock444(rgba.AsSpan(offset), stride, scalar, isCr);
+                        ChromaSample.SampleBlock444Vector128(rgba.AsSpan(offset), stride, portable, isCr);
+                        Assert.Equal(scalar, portable);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            ChromaSample.ForceVector128 = false;
+        }
+    }
+
     [Fact]
     public void SampleBlock_ExtremesMatchFormula()
     {

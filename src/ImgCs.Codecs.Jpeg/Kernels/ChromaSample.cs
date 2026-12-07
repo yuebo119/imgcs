@@ -75,25 +75,14 @@ internal static partial class ChromaSample
     }
 
     /// <summary>8×8 色度块标量采样（1×1，用于 4:4:4 的对照与回退）。</summary>
-    public static void SampleBlock444(ReadOnlySpan<byte> rgba, int sourceStride, Span<int> block, bool isCr)
-    {
-        for (var y = 0; y < 8; y++)
-        {
-            var row = y * sourceStride;
-            var target = y * 8;
-            for (var x = 0; x < 8; x++)
-            {
-                var offset = row + (x * 4);
-                block[target + x] = ConvertOne(rgba[offset], rgba[offset + 1], rgba[offset + 2], isCr) - 128;
-            }
-        }
-    }
+    /// <remarks>实现见 ChromaSample.Sample444Portable.cs（file-size 门禁拆出）。</remarks>
 
     /// <summary>8×8 色度块 Vector128 采样（1×1，无降采样，用于 4:4:4）。</summary>
     public static void SampleBlock444Vector128(ReadOnlySpan<byte> rgba, int sourceStride, Span<int> block, bool isCr)
     {
-        // Convert8/Widen8 用 AVX2 指令（vpshufb 跨 lane + vpmovzxbd）：非 X86 回退标量。
-        if (!Avx2.IsSupported) { SampleBlock444(rgba, sourceStride, block, isCr); return; }
+        // Convert8/Widen8 用 AVX2 指令（vpshufb 跨 lane + vpmovzxbd）；无 AVX2 的平台
+        // （含 ARM64）走 Convert4 的 128 位路径，非 SIMD 平台回退标量。
+        if (!Vector128.IsHardwareAccelerated) { SampleBlock444(rgba, sourceStride, block, isCr); return; }
 
         var redIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[0, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
         var greenIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[1, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
@@ -110,22 +99,30 @@ internal static partial class ChromaSample
         // + vpmovzxbd（一次到 8 int32），乘加与舍入全程 256 位。
         // 块内 8 列正好一批（SampleBlock444 的块宽 8），无尾部残批；
         // 图边界不完整区域由调用方走标量路径，不触达本内核。
-        var redIndex256 = System.Runtime.Intrinsics.Vector256.Create(redIndex, redIndex);
-        var greenIndex256 = System.Runtime.Intrinsics.Vector256.Create(greenIndex, greenIndex);
-        var blueIndex256 = System.Runtime.Intrinsics.Vector256.Create(blueIndex, blueIndex);
-        var wr256 = System.Runtime.Intrinsics.Vector256.Create(wr, wr);
-        var wg256 = System.Runtime.Intrinsics.Vector256.Create(wg, wg);
-        var wb256 = System.Runtime.Intrinsics.Vector256.Create(wb, wb);
-        var round256 = System.Runtime.Intrinsics.Vector256.Create(round, round);
-        var bias256 = System.Runtime.Intrinsics.Vector256.Create(bias, bias);
-
-        for (var y = 0; y < 8; y++)
+        if (Avx2.IsSupported && !ForceVector128)
         {
-            ref var row = ref MemoryMarshal.GetReference(rgba.Slice(y * sourceStride));
-            var value = Convert8(ref row, redIndex256, greenIndex256, blueIndex256, wr256, wg256, wb256, round256);
-            System.Runtime.Intrinsics.Vector256.StoreUnsafe(
-                System.Runtime.Intrinsics.Vector256.Add(value, bias256), ref blockRef, (nuint)(y * 8));
+            var redIndex256 = System.Runtime.Intrinsics.Vector256.Create(redIndex, redIndex);
+            var greenIndex256 = System.Runtime.Intrinsics.Vector256.Create(greenIndex, greenIndex);
+            var blueIndex256 = System.Runtime.Intrinsics.Vector256.Create(blueIndex, blueIndex);
+            var wr256 = System.Runtime.Intrinsics.Vector256.Create(wr, wr);
+            var wg256 = System.Runtime.Intrinsics.Vector256.Create(wg, wg);
+            var wb256 = System.Runtime.Intrinsics.Vector256.Create(wb, wb);
+            var round256 = System.Runtime.Intrinsics.Vector256.Create(round, round);
+            var bias256 = System.Runtime.Intrinsics.Vector256.Create(bias, bias);
+
+            for (var y = 0; y < 8; y++)
+            {
+                ref var row = ref MemoryMarshal.GetReference(rgba.Slice(y * sourceStride));
+                var value = Convert8(ref row, redIndex256, greenIndex256, blueIndex256, wr256, wg256, wb256, round256);
+                System.Runtime.Intrinsics.Vector256.StoreUnsafe(
+                    System.Runtime.Intrinsics.Vector256.Add(value, bias256), ref blockRef, (nuint)(y * 8));
+            }
+
+            return;
         }
+
+        // 128 位路径：4 像素一批（ARM64 与无 AVX2 的 x64），实现在 ChromaSample.Sample444Portable.cs。
+        SampleBlock444Vector128Portable(rgba, sourceStride, block, isCr);
     }
 
     /// <summary>

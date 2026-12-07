@@ -7,6 +7,9 @@ namespace ImgCs.Codecs.Jpeg.Kernels;
 
 internal static partial class ChromaSample
 {
+    /// <summary>诊断：强制 4:4:4 采样走 Vector128 路径（本地验证 ARM 通用路径用）。</summary>
+    internal static bool ForceVector128;
+
     /// <summary>
     /// 两组各 4 个采样的相邻两两相加，输出 [a0+a1, a2+a3, b0+b1, b2+b3]。
     /// x64 有 SSSE3 时用一条 phaddd；ARM64 无该指令的公开映射，用两次 shuffle+add
