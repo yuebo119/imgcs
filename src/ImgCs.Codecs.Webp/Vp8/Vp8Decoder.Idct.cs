@@ -1,6 +1,7 @@
 // VP8 逆变换：WHT、4×4 IDCT（向量与标量两档）与预测平均辅助。
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
 
 namespace ImgCs.Codecs.Webp.Vp8;
@@ -60,11 +61,9 @@ internal sealed partial class Vp8Decoder
     /// </summary>
     internal static void InverseDct(ReadOnlySpan<int> input, Span<int> output)
     {
-        // Transpose4x4 用 Sse2 的 punpck 指令做 4×4 转置。ARM64 上 Vector128 同样是
-        // 硬件加速的（AdvSimd），只查 IsHardwareAccelerated 会让 X86 指令在 arm64
-        // 上抛 PlatformNotSupportedException（2026-12-06 CI 首跑暴露）。此处按 X86
-        // 能力判断，非 X86 回退标量；后续如需 arm64 性能再加 AdvSimd 转置路径。
-        if (!Sse2.IsSupported)
+        // Transpose4x4 在 x64 用 punpck、ARM64 用标量构造（纯重排）；蝶形本身是通用
+        // Vector128 运算。无 Sse2 与 AdvSimd 的平台回退标量。
+        if (!Sse2.IsSupported && !AdvSimd.IsSupported)
         {
             InverseDctScalar(input, output);
             return;
