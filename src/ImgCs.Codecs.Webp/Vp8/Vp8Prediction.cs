@@ -2,7 +2,6 @@
 // 逻辑与 RFC 6386 第 12.3 节的十种 B 模式一一对应；B_HU 由 default 分支承担。
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
-using System.Runtime.Intrinsics.X86;
 
 namespace ImgCs.Codecs.Webp.Vp8;
 
@@ -184,9 +183,10 @@ internal static class Vp8Prediction
                 // TrueMotion 16 像素 = 4 行 ×（left[row] + above[i] - topLeft）clamp[0,255]。
                 // SIMD（BL-124 / ledger 表 7，2026-11-29 接入）：short 域 Vector128<ushort>
                 // 8 像素一批（两行：行内 above4 重复 2 次成 8 lane 的行 r/r+1），加 left 广播、
-                // 减 topLeft，clamp 后 Sse2.PackUnsignedSaturate 窄化一次写 8 字节。
+                // 减 topLeft，clamp 后 Vector128.Narrow 饱和窄化一次写 8 字节
+                // （x64 映射 packuswb、ARM64 映射 sqxtun，语义都是 short→byte 饱和）。
                 // 判定语料 mode 1 占 39.3%；AB 沙盒 UiLow 0.988 / Gradient 0.971 无退化。
-                if (Vector128.IsHardwareAccelerated && Sse2.IsSupported)
+                if (Vector128.IsHardwareAccelerated)
                 {
                     var tl = Vector128.Create((short)topLeft);
                     var above8 = Vector128.Create((short)above[0], (short)above[1], (short)above[2], (short)above[3],
@@ -197,7 +197,7 @@ internal static class Vp8Prediction
                                                 (short)left[pair * 2 + 1], (short)left[pair * 2 + 1], (short)left[pair * 2 + 1], (short)left[pair * 2 + 1]);
                         var v = Vector128.Add(Vector128.Subtract(l, tl), above8);
                         v = Vector128.Min(Vector128.Max(v, Vector128<short>.Zero), Vector128.Create((short)255));
-                        var packed = Sse2.PackUnsignedSaturate(v, v);
+                        var packed = Vector128.Narrow(v, v);
                         Unsafe.WriteUnaligned(ref prediction[pair * 8], packed.GetLower());
                     }
 

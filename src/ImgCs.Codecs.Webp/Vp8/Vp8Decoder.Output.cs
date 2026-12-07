@@ -79,9 +79,15 @@ internal sealed partial class Vp8Decoder
     /// </summary>
     private static void HorizontalUpsample(byte[] plane, int rowBase, byte[] destination, int width, int chromaWidth)
     {
-        if (Vector256.IsHardwareAccelerated && Ssse3.IsSupported)
+        if (!PreferVector128 && Vector256.IsHardwareAccelerated && Ssse3.IsSupported)
         {
             HorizontalUpsampleVector256(plane, rowBase, destination, width, chromaWidth);
+            return;
+        }
+
+        if (Vector128.IsHardwareAccelerated)
+        {
+            HorizontalUpsampleVector128(plane, rowBase, destination, width, chromaWidth);
             return;
         }
 
@@ -183,46 +189,54 @@ internal sealed partial class Vp8Decoder
         ref var dstRef = ref MemoryMarshal.GetReference(destination);
 
         var i = 0;
-        // 宽读按 16 字节取，故要求 i + 16 <= pixelCount。
-        for (; i + 16 <= pixelCount; i += 8)
+        if (!PreferVector128 && Vector256.IsHardwareAccelerated && Avx2.IsSupported)
         {
-            var c = Vector256.Subtract(Load8ToInt32(y, i), offset16);
+            // 宽读按 16 字节取，故要求 i + 16 <= pixelCount。
+            for (; i + 16 <= pixelCount; i += 8)
+            {
+                var c = Vector256.Subtract(Load8ToInt32(y, i), offset16);
 
-            var u = Vector256.ShiftRightArithmetic(
-                Vector256.Add(
+                var u = Vector256.ShiftRightArithmetic(
                     Vector256.Add(
-                        Vector256.Multiply(Load8ToInt32(uTop, i), topWeight),
-                        Vector256.Multiply(Load8ToInt32(uBottom, i), bottomWeight)),
-                    roundChroma),
-                2);
-            var v = Vector256.ShiftRightArithmetic(
-                Vector256.Add(
+                        Vector256.Add(
+                            Vector256.Multiply(Load8ToInt32(uTop, i), topWeight),
+                            Vector256.Multiply(Load8ToInt32(uBottom, i), bottomWeight)),
+                        roundChroma),
+                    2);
+                var v = Vector256.ShiftRightArithmetic(
                     Vector256.Add(
-                        Vector256.Multiply(Load8ToInt32(vTop, i), topWeight),
-                        Vector256.Multiply(Load8ToInt32(vBottom, i), bottomWeight)),
-                    roundChroma),
-                2);
+                        Vector256.Add(
+                            Vector256.Multiply(Load8ToInt32(vTop, i), topWeight),
+                            Vector256.Multiply(Load8ToInt32(vBottom, i), bottomWeight)),
+                        roundChroma),
+                    2);
 
-            var d = Vector256.Subtract(u, mid);
-            var e = Vector256.Subtract(v, mid);
+                var d = Vector256.Subtract(u, mid);
+                var e = Vector256.Subtract(v, mid);
 
-            var yTerm = Vector256.Multiply(c, k298);
-            var r = Vector256.ShiftRightArithmetic(
-                Vector256.Add(Vector256.Add(yTerm, Vector256.Multiply(e, k409)), round), 8);
-            var g = Vector256.ShiftRightArithmetic(
-                Vector256.Subtract(
-                    Vector256.Subtract(Vector256.Add(yTerm, round), Vector256.Multiply(d, k100)),
-                    Vector256.Multiply(e, k208)),
-                8);
-            var b = Vector256.ShiftRightArithmetic(
-                Vector256.Add(Vector256.Add(yTerm, Vector256.Multiply(d, k516)), round), 8);
+                var yTerm = Vector256.Multiply(c, k298);
+                var r = Vector256.ShiftRightArithmetic(
+                    Vector256.Add(Vector256.Add(yTerm, Vector256.Multiply(e, k409)), round), 8);
+                var g = Vector256.ShiftRightArithmetic(
+                    Vector256.Subtract(
+                        Vector256.Subtract(Vector256.Add(yTerm, round), Vector256.Multiply(d, k100)),
+                        Vector256.Multiply(e, k208)),
+                    8);
+                var b = Vector256.ShiftRightArithmetic(
+                    Vector256.Add(Vector256.Add(yTerm, Vector256.Multiply(d, k516)), round), 8);
 
-            r = Vector256.Min(Vector256.Max(r, zero), max);
-            g = Vector256.Min(Vector256.Max(g, zero), max);
-            b = Vector256.Min(Vector256.Max(b, zero), max);
+                r = Vector256.Min(Vector256.Max(r, zero), max);
+                g = Vector256.Min(Vector256.Max(g, zero), max);
+                b = Vector256.Min(Vector256.Max(b, zero), max);
 
-            StoreRgba4(r.GetLower(), g.GetLower(), b.GetLower(), interleave, alpha, ref dstRef, i * 4);
-            StoreRgba4(r.GetUpper(), g.GetUpper(), b.GetUpper(), interleave, alpha, ref dstRef, (i + 4) * 4);
+                StoreRgba4(r.GetLower(), g.GetLower(), b.GetLower(), interleave, alpha, ref dstRef, i * 4);
+                StoreRgba4(r.GetUpper(), g.GetUpper(), b.GetUpper(), interleave, alpha, ref dstRef, (i + 4) * 4);
+            }
+        }
+        else if (Vector128.IsHardwareAccelerated)
+        {
+            // ARM64 走这里：Vector128 直接映射 Neon；x64 无 AVX2 时同样走这里。
+            i = YuvToRgbaVector128(y, uTop, uBottom, vTop, vBottom, fy, destination, pixelCount);
         }
 
         for (; i < pixelCount; i++)
