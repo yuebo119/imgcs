@@ -18,7 +18,7 @@ internal static partial class Vp8lDecoder
         // ARM64 映射 Neon tbl/bsl），守卫保留 SSSE3 以维持 x64 无 SSSE3 机器的原标量行为。
         var useM12Prefix = M12PrefixEnabled && Vector128.IsHardwareAccelerated
             && (SimdCaps.Ssse3 || AdvSimd.IsSupported);
-        var useM2Vector = M2VectorEnabled && SimdCaps.Avx2;
+        var useM2Vector = M2VectorEnabled && SimdCaps.Vector128Accelerated;
         if (PhaseTrace) PredictModeHistogram[0] = modeCount;
 
         // 行基址、上邻行基址、mode 行偏移与「有无上邻行」提到内层循环外；
@@ -200,20 +200,36 @@ internal static partial class Vp8lDecoder
                     }
                     else if (useM2Vector && tileEnd - start >= 8)
                     {
-                        // m2 只依赖上邻，每像素独立：8 像素一批 paddb（逐字节模 256，
-                        // 与 Vp8lPredict.Add 的 SWAR 语义一致），无需行内递推。
+                        // m2 只依赖上邻，每像素独立：x64 有 AVX2 走 8 像素一批 paddb；
+                        // ARM64 与无 AVX2 的 x64 走 4 像素的 Vector128 批（本实现无 X86 专有指令）。
                         ref var byteRef = ref System.Runtime.CompilerServices.Unsafe.As<uint, byte>(
                             ref MemoryMarshal.GetReference(pixels));
                         var i = start;
-                        for (; i + 8 <= tileEnd; i += 8)
+                        if (SimdCaps.Avx2 && !PreferVector128)
                         {
-                            ref var dstRef = ref System.Runtime.CompilerServices.Unsafe.Add(
-                                ref byteRef, (nint)((rowStart + i) * 4));
-                            ref var topRef = ref System.Runtime.CompilerServices.Unsafe.Add(
-                                ref byteRef, (nint)((topStart + i) * 4));
-                            var v = Vector256.LoadUnsafe(ref dstRef);
-                            var t = Vector256.LoadUnsafe(ref topRef);
-                            Vector256.StoreUnsafe(Vector256.Add(v, t), ref dstRef);
+                            for (; i + 8 <= tileEnd; i += 8)
+                            {
+                                ref var dstRef = ref System.Runtime.CompilerServices.Unsafe.Add(
+                                    ref byteRef, (nint)((rowStart + i) * 4));
+                                ref var topRef = ref System.Runtime.CompilerServices.Unsafe.Add(
+                                    ref byteRef, (nint)((topStart + i) * 4));
+                                var v = Vector256.LoadUnsafe(ref dstRef);
+                                var t = Vector256.LoadUnsafe(ref topRef);
+                                Vector256.StoreUnsafe(Vector256.Add(v, t), ref dstRef);
+                            }
+                        }
+                        else
+                        {
+                            for (; i + 4 <= tileEnd; i += 4)
+                            {
+                                ref var dstRef = ref System.Runtime.CompilerServices.Unsafe.Add(
+                                    ref byteRef, (nint)((rowStart + i) * 4));
+                                ref var topRef = ref System.Runtime.CompilerServices.Unsafe.Add(
+                                    ref byteRef, (nint)((topStart + i) * 4));
+                                var v = Vector128.LoadUnsafe(ref dstRef);
+                                var t = Vector128.LoadUnsafe(ref topRef);
+                                Vector128.StoreUnsafe(Vector128.Add(v, t), ref dstRef);
+                            }
                         }
 
                         for (; i < tileEnd; i++)
