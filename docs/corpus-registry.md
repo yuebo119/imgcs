@@ -61,4 +61,4 @@
 
 ## 三、按需下载的语料
 
-外部语料统一通过 `tools/fetch-corpus.sh` 下载到 `tests/testdata/`（`.gitignore` 内），不入库。脚本记录 URL、许可与逐文件哈希，manifest 在下载目录内。当前登记项见第二节。
+外部语料统一通过 `dotnet tools/scripts/fetch-corpus.cs` 下载到 `tests/testdata/`（`.gitignore` 内），不入库。脚本记录 URL、许可与逐文件哈希，manifest 在下载目录内。当前登记项见第二节。

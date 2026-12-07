@@ -28,7 +28,7 @@ flowchart LR
 | 分发集 | `bench/corpus-set/v1/`：15 PNG + 双哈希 manifest（像素 SHA-256 判定锚 + PNG 文件 SHA-256 分发完整性），生成时内嵌往返校验；zip 交付 |
 | 解码输入流集 | `MATRIX_DUMP=bench/corpus/streams dotnet run --project bench/ImgCs.Benchmarks -- --matrix` 生成：按格式分目录 + `manifest.json` 逐流哈希；imgcs 编不出的流（渐进式 JPEG）由诊断侧黑盒产 |
 | 外部数据集 | GB82（25 张照片）+ GB82-SC（10 张截图），CC0-1.0，按需下载到 `tests/testdata/png/`：正确性对拍（`ExternalCorpusTests`）+ 性能观察；PngSuite（176 张 PNG 特性图）同层下载供正确性用。均不随仓库分发，未下载时相关用例跳过。登记与净室边界见 `docs/corpus-registry.md` 第二节 |
-| 入库策略 | 可再生产物与外部语料均不入库（`.gitignore`）；外部语料由 `tools/fetch-corpus.sh` 按需下载，manifest 由脚本生成 |
+| 入库策略 | 可再生产物与外部语料均不入库（`.gitignore`）；外部语料由 `dotnet tools/scripts/fetch-corpus.cs` 按需下载，manifest 由脚本生成 |
 
 ## 2.5 基准键总表（v1.1，2026-11-21 补 TIFF-tiled 与 PBM 流形态定案）
 
@@ -70,7 +70,7 @@ flowchart LR
 | 采样 | 每键五语料取最差（比值与耗时）；编码体积按体积比最差语料独立记录 |
 | 观察口径 | `--corpus external`：每格式主键 × GB82/GB82-SC（读 `tests/testdata/png/`）每图采集 ours/ref 同批比值，产出 `external-*.json`；不进 perf-thresholds 判定，固定 quick 口径（2026-11-21，观察只需方向性比值；严格观察批属口径切换另行裁决） |
 | 产物 | `bench/results/matrix-*.json`（三侧批前缀 matrix3、快速批带 -quick 后缀）与 `external-*.json`；入库集见第 4 节（2026-12-06 起只跟踪证据批） |
-| 单点优化验证 | `node tools/ab-verify.mjs --kernel <名称> --baseline <ref>`：worktree 检出基线、两侧独立构建、24 轮交替取末 6 轮中位、噪声带内判「不可判定」，附端到端一栏（`--e2e <格式>`，quick 口径只报方向）。口径与偏差说明见 `docs/architecture.md` 第 12 节（ADR-009 决策 5） |
+| 单点优化验证 | `dotnet tools/scripts/ab-verify.cs --kernel <名称> --baseline <ref>`：worktree 检出基线、两侧独立构建、24 轮交替取末 6 轮中位、噪声带内判「不可判定」，附端到端一栏（`--e2e <格式>`，quick 口径只报方向）。口径与偏差说明见 `docs/architecture.md` 第 12 节（ADR-009 决策 5） |
 
 ### 3.2 基准项目侧（一次性或换版时）
 

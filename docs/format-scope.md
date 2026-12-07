@@ -11,7 +11,7 @@
 |---|---|---|
 | 格式数 | `ImageFormat` 中除 `Unknown` 外的取值 | `src/ImgCs.Abstractions/ImageFormat.cs` |
 | 可编码格式 | `ImageCodec.GetMaxEncodedSize` 返回非 0 的格式（ANI 只识别、不编码） | `src/ImgCs/ImageCodec.cs` |
-| 编码程序集 | `src/ImgCs.Codecs.*` 项目数 | 目录枚举 / `tools/capability-matrix.mjs` |
+| 编码程序集 | `src/ImgCs.Codecs.*` 项目数 | 目录枚举 / `tools/scripts/capability-matrix.cs` |
 | 解码能力覆盖 | 能力表中每个格式的 `DecodeCapability` 位 | `src/ImgCs.Core/Capabilities/CodecCapabilityTable.cs`，派生表 `docs/capability-matrix.md` |
 | 判定基准键 | `perf-thresholds.md` 各表的行（`格式-变体@分辨率`） | `perf-thresholds.md` |
 
@@ -94,7 +94,7 @@
 | 来源 | 用途 | 许可 |
 |---|---|---|
 | 自行生成（确定性 PRNG，固定种子） | 吞吐与稳定性主测（判定口径） | 自有，无限制 |
-| PngSuite（按需下载，`tools/fetch-corpus.sh`，不随库分发） | PNG 正确性与边界覆盖 | van Schaik 免费许可（任意目的使用与再分发） |
+| PngSuite（按需下载，`dotnet tools/scripts/fetch-corpus.cs`，不随库分发） | PNG 正确性与边界覆盖 | van Schaik 免费许可（任意目的使用与再分发） |
 | GB82 / GB82-SC（按需下载；2026-12-06 发布前审计已移出仓库与历史，避免第三方个人信息与许可冲突） | 正确性对拍（ExternalCorpusTests）+ 性能观察（不进判定） | CC0-1.0（数据集标注；肖像权、隐私权与截图内 CC BY-SA 内容不在 CC0 覆盖范围） |
 | JPEG 官方测试图集 | JPEG 正确性（未引入） | 需核对随附许可 |
 | TIFF 官方测试图集 | TIFF 正确性（未引入） | 需核对随附许可 |
@@ -108,7 +108,7 @@
 
 1. 一个 `XxxCapabilityTests`，逐格断言矩阵内组合可解可编、矩阵外组合返回 `false`。
 2. 一个矩阵外的显式不支持用例，防止未来误加支持却不更新本表。
-3. 能力位的单一事实源是 `src/ImgCs.Core/Capabilities/CodecCapabilityTable.cs`。派生表见 `docs/capability-matrix.md`，由 `node tools/capability-matrix.mjs --write` 生成，`--check` 在 `verify.sh` 第 11 步校验一致性（ADR-022）。本文件第 2 节的文字描述仍由人工维护，新增能力时两处同步。
+3. 能力位的单一事实源是 `src/ImgCs.Core/Capabilities/CodecCapabilityTable.cs`。派生表见 `docs/capability-matrix.md`，由 `dotnet tools/scripts/capability-matrix.cs --write` 生成，`--check` 在 `verify` 第 11 步校验一致性（ADR-022）。本文件第 2 节的文字描述仍由人工维护，新增能力时两处同步。
 
 ## 6. 编码压缩配置（对比公平性）
 

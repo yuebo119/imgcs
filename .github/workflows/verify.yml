@@ -1,6 +1,6 @@
 # 可复用验证流水线：ci.yml 与 release.yml 共享同一套验证（发布所验 = PR 所验）。
-# 与本地 tools/verify.sh 的差异（仅两处，均为环境限制）：
-#   1) AOT 用 linux-x64 产物，Windows 的 win-x64 AOT 仍由本地 verify.sh 覆盖；
+# 与本地 tools/scripts/verify.cs 的差异（仅两处，均为环境限制）：
+#   1) AOT 用 linux-x64 产物，Windows 的 win-x64 AOT 仍由本地 verify 覆盖；
 #   2) 跳过 eps-perf-check（依赖本机 ~/.zcode 私有脚本，不在仓库内）。
 name: Verify
 
@@ -131,7 +131,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # NR-06 名称扫描要查提交信息全历史（tools/name-scan.sh 的扫描范围）；
+          # NR-06 名称扫描要查提交信息全历史（tools/scripts/name-scan.cs 的扫描范围）；
           # 默认浅克隆只含 1 个提交，门禁会静默退化为「只查最新提交」。仓库 4 MB，全历史代价很小。
           fetch-depth: 0
 
@@ -147,48 +147,48 @@ jobs:
           dotnet build ImgCs.slnx -c Release --no-restore
 
       - name: NR-06 name scan
-        run: bash tools/name-scan.sh
+        run: dotnet tools/scripts/name-scan.cs
 
       - name: Kernel index
-        run: node tools/kernel-index.mjs --check
+        run: dotnet tools/scripts/kernel-index.cs --check
 
       - name: Diagnostic guard
-        run: node tools/diagnostic-guard.mjs
+        run: dotnet tools/scripts/diagnostic-guard.cs
 
       - name: API surface
-        run: node tools/api-surface.mjs --check
+        run: dotnet tools/scripts/api-surface.cs --check
 
       - name: Capability matrix
-        run: node tools/capability-matrix.mjs --check
+        run: dotnet tools/scripts/capability-matrix.cs --check
 
       - name: File size
-        run: node tools/file-size-check.mjs --check
+        run: dotnet tools/scripts/file-size-check.cs --check
 
       - name: Naming
-        run: node tools/naming-check.mjs --check
+        run: dotnet tools/scripts/naming-check.cs --check
 
       - name: Architecture invariants
-        run: node tools/arch-invariants.mjs --check
+        run: dotnet tools/scripts/arch-invariants.cs --check
 
       - name: Doc symbol
-        run: node tools/doc-symbol-check.mjs --check
+        run: dotnet tools/scripts/doc-symbol-check.cs --check
 
       - name: Pack check (three entry packages)
-        run: node tools/pack-check.mjs --check
+        run: dotnet tools/scripts/pack-check.cs --check
 
       - name: Mutation replay
-        run: node tools/mutation-replay.mjs
+        run: dotnet tools/scripts/mutation-replay.cs
 
       - name: Compare batches
-        run: node tools/compare-batches.mjs --check-latest
+        run: dotnet tools/scripts/compare-batches.cs --check-latest
 
       - name: Error model
-        run: node tools/error-model-check.mjs --check
+        run: dotnet tools/scripts/error-model-check.cs --check
 
       - name: linux-arm64 cross build (NFR-06)
         run: |
           dotnet publish src/ImgCs/ImgCs.csproj -r linux-arm64 -c Release -p:PublishAot=false
           DLL=src/ImgCs/bin/Release/net11.0/linux-arm64/publish/ImgCs.dll
-          MACHINE=$(node -e "const fs=require('fs');const b=fs.readFileSync(process.argv[1]);const lfanew=b.readUInt32LE(0x3c);process.stdout.write('0x'+b.readUInt16LE(lfanew+4).toString(16));" "$DLL")
+          MACHINE=$(dotnet tools/scripts/pe-machine.cs "$DLL")
           echo "PE Machine=$MACHINE（期望 0xaa64）"
           [ "$MACHINE" = "0xaa64" ]

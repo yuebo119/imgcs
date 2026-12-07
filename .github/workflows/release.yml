@@ -81,7 +81,7 @@ jobs:
         run: dotnet build ImgCs.slnx -c Release --no-restore --no-incremental
 
       - name: Freeze check
-        run: node tools/freeze-check.mjs --check
+        run: dotnet tools/scripts/freeze-check.cs --check
 
       - name: Pack three entry packages
         run: |
@@ -106,7 +106,7 @@ jobs:
       - name: Verify package contents
         # 版本、README/LICENSE 投递、nuspec 的 repository commit 与发布提交一致。
         run: >-
-          node tools/package-verify.mjs
+          dotnet tools/scripts/package-verify.cs
           --dir artifacts/packages
           --version "${{ steps.ver.outputs.version }}"
           --commit "$GITHUB_SHA"
@@ -162,7 +162,7 @@ jobs:
 
       - name: Extract release notes
         run: >-
-          node tools/release-notes.mjs
+          dotnet tools/scripts/release-notes.cs
           --version "${{ steps.ver.outputs.version }}"
           --write release-body.md
           --check

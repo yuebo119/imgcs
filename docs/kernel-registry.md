@@ -1,8 +1,8 @@
 # 内核登记表
 
-> 由 `node tools/kernel-index.mjs` 从 `src/**/Kernels/*.cs` 的文件头生成，勿手改。
+> 由 `dotnet tools/scripts/kernel-index.cs` 从 `src/**/Kernels/*.cs` 的文件头生成，勿手改。
 > `falsified` 列是该内核已实测过的死路与下界编号，单一事实源是 `perf-falsified-index.json`；
-> `node tools/kernel-index.mjs --check` 校验文件头、编号可查与生成结果一致（ADR-009 验证体系 V5）。
+> `dotnet tools/scripts/kernel-index.cs --check` 校验文件头、编号可查与生成结果一致（ADR-009 验证体系 V5）。
 
 共 13 个内核，9 个带已证伪记录，引用 29 个不同的 BL 编号。
 

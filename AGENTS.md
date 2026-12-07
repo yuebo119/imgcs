@@ -25,7 +25,7 @@
 | NR-05 | 用采样器观察对照实现的内部调用栈并据此改写本库 |
 | NR-06 | 在文档、注释、提交信息中写对照实现名称（允许位置见 `docs/compliance.md` CR-07：许可声明、语料来源登记、专利排除清单、对照黑盒基础设施的包引用与用例标识（bench 树、tests 对拍、aot-probe 脚本）；多对照性能呈现已按 ADR-008 退役） |
 
-NR-06 的机械载体（缺一即漏）：写时由 `tools/githooks/commit-msg` 拒绝含名称的提交信息（名单单一事实源 `tools/forbidden-names.txt`），事后由 `tools/name-scan.sh` 扫全历史与正文（已接入 `tools/verify.sh` 第 7 步）。写文档或提交信息需要指对照侧时，直接用 `docs/compliance.md` 1.1 的代称表。
+NR-06 的机械载体（缺一即漏）：写时由 `tools/githooks/commit-msg` 拒绝含名称的提交信息（名单单一事实源 `tools/forbidden-names.txt`），事后由 `tools/scripts/name-scan.cs` 扫全历史与正文（已接入 `tools/scripts/verify.cs` 第 7 步）。写文档或提交信息需要指对照侧时，直接用 `docs/compliance.md` 1.1 的代称表。
 
 允许：阅读公开规范正文；调用对照实现公开 API 做黑盒对比。
 
@@ -34,7 +34,7 @@ NR-06 的机械载体（缺一即漏）：写时由 `tools/githooks/commit-msg` 
 - 主方案：`~/.zcode/references/EXTREME_PERF_SYSTEM.md`（EPSL v1.9，§4.14 是开局五件与跨项目复用）
 - 计算密集读 `~/.zcode/references/PERF_NATIVE_PLAYBOOK.md`，托管与 IO 读 `PERF_MANAGED_DISCIPLINE.md`
 - 本项目目标与路线：`docs/performance-plan.md`
-- 逐项验收线：`perf-thresholds.md`（判定动作四态：continue / stop / structure-limit / review；不参与判定的键标「观察」，由 `tools/threshold-tally.mjs` 单独统计）
+- 逐项验收线：`perf-thresholds.md`（判定动作四态：continue / stop / structure-limit / review；不参与判定的键标「观察」，由 `tools/scripts/threshold-tally.cs` 单独统计）
 - 系统组织设计（测试集/采集/数据/判定/门禁五层与数据流）：`docs/perf-test-system.md`
 - 预算与门禁：`perf-budgets.md`
 - 开局五件：`bench/ImgCs.Benchmarks/`、`perf-thresholds.md`、`microform-checklist.md`、`perf-falsified-index.json`、试点单元

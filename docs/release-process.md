@@ -8,7 +8,7 @@
 | 原则 | 落地方式 |
 |---|---|
 | 发布提交可追溯 | 包内 nuspec 的 `RepositoryCommit` 必须等于发布提交；打包在提交之后执行 |
-| 门禁先于产物 | `tools/verify.sh` 全量通过后才允许打包；任一 FAIL 停止发布 |
+| 门禁先于产物 | `tools/scripts/verify.cs` 全量通过后才允许打包；任一 FAIL 停止发布 |
 | 外发需显式授权 | tag 推送、NuGet 上传、Release 发布都单独确认，不因「继续」等泛化指令自动执行 |
 | 产物可校验 | 每个版本目录附 `SHA256SUMS`；上传后按哈希复核 |
 | 历史不重写 | tag 与已发布包只增不改；撤回走 unlist，不删包、不删 tag、不 force push |
@@ -33,9 +33,9 @@ SemVer 2.0，当前处于 `0.x`：
 1. 工作树干净，`git status` 无未提交改动；当前分支为 `main`。
 2. `CHANGELOG.md` 的「未发布」节已改写为目标版本标题与日期；条目按使用者可感知的变化表述。
 3. 公开 API 变更已更新 `PublicAPI.*.txt` 与 `tools/api-surface-baseline.json`；`dotnet build -c Release` 零警告。
-4. `bash tools/verify.sh` 全量通过。允许 SKIP 的只有环境依赖项（如缺 MSVC 的 AOT 链接），记录在发布说明中。
-5. `node tools/freeze-check.mjs --check` 通过。改过冻结文件（README、架构、格式矩阵、门禁基线）时先 `--write` 重生成清单并单独提交。
-6. `bash tools/name-scan.sh` 零命中。
+4. `dotnet tools/scripts/verify.cs` 全量通过。允许 SKIP 的只有环境依赖项（如缺 MSVC 的 AOT 链接），记录在发布说明中。
+5. `dotnet tools/scripts/freeze-check.cs --check` 通过。改过冻结文件（README、架构、格式矩阵、门禁基线）时先 `--write` 重生成清单并单独提交。
+6. `dotnet tools/scripts/name-scan.cs` 零命中。
 7. 消费者探针可在仓库外安装上一版本并完成一次解码（发布后对新版本复跑，见第 7 节）。
 
 ## 4. 发布步骤
@@ -56,10 +56,10 @@ git commit -m "chore：发布 v$V"
 ### 4.2 打包与校验
 
 ```bash
-bash tools/release.sh --version $V
+dotnet tools/scripts/release.cs --version $V
 ```
 
-脚本依次完成：干净检查 → Release 构建 → 测试 → `verify.sh` → `freeze-check` → `pack-check` → `dotnet pack` 到 `artifacts/v$V/` → 生成 `SHA256SUMS`。脚本不提交、不打 tag、不上传。
+脚本依次完成：干净检查 → Release 构建 → 测试 → `verify` → `freeze-check` → `pack-check` → `dotnet pack` 到 `artifacts/v$V/` → 生成 `SHA256SUMS`。脚本不提交、不打 tag、不上传。
 
 产物必须恰好三个：
 
@@ -109,9 +109,9 @@ NUGET_PACKAGES=/tmp/imgcs-probe dotnet add package ImgCs --version $V
 | 验证 | `.github/workflows/verify.yml` | 与 PR 同一套：构建、五个目标（linux-x64/arm64、win-x64、osx-x64/arm64）在 .NET 11 官方最低支持系统上的全量测试、五平台 Native AOT 探针（Ubuntu 22.04、Windows Server 2022、macOS 15，各自原生 runner）、全部仓库门禁、arm64 交叉构建。跳过 `eps-perf-check`（依赖本机私有脚本） |
 | 审批 | `environment: production` | 发布前在 GitHub Actions 页面等待 `yuebo119` 批准；未批准不执行 |
 | 版本校验 | `release.yml` | tag 名（或 dispatch 输入）必须等于 `Directory.Build.props` 的 `<Version>` |
-| 打包 | `release.yml` | 三个入口包；`package-verify.mjs` 校验版本、README/LICENSE 投递与 nuspec 的 `RepositoryCommit` 等于发布提交 |
+| 打包 | `release.yml` | 三个入口包；`package-verify.cs` 校验版本、README/LICENSE 投递与 nuspec 的 `RepositoryCommit` 等于发布提交 |
 | NuGet 上传 | `release.yml` | 优先 Trusted Publishing（`production` environment secret `NUGET_USER`，OIDC 换短效密钥）；否则回退 `NUGET_API_KEY`；两者都无则跳过并留 notice |
-| GitHub Release | `release.yml` | `tools/release-notes.mjs` 从 CHANGELOG 提取版本节作为正文，附三个 nupkg |
+| GitHub Release | `release.yml` | `tools/scripts/release-notes.cs` 从 CHANGELOG 提取版本节作为正文，附三个 nupkg |
 
 前置配置（仓库外，仅一次）：
 

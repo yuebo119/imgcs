@@ -144,7 +144,7 @@ internal readonly struct CodecEntry
 
 `Depth16` 是保留位，当前无格式声明：16 位源请求 16 位布局时门面返回 `UnsupportedFeature`，不做有损中转。
 
-派生与校验：`node tools/capability-matrix.mjs --check` 校验 `docs/capability-matrix.md` 与代码表一致（`verify.sh` 第 11 步）；`CapabilityTableTests` 校验表与门面行为一致（Rgba8/Float32 的成败、选项效果域、编码位）。
+派生与校验：`dotnet tools/scripts/capability-matrix.cs --check` 校验 `docs/capability-matrix.md` 与代码表一致（`tools/scripts/verify.cs` 第 11 步）；`CapabilityTableTests` 校验表与门面行为一致（Rgba8/Float32 的成败、选项效果域、编码位）。
 
 ### 8.2 选项适用域
 
@@ -208,7 +208,7 @@ internal readonly struct CodecEntry
 | `XxxPlan.cs` / `XxxParser.cs` | 复杂容器计划（栈上，引用输入切片） | 复杂容器 |
 | `Kernels/` | 一算法一文件，文件头 `kernel:` 与 `falsified:` | 有热内核的格式 |
 
-单文件超过 400 行须在 `tools/file-size-baseline.txt` 登记，只许收敛。当前超限清单与逐文件行数由 `node tools/file-size-check.mjs` 输出，不在本文重复，避免文档与代码漂移。
+单文件超过 400 行须在 `tools/file-size-baseline.txt` 登记，只许收敛。当前超限清单与逐文件行数由 `dotnet tools/scripts/file-size-check.cs` 输出，不在本文重复，避免文档与代码漂移。
 
 各格式的现状：
 
@@ -301,7 +301,7 @@ internal readonly struct CodecEntry
 
 - `kernel` 形如 `格式.段[.子段]`，全库唯一。同一内核的多个分片各自登记独立标识（例如 `jpeg.upsample` 与 `jpeg.colortransform`）。
 - `falsified` 是该内核已实测过的死路与下界编号，空格分隔；没有记录写 `none`。
-- 编号单一事实源是 `perf-falsified-index.json`。`node tools/kernel-index.mjs` 生成 `docs/kernel-registry.md`；`--check` 校验文件头合法、编号可查、登记表与源码一致。
+- 编号单一事实源是 `perf-falsified-index.json`。`dotnet tools/scripts/kernel-index.cs` 生成 `docs/kernel-registry.md`；`--check` 校验文件头合法、编号可查、登记表与源码一致。
 
 目的：改内核前先看文件头，「这条路试过吗」从翻台账变成看代码。
 
@@ -313,8 +313,8 @@ internal readonly struct CodecEntry
 | V2 | 同上 `AssertProductFitsDeclaredBound` 驱动的 `*_ProductFitsDeclaredBound` 用例：产物 ≤ `GetMaxEncodedSize`，少一字节必须失败 | 上界公式失效 |
 | V3 | `Conformance/ParallelDeterminismTests.cs`：8 线程并发编解码，产物与像素逐字节等于串行 | 非 `[ThreadStatic]` 的可变静态状态、池的重复归还与别名 |
 | V4 | `Capability/CapabilityTableTests.cs`：表与门面行为一致 | 能力声明漂移 |
-| V5 | `tools/kernel-index.mjs --check` | 内核无登记、台账与代码脱钩 |
-| V6 | `tools/mutation-replay.mjs`：按清单注入源码变异、跑测试、判 killed/survived（快速回归）；`stryker-config.json`：Stryker.NET 5.2.0 + `test-runner: mtp` 做完整变异分析 | 门禁本身失效（测试抓不住坏实现）。清单 `tools/mutation-replay.json`，调查与版本历史见 `docs/design/mutation-testing-2026-12-03.md` |
+| V5 | `tools/scripts/kernel-index.cs --check` | 内核无登记、台账与代码脱钩 |
+| V6 | `tools/scripts/mutation-replay.cs`：按清单注入源码变异、跑测试、判 killed/survived（快速回归）；`stryker-config.json`：Stryker.NET 5.2.0 + `test-runner: mtp` 做完整变异分析 | 门禁本身失效（测试抓不住坏实现）。清单 `tools/mutation-replay.json`，调查与版本历史见 `docs/design/mutation-testing-2026-12-03.md` |
 
 V1 的覆盖边界：只用本库编码器产流，验证自洽；外部流与畸形输入由 `Conformance/ExternalCorpusTests` 与 `Robustness/` 独立覆盖，两者互不替代。
 
@@ -325,9 +325,9 @@ V1 的覆盖边界：只用本库编码器产流，验证自洽；外部流与�
 | R1 | 公开面形态一致性 | 每个编码入口有对应上界入口；每个解码域有对应 `Into` 变体；偏差登记原因 |
 | R2 | 文档-契约三方对齐 | `README`、`format-scope.md`、`requirements.md` 的入口名与 `PublicAPI.Shipped.txt` 逐一对齐 |
 
-`tools/verify.sh` 全量检查（步数以脚本 `step_begin` 输出为准）：构建、测试、架构测试、AOT 发布与探针、EPSL 对账、bench 自检、名称扫描、内核登记、诊断门禁、公开 API 门禁、能力矩阵、文件规模、命名、架构不变量、跨平台构建（linux-arm64 发布，校验产物 PE Machine 为 ARM64；NFR-06）、文档符号存在性（`tools/doc-symbol-check.mjs`，文档里的本库类型与成员名必须在源码中有定义，含代码块静态调用）、包面（`tools/pack-check.mjs`，`dotnet pack` 恰好三个入口包）、变异回放、判定批有效性、错误模型一致性（`tools/error-model-check.mjs`，三套错误枚举通用概念同数值）。
+`tools/scripts/verify.cs` 全量检查（步数以脚本步骤输出为准）：构建、测试、架构测试、AOT 发布与探针、EPSL 对账、bench 自检、名称扫描、内核登记、诊断门禁、公开 API 门禁、能力矩阵、文件规模、命名、架构不变量、跨平台构建（linux-arm64 发布，校验产物 PE Machine 为 ARM64；NFR-06）、文档符号存在性（`tools/scripts/doc-symbol-check.cs`，文档里的本库类型与成员名必须在源码中有定义，含代码块静态调用）、包面（`tools/scripts/pack-check.cs`，`dotnet pack` 恰好三个入口包）、变异回放、判定批有效性、错误模型一致性（`tools/scripts/error-model-check.cs`，三套错误枚举通用概念同数值）。
 
-架构不变量门禁（`tools/arch-invariants.mjs`）查四件事，补齐其它门禁之外的空缺：
+架构不变量门禁（`tools/scripts/arch-invariants.cs`）查四件事，补齐其它门禁之外的空缺：
 
 | 检查 | 判据 |
 |---|---|
@@ -342,7 +342,7 @@ V1 的覆盖边界：只用本库编码器产流，验证自洽；外部流与�
 
 | 规则 | 载体 |
 |---|---|
-| 计时器只在开启时创建：`Diagnostics.Timing ? Stopwatch.StartNew() : null`，或用 `PhaseTrace ? GetTimestamp() : 0` 加取时函数 | `tools/diagnostic-guard.mjs`（`verify.sh` 第 9 步，fail-closed） |
+| 计时器只在开启时创建：`Diagnostics.Timing ? Stopwatch.StartNew() : null`，或用 `PhaseTrace ? GetTimestamp() : 0` 加取时函数 | `tools/scripts/diagnostic-guard.cs`（`verify` 第 9 步，fail-closed） |
 | 诊断字段只在 `PhaseTrace`/`Timing` 为真时写入 | 代码评审（`diagnostic-guard` 只机械检查 Stopwatch 字面量，不覆盖字段写入） |
 | 段归因命令执行前统一置 `Diagnostics.Timing = true` | bench 的 `--kernel` 入口 |
 
@@ -353,7 +353,7 @@ V1 的覆盖边界：只用本库编码器产流，验证自洽；外部流与�
 ## 17. 优化验证一条命令
 
 ```bash
-node tools/ab-verify.mjs --kernel jpeg-fdct --baseline HEAD~1
+dotnet tools/scripts/ab-verify.cs --kernel jpeg-fdct --baseline HEAD~1
 ```
 
 口径：基线侧用 `git worktree` 检出并独立构建，24 轮交替（偶数轮基线先跑、奇数轮当前先跑），取末 6 轮中位；噪声带取两侧末 6 轮相对半极差与 2% 噪声门的大者，比值落在带内判「不可判定」。

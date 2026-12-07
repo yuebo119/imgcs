@@ -142,7 +142,7 @@ git clone https://github.com/yuebo119/imgcs.git
 cd imgcs
 dotnet build -c Release
 dotnet test -c Release
-bash tools/verify.sh
+dotnet tools/scripts/verify.cs
 ```
 
 首次克隆后安装提交钩子（净室名称检查与提交级门禁）：

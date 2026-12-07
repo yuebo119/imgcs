@@ -104,7 +104,7 @@
 
 ### 4.1 AOT 探针结论（T-M0-16，2026-11-19）
 
-`bash tools/aot-probe/run.sh` 的结论：
+`dotnet tools/aot-probe/run.cs` 的结论：
 
 | 项 | 结果 |
 |---|---|
@@ -115,7 +115,7 @@
 | 基准项目（名称按 NR-06 隐去） | 本机与 nuget.org 均不可获取，按 D-09 从目标集排除 |
 | 基线数据 | `bench/baselines/baseline-2026-11-19.md`（11-17 版已退役），静态批跨日期比对（ADR-008 已知代价见该 ADR 第 3 节） |
 | bench 工程的 AOT | **不适用**：BenchmarkDotNet 及其诊断器（System.Management / TraceEvent / Capstone）不满足 AOT 分析器要求（IL3000/IL2104/IL3053），无法 AOT 发布。AOT 功能验证由 `tools/aot-probe` 探针承担；AOT 形态的耗时采集待单独最小宿主 |
-| 复现命令 | `bash tools/aot-probe/run.sh`（需 MSVC 环境，见上）；`bash tools/verify.sh` 的 AOT 步骤会自动检测 `cl` 在 PATH 时加 `IlcUseEnvironmentalTools` |
+| 复现命令 | `dotnet tools/aot-probe/run.cs`（需 MSVC 环境，见上）；`dotnet tools/scripts/verify.cs` 的 AOT 步骤会自动检测 `cl` 在 PATH 时加 `IlcUseEnvironmentalTools` |
 
 **2026-11-25 复验**：本机情况已变化，vswhere 能直接识别 VS 18 Enterprise 的 VC.Tools 组件（`-requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64` 返回安装路径），探针因此不再走 `env.sh` 的手工 PATH/INCLUDE/LIB 兜底，`dotnet publish -r win-x64 -p:PublishAot=true` 直接成功；AOT 产物九格式用例全部通过，产品代码与对照包在 AOT/裁剪分析器下 0 警告。**「本机缺 MSVC、AOT 不可用」的结论作废**。仍适用的限制只有一条：bench 工程（BenchmarkDotNet 及其诊断器）无法 AOT 发布，AOT 形态的耗时采集只能用 `tools/aot-probe` 的最小矩阵，且对照侧尚无 AOT 耗时数据，故「以 AOT 为判定形态」在同批比值口径下仍不可执行。
 

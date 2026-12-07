@@ -13,7 +13,7 @@
 | CR-04 | 不得把参考实现代码、常量表、注释粘贴进提示词、issue、`src/` 或文档 |
 | CR-05 | 参考实现只作黑盒：调用公开 API，测量耗时，比对产物 |
 | CR-06 | 实现与命名完全自主。注释只引规范章节号，不写"某库的做法" |
-| CR-07 | 文档、注释、提交信息不写对照实现名称。允许出现的位置仅限：对照黑盒基础设施的包引用与用例标识（代码层面），即 bench 树工程（`ImgCs.Benchmarks`、`ImgCs.RefProbe`、`bench/Directory.Packages.props`）、`tests/ImgCs.Tests` 的对拍引用（产测试流与期望值，只调公开 API）及其 `tests/Directory.Packages.props`、`tools/aot-probe/run.sh` 的探针标识；`THIRD-PARTY-NOTICES.md` 的许可声明；`docs/format-scope.md` 与 `docs/corpus-registry.md` 的语料来源登记；`docs/compliance.md` 第 5 节的专利排除清单；`tools/report-chart.mjs` 的一次性代称映射（项目A/项目B 与真实身份的对应，2026-11-21 项目负责人授权，只在报告与图表顶部出现一次）；`README.md` 性能节的对照代称映射标记区段（`<!-- name-scan: allowed start -->` 至 `<!-- name-scan: allowed end -->`，2026-12-06 项目负责人授权，只允许名称与版本的统一标注，其余 README 正文照常扫描）；`docs/compliance-log.md` 的违规事件记录（名称是被记录的对象）；`tools/forbidden-names.txt` 的名单自引用（检测器规则表，名称是被屏蔽的对象）。机械检查：`bash tools/name-scan.sh`（已接入 `tools/verify.sh`，扫描 `git log --all` 全历史正文与 `src/`、`docs/`、`tools/`、`perf-thresholds.md`、`perf-falsified-index.json` 正文；README 先剔除上述标记区段再扫描）。多对照性能呈现（性能文档与报告中的对照数据列）已于 2026-11-19 按 ADR-008 退役，唯一性能基准为 `bench/baselines/` 基线表 |
+| CR-07 | 文档、注释、提交信息不写对照实现名称。允许出现的位置仅限：对照黑盒基础设施的包引用与用例标识（代码层面），即 bench 树工程（`ImgCs.Benchmarks`、`ImgCs.RefProbe`、`bench/Directory.Packages.props`）、`tests/ImgCs.Tests` 的对拍引用（产测试流与期望值，只调公开 API）及其 `tests/Directory.Packages.props`、`tools/aot-probe/run.cs` 的探针标识；`THIRD-PARTY-NOTICES.md` 的许可声明；`docs/format-scope.md` 与 `docs/corpus-registry.md` 的语料来源登记；`docs/compliance.md` 第 5 节的专利排除清单；`tools/scripts/Checks/ReportChart.cs` 的一次性代称映射（项目A/项目B 与真实身份的对应，2026-11-21 项目负责人授权，只在报告与图表顶部出现一次）；`README.md` 性能节的对照代称映射标记区段（`<!-- name-scan: allowed start -->` 至 `<!-- name-scan: allowed end -->`，2026-12-06 项目负责人授权，只允许名称与版本的统一标注，其余 README 正文照常扫描）；`docs/compliance-log.md` 的违规事件记录（名称是被记录的对象）；`tools/forbidden-names.txt` 的名单自引用（检测器规则表，名称是被屏蔽的对象）。机械检查：`dotnet tools/scripts/name-scan.cs`（已接入 `dotnet tools/scripts/verify.cs`，扫描 `git log --all` 全历史正文与 `src/`、`docs/`、`tools/`、`perf-thresholds.md`、`perf-falsified-index.json` 正文；README 先剔除上述标记区段再扫描）。多对照性能呈现（性能文档与报告中的对照数据列）已于 2026-11-19 按 ADR-008 退役，唯一性能基准为 `bench/baselines/` 基线表 |
 
 违反任一条的记录进 `docs/compliance-log.md`，并在当轮交付报告中披露。
 
@@ -33,9 +33,9 @@
 | 层 | 载体 | 时机 |
 |---|---|---|
 | 写时拦截 | `tools/githooks/commit-msg`（名单读 `tools/forbidden-names.txt`） | `git commit` 提交信息含名称即拒绝，提交不产生 |
-| 事后全量 | `tools/name-scan.sh`（接入 `tools/verify.sh` 第 7 步） | 扫 `git log --all` 全历史正文与 `src/`、`docs/`、`tools/` 正文 |
+| 事后全量 | `dotnet tools/scripts/name-scan.cs`（接入 `dotnet tools/scripts/verify.cs` 第 7 步） | 扫 `git log --all` 全历史正文与 `src/`、`docs/`、`tools/` 正文 |
 
-钩子需一次性安装：`git config core.hooksPath tools/githooks`（`name-scan.sh` 会检查并提示未安装）。
+钩子需一次性安装：`git config core.hooksPath tools/githooks`（`name-scan.cs` 会检查并提示未安装）。
 
 ## 2. 允许阅读的规范
 

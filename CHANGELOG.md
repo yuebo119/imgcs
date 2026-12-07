@@ -8,7 +8,7 @@
 
 ### 优化
 
-- 无。
+- 工具链单语言化：全部构建、门禁、图表与测量脚本由 Node.js（19 个 `.mjs`）与 shell（7 个 `.sh`）迁移为 .NET file-based C# 应用（`tools/scripts/`，命令形态 `dotnet tools/scripts/<名称>.cs`）。仓库不再需要 Node 运行时；git hooks 保留三行 sh 垫片（git 协议要求），逻辑在 C#。
 
 ### 问题修复
 

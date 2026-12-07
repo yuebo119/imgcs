@@ -22,8 +22,8 @@ Pillow 的取证产物（`tmp/grad-pillow.webp`、`tmp/grad-complex-libwebp.webp
 | 数据 | 来源 | 许可 | 核对状态 |
 |---|---|---|---|
 | 合成语料（五种 profile） | 本库 `TestKit` 确定性生成器 | 自有，无第三方权利 | 已核对；哈希见 `docs/corpus-registry.md` |
-| PngSuite（176 个 PNG） | schaik.com 2017-07-19 版，按需下载（`tools/fetch-corpus.sh`），不随库分发 | van Schaik 许可：任意目的使用、复制、修改、分发且免费用 | 已核对：官网 `PngSuite.LICENSE` 原文；下载后随附 |
-| GB82（25 张照片）+ GB82-SC（10 张截图） | codec-corpus 仓库 CC0 子集，按需下载（`tools/fetch-corpus.sh`），不随库分发 | CC0-1.0 Universal（数据集标注；含人物照片与真实截图，肖像权、隐私权与截图内 CC BY-SA 内容不在 CC0 覆盖范围） | 已核对：随数据集 LICENSE 原文；2026-12-06 发布前审计确认存在第三方个人信息与许可冲突，已移出仓库与 git 历史 |
+| PngSuite（176 个 PNG） | schaik.com 2017-07-19 版，按需下载（`dotnet tools/scripts/fetch-corpus.cs`），不随库分发 | van Schaik 许可：任意目的使用、复制、修改、分发且免费用 | 已核对：官网 `PngSuite.LICENSE` 原文；下载后随附 |
+| GB82（25 张照片）+ GB82-SC（10 张截图） | codec-corpus 仓库 CC0 子集，按需下载（`dotnet tools/scripts/fetch-corpus.cs`），不随库分发 | CC0-1.0 Universal（数据集标注；含人物照片与真实截图，肖像权、隐私权与截图内 CC BY-SA 内容不在 CC0 覆盖范围） | 已核对：随数据集 LICENSE 原文；2026-12-06 发布前审计确认存在第三方个人信息与许可冲突，已移出仓库与 git 历史 |
 | libjpeg-turbo 测试图集 | 首版未引入 | — | 不适用 |
 | libtiff 测试图集 | 首版未引入 | — | 不适用 |
 | libwebp 测试图集 | 首版未引入 | — | 不适用 |

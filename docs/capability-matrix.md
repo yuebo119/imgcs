@@ -1,7 +1,7 @@
 # 能力矩阵（生成产物）
 
-> 由 `node tools/capability-matrix.mjs --write` 从 `src/ImgCs.Core/Capabilities/CodecCapabilityTable.cs` 生成。
-> 请勿手改；能力变化改代码表后重新生成。`--check` 在 CI 与 `verify.sh` 中校验一致性。
+> 由 `dotnet tools/scripts/capability-matrix.cs --write` 从 `src/ImgCs.Core/Capabilities/CodecCapabilityTable.cs` 生成。
+> 请勿手改；能力变化改代码表后重新生成。`--check` 在 CI 与验证入口中校验一致性。
 
 | 格式 | 解码能力 | 编码能力 |
 |---|---|---|
