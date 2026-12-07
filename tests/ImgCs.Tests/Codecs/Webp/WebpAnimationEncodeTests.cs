@@ -53,6 +53,27 @@ public class WebpAnimationEncodeTests
     }
 
     [Fact]
+    public void LossyFrame_PsnrIsWithinOneDbOfStaticEncoding()
+    {
+        // FR-05 判据 2：动画帧复用静态编码器，质量差应只在容器层面，≤1 dB。
+        var frames = Frames();
+        var animated = Encode(frames, new WebpAnimationEncodeOptions { Quality = 75 });
+        var readBack = new List<AnimationFrame>();
+        Assert.True(ImageCodec.TryEnumerateFrames(animated, readBack, out _, out var error), error.ToString());
+        var animatedPsnr = Oracle.Compare(frames[0].Pixels.Span, readBack[0].Pixels.Span).Psnr;
+
+        var bound = ImageCodec.GetMaxEncodedSize(Width, Height, ImageFormat.Webp);
+        var staticWebp = new byte[bound];
+        Assert.True(
+            ImageCodec.TryEncodeWebpLossy(frames[0].Pixels.Span, Width, Height, Width * 4, new WebpLossyEncodeOptions { Quality = 75 }, staticWebp, out var written, out var staticError),
+            staticError.ToString());
+        Assert.True(ImageCodec.TryDecode(staticWebp.AsSpan(0, written), out var staticPixels, out _, out var decodeError), decodeError.ToString());
+        var staticPsnr = Oracle.Compare(frames[0].Pixels.Span, staticPixels).Psnr;
+
+        Assert.True(Math.Abs(animatedPsnr - staticPsnr) <= 1.0, $"动画帧 {animatedPsnr:F2} dB 与静态 {staticPsnr:F2} dB 差超过 1 dB");
+    }
+
+    [Fact]
     public void Lossless_TwoFrames_RoundTripExact()
     {
         var frames = Frames(TestCorpusProfile.Gradient);
