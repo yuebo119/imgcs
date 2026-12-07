@@ -133,32 +133,16 @@ internal static partial class Vp8Encoder
         var band = Vp8Tables.CoeffBands[Math.Clamp(position, 0, 15)];
         var row = Vp8Tables.CoeffProbabilityIndex(plane, band, context);
         var probabilities = coeffProbs.AsSpan(row, 11);
-        var start = skipEob ? 2 : 0;
-        if (stats is not null)
+        // 预计算路径：统计与写位共享同一份 (节点, 分支) 序列，不再递归判定子树。
+        var path = (skipEob ? 12 : 0) + token;
+        var depth = Vp8Tables.TokenPathDepths[path];
+        for (var i = 0; i < depth; i++)
         {
-            CountTree(stats, row, probabilities, token, start);
-        }
-
-        if (tokens is not null)
-        {
-            tokens.WriteTree(Vp8Tables.CoeffTree, probabilities, token, start);
-        }
-    }
-
-    /// <summary>按与 <see cref="Vp8RangeEncoder.WriteTree"/> 相同的路径统计 0/1 分支。</summary>
-    private static void CountTree(Vp8TokenStats stats, int row, ReadOnlySpan<byte> probabilities, int value, int startIndex)
-    {
-        var index = startIndex;
-        while (true)
-        {
-            var left = Vp8Tables.CoeffTree[index];
-            var goLeft = Vp8Tables.SubtreeContains(Vp8Tables.CoeffTree, left, value);
-            stats.Count(row + (index >> 1), goLeft ? 0 : 1);
-            index = goLeft ? left : Vp8Tables.CoeffTree[index + 1];
-            if (index <= 0)
-            {
-                return;
-            }
+            var entry = (path * Vp8Tables.TokenPathStride) + i;
+            var node = Vp8Tables.TokenPathNodes[entry];
+            var bit = Vp8Tables.TokenPathBits[entry];
+            stats?.Count(row + node, bit);
+            tokens?.WriteBit(probabilities[node], bit);
         }
     }
 }

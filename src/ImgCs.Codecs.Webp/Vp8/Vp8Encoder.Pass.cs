@@ -180,27 +180,24 @@ internal static partial class Vp8Encoder
                     var rateU = TrialChromaMode(
                         rd, u, uvStride, mbColumn * 8, mbRow * 8, mode, dequant,
                         aboveUNonZero.AsSpan(mbColumn * 2, 2), leftUNonZero, out var ssdU);
+                    rd.ChromaCoeffs.CopyTo(rd.ChromaTrialCoeffs0, 0);
+                    rd.ChromaRecon.CopyTo(rd.ChromaTrialRecon0, 0);
                     var rateV = TrialChromaMode(
                         rd, v, uvStride, mbColumn * 8, mbRow * 8, mode, dequant,
                         aboveVNonZero.AsSpan(mbColumn * 2, 2), leftVNonZero, out var ssdV);
+                    rd.ChromaCoeffs.CopyTo(rd.ChromaTrialCoeffs1, 0);
+                    rd.ChromaRecon.CopyTo(rd.ChromaTrialRecon1, 0);
                     var chromaCost = ssdU + ssdV + (lambda * (rateU + rateV));
                     if (chromaCost < bestChromaSum)
                     {
                         bestChromaSum = chromaCost;
                         bestChromaMode = mode;
+                        rd.ChromaTrialCoeffs0.CopyTo(rd.ChromaBestCoeffs0, 0);
+                        rd.ChromaTrialCoeffs1.CopyTo(rd.ChromaBestCoeffs1, 0);
+                        rd.ChromaTrialRecon0.CopyTo(rd.ChromaBestRecon0, 0);
+                        rd.ChromaTrialRecon1.CopyTo(rd.ChromaBestRecon1, 0);
                     }
                 }
-
-                TrialChromaMode(
-                    rd, u, uvStride, mbColumn * 8, mbRow * 8, bestChromaMode, dequant,
-                    aboveUNonZero.AsSpan(mbColumn * 2, 2), leftUNonZero, out _);
-                rd.ChromaCoeffs.AsSpan(0, 64).CopyTo(rd.ChromaBestCoeffs0);
-                rd.ChromaRecon.AsSpan(0, 64).CopyTo(rd.ChromaBestRecon0);
-                TrialChromaMode(
-                    rd, v, uvStride, mbColumn * 8, mbRow * 8, bestChromaMode, dequant,
-                    aboveVNonZero.AsSpan(mbColumn * 2, 2), leftVNonZero, out _);
-                rd.ChromaCoeffs.AsSpan(0, 64).CopyTo(rd.ChromaBestCoeffs1);
-                rd.ChromaRecon.AsSpan(0, 64).CopyTo(rd.ChromaBestRecon1);
 
                 for (var chromaPlane = 0; chromaPlane < 2; chromaPlane++)
                 {

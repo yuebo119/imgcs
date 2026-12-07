@@ -35,6 +35,12 @@ internal static partial class Vp8Encoder
         public readonly int[] ChromaBestCoeffs1 = new int[64];
         public readonly byte[] ChromaBestRecon0 = new byte[64];
         public readonly byte[] ChromaBestRecon1 = new byte[64];
+
+        // 当前候选模式的 U/V 结果：模式循环内直接缓存，避免选中后重跑两次 TrialChromaMode。
+        public readonly int[] ChromaTrialCoeffs0 = new int[64];
+        public readonly int[] ChromaTrialCoeffs1 = new int[64];
+        public readonly byte[] ChromaTrialRecon0 = new byte[64];
+        public readonly byte[] ChromaTrialRecon1 = new byte[64];
     }
 
     /// <summary>

@@ -277,4 +277,43 @@ internal static class Vp8Tables
 
         return SubtreeContains(tree, tree[index], value) || SubtreeContains(tree, tree[index + 1], value);
     }
+
+    /// <summary>
+    /// 系数 token 树的预计算路径：<c>[(start==2?1:0)*12+token]</c> 的深度、
+    /// 每层概率表下标与 0/1 分支。热路径（统计与写位）不再递归 <see cref="SubtreeContains"/>。
+    /// </summary>
+    internal const int TokenPathStride = 16;
+
+    internal static readonly byte[] TokenPathNodes = new byte[2 * 12 * TokenPathStride];
+    internal static readonly byte[] TokenPathBits = new byte[2 * 12 * TokenPathStride];
+    internal static readonly byte[] TokenPathDepths = new byte[2 * 12];
+
+    static Vp8Tables()
+    {
+        for (var start = 0; start <= 2; start += 2)
+        {
+            var slot = start == 2 ? 1 : 0;
+            for (var token = 0; token < 12; token++)
+            {
+                var path = (slot * 12) + token;
+                var index = start;
+                var depth = 0;
+                while (true)
+                {
+                    var left = CoeffTree[index];
+                    var goLeft = SubtreeContains(CoeffTree, left, token);
+                    TokenPathNodes[(path * TokenPathStride) + depth] = (byte)(index >> 1);
+                    TokenPathBits[(path * TokenPathStride) + depth] = (byte)(goLeft ? 0 : 1);
+                    depth++;
+                    index = goLeft ? left : CoeffTree[index + 1];
+                    if (index <= 0)
+                    {
+                        break;
+                    }
+                }
+
+                TokenPathDepths[path] = (byte)depth;
+            }
+        }
+    }
 }
