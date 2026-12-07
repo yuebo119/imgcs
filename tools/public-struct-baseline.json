@@ -7,6 +7,13 @@
     "\u003CWidth\u003Ek__BackingField": "Int32",
     "\u003CHeight\u003Ek__BackingField": "Int32"
   },
+  "ImgCs.AnimationInfo": {
+    "\u003CFormat\u003Ek__BackingField": "ImageFormat",
+    "\u003CWidth\u003Ek__BackingField": "Int32",
+    "\u003CHeight\u003Ek__BackingField": "Int32",
+    "\u003CFrameCount\u003Ek__BackingField": "Int32",
+    "\u003CLoopCount\u003Ek__BackingField": "Int32"
+  },
   "ImgCs.BmpEncodeOptions": {
     "\u003CForce32Bit\u003Ek__BackingField": "Boolean"
   },

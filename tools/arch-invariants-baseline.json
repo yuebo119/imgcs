@@ -45,6 +45,7 @@
   "TryEncodeWebp",
   "TryEncodeWebpLossy",
   "TryEnumerateFrames",
+  "TryReadAnimationInfo",
   "TryReadInfo",
   "TryReadMetadata",
   "TryReadPageCount",
