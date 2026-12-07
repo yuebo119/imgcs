@@ -14,6 +14,10 @@
     "\u003CFrameCount\u003Ek__BackingField": "Int32",
     "\u003CLoopCount\u003Ek__BackingField": "Int32"
   },
+  "ImgCs.ApngEncodeOptions": {
+    "_loopCount": "Nullable\u003C$Int32\u003E",
+    "_compressionLevel": "Nullable\u003C$PngCompressionLevel\u003E"
+  },
   "ImgCs.BmpEncodeOptions": {
     "\u003CForce32Bit\u003Ek__BackingField": "Boolean"
   },
@@ -183,6 +187,11 @@
   },
   "ImgCs.TiffFloatEncodeOptions": {
     "_compression": "Nullable\u003C$TiffCompression\u003E"
+  },
+  "ImgCs.WebpAnimationEncodeOptions": {
+    "_loopCount": "Nullable\u003C$Int32\u003E",
+    "_quality": "Nullable\u003C$Int32\u003E",
+    "\u003CLossless\u003Ek__BackingField": "Boolean"
   },
   "ImgCs.WebpLossyEncodeOptions": {
     "_quality": "Nullable\u003C$Int32\u003E"
