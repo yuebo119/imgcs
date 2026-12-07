@@ -279,10 +279,9 @@ internal static partial class WebpCodec
             alphaLength = encodedLength - 5;
         }
 
-        // 有 ALPH 时 VP8 chunk 的数据长度向上取偶：帧数据按内部 frame tag 的长度读取，尾部多出的 0
-        // 被忽略；而对照解码器在多 chunk 容器里按 chunk size 推进，不会跳过最后一个 chunk 的尾部 padding。
-        // 无 alpha 的单 chunk 产物保持原行为，逐字节不变。
-        var vp8ChunkSize = hasAlpha ? payloadLength + (payloadLength & 1) : payloadLength;
+        // RIFF 块长度必须是偶数：VP8 载荷为奇数时补 1 字节 0 并把补位计入 chunk size 与 RIFF size。
+        // 旧实现只在有 ALPH 时补齐；无 alpha 的奇数载荷缺补位，严格解码器拒绝解码（2026-12-07 修复）。
+        var vp8ChunkSize = payloadLength + (payloadLength & 1);
         var vp8xSize = hasAlpha ? 18 : 0;
         var alphSize = hasAlpha ? 8 + 1 + alphaLength + ((1 + alphaLength) & 1) : 0;
         var vp8Size = 8 + vp8ChunkSize;

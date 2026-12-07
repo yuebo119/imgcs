@@ -634,6 +634,42 @@ public static class Program
             return 1;
         }
 
+        // 动画帧编码（ADR-031）：APNG 与动画 WebP 各两帧，回读帧数为 2。
+        AnimationFrame[] animFrames =
+        [
+            new AnimationFrame(encoded.AsMemory(0, size * size * 4), 100, 0, 0, size, size),
+            new AnimationFrame(encoded.AsMemory(0, size * size * 4), 100, 0, 0, size, size),
+        ];
+        var apngBound = ImageCodec.GetMaxEncodedSizePngFrames(size, size, 2);
+        var apng = new byte[apngBound];
+        if (!ImageCodec.TryEncodePngFrames(animFrames, size, size, default, apng, out var apngWritten, out var apngError))
+        {
+            Console.Error.WriteLine($"APNG 帧编码失败：{apngError}");
+            return 1;
+        }
+
+        var webpFramesBound = ImageCodec.GetMaxEncodedSizeWebpFrames(size, size, 2);
+        var webpFrames = new byte[webpFramesBound];
+        if (!ImageCodec.TryEncodeWebpFrames(animFrames, size, size, new WebpAnimationEncodeOptions { Lossless = true }, webpFrames, out var webpWritten, out var webpError))
+        {
+            Console.Error.WriteLine($"动画 WebP 编码失败：{webpError}");
+            return 1;
+        }
+
+        var roundTripFrames = new List<AnimationFrame>();
+        if (!ImageCodec.TryEnumerateFrames(apng.AsSpan(0, apngWritten), roundTripFrames, out _, out var apngReadError) || roundTripFrames.Count != 2)
+        {
+            Console.Error.WriteLine($"APNG 回读失败：{apngReadError}，帧数 {roundTripFrames.Count}");
+            return 1;
+        }
+
+        roundTripFrames.Clear();
+        if (!ImageCodec.TryEnumerateFrames(webpFrames.AsSpan(0, webpWritten), roundTripFrames, out _, out var webpReadError) || roundTripFrames.Count != 2)
+        {
+            Console.Error.WriteLine($"动画 WebP 回读失败：{webpReadError}，帧数 {roundTripFrames.Count}");
+            return 1;
+        }
+
         return 0;
     }
 

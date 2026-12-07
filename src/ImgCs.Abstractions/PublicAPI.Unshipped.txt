@@ -25,3 +25,19 @@ override ImgCs.AnimationInfo.GetHashCode() -> int
 override ImgCs.AnimationInfo.ToString() -> string!
 static ImgCs.AnimationInfo.operator !=(ImgCs.AnimationInfo left, ImgCs.AnimationInfo right) -> bool
 static ImgCs.AnimationInfo.operator ==(ImgCs.AnimationInfo left, ImgCs.AnimationInfo right) -> bool
+ImgCs.ApngEncodeOptions
+static ImgCs.ApngEncodeOptions.Default.get -> ImgCs.ApngEncodeOptions
+ImgCs.ApngEncodeOptions.ApngEncodeOptions() -> void
+ImgCs.ApngEncodeOptions.CompressionLevel.get -> ImgCs.PngCompressionLevel
+ImgCs.ApngEncodeOptions.CompressionLevel.init -> void
+ImgCs.ApngEncodeOptions.LoopCount.get -> int
+ImgCs.ApngEncodeOptions.LoopCount.init -> void
+ImgCs.WebpAnimationEncodeOptions
+static ImgCs.WebpAnimationEncodeOptions.Default.get -> ImgCs.WebpAnimationEncodeOptions
+ImgCs.WebpAnimationEncodeOptions.WebpAnimationEncodeOptions() -> void
+ImgCs.WebpAnimationEncodeOptions.Lossless.get -> bool
+ImgCs.WebpAnimationEncodeOptions.Lossless.init -> void
+ImgCs.WebpAnimationEncodeOptions.LoopCount.get -> int
+ImgCs.WebpAnimationEncodeOptions.LoopCount.init -> void
+ImgCs.WebpAnimationEncodeOptions.Quality.get -> int
+ImgCs.WebpAnimationEncodeOptions.Quality.init -> void

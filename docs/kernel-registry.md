@@ -4,10 +4,11 @@
 > `falsified` 列是该内核已实测过的死路与下界编号，单一事实源是 `perf-falsified-index.json`；
 > `dotnet tools/scripts/kernel-index.cs --check` 校验文件头、编号可查与生成结果一致（ADR-009 验证体系 V5）。
 
-共 13 个内核，9 个带已证伪记录，引用 29 个不同的 BL 编号。
+共 14 个内核，9 个带已证伪记录，引用 29 个不同的 BL 编号。
 
 | kernel | 文件 | falsified |
 |---|---|---|
+| `jpeg.cmyk` | `src/ImgCs.Codecs.Jpeg/Kernels/ColorConvert.Cmyk.cs` | — |
 | `jpeg.colortransform` | `src/ImgCs.Codecs.Jpeg/Kernels/ColorConvert.cs` | — |
 | `jpeg.colortransform.load` | `src/ImgCs.Codecs.Jpeg/Kernels/ColorConvert.Legacy.cs` | — |
 | `jpeg.entropy.category` | `src/ImgCs.Codecs.Jpeg/Kernels/EntropyCategory.cs` | — |

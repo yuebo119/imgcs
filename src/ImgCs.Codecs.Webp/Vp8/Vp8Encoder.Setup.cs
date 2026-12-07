@@ -49,7 +49,10 @@ internal static partial class Vp8Encoder
         header.WriteLiteral(8, 128);
 
         header.WriteBit(128, 0); // simple_filter
-        header.WriteLiteral(6, 0); // filter_level
+        // 环路滤波强度（ADR-026 阶段 2）：参考编码器按内容自适应选择，本库先用
+        // 「量化器映射」的保守估计（q75 → 25，与黑盒参考同档）；0 会关闭滤波，
+        // 在块边界留下明显振铃。强度只影响解码端后处理，不改变系数位流。
+        header.WriteLiteral(6, Math.Clamp(quantizer / 2 + 8, 0, 63));
         header.WriteLiteral(3, 0); // sharpness
         header.WriteBit(128, 0); // loop_filter_adj_enable
         header.WriteLiteral(2, 0); // token_partition_count = 1

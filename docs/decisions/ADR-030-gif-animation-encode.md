@@ -78,3 +78,7 @@ APNG 与动画 WebP 编码不做。三者的容器与帧语义差异大（APNG �
 2. 本库编码 → 参考解码器读回：帧数与像素校验（`EncodedAnimation_IsReadableByReferenceDecoder`）。
 3. 循环扩展字节布局、透明往返、延迟取整、容量回填、参数错误、确定性与上界覆盖各有独立用例。
 4. `capability-matrix --check` 通过；全量测试绿。
+
+## 2026-12-07 后续修订
+
+§3「只做 GIF」的范围裁决被 ADR-031 取代：APNG 与动画 WebP 的帧编码在同日按消费方迁移需求补齐（`TryEncodePngFrames` / `TryEncodeWebpFrames`）。GIF 的输入契约、输出形态（整画布 + 局部调色板 + disposal=2）与不做帧差的取舍保持不变；三格式共用同一 `AnimationFrame` 输入契约。原文不追溯改写。

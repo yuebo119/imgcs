@@ -94,6 +94,128 @@ public static partial class ImageCodec
     }
 
     /// <summary>
+    /// 动画 WebP 帧序列编码到调用方缓冲（ADR-031）。每帧的 <see cref="AnimationFrame.Pixels"/> 必须是
+    /// canvasWidth × canvasHeight 的已合成 RGBA8；多帧写 RIFF/VP8X/ANIM/ANMF，整画布、无帧差；
+    /// 单帧退化为同参数静态 WebP。容量不足时回填所需字节数（FR-E-04）。
+    /// </summary>
+    public static bool TryEncodeWebpFrames(
+        ReadOnlySpan<AnimationFrame> frames,
+        int canvasWidth,
+        int canvasHeight,
+        in WebpAnimationEncodeOptions options,
+        Span<byte> destination,
+        out int bytesWritten,
+        out EncodeError error)
+    {
+        bytesWritten = 0;
+        error = EncodeError.None;
+
+        if (frames.Length < 1)
+        {
+            error = EncodeError.InvalidArgument;
+            return false;
+        }
+
+        if (!ImageSizeLimits.IsValid(canvasWidth, canvasHeight))
+        {
+            error = EncodeError.DimensionTooLarge;
+            return false;
+        }
+
+        var expected = (long)canvasWidth * canvasHeight * 4;
+        foreach (var frame in frames)
+        {
+            if (frame.Pixels.Length != expected)
+            {
+                error = EncodeError.InvalidArgument;
+                return false;
+            }
+        }
+
+        return WebpCodec.TryEncodeAnimation(frames, canvasWidth, canvasHeight, options, destination, out bytesWritten, out error);
+    }
+
+    /// <summary>
+    /// 动画 WebP 帧序列产物的最大字节数（ADR-031）：单帧上界 × 帧数 + 容器与块头开销。
+    /// 参数非法时抛 <see cref="ArgumentOutOfRangeException"/>。
+    /// </summary>
+    public static int GetMaxEncodedSizeWebpFrames(int canvasWidth, int canvasHeight, int frameCount)
+    {
+        if (!ImageSizeLimits.IsValid(canvasWidth, canvasHeight))
+        {
+            throw new ArgumentOutOfRangeException(nameof(canvasWidth), $"画布尺寸 {canvasWidth}x{canvasHeight} 超出编码上界允许的范围。");
+        }
+
+        if (frameCount < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(frameCount), "帧数至少为 1。");
+        }
+
+        return WebpCodec.GetAnimationMaxEncodedSize(canvasWidth, canvasHeight, frameCount);
+    }
+
+    /// <summary>
+    /// APNG 帧序列编码到调用方缓冲（ADR-031）。每帧的 <see cref="AnimationFrame.Pixels"/> 必须是
+    /// canvasWidth × canvasHeight 的已合成 RGBA8；多帧写 acTL + fcTL/IDAT/fdAT，整画布、无混合；
+    /// 单帧退化为静态 PNG（无 acTL）。容量不足时回填所需字节数（FR-E-04）。
+    /// </summary>
+    public static bool TryEncodePngFrames(
+        ReadOnlySpan<AnimationFrame> frames,
+        int canvasWidth,
+        int canvasHeight,
+        in ApngEncodeOptions options,
+        Span<byte> destination,
+        out int bytesWritten,
+        out EncodeError error)
+    {
+        bytesWritten = 0;
+        error = EncodeError.None;
+
+        if (frames.Length < 1)
+        {
+            error = EncodeError.InvalidArgument;
+            return false;
+        }
+
+        if (!ImageSizeLimits.IsValid(canvasWidth, canvasHeight))
+        {
+            error = EncodeError.DimensionTooLarge;
+            return false;
+        }
+
+        var expected = (long)canvasWidth * canvasHeight * 4;
+        foreach (var frame in frames)
+        {
+            if (frame.Pixels.Length != expected)
+            {
+                error = EncodeError.InvalidArgument;
+                return false;
+            }
+        }
+
+        return PngCodec.TryEncodeFrames(frames, canvasWidth, canvasHeight, options, destination, out bytesWritten, out error);
+    }
+
+    /// <summary>
+    /// APNG 帧序列产物的最大字节数（ADR-031）：单帧上界 × 帧数 + 容器与块头开销。
+    /// 参数非法时抛 <see cref="ArgumentOutOfRangeException"/>。
+    /// </summary>
+    public static int GetMaxEncodedSizePngFrames(int canvasWidth, int canvasHeight, int frameCount)
+    {
+        if (!ImageSizeLimits.IsValid(canvasWidth, canvasHeight))
+        {
+            throw new ArgumentOutOfRangeException(nameof(canvasWidth), $"画布尺寸 {canvasWidth}x{canvasHeight} 超出编码上界允许的范围。");
+        }
+
+        if (frameCount < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(frameCount), "帧数至少为 1。");
+        }
+
+        return PngCodec.GetFramesMaxEncodedSize(canvasWidth, canvasHeight, frameCount);
+    }
+
+    /// <summary>
     /// GIF 动画产物的最大字节数（ADR-030）：头、循环扩展、每帧局部色表与 LZW 上界之和。
     /// 参数非法时抛 <see cref="ArgumentOutOfRangeException"/>，与 <see cref="GetMaxEncodedSize(int, int, ImageFormat)"/> 一致。
     /// </summary>

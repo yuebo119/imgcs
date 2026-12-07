@@ -40,6 +40,8 @@
 | FR-D-15 | 动画帧枚举：`TryEnumerateFrames` 支持 GIF（4 种 disposal）、动画 WebP（ANMF blend/dispose）、APNG（dispose/blend）；每帧输出已合成到画布的 RGBA8；静态图返回单帧（ADR-019） | 三格式各自的 disposal 逐值验证；帧数与尺寸正确；非动画格式单帧；调用方可传自定义集合做流式消费 |
 | FR-D-16 | JPEG DCT 缩放：`DecodeOptions.ScaleDenom` 取 2/4/8 时输出 `ceil(w/N)×ceil(h/N)`；2 与 4 走 N×N 缩减 IDCT（Q14 定点），8 只取每块 DC；支持任意色度采样率（ADR-019/020） | 三档尺寸正确（含 ceil 边界）；缩减 IDCT 的 DC-only 输出恒为 DC/8；与全解后 resize 的相关系数 >0.85；4:2:0 与 4:4:4 均可缩放；非法取值抛 ArgumentOutOfRangeException |
 | FR-D-17 | TIFF 多页与 BigTIFF：`TryReadPageCount` 读页数，`TryDecodePage` 按页解码（去格式名，由 `Pages` 能力位判定，ADR-022）；经典 TIFF 与 BigTIFF（魔数 43）均可解码（ADR-019/020） | 多页计数正确；逐页像素正确；BigTIFF 大端与小端均可解且与经典 TIFF 逐字节一致；页索引越界返回 InvalidData；既有单页入口仍拒绝多页 |
+| FR-D-18 | CMYK/YCCK JPEG 解码：4 分量 SOF0/SOF2 按 Adobe APP14 `transform`（0 = CMYK，2 = YCCK）转换到 RGBA8；无 APP14 按 CMYK 约定；ICC 只透传不转换（ADR-033） | 基线/渐进/YCCK 样本与独立参考 PSNR ≥40 dB、平均通道差 ≤2；算术编码与 12 位仍 `UnsupportedFeature` |
+| FR-D-19 | 动画信息查询：`TryReadAnimationInfo` 返回格式、画布、帧数与循环次数；GIF 读 NETSCAPE2.0、APNG 读 acTL、WebP 读 ANIM/ANMF；静态图 1 帧、循环 0（ADR-032） | 三格式的循环/帧数/静态降级用例；未知格式 `InvalidSignature`；坏 ANMF `InvalidData` |
 
 ### 2.2 编码
 
@@ -51,6 +53,8 @@
 | FR-E-04 | 编码输出可写入调用方缓冲，容量不足时返回所需大小 | 两段式调用用例 |
 | FR-E-05 | TIFF 支持平铺编码（8 位 RGB，TileWidth 16–256 的 16 倍数）与浮点编码（`TryEncodeFloat`，RGB float 条带，None/Deflate） | 平铺产物本库解码与条带逐字节一致；浮点往返 float 逐值一致；非法 TileWidth 在选项 init 抛 ArgumentOutOfRangeException |
 | FR-E-06 | PNG 支持有损调色板（`PngEncodeOptions.PaletteColors` 2–256，可选 `Dither`）：Wu 量化后写索引色，仅对全不透明输入生效，含透明像素时回退到无损形态 | 产物体积小于同参数无损产物且可被独立解码器读回；解码颜色数不超上限；透明输入保留 alpha；确定性 |
+| FR-E-07 | APNG 帧序列编码：`TryEncodePngFrames` 收已合成整画布帧，写 acTL + fcTL/IDAT/fdAT；整画布、无混合；单帧退化为静态 PNG（ADR-031） | 双帧回读帧数与像素逐字节一致；PIL 打开帧数/延迟/循环正确；容量上界 1–100 帧不低估 |
+| FR-E-08 | 动画 WebP 帧序列编码：`TryEncodeWebpFrames` 写 RIFF/VP8X/ANIM/ANMF，逐帧复用静态有损/无损编码器（ADR-031） | 双帧回读；PIL 打开帧数/循环正确；有损帧 PSNR 与同参数静态编码差 ≤1 dB；容量上界不低估 |
 
 ### 2.3 公共 API
 
@@ -186,7 +190,7 @@ WebP 有损编码的体积判据单列（ADR-026）：六语料 q75 产物字节
 
 | 项 | 理由 |
 |---|---|
-| APNG 与动画 WebP **编码**、跨格式动画转换 | 帧**解码**已支持（FR-D-15）；GIF 动画编码已按 ADR-030 落地（`TryEncodeGifFrames`）；其余两格式编码要处理各自的容器与帧语义，跨格式转换需统一时间轴模型，另立需求 |
+| APNG 与动画 WebP **编码**、跨格式动画转换 | GIF 动画编码已按 ADR-030 落地，APNG 与动画 WebP 帧编码已按 ADR-031 落地（`TryEncodePngFrames` / `TryEncodeWebpFrames`）；跨格式动画转换仍需统一时间轴模型，另立需求 |
 | ICC 色彩空间转换 | 只透传 ICC profile 原始字节（FR-D-12），不做 profile 解析与色彩空间转换 |
 | EXIF/XMP 字段级解析 | 只透传原始块，并读 Orientation 一个字段（FR-D-12/13）；不建通用标签框架 |
 | 多线程并行 | 单线程口径，避免与性能对比的可比性冲突 |

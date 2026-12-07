@@ -110,6 +110,40 @@ public class WebpLossyEncodeTests
         Assert.True(summary.Psnr >= 20, $"非 16 倍数尺寸往返 PSNR {summary.Psnr:F2} dB 低于 20 dB");
     }
 
+    [Theory]
+    [InlineData(16)]
+    [InlineData(32)]
+    [InlineData(48)]
+    [InlineData(64)]
+    [InlineData(96)]
+    [InlineData(160)]
+    [InlineData(256)]
+    public void Container_Vp8ChunkIsEvenAndRiffSizeMatches(int size)
+    {
+        // 回归（2026-12-07）：无 alpha 的奇数 VP8 载荷曾缺 RIFF 补位，严格解码器拒绝。
+        var rgba = Solid(size, size, 255, 0, 0);
+        var webp = EncodeOurs(rgba, size, size, 75);
+
+        var chunkSize = BitConverter.ToInt32(webp, 16);
+        Assert.Equal(0, chunkSize & 1);
+        Assert.Equal(20 + chunkSize, webp.Length);
+        Assert.Equal(4 + 8 + chunkSize, BitConverter.ToInt32(webp, 4));
+    }
+
+    private static byte[] Solid(int width, int height, byte r, byte g, byte b)
+    {
+        var rgba = new byte[width * height * 4];
+        for (var i = 0; i < width * height; i++)
+        {
+            rgba[i * 4] = r;
+            rgba[i * 4 + 1] = g;
+            rgba[i * 4 + 2] = b;
+            rgba[i * 4 + 3] = 255;
+        }
+
+        return rgba;
+    }
+
     private static byte[] EncodeOurs(byte[] rgba, int width, int height, int quality)
     {
         var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp);

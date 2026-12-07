@@ -55,6 +55,42 @@ public static class PngTestWriter
         return stream.ToArray();
     }
 
+    /// <summary>
+    /// 16 位灰度（colorType 0、bitDepth 16）PNG 流，按给定样本值逐像素写入，用于验证降位舍入。
+    /// </summary>
+    public static byte[] Build16BitGray(int width, int height, IReadOnlyList<ushort> values)
+    {
+        if (values.Count != width * height) throw new ArgumentException("样本数必须等于宽 × 高", nameof(values));
+        var raw = new byte[height * (1 + width * 2)];
+        var offset = 0;
+        for (var y = 0; y < height; y++)
+        {
+            raw[offset++] = 0; // filter: None
+            for (var x = 0; x < width; x++)
+            {
+                BinaryPrimitives.WriteUInt16BigEndian(raw.AsSpan(offset), values[(y * width) + x]);
+                offset += 2;
+            }
+        }
+
+        var compressed = ZlibCompressor.Compress(raw, out var compressedLength);
+        using var stream = new MemoryStream();
+        stream.Write(Signature);
+        WriteChunk(stream, "IHDR"u8, ihdr =>
+        {
+            BinaryPrimitives.WriteUInt32BigEndian(ihdr, (uint)width);
+            BinaryPrimitives.WriteUInt32BigEndian(ihdr[4..], (uint)height);
+            ihdr[8] = 16;  // bit depth
+            ihdr[9] = 0;   // color type: grayscale
+            ihdr[10] = 0;
+            ihdr[11] = 0;
+            ihdr[12] = 0;
+        });
+        WriteChunk(stream, "IDAT"u8, compressed.AsSpan(0, compressedLength));
+        WriteChunk(stream, "IEND"u8, ReadOnlySpan<byte>.Empty);
+        return stream.ToArray();
+    }
+
     /// <summary>写一个 PNG chunk，长度与 CRC 由本方法计算。</summary>
     public static void WriteChunk(Stream stream, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
     {

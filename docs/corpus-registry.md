@@ -16,6 +16,7 @@
 | `PhotoLike` | 低频大色块加行首噪声 | `14369E29AEB2622745923556AD30A1059EBABF995BE93A2CDD52AE3D3442722B` | 近似照片分布 |
 | `TextLike` | 白底高频短笔画 | `17CA4B0048EF170F57B3CB509223CBE6E439291E159E1B2305BAE1A219478D1D` | 文档扫描型高频路径 |
 | `MixedPanels` | 四分屏混合（白噪/照片状/文字状/梯度各 1/4） | `F452D5414B6678A6F0CF7232C285ABA3D68250F717E1BA81AE869BAD81FE1D8B` | 混合内容段权重均衡暴露（2026-11-29 入库，复核触发「新语料入库」；JPEG 三段与 VP8L 三子段同图压测，白噪面板覆盖普通像素密集区） |
+| `cmyk_progressive_64.jpg` | 渐进式 CMYK JPEG 夹具（64×64，PIL 13.0.0 生成：CMYK 梯度 `(x*4 % 256, y*4 % 256, 128, 0)`，quality 90，progressive） | `e109d4df852484975e3c02c62ed07445a18dcdbc704b97454fccc9fa25960030` | 4 分量渐进解码测试（对照实现的编码器只产基线 CMYK；嵌入 `tests/ImgCs.Tests/TestData/Jpeg/`，ADR-033） |
 
 六个 profile 对应 `docs/performance-plan.md` 2.1 的五类语料加混合形态（2026-11-29 入库）。`bench` 每个基准键跑这六类，判定取最差语料；混合形态单列不计入五类统计口径，worst 选取时与五类同权（argmax）。
 

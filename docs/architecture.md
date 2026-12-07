@@ -394,6 +394,10 @@ dotnet tools/scripts/ab-verify.cs --kernel jpeg-fdct --baseline HEAD~1
 | ADR-028 | WebP 无损专利风险处置：保留实现、MIT 只授版权、源码分发、商业发行前另行确认 |
 | ADR-029 | EXR tiled 解码：单 level、四种压缩复用、只解不编、多级 tiled 拒绝 |
 | ADR-030 | GIF 动画编码：帧序列入口 `TryEncodeGifFrames`、整画布帧 + 局部调色板、disposal=2、不做帧差 |
+| ADR-031 | APNG 与动画 WebP 帧编码：整画布帧、复用静态编码器、单帧退化、容量上界 |
+| ADR-032 | 动画信息查询与错误语义：`TryReadAnimationInfo`、GIF/APNG/WebP 帧数与循环、ANMF 的 Info/Decode 分流 |
+| ADR-033 | CMYK/YCCK JPEG 解码：APP14 transform、乘性 CMYK 转换、ICC 只透传 |
+| ADR-034 | JPEG 4:2:0 色度质量处置：行业同档实测与 45 dB 判据不可达的裁决 |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限 |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略 |
 | ADR-GIF-QUANT | GIF 编码的 256 色中位切分量化 |

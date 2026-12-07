@@ -134,7 +134,7 @@ public class CapabilityTableTests
                 format is ImageFormat.Tiff or ImageFormat.Exr,
                 CodecCapabilityTable.SupportsEncode(format, EncodeCapability.Float32));
             Assert.Equal(
-                format is ImageFormat.Gif or ImageFormat.Ico or ImageFormat.Cur,
+                format is ImageFormat.Gif or ImageFormat.Ico or ImageFormat.Cur or ImageFormat.Png or ImageFormat.Webp,
                 CodecCapabilityTable.SupportsEncode(format, EncodeCapability.Frames));
             Assert.Equal(format == ImageFormat.Tiff, CodecCapabilityTable.SupportsEncode(format, EncodeCapability.Tiles));
             // ADR-026（2026-12-06 裁决）：WebP 有损编码公开并声明 Lossy；其余格式无有损编码。

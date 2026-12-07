@@ -36,6 +36,10 @@
 | ADR-028 | WebP 无损专利风险处置：保留实现、MIT 只授版权、源码分发、商业发行前另行确认 | `ADR-028-webp-lossless-patent-disposition.md` |
 | ADR-029 | EXR tiled 解码：单 level、四种压缩复用、只解不编、多级 tiled 拒绝 | `ADR-029-exr-tiled-decode.md` |
 | ADR-030 | GIF 动画编码：帧序列入口 `TryEncodeGifFrames`、整画布帧 + 局部调色板、disposal=2、不做帧差 | `ADR-030-gif-animation-encode.md` |
+| ADR-031 | APNG 与动画 WebP 帧编码：整画布帧、复用静态编码器、单帧退化、容量上界（反转 ADR-030 §3 的范围） | `ADR-031-animation-frame-encode.md` |
+| ADR-032 | 动画信息查询 `TryReadAnimationInfo` 与错误语义边界：GIF/APNG/WebP 的帧数与循环读取、ANMF 的 Info/Decode 分流 | `ADR-032-animation-info-and-error-semantics.md` |
+| ADR-033 | CMYK/YCCK JPEG 解码：APP14 transform、乘性 CMYK 转换、ICC 只透传、4 分量错误边界 | `ADR-033-cmyk-jpeg-decode.md` |
+| ADR-034 | JPEG 4:2:0 色度质量处置：与主流编码器同档的实测、45 dB 判据物理不可达、不引入最近邻 | `ADR-034-jpeg-chroma-quality-disposition.md` |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限（架构第 3 节例外登记） | `ADR-JPEG-PROG.md` |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略（逐行绝对值和最小，单遍） | `ADR-PNG-FILTER.md` |
 | ADR-GIF-QUANT | GIF 编码的 256 色中位切分量化（5-5-5 缓存映射） | `ADR-GIF-QUANT.md` |

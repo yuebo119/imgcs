@@ -105,8 +105,8 @@ internal static class CodecCapabilityTable
         // JPEG：方向与 DCT 缩放是唯一对该格式生效的形态选项。
         new(ImageFormat.Jpeg, All8 | DecodeCapability.Metadata | DecodeCapability.Orientation | DecodeCapability.Scale, EncodeCapability.Rgba8),
 
-        // PNG：唯一有行窗口快路径的格式；APNG 帧枚举。
-        new(ImageFormat.Png, All8 | DecodeCapability.Window | DecodeCapability.Frames | DecodeCapability.Metadata, EncodeCapability.Rgba8),
+        // PNG：唯一有行窗口快路径的格式；APNG 帧枚举与帧编码（ADR-031）。
+        new(ImageFormat.Png, All8 | DecodeCapability.Window | DecodeCapability.Frames | DecodeCapability.Metadata, EncodeCapability.Rgba8 | EncodeCapability.Frames),
 
         new(ImageFormat.Gif, All8 | DecodeCapability.Frames, EncodeCapability.Rgba8 | EncodeCapability.Frames),
         new(ImageFormat.Bmp, All8, EncodeCapability.Rgba8),
@@ -114,8 +114,8 @@ internal static class CodecCapabilityTable
         // TIFF：多页、浮点专用入口、平铺编码。
         new(ImageFormat.Tiff, All8 | DecodeCapability.Pages | DecodeCapability.Float32 | DecodeCapability.Metadata, EncodeCapability.Rgba8 | EncodeCapability.Float32 | EncodeCapability.Tiles),
 
-        // WebP：动画帧枚举；有损编码按 ADR-026（2026-12-06 裁决）公开，声明 Lossy 能力。
-        new(ImageFormat.Webp, All8 | DecodeCapability.Frames | DecodeCapability.Metadata, EncodeCapability.Rgba8 | EncodeCapability.Lossy),
+        // WebP：动画帧枚举与帧编码（ADR-031）；有损编码按 ADR-026（2026-12-06 裁决）公开，声明 Lossy 能力。
+        new(ImageFormat.Webp, All8 | DecodeCapability.Frames | DecodeCapability.Metadata, EncodeCapability.Rgba8 | EncodeCapability.Lossy | EncodeCapability.Frames),
 
         new(ImageFormat.Qoi, All8, EncodeCapability.Rgba8),
         new(ImageFormat.Tga, All8, EncodeCapability.Rgba8),

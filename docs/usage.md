@@ -242,7 +242,48 @@ if (ImageCodec.TryEnumerateFrames(data, frames, out var canvasInfo, out var erro
 }
 ```
 
-接口收 `ICollection<AnimationFrame>` 而非返回数组：每帧都是整画布大小，100 帧 1080p 约 830 MB。需要低内存时传自定义集合实现，只保留当前帧。静态图返回单帧。动画**编码**不做。
+接口收 `ICollection<AnimationFrame>` 而非返回数组：每帧都是整画布大小，100 帧 1080p 约 830 MB。需要低内存时传自定义集合实现，只保留当前帧。静态图返回单帧。
+
+只读动画头（帧数、画布、循环次数）不解码像素：
+
+```csharp
+if (ImageCodec.TryReadAnimationInfo(data, out var info, out var error))
+{
+    // info.FrameCount、info.LoopCount（0 = 无限）、info.Width/Height
+}
+```
+
+GIF 的循环次数来自循环应用扩展，APNG 来自 `acTL`，WebP 来自 `ANIM`；静态图返回 1 帧、循环 0。动画 WebP 的 `TryReadInfo` 也返回 VP8X 画布信息，像素入口 `TryDecode*` 对「只含 ANMF」的容器返回 `UnsupportedFeature`（不是 `InvalidData`）。
+
+### 4.1 动画帧编码
+
+三种格式的帧序列编码入口输入同一契约：每帧 `AnimationFrame.Pixels` 是**已合成到画布**的整画布 RGBA8（直接对接 `TryEnumerateFrames` 的输出）。
+
+```csharp
+var frames = new List<AnimationFrame>();
+ImageCodec.TryEnumerateFrames(source, frames, out _, out _);
+
+var bound = ImageCodec.GetMaxEncodedSizeWebpFrames(info.Width, info.Height, frames.Count);
+var product = new byte[bound];
+if (ImageCodec.TryEncodeWebpFrames(frames.ToArray(), info.Width, info.Height,
+        new WebpAnimationEncodeOptions { Quality = 80, LoopCount = 0 }, product, out var written, out var error))
+{
+    // product[..written] 是 RIFF/VP8X/ANIM/ANMF 动画 WebP。
+}
+
+// APNG：同样的帧输入，输出 IHDR+acTL+fcTL/IDAT/fdAT。
+var apngBound = ImageCodec.GetMaxEncodedSizePngFrames(info.Width, info.Height, frames.Count);
+var apng = new byte[apngBound];
+ImageCodec.TryEncodePngFrames(frames.ToArray(), info.Width, info.Height,
+        new ApngEncodeOptions { LoopCount = 0, CompressionLevel = PngCompressionLevel.Default },
+        apng, out var apngWritten, out var apngError);
+
+// GIF 沿用 ADR-030 的入口。
+ImageCodec.TryEncodeGifFrames(frames.ToArray(), info.Width, info.Height,
+        new GifAnimationEncodeOptions { LoopCount = 0 }, gif, out var gifWritten, out var gifError);
+```
+
+单帧输入退化为同参数静态编码（APNG 不写 acTL；WebP 不写 VP8X/ANIM/ANMF）。跨格式动画转换（GIF↔APNG↔WebP）不做。
 
 ## 5. 图像处理（ImgCs.Imaging）
 

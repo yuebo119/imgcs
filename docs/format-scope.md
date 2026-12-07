@@ -35,13 +35,14 @@
 | 格式 | 色彩类型 | 位深 | 变体 | 首版 |
 |---|---|---|---|---|
 | JPEG | 灰度、YCbCr（4:4:4 / 4:2:2 / 4:2:0） | 8 | 基线、扩展、渐进式；标准 Huffman（重启间隔按规范解码） | 全支持 |
-| JPEG | CMYK、12 位 | 8/12 | — | 不支持，显式报错 |
+| JPEG | CMYK、YCCK（Adobe APP14 transform 0/2） | 8 | 4 分量基线/渐进；无 APP14 按 CMYK 约定（ADR-033） | 全支持 |
+| JPEG | 12 位 | 12 | — | 不支持，显式报错 |
 | JPEG | 算术编码熵流 | 8 | — | 不支持，显式报错 |
 | PNG | 灰度、RGB、调色板、灰度+Alpha、RGBA | 1/2/4/8/16（按 `PixelFormat` 输出 8 位或 16 位） | 无交错、Adam7 交错；全部 5 种滤波 | 全支持 |
 | GIF | 调色板（≤256 色）、透明索引 | 1~8 | 单帧解码；帧枚举支持全部帧与 4 种 disposal（ADR-019） | 全支持（解码）；编码单帧与动画（ADR-030） |
 | BMP | 1/4/8/16/24/32 位 | 1~32 | 未压缩、RLE4、RLE8、位域 | 全支持 |
 | TIFF | 灰度、RGB、调色板、Alpha；浮点 RGB/灰度专用入口 | 8/16（按 `PixelFormat` 输出 8 位或 16 位）；32 位浮点走 `TryDecodeFloat` | 无压缩、LZW、Deflate、PackBits；条带与平铺；Predictor 1/2（浮点不支持差分预测）；Orientation 1；多页与 BigTIFF（ADR-019/020） | 全支持；浮点仅 SampleFormat=3；Orientation 2-8、内嵌 JPEG 显式拒绝 |
-| WebP | 有损 YUV420、无损 RGBA | 8 | VP8、VP8L、Alpha 块；帧枚举支持 ANMF（ADR-019） | VP8L 无损 + VP8 有损（ADR-026）；动画编码不做 |
+| WebP | 有损 YUV420、无损 RGBA | 8 | VP8、VP8L、Alpha 块；帧枚举与帧编码支持 ANMF（ADR-019/031） | VP8L 无损 + VP8 有损（ADR-026）；动画编码已支持 |
 | QOI | RGBA / RGB | 8 | 全部操作码 | 全支持 |
 | TGA | 灰度、调色板、真彩 | 8/16/24/32 | 类型 1/2/3/9/10/11；RLE；类型 32/33 显式拒绝（ADR-TGA-32-33） | 全支持（类型 32/33 除外） |
 | PBM | 位图、灰度、RGB（P1~P6） | 1/8/16（按 `PixelFormat` 输出 8 位或 16 位） | ASCII 与二进制 | 全支持 |
@@ -60,12 +61,12 @@
 |---|---|---|---|---|
 | JPEG | 灰度、YCbCr 4:4:4 / 4:2:0 | 1~100，默认 85 | 基线、标准 Huffman（重启间隔不写，见第 6 节） | 全支持 |
 | JPEG | 渐进式 | — | — | 不做（解码支持） |
-| PNG | 灰度、RGB、RGBA、调色板 | 无损；`PaletteColors` 2–256 时 opt-in 有损调色板 | 滤波自适应；压缩档按第 6 节钉死 | 全支持 |
+| PNG | 灰度、RGB、RGBA、调色板 | 无损；`PaletteColors` 2–256 时 opt-in 有损调色板 | 滤波自适应；压缩档按第 6 节钉死；帧序列 APNG（ADR-031） | 全支持（单帧与动画） |
 | GIF | 调色板 256 色 | 无损 | 单帧与动画；量化算法为中位切分（MedianCut，ADR-GIF-QUANT）；动画编码每帧局部调色板（ADR-030） | 全支持（单帧与动画） |
 | BMP | 24 / 32 位 | 无损 | 未压缩 | 全支持 |
 | TIFF | RGB 8 位；浮点 RGB 走 `TryEncodeFloat` | 无损 | 无压缩、Deflate、LZW；条带与平铺（TileWidth 16–256 的 16 倍数）；浮点条带 None/Deflate | 全支持（ADR-016） |
-| WebP | 无损 RGBA | 无损 | VP8L | 全支持（P3） |
-| WebP | 有损 | 0~100 | VP8 | 已公开（ADR-026 2026-12-06 发布裁决；体积最差 1.489 与 PSNR −3.009 为已知差距；B_PRED、RD、分段已实现） |
+| WebP | 无损 RGBA | 无损 | VP8L；帧序列动画（ADR-031） | 全支持（P3） |
+| WebP | 有损 | 0~100 | VP8；帧序列动画（ADR-031） | 已公开（ADR-026 2026-12-06 发布裁决；体积最差 1.489 与 PSNR −3.009 为已知差距；B_PRED、RD、分段已实现） |
 | QOI | RGBA / RGB | 无损 | — | 全支持 |
 | TGA | 24 / 32 位 | 无损 | 类型 2、类型 10（RLE） | 全支持 |
 | PBM | P5 / P6（二进制）或 P2 / P3（ASCII，`PbmEncodeOptions.Ascii`） | 无损 | 二进制与 ASCII | 全支持 |
@@ -80,7 +81,7 @@
 | JPEG 算术编码熵流 | 实现复杂度高，且首版无对照需求 | 工作量 |
 | JPEG 12 位、CMYK | 语料稀少，收益低 | 工作量 |
 | JPEG 渐进式编码 | 需要多扫描系数缓冲，首版只做解码 | 工作量 |
-| APNG / 动画 WebP 编码 | 帧解码已支持（`TryEnumerateFrames`，ADR-019）；GIF 动画编码已按 ADR-030 落地；其余两格式的容器与帧语义差异大，见需求文档 §6 | 范围 |
+| 跨格式动画转换（GIF↔APNG↔WebP） | 三种格式各自的帧解码与编码已支持（ADR-019/030/031）；跨格式转换需统一时间轴、调色板与 alpha 语义，另立需求 | 范围 |
 | BigTIFF **编码** | 解码已支持（ADR-020）；编码侧无对应需求 | 范围 |
 | TIFF Orientation 2-8 | 旋转属显示语义，非解码语义；可用 `DecodeOptions.ApplyOrientation` 读取后由调用方转正 | 范围 |
 | ANI 编码 | 动画时间轴与帧合成属 `requirements.md` §6 明确不做 | 范围 |
@@ -122,3 +123,42 @@
 | WebP 无损 | effort 档位固定为与对照默认等价的档位 |
 | GIF | 量化算法按 ADR-GIF-QUANT，固定 256 色 |
 | EXR | 编码默认 HALF + ZIPS；NONE/RLE/ZIPS/ZIP 可选；不进基准键 |
+
+## 7. 解码错误语义对照表（FR-10）
+
+判据：结构损坏与能力边界必须可区分（ADR-024 / ADR-032 §4）。下表是 `DecodeError` 的唯一分配表，新增格式或特性时按表填。
+
+| 情形 | 错误 | 对应用例 |
+|---|---|---|
+| 魔数不匹配 / 无法识别 | `InvalidSignature` | JPEG 魔数不符用例；格式识别用例 |
+| 输入在结构声明完成前结束（含空输入） | `Truncated` | 各格式截断用例；`ImageCodec` 空输入 |
+| 头部可读，图像数据缺失或不足 | `Incomplete` | 流式入口截断用例（`StreamIoTests`） |
+| 结构完整但内容非法（越界索引、非法熵码、CRC 不符） | `InvalidData` | JPEG 非法段用例；坏 ANMF 用例 |
+| 合法 ANMF 动画容器的 `TryReadInfo` / `TryReadAnimationInfo` | 成功（画布、帧数、循环） | 动画 WebP 信息入口与像素入口用例 |
+| 合法动画 WebP 走像素入口 `TryDecode*` | `UnsupportedFeature` | 同上 |
+| CMYK/YCCK 4 分量 JPEG（transform 0/2） | 成功 | CMYK/YCCK 解码用例 |
+| JPEG 算术编码（SOF9） | `UnsupportedFeature` | 算术编码 SOF 用例 |
+| JPEG 12 位（precision ≠ 8） | `UnsupportedFeature` | 12 位精度用例 |
+| 4 分量 JPEG 的 APP14 transform 不是 0/2 | `UnsupportedFeature` | 解析层拒绝（`JpegParser.Validate`） |
+| 多页 TIFF 走单页入口 | `UnsupportedFeature` | 多页 TIFF 用例 |
+| 页/帧索引越界 | `InvalidData` | 多页 TIFF 用例 越界页 |
+| 声明的尺寸超过上限 | `DimensionTooLarge` | 各格式尺寸上限用例 |
+
+## 8. PNG 编码色彩类型选择（Auto，FR-08）
+
+`PngEncoder.ChooseColorType` 的单遍扫描先收集「不透明 / 灰度 / 色表（≤256 色）」三个信号，再按下列规则裁决：
+
+1. `PaletteColors` 2–256 且输入全不透明：先走 Wu 量化有损调色板（ADR-016），忽略 `ColorType`；`Dither` 只在该路径生效，产物不写 tRNS。
+2. 显式 `ColorType = Palette`：不同 RGBA 颜色数 >256 时返回 `CannotEncode`。
+3. `ColorType = Auto`：
+   - 唯一 RGBA 颜色数 ≤256，且调色板位深（1/2/4/8）**严格小于**直色候选的每像素位数（不透明灰度 8、不透明彩色 24、含 alpha 32）→ 输出调色板 CT3；
+   - 否则不透明且全灰 → 灰度 CT0；不透明且含彩 → RGB CT2；含 alpha → RGBA CT6。
+   - Auto **从不输出**灰度 + Alpha（CT4）；CT4 只能显式请求。
+4. tRNS 只在 CT3 写：调色板任一项 alpha ≠255 时，写与调色板等长的 tRNS 数组，值是该索引的 alpha 字节；全不透明不写。透明索引由颜色首次出现顺序决定（`R<<24|G<<16|B<<8|A` 的插入顺序）。
+5. 编码器只输出 8 位（bit depth 8）；16 位输出不在编码能力内。
+
+契约用例：全不透明无 tRNS、透明输入 tRNS 索引两个契约用例。
+
+## 9. 高位深降位（FR-09）
+
+通用 RGBA8 输出把 16 位源按四舍五入归一化：`(v * 255 + 32767) / 65535`（等价于 `(v + 128) / 257` 的整数舍入），逐通道包括 alpha；1/2/4 位源按 255/85/17 的整数倍展开。16 位布局（Rgba64/Rgb48/Gray16）只接受 8 位源并按 `v * 257` 升位；源位深大于 8 时返回 `UnsupportedFeature`（ADR-022）。梯度用例：16 位梯度降位用例。

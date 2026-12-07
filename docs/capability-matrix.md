@@ -6,11 +6,11 @@
 | 格式 | 解码能力 | 编码能力 |
 |---|---|---|
 | Jpeg | Info, Rgba8, Metadata, Orientation, Scale | Rgba8 |
-| Png | Info, Rgba8, Window, Frames, Metadata | Rgba8 |
+| Png | Info, Rgba8, Window, Frames, Metadata | Rgba8, Frames |
 | Gif | Info, Rgba8, Frames | Rgba8, Frames |
 | Bmp | Info, Rgba8 | Rgba8 |
 | Tiff | Info, Rgba8, Pages, Float32, Metadata | Rgba8, Float32, Tiles |
-| Webp | Info, Rgba8, Frames, Metadata | Rgba8, Lossy |
+| Webp | Info, Rgba8, Frames, Metadata | Rgba8, Lossy, Frames |
 | Qoi | Info, Rgba8 | Rgba8 |
 | Tga | Info, Rgba8 | Rgba8 |
 | Pbm | Info, Rgba8 | Rgba8 |

@@ -1,0 +1,293 @@
+// 动画 WebP 帧序列编码（ADR-031）：RIFF + VP8X + ANIM + 每帧 ANMF（16 字节帧头 + VP8/VP8L/ALPH 子块）。
+// 每帧复用静态编码器产物，整画布、无帧差。
+using ImgCs.Codecs.Webp.Vp8;
+using ImgCs.Core;
+
+namespace ImgCs.Codecs.Webp;
+
+internal static partial class WebpCodec
+{
+    private const int AnimationContainerOverhead = 12 + 18 + 14 + 16; // RIFF + VP8X + ANIM + 余量
+
+    public static int GetAnimationMaxEncodedSize(int width, int height, int frameCount)
+    {
+        var perFrame = (long)GetMaxEncodedSize(width, height);
+        var total = AnimationContainerOverhead + frameCount * (24 + perFrame); // ANMF 头 8 + 帧头 16
+        return (int)Math.Min(int.MaxValue, total);
+    }
+
+    public static bool TryEncodeAnimation(
+        ReadOnlySpan<AnimationFrame> frames,
+        int canvasWidth,
+        int canvasHeight,
+        in WebpAnimationEncodeOptions options,
+        Span<byte> destination,
+        out int bytesWritten,
+        out EncodeError error)
+    {
+        bytesWritten = 0;
+        error = EncodeError.None;
+
+        if (frames.Length == 0)
+        {
+            error = EncodeError.InvalidArgument;
+            return false;
+        }
+
+        var expected = (long)canvasWidth * canvasHeight * 4;
+        foreach (var frame in frames)
+        {
+            if (frame.Pixels.Length != expected)
+            {
+                error = EncodeError.InvalidArgument;
+                return false;
+            }
+        }
+
+        // 单帧：静态编码（有损带 ALPH、无损 VP8L），不写 VP8X/ANIM/ANMF（ADR-031 §3）。
+        if (frames.Length == 1)
+        {
+            var singleBound = GetMaxEncodedSize(canvasWidth, canvasHeight);
+            var singleBuffer = Vp8lEncoder.RentLarge(singleBound);
+            try
+            {
+                if (!EncodeStaticFrame(frames[0].Pixels.Span, canvasWidth, canvasHeight, options, singleBuffer, out var singleLength, out error))
+                {
+                    bytesWritten = singleLength;
+                    return false;
+                }
+
+                if (!EncodeDestinationGuard.Ensure(destination, singleLength, out bytesWritten, out error)) return false;
+                singleBuffer.AsSpan(0, singleLength).CopyTo(destination);
+                return true;
+            }
+            finally
+            {
+                Vp8lEncoder.LargePool.Return(singleBuffer);
+            }
+        }
+
+        var hasAlpha = false;
+        foreach (var frame in frames)
+        {
+            var pixels = frame.Pixels.Span;
+            for (var i = 3; i < pixels.Length; i += 4)
+            {
+                if (pixels[i] != 255) { hasAlpha = true; break; }
+            }
+
+            if (hasAlpha) break;
+        }
+
+        var bound = GetAnimationMaxEncodedSize(canvasWidth, canvasHeight, frames.Length);
+        byte[]? scratchOutput = null;
+        var target = destination;
+        if (destination.Length < bound)
+        {
+            scratchOutput = Vp8lEncoder.RentLarge(bound);
+            target = scratchOutput;
+        }
+
+        var frameBound = GetMaxEncodedSize(canvasWidth, canvasHeight);
+        var frameBuffer = Vp8lEncoder.RentLarge(frameBound);
+        try
+        {
+            var position = 0;
+            WriteRiffHeader(target, ref position, frames.Length, canvasWidth, canvasHeight, options, hasAlpha);
+
+            for (var i = 0; i < frames.Length; i++)
+            {
+                var staticBytes = EncodeStaticFrame(frames[i].Pixels.Span, canvasWidth, canvasHeight, options, frameBuffer, out var staticLength, out error);
+                if (!staticBytes) return false;
+
+                position = WriteAnmf(target, position, canvasWidth, canvasHeight, frames[i].DelayMilliseconds, frameBuffer.AsSpan(0, staticLength), options.Lossless);
+            }
+
+            // RIFF 大小回填：总长 - 8（header 8 字节不计）。
+            WriteInt32(target, 4, position - 8);
+
+            if (!EncodeDestinationGuard.Ensure(destination, position, out bytesWritten, out error)) return false;
+            target[..position].CopyTo(destination);
+            return true;
+        }
+        finally
+        {
+            if (scratchOutput is not null) Vp8lEncoder.LargePool.Return(scratchOutput);
+            Vp8lEncoder.LargePool.Return(frameBuffer);
+        }
+    }
+
+    /// <summary>单帧：按选项走静态有损/无损编码，产物即最终容器（无 ANIM/ANMF）。</summary>
+    private static bool EncodeStaticFrame(
+        ReadOnlySpan<byte> rgba,
+        int width,
+        int height,
+        in WebpAnimationEncodeOptions options,
+        byte[] buffer,
+        out int length,
+        out EncodeError error)
+    {
+        var destination = buffer.AsSpan();
+        if (options.Lossless)
+        {
+            var request = new EncodeRequest<EmptyEncodeConfig>(new PixelSource(rgba, width, height, width * 4), destination, default);
+            if (!TryEncode(in request, out var result))
+            {
+                length = result.BytesWrittenOrRequired;
+                error = result.Error;
+                return false;
+            }
+
+            length = result.BytesWrittenOrRequired;
+            error = EncodeError.None;
+            return true;
+        }
+
+        var lossyRequest = new EncodeRequest<WebpLossyEncodeOptions>(
+            new PixelSource(rgba, width, height, width * 4),
+            destination,
+            new WebpLossyEncodeOptions { Quality = options.Quality });
+        if (!TryEncodeLossy(in lossyRequest, out var lossyResult))
+        {
+            length = lossyResult.BytesWrittenOrRequired;
+            error = lossyResult.Error;
+            return false;
+        }
+
+        length = lossyResult.BytesWrittenOrRequired;
+        error = EncodeError.None;
+        return true;
+    }
+
+    private static void WriteRiffHeader(
+        Span<byte> destination,
+        ref int position,
+        int frameCount,
+        int canvasWidth,
+        int canvasHeight,
+        in WebpAnimationEncodeOptions options,
+        bool hasAlpha)
+    {
+        destination[0] = (byte)'R';
+        destination[1] = (byte)'I';
+        destination[2] = (byte)'F';
+        destination[3] = (byte)'F';
+        // RIFF 大小在最后回填。
+        WriteInt32(destination, 4, 0);
+        destination[8] = (byte)'W';
+        destination[9] = (byte)'E';
+        destination[10] = (byte)'B';
+        destination[11] = (byte)'P';
+        position = 12;
+
+        Span<byte> vp8x = stackalloc byte[10];
+        vp8x[0] = (byte)(0x02 | (hasAlpha ? 0x10 : 0));
+        vp8x[1] = 0;
+        vp8x[2] = 0;
+        vp8x[3] = 0;
+        WriteUInt24(vp8x, 4, canvasWidth - 1);
+        WriteUInt24(vp8x, 7, canvasHeight - 1);
+        position = WriteChunk(destination, position, "VP8X"u8, vp8x);
+
+        Span<byte> anim = stackalloc byte[6];
+        anim.Clear();
+        anim[4] = (byte)options.LoopCount;
+        anim[5] = (byte)(options.LoopCount >> 8);
+        position = WriteChunk(destination, position, "ANIM"u8, anim);
+    }
+
+    private static int WriteAnmf(
+        Span<byte> destination,
+        int position,
+        int canvasWidth,
+        int canvasHeight,
+        int delayMilliseconds,
+        ReadOnlySpan<byte> staticWebp,
+        bool lossless)
+    {
+        // ANMF 载荷：16 字节帧头 + 静态位流子块（ALPH 可选 + VP8，或 VP8L）。
+        var payloadStart = position + 8;
+        var header = destination.Slice(payloadStart, 16);
+        header.Clear();
+        WriteUInt24(header, 0, 0); // X
+        WriteUInt24(header, 3, 0); // Y
+        WriteUInt24(header, 6, canvasWidth - 1);
+        WriteUInt24(header, 9, canvasHeight - 1);
+        var duration = Math.Clamp(delayMilliseconds, 0, 0xFFFFFF);
+        WriteUInt24(header, 12, duration);
+        // bit0 dispose=0（none），bit1 blend=1（no-blend：整画布已合成，直接覆盖）。
+        header[15] = 0x02;
+        var payloadLength = 16;
+        var scan = 12;
+        while (scan + 8 <= staticWebp.Length)
+        {
+            var fourCc = staticWebp.Slice(scan, 4);
+            var size = (int)((uint)(staticWebp[scan + 4] | staticWebp[scan + 5] << 8 | staticWebp[scan + 6] << 16 | staticWebp[scan + 7] << 24));
+            var chunkEnd = scan + 8 + size;
+            if (chunkEnd > staticWebp.Length) break;
+            var padded = size + (size & 1);
+
+            var copy = false;
+            if (lossless)
+            {
+                copy = fourCc.SequenceEqual("VP8L"u8);
+            }
+            else
+            {
+                copy = fourCc.SequenceEqual("ALPH"u8) || fourCc.SequenceEqual("VP8 "u8);
+            }
+
+            if (copy)
+            {
+                var chunk = staticWebp.Slice(scan, 8 + size);
+                chunk.CopyTo(destination.Slice(payloadStart + payloadLength, chunk.Length));
+                payloadLength += chunk.Length;
+                if ((size & 1) != 0)
+                {
+                    destination[payloadStart + payloadLength] = 0;
+                    payloadLength++;
+                }
+            }
+
+            scan = chunkEnd + (size & 1);
+        }
+
+        // 写 ANMF 块头（RIFF：FourCC + 小端长度 + 载荷，无 CRC），载荷已就位。
+        destination[position] = (byte)'A';
+        destination[position + 1] = (byte)'N';
+        destination[position + 2] = (byte)'M';
+        destination[position + 3] = (byte)'F';
+        WriteInt32(destination, position + 4, payloadLength);
+        var end = position + 8 + payloadLength;
+        if ((payloadLength & 1) != 0)
+        {
+            destination[end] = 0;
+            end++;
+        }
+
+        return end;
+    }
+
+    /// <summary>RIFF 块写出：FourCC + 小端长度 + 载荷 + 偶数字节填充（WebP 无 CRC 字段）。</summary>
+    private static int WriteChunk(Span<byte> destination, int position, ReadOnlySpan<byte> fourCc, ReadOnlySpan<byte> payload)
+    {
+        fourCc.CopyTo(destination.Slice(position, 4));
+        WriteInt32(destination, position + 4, payload.Length);
+        payload.CopyTo(destination.Slice(position + 8));
+        var end = position + 8 + payload.Length;
+        if ((payload.Length & 1) != 0)
+        {
+            destination[end] = 0;
+            end++;
+        }
+
+        return end;
+    }
+
+    private static void WriteUInt24(Span<byte> destination, int offset, int value)
+    {
+        destination[offset] = (byte)value;
+        destination[offset + 1] = (byte)(value >> 8);
+        destination[offset + 2] = (byte)(value >> 16);
+    }
+}

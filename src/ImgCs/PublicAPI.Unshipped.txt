@@ -17,3 +17,7 @@ static ImgCs.ImageCodec.TryEnumerateFrames(System.ReadOnlySpan<byte> data, Syste
 static ImgCs.ImageCodec.TryReadPageCount(System.ReadOnlySpan<byte> data, out int pageCount, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool
 static ImgCs.ImageCodec.TryReadPageInfo(System.ReadOnlySpan<byte> data, int pageIndex, out ImgCs.ImageInfo info, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool
 static ImgCs.ImageCodec.TryReadAnimationInfo(System.ReadOnlySpan<byte> data, out ImgCs.AnimationInfo info, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool
+static ImgCs.ImageCodec.TryEncodePngFrames(System.ReadOnlySpan<ImgCs.AnimationFrame> frames, int canvasWidth, int canvasHeight, in ImgCs.ApngEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
+static ImgCs.ImageCodec.GetMaxEncodedSizePngFrames(int canvasWidth, int canvasHeight, int frameCount) -> int
+static ImgCs.ImageCodec.TryEncodeWebpFrames(System.ReadOnlySpan<ImgCs.AnimationFrame> frames, int canvasWidth, int canvasHeight, in ImgCs.WebpAnimationEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
+static ImgCs.ImageCodec.GetMaxEncodedSizeWebpFrames(int canvasWidth, int canvasHeight, int frameCount) -> int
