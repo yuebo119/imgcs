@@ -8,11 +8,41 @@
 
 ### 优化
 
-- 工具链单语言化：全部构建、门禁、图表与测量脚本由 Node.js（19 个 `.mjs`）与 shell（7 个 `.sh`）迁移为 .NET file-based C# 应用（`tools/scripts/`，命令形态 `dotnet tools/scripts/<名称>.cs`）。仓库不再需要 Node 运行时；git hooks 保留三行 sh 垫片（git 协议要求），逻辑在 C#。
+- 无。
 
 ### 问题修复
 
 - 无。
+
+## v0.2.0（2026-12-08）
+
+第二个公开版本。新增 CMYK/YCCK JPEG 解码、动画信息查询与 APNG/动画 WebP 编码；WebP 有损编码的质量、体积与耗时显著改善；ARM64 补齐主要热路径的 SIMD 实现。
+
+### 新功能
+
+- CMYK/YCCK JPEG 解码（ADR-033）：4 分量基线/渐进 `SOF0`/`SOF2` 按 Adobe APP14 `transform`（0 = CMYK、2 = YCCK）转换为 RGBA8，无 APP14 时按 CMYK 约定；ICC 仅透传。
+- 动画信息查询：新增 `AnimationInfo` 与 `TryReadAnimationInfo`，支持 GIF（NETSCAPE2.0 循环扩展）、APNG（`acTL`）与动画 WebP（`VP8X`/`ANIM`/`ANMF`）；动画 WebP 的 `TryReadInfo` 也返回画布信息。
+- APNG 与动画 WebP 编码（ADR-031）：`TryEncodePngFrames`、`TryEncodeWebpFrames` 及对应 `GetMaxEncodedSize*`，输入为已合成整画布帧，循环次数可设；单帧输入退化为静态编码。
+
+### 优化
+
+- WebP 有损编码质量与体积（ADR-026 阶段 2-4）：加入环路滤波、系数概率更新与质量映射。q75 对照同参数参考实现，体积比中位 1.1176、最差 1.3540，PSNR 差最差 -0.4574 dB，54 组矩阵全部可解码且产物确定性一致。
+- WebP 有损编码耗时：两遍编码改为「分析一遍 + 令牌回放」，第二遍只按记录写位流；配合 token 路径预计算与色度试算缓存，q75 耗时比中位 0.669、最大 1.098。
+- ARM64 与无 AVX2 环境的 SIMD 路径补齐（NFR-06）：PNG 16 位展开、WebP 无损 m2/m12 预测、逆色彩、解码输出与 WebP 有损解码重建、逆变换，JPEG 4:2:0/4:4:4 色度采样均有 128 位通用实现；B_PRED 候选枚举的 4×4 SAD 改为 SIMD。
+
+### 问题修复
+
+- WebP 无损 m12 预测在图像边缘的界外像素混合错误：1920×1080 流此前与参考解码最大差 255、PSNR 7.79 dB，修复后逐像素零差。
+- 奇数高度 VP8 载荷缺少 RIFF 补位，严格解码器拒绝读取；该缺陷同时影响动画帧编码。
+- 错误语义收敛（ADR-032）：六条错误返回规则入格式范围文档，公开入口补齐契约用例；动画 WebP 像素入口、格式外组合等场景显式返回 `UnsupportedFeature`。
+
+已知限制：
+
+- WebP 有损编码的体积与 PSNR 仍低于同参数参考实现（q75 中位 1.1176、最差 1.3540、PSNR 最差 -0.4574 dB，ADR-026）；trellis 未实现。
+- 仅 `net11.0`；ARM64 的单元测试与 AOT 探针由 CI 覆盖，性能承诺只覆盖 x64。
+- 16 位输出布局只接受 8 位源；16 位源请求 16 位布局返回 `UnsupportedFeature`（按 8 位布局降位解码可用）。
+- 不支持 AVIF、JPEG 2000、BigTIFF 编码、EXR tiled 编码与 PIZ/DWA、JPEG 12 位与算术编码、跨格式动画转换、多线程并行。
+- 商业发行或二进制发布前需确认 VP8L 相关专利许可（ADR-028）。
 
 ## v0.1.0（2026-12-06）
 
