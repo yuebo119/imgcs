@@ -14,6 +14,8 @@ internal static partial class Vp8Encoder
 
     private static readonly byte[] Scan = [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15];
 
+    private const int SegmentDelta = 8;
+
     public static bool TryEncode(
         ReadOnlySpan<byte> rgba,
         int width,

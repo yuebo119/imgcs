@@ -29,7 +29,7 @@ internal static partial class Vp8Encoder
         for (var mode = 0; mode < 4; mode++)
         {
             var rate = TrialI16Mode(
-                rd, y, yStride, x0, y0, mode, dequant, aboveI16, leftYNonZero, i16Y2Context, out var ssd);
+                rd, y, yStride, x0, y0, mode, dequant, aboveI16, leftYNonZero, i16Y2Context, lambda, out var ssd);
             var candidate = ssd + (lambda * rate);
             if (candidate >= bestI16J)
             {
@@ -144,10 +144,7 @@ internal static partial class Vp8Encoder
                 }
 
                 ForwardDct4x4(block, block);
-                for (var k = 0; k < 16; k++)
-                {
-                    block[k] = Quantize(block[k], k == 0 ? dequant[2] : dequant[3]);
-                }
+                QuantizeRdBlock(block, plane: 3, firstCoefficient: 0, context: acContext, dequant[2], dequant[3], lambda);
 
                 var nonZero = HasNonZero(block);
                 var bits = EstimateBlockBits(3, 0, acContext, block, nonZero)

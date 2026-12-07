@@ -20,10 +20,9 @@ internal static partial class Vp8Encoder
         error = EncodeError.None;
 
         var mbColumns = (width + 15) >> 4;
-        const int segmentDelta = 8;
         var header = new Vp8RangeEncoder(headerBytes, 0);
         var tokens = new Vp8RangeEncoder(tokenBytes, 0);
-        WriteHeader(header, quantizer, segmentDelta, coeffProbs);
+        WriteHeader(header, quantizer, SegmentDelta, coeffProbs);
 
         var aboveBModes = new byte[mbColumns * 4];
         var leftBModes = new byte[4];

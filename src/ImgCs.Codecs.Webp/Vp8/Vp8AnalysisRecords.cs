@@ -57,8 +57,6 @@ internal sealed class Vp8AnalysisRecords : IDisposable
         MbCount++;
     }
 
-    public void SetUvMode(int mbIndex, int uvMode) => _mbMeta[mbIndex * MbMetaBytes + 2] = (byte)uvMode;
-
     public int AddBlock(int plane, int firstCoefficient, int context, bool hasNonZero, ReadOnlySpan<int> block)
     {
         var metaOffset = BlockCount * 4;

@@ -36,11 +36,9 @@ internal static partial class Vp8Encoder
         ClearPlanes(y, yStride, yHeight, u, v, uvStride, uvHeight);
         ConvertToYCbCr(rgba, width, height, stride, y, yStride, u, v, uvStride, mbColumns, mbRows);
 
-        const int segmentDelta = 8;
-
         var dequantBase = ConfigureDequant(quantizer);
         ComputeSegments(
-            y, yStride, mbColumns, mbRows, quantizer, segmentDelta, dequantBase,
+            y, yStride, mbColumns, mbRows, quantizer, SegmentDelta, dequantBase,
             out var mbSegment, out var dequantBySegment, out var segmentProbs);
         segmentProbs.CopyTo(records.SegmentProbs, 0);
 
@@ -179,12 +177,12 @@ internal static partial class Vp8Encoder
                 {
                     var rateU = TrialChromaMode(
                         rd, u, uvStride, mbColumn * 8, mbRow * 8, mode, dequant,
-                        aboveUNonZero.AsSpan(mbColumn * 2, 2), leftUNonZero, out var ssdU);
+                        aboveUNonZero.AsSpan(mbColumn * 2, 2), leftUNonZero, lambda, out var ssdU);
                     rd.ChromaCoeffs.CopyTo(rd.ChromaTrialCoeffs0, 0);
                     rd.ChromaRecon.CopyTo(rd.ChromaTrialRecon0, 0);
                     var rateV = TrialChromaMode(
                         rd, v, uvStride, mbColumn * 8, mbRow * 8, mode, dequant,
-                        aboveVNonZero.AsSpan(mbColumn * 2, 2), leftVNonZero, out var ssdV);
+                        aboveVNonZero.AsSpan(mbColumn * 2, 2), leftVNonZero, lambda, out var ssdV);
                     rd.ChromaCoeffs.CopyTo(rd.ChromaTrialCoeffs1, 0);
                     rd.ChromaRecon.CopyTo(rd.ChromaTrialRecon1, 0);
                     var chromaCost = ssdU + ssdV + (lambda * (rateU + rateV));

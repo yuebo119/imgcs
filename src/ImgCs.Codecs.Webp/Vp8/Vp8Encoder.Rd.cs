@@ -124,24 +124,15 @@ internal static partial class Vp8Encoder
         ReadOnlySpan<byte> aboveNonZero,
         ReadOnlySpan<byte> leftNonZero,
         int y2Context,
+        long lambda,
         out long ssd)
     {
         Vp8Prediction.Predict16(y, yStride, x0, y0, mode, workspace.Prediction);
         GatherResidual(y, yStride, x0, y0, workspace.Prediction, workspace.Residual);
         TransformY(workspace.Residual, workspace.Coeffs, workspace.Y2);
 
-        for (var i = 0; i < 16; i++)
-        {
-            workspace.Y2Quantized[i] = Quantize(workspace.Y2[i], i == 0 ? dequant[0] : dequant[1]);
-        }
-
-        for (var b = 0; b < 16; b++)
-        {
-            for (var i = 1; i < 16; i++)
-            {
-                workspace.Coeffs[(b * 16) + i] = Quantize(workspace.Coeffs[(b * 16) + i], dequant[3]);
-            }
-        }
+        workspace.Y2.AsSpan(0, 16).CopyTo(workspace.Y2Quantized);
+        QuantizeRdBlock(workspace.Y2Quantized, plane: 1, firstCoefficient: 0, y2Context, dequant[0], dequant[1], lambda);
 
         var rate = Vp8RateModel.KfYModeCost[mode] + Vp8RateModel.UvModeCost[0];
         var y2NonZero = HasNonZero(workspace.Y2Quantized);
@@ -156,17 +147,12 @@ internal static partial class Vp8Encoder
         {
             var bx = b & 3;
             var by = b >> 2;
-            var nonZero = false;
-            for (var i = 1; i < 16; i++)
-            {
-                if (workspace.Coeffs[(b * 16) + i] != 0)
-                {
-                    nonZero = true;
-                    break;
-                }
-            }
+            var blockContext = left[by] + above[bx];
+            var coefficients = workspace.Coeffs.AsSpan(b * 16, 16);
+            QuantizeRdBlock(coefficients, plane: 0, firstCoefficient: 1, blockContext, dequant[2], dequant[3], lambda);
 
-            rate += EstimateBlockBits(0, 1, left[by] + above[bx], workspace.Coeffs.AsSpan(b * 16, 16), nonZero);
+            var nonZero = HasNonZero(coefficients);
+            rate += EstimateBlockBits(0, 1, blockContext, coefficients, nonZero);
             left[by] = nonZero ? (byte)1 : (byte)0;
             above[bx] = left[by];
         }
@@ -218,6 +204,7 @@ internal static partial class Vp8Encoder
         ReadOnlySpan<int> dequant,
         ReadOnlySpan<byte> aboveNonZero,
         ReadOnlySpan<byte> leftNonZero,
+        long lambda,
         out long ssd)
     {
         Vp8Prediction.Predict8(plane, stride, x0, y0, mode, workspace.ChromaPrediction);
@@ -243,10 +230,7 @@ internal static partial class Vp8Encoder
             }
 
             ForwardDct4x4(workspace.Block, workspace.Block);
-            for (var i = 0; i < 16; i++)
-            {
-                workspace.Block[i] = Quantize(workspace.Block[i], i == 0 ? dequant[4] : dequant[5]);
-            }
+            QuantizeRdBlock(workspace.Block, plane: 2, firstCoefficient: 0, context: left[by] + above[bx], dequant[4], dequant[5], lambda);
 
             var nonZero = HasNonZero(workspace.Block);
             rate += EstimateBlockBits(2, 0, left[by] + above[bx], workspace.Block, nonZero);
