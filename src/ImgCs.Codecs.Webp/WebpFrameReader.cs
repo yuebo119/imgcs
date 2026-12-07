@@ -34,6 +34,7 @@ internal static class WebpFrameReader
         var canvasWidth = 0;
         var canvasHeight = 0;
         var hasAnimation = false;
+        var hasAlphaFlag = false;
         var position = 12;
         var riffEnd = Math.Min(span.Length, (long)ReadUInt32(span, 4) + 8);
 
@@ -48,6 +49,7 @@ internal static class WebpFrameReader
             {
                 var flags = span[payloadStart];
                 hasAnimation = (flags & 0x02) != 0;
+                hasAlphaFlag = (flags & 0x10) != 0;
                 canvasWidth = (int)ReadUInt24(span, payloadStart + 4) + 1;
                 canvasHeight = (int)ReadUInt24(span, payloadStart + 7) + 1;
             }
@@ -73,7 +75,7 @@ internal static class WebpFrameReader
             return false;
         }
 
-        canvasInfo = new ImageInfo(ImageFormat.Webp, canvasWidth, canvasHeight, 8, hasAlpha: true, isInterlaced: false);
+        canvasInfo = new ImageInfo(ImageFormat.Webp, canvasWidth, canvasHeight, 8, hasAlphaFlag, isInterlaced: false);
 
         var canvas = new byte[canvasWidth * canvasHeight * 4];
         var frameCount = 0;
@@ -105,6 +107,32 @@ internal static class WebpFrameReader
             return false;
         }
 
+        error = DecodeError.None;
+        return true;
+    }
+
+    /// <summary>
+    /// 轻量动画信息（ADR-032）：读 VP8X 画布、ANIM 循环次数与 ANMF 个数，不解码帧。
+    /// 静态 WebP 返回 UnsupportedFeature，由门面按单帧查询降级。
+    /// </summary>
+    public static bool TryReadAnimationInfo(ReadOnlySpan<byte> data, out AnimationInfo info, out DecodeError error)
+    {
+        info = default;
+        if (!WebpContainer.TryParse(data, out var file, out error)) return false;
+
+        if (!file.IsAnimationContainer)
+        {
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
+        if (!file.HasAnim || file.FrameCount <= 0)
+        {
+            error = DecodeError.InvalidData;
+            return false;
+        }
+
+        info = new AnimationInfo(ImageFormat.Webp, file.CanvasWidth, file.CanvasHeight, file.FrameCount, file.LoopCount);
         error = DecodeError.None;
         return true;
     }

@@ -11,17 +11,32 @@ internal sealed class JpegRowWriter
     private readonly byte[]? _chromaVerticalB;
     private readonly byte[]? _chromaFullA;
     private readonly byte[]? _chromaFullB;
+    // 4 分量（CMYK/YCCK）的第 4 个分量（K）需要独立的垂直/水平暂存。
+    private readonly byte[]? _chromaVerticalC;
+    private readonly byte[]? _chromaFullC;
 
     public JpegRowWriter(JpegFrame frame, ComponentPlane[] planes)
     {
         _frame = frame;
         _planes = planes;
 
+        if (frame.ComponentCount == 4)
+        {
+            var maxChromaStride = Math.Max(planes[1].StripStride, Math.Max(planes[2].StripStride, planes[3].StripStride));
+            _chromaVerticalA = new byte[maxChromaStride];
+            _chromaVerticalB = new byte[maxChromaStride];
+            _chromaVerticalC = new byte[maxChromaStride];
+            _chromaFullA = new byte[frame.Width + 16];
+            _chromaFullB = new byte[frame.Width + 16];
+            _chromaFullC = new byte[frame.Width + 16];
+            return;
+        }
+
         if (frame.ComponentCount != 3) return;
 
-        var maxChromaStride = Math.Max(planes[1].StripStride, planes[2].StripStride);
-        _chromaVerticalA = new byte[maxChromaStride];
-        _chromaVerticalB = new byte[maxChromaStride];
+        var maxChroma = Math.Max(planes[1].StripStride, planes[2].StripStride);
+        _chromaVerticalA = new byte[maxChroma];
+        _chromaVerticalB = new byte[maxChroma];
         _chromaFullA = new byte[frame.Width + 16];
         _chromaFullB = new byte[frame.Width + 16];
     }
@@ -43,6 +58,25 @@ internal sealed class JpegRowWriter
             if (_frame.ComponentCount == 1)
             {
                 ColorConvert.GrayToRgba(lumaRow[.._frame.Width], destinationRow, _frame.Width);
+                continue;
+            }
+
+            if (_frame.ComponentCount == 4)
+            {
+                // CMYK（transform 0）与 YCCK（transform 2）共用 4 平面写出（ADR-033）。
+                // 分量 0 由采样校验保证取最大采样率，其余分量按各自采样率上采样。
+                var c1 = FullRow(_planes[1], mcuRow, row, _chromaVerticalA!, _chromaFullA!);
+                var c2 = FullRow(_planes[2], mcuRow, row, _chromaVerticalB!, _chromaFullB!);
+                var c3 = FullRow(_planes[3], mcuRow, row, _chromaVerticalC!, _chromaFullC!);
+                if (_frame.AdobeTransform == 2)
+                {
+                    ColorConvert.YcckToRgba(lumaRow[.._frame.Width], c1, c2, c3, destinationRow, _frame.Width);
+                }
+                else
+                {
+                    ColorConvert.CmykToRgba(lumaRow[.._frame.Width], c1, c2, c3, destinationRow, _frame.Width);
+                }
+
                 continue;
             }
 
@@ -88,9 +122,21 @@ internal sealed class JpegRowWriter
         return strip.AsSpan(sourceRow * plane.StripStride, plane.StripStride);
     }
 
-    private ReadOnlySpan<byte> ChromaRow(ComponentPlane plane, int mcuRow, int row, byte[] verticalScratch)
+    /// <summary>产量某分量在输出行的全宽像素：先垂直上采样，再按需水平上采样。</summary>
+    private ReadOnlySpan<byte> FullRow(ComponentPlane plane, int mcuRow, int row, byte[] verticalScratch, byte[] fullRow)
     {
-        var component = plane.Component;
+        var source = ChromaRow(plane, mcuRow, row, verticalScratch);
+        if (_frame.MaxHorizontalSampling != plane.Component.HorizontalSampling)
+        {
+            Upsample.Horizontal2(source, fullRow);
+            return fullRow.AsSpan(0, _frame.Width);
+        }
+
+        return source[.._frame.Width];
+    }
+
+    private ReadOnlySpan<byte> ChromaRow(ComponentPlane plane, int mcuRow, int row, byte[] verticalScratch)
+    {        var component = plane.Component;
         var factor = _frame.MaxVerticalSampling / component.VerticalSampling;
         if (factor == 1)
         {

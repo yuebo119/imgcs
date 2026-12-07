@@ -227,6 +227,86 @@ internal static class GifFrameReader
         return table;
     }
 
+    /// <summary>
+    /// 轻量动画信息（ADR-032）：只扫块头，不解 LZW。帧数 = 图像描述符个数；
+    /// 循环次数读 NETSCAPE2.0 应用扩展，缺省 0；静态图返回 1 帧。
+    /// </summary>
+    public static bool TryReadAnimationInfo(ReadOnlySpan<byte> data, out AnimationInfo info, out DecodeError error)
+    {
+        info = default;
+        if (!GifCodec.TryParseHeaderForFrames(data, out var width, out var height, out var paletteOffset, out var paletteLength, out error))
+        {
+            return false;
+        }
+
+        var loopCount = 0;
+        var frameCount = 0;
+        var position = paletteOffset + paletteLength;
+        while (true)
+        {
+            if (position >= data.Length) { error = DecodeError.Truncated; return false; }
+            var block = data[position++];
+            if (block == 0x3B) break;
+
+            if (block == 0x21)
+            {
+                if (position >= data.Length) { error = DecodeError.Truncated; return false; }
+                var label = data[position++];
+                if (label == 0xFF &&
+                    position < data.Length &&
+                    data[position] == 11 &&
+                    position + 12 <= data.Length &&
+                    data.Slice(position + 1, 11).SequenceEqual("NETSCAPE2.0"u8))
+                {
+                    // 应用扩展：首块是 11 字节标识，随后是循环子块 [size][0x01][loopLo][loopHi]。
+                    var scan = position + 12;
+                    while (scan < data.Length)
+                    {
+                        var size = data[scan++];
+                        if (size == 0) break;
+                        if (scan + size > data.Length) { error = DecodeError.Truncated; return false; }
+                        if (size >= 3 && data[scan] == 0x01)
+                        {
+                            loopCount = data[scan + 1] | data[scan + 2] << 8;
+                        }
+
+                        scan += size;
+                    }
+
+                    if (scan >= data.Length) { error = DecodeError.Truncated; return false; }
+                    position = scan;
+                    continue;
+                }
+
+                if (!SkipSubBlocks(data, ref position, out error)) return false;
+                continue;
+            }
+
+            if (block != 0x2C) { error = DecodeError.InvalidData; return false; }
+
+            // 图像描述符：left/top/width/height/packed 共 9 字节。
+            if (position + 9 > data.Length) { error = DecodeError.Truncated; return false; }
+            var packed = data[position + 8];
+            position += 9;
+            if ((packed & 0x80) != 0)
+            {
+                position += 3 * (1 << ((packed & 0x07) + 1));
+                if (position > data.Length) { error = DecodeError.Truncated; return false; }
+            }
+
+            if (position >= data.Length) { error = DecodeError.Truncated; return false; }
+            position++; // LZW 最小码长
+            if (!SkipSubBlocks(data, ref position, out error)) return false;
+            frameCount++;
+        }
+
+        if (frameCount == 0) { error = DecodeError.InvalidData; return false; }
+
+        info = new AnimationInfo(ImageFormat.Gif, width, height, frameCount, loopCount);
+        error = DecodeError.None;
+        return true;
+    }
+
     private static bool SkipSubBlocks(ReadOnlySpan<byte> data, ref int position, out DecodeError error)
     {
         error = DecodeError.None;

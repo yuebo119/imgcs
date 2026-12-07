@@ -52,8 +52,33 @@ internal static class JpegFixtures
         return decoded.Pixels.ToArray();
     }
 
-    /// <summary>用 ImageSharp 编码指定色彩形态的 JPEG（灰度 / 4:2:2 / 4:4:4 等）。</summary>
-    public static byte[] EncodeWithColor(int width, int height, SixLabors.ImageSharp.Formats.Jpeg.JpegEncodingColor color, int quality = 90, ulong seed = 0xC0FFEE)
+    /// <summary>用 ImageSharp 解码任意 JPEG 为 RGBA8（CMYK/YCCK 的独立黑盒参考）。</summary>
+    public static byte[] DecodeWithImageSharp(byte[] jpeg)
+    {
+        using var image = Image.Load<Rgba32>(jpeg);
+        var rgba = new byte[image.Width * image.Height * 4];
+        image.CopyPixelDataTo(rgba);
+        return rgba;
+    }
+
+    /// <summary>渐进式 CMYK 夹具：对照实现的编码器只产出基线 CMYK，该样本由 PIL 13 生成（登记见 corpus-registry）。</summary>
+    public static byte[] ProgressiveCmykSample()
+    {
+        using var stream = typeof(JpegFixtures).Assembly.GetManifestResourceStream(
+            "ImgCs.Tests.TestData.Jpeg.cmyk_progressive_64.jpg")
+            ?? throw new InvalidOperationException("缺少嵌入资源 cmyk_progressive_64.jpg");
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        return buffer.ToArray();
+    }
+
+    /// <summary>用 ImageSharp 编码指定色彩形态的 JPEG（灰度 / 4:2:2 / 4:4:4 / CMYK / YCCK 等）。</summary>
+    public static byte[] EncodeWithColor(
+        int width,
+        int height,
+        SixLabors.ImageSharp.Formats.Jpeg.JpegEncodingColor color,
+        int quality = 90,
+        ulong seed = 0xC0FFEE)
     {
         var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, seed);
         using var image = Image.LoadPixelData<Rgba32>(rgba, width, height);

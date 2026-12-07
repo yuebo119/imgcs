@@ -42,6 +42,12 @@ internal sealed class JpegFrame
     public int McuHeight;
     public int McuColumns;
     public int McuRows;
+
+    /// <summary>
+    /// Adobe APP14 transform 标志：0 = CMYK 直通，2 = YCCK；-1 表示文件未声明。
+    /// 4 分量文件缺省按 0 处理（ADR-033）。
+    /// </summary>
+    public int AdobeTransform = -1;
 }
 
 internal struct JpegScanComponent

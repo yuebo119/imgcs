@@ -19,6 +19,27 @@ internal static partial class WebpCodec
         }
 
         ImageInfo info;
+        // 动画容器（RIFF + VP8X + ANIM/ANMF）没有顶层 VP8/VP8L，画布信息在 VP8X 里（ADR-032 §3）。
+        // InfoOnly 直接返回画布尺寸与 alpha 标志；像素入口在下面按能力边界返回 UnsupportedFeature。
+        if (request.Mode == DecodeMode.InfoOnly && file.HasVp8x)
+        {
+            info = new ImageInfo(
+                ImageFormat.Webp,
+                file.CanvasWidth,
+                file.CanvasHeight,
+                bitsPerChannel: 8,
+                hasAlpha: file.HasAlphaFlag || file.AlphaLength > 0,
+                isInterlaced: false);
+            if (!request.TryPrepare(info, out _, out var allocatedCanvas, out error))
+            {
+                result = DecodeResult.Failure(error);
+                return false;
+            }
+
+            result = new DecodeResult(info, DecodeError.None, allocatedCanvas);
+            return true;
+        }
+
         if (file.HasLossless)
         {
             var payload = data.Slice(file.LosslessOffset, file.LosslessLength);
@@ -28,7 +49,7 @@ internal static partial class WebpCodec
                 return false;
             }
 
-            info = new ImageInfo(ImageFormat.Webp, width, height, 8, hasAlpha, isInterlaced: false);
+            info = new ImageInfo(ImageFormat.Webp, width, height, 8, hasAlpha || file.HasAlphaFlag, isInterlaced: false);
             if (!request.TryPrepare(info, out var destination, out var allocatedLossless, out error))
             {
                 result = DecodeResult.Failure(error);
@@ -56,7 +77,9 @@ internal static partial class WebpCodec
 
         if (file.LossyLength == 0)
         {
-            result = DecodeResult.Failure(DecodeError.InvalidData);
+            // 合法动画容器但本入口不解帧：能力边界，不是数据损坏（ADR-032 / FR-10）。
+            error = file.IsAnimationContainer ? DecodeError.UnsupportedFeature : DecodeError.InvalidData;
+            result = DecodeResult.Failure(error);
             return false;
         }
 
@@ -67,7 +90,7 @@ internal static partial class WebpCodec
             return false;
         }
 
-        info = new ImageInfo(ImageFormat.Webp, lossyWidth, lossyHeight, 8, file.AlphaLength > 0, isInterlaced: false);
+        info = new ImageInfo(ImageFormat.Webp, lossyWidth, lossyHeight, 8, file.AlphaLength > 0 || file.HasAlphaFlag, isInterlaced: false);
         if (!request.TryPrepare(info, out var lossyDestination, out var allocatedRgba, out error))
         {
             result = DecodeResult.Failure(error);

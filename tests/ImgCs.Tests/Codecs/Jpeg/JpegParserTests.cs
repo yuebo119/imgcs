@@ -101,9 +101,10 @@ public class JpegParserTests
     }
 
     [Fact]
-    public void FourComponents_ReturnsUnsupported()
+    public void FourComponents_HeaderIsAccepted_ThenTruncated()
     {
-        // 手工构造最小 SOF0（4 分量），解析到帧头即拒绝。
+        // 手工构造最小 SOF0（4 分量）。4 分量自 ADR-033 起合法（CMYK/YCCK），
+        // 本样本没有扫描与 EOI，因此解析应在数据结束后报 Truncated，而不是 UnsupportedFeature。
         byte[] header =
         [
             0xFF, 0xD8,             // SOI
@@ -116,7 +117,26 @@ public class JpegParserTests
         ];
 
         Assert.False(JpegParser.TryParse(header, out _, out var error));
-        Assert.Equal(DecodeError.UnsupportedFeature, error);
+        Assert.Equal(DecodeError.Truncated, error);
+    }
+
+    [Fact]
+    public void FiveComponents_ReturnsInvalidData()
+    {
+        byte[] header =
+        [
+            0xFF, 0xD8,
+            0xFF, 0xC0, 0x00, 0x17,
+            0x08, 0x00, 0x10, 0x00, 0x10, 0x05,
+            0x01, 0x11, 0x00,
+            0x02, 0x11, 0x00,
+            0x03, 0x11, 0x00,
+            0x04, 0x11, 0x00,
+            0x05, 0x11, 0x00,
+        ];
+
+        Assert.False(JpegParser.TryParse(header, out _, out var error));
+        Assert.Equal(DecodeError.InvalidData, error);
     }
 
     [Fact]

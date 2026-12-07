@@ -16,3 +16,4 @@ static ImgCs.ImageCodec.TryEncodeWebp(System.ReadOnlySpan<byte> rgba, int width,
 static ImgCs.ImageCodec.TryEnumerateFrames(System.ReadOnlySpan<byte> data, System.Collections.Generic.ICollection<ImgCs.AnimationFrame>! frames, out ImgCs.ImageInfo canvasInfo, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool
 static ImgCs.ImageCodec.TryReadPageCount(System.ReadOnlySpan<byte> data, out int pageCount, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool
 static ImgCs.ImageCodec.TryReadPageInfo(System.ReadOnlySpan<byte> data, int pageIndex, out ImgCs.ImageInfo info, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool
+static ImgCs.ImageCodec.TryReadAnimationInfo(System.ReadOnlySpan<byte> data, out ImgCs.AnimationInfo info, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool

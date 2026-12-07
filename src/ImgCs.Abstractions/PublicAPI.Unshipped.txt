@@ -11,3 +11,17 @@ static ImgCs.GifAnimationEncodeOptions.Default.get -> ImgCs.GifAnimationEncodeOp
 ImgCs.GifAnimationEncodeOptions.GifAnimationEncodeOptions() -> void
 ImgCs.GifAnimationEncodeOptions.LoopCount.get -> int
 ImgCs.GifAnimationEncodeOptions.LoopCount.init -> void
+ImgCs.AnimationInfo
+ImgCs.AnimationInfo.AnimationInfo() -> void
+ImgCs.AnimationInfo.AnimationInfo(ImgCs.ImageFormat format, int width, int height, int frameCount, int loopCount) -> void
+ImgCs.AnimationInfo.Equals(ImgCs.AnimationInfo other) -> bool
+ImgCs.AnimationInfo.Format.get -> ImgCs.ImageFormat
+ImgCs.AnimationInfo.FrameCount.get -> int
+ImgCs.AnimationInfo.Height.get -> int
+ImgCs.AnimationInfo.LoopCount.get -> int
+ImgCs.AnimationInfo.Width.get -> int
+override ImgCs.AnimationInfo.Equals(object? obj) -> bool
+override ImgCs.AnimationInfo.GetHashCode() -> int
+override ImgCs.AnimationInfo.ToString() -> string!
+static ImgCs.AnimationInfo.operator !=(ImgCs.AnimationInfo left, ImgCs.AnimationInfo right) -> bool
+static ImgCs.AnimationInfo.operator ==(ImgCs.AnimationInfo left, ImgCs.AnimationInfo right) -> bool

@@ -327,6 +327,48 @@ internal static partial class PngFrameReader
         }
     }
 
+    /// <summary>
+    /// 轻量动画信息（ADR-032）：读 acTL 的 num_frames / num_plays，不解压像素。
+    /// 无 acTL 的静态 PNG 返回 1 帧、循环 0。
+    /// </summary>
+    public static bool TryReadAnimationInfo(ReadOnlySpan<byte> data, out AnimationInfo info, out DecodeError error)
+    {
+        info = default;
+        if (!PngParser.TryParse(data, out var plan, out error)) return false;
+
+        var frameCount = 1;
+        var loopCount = 0;
+        var position = 8;
+        while (position + 12 <= data.Length)
+        {
+            var length = ReadUInt32(data, position);
+            if (position + 12L + length > data.Length) { error = DecodeError.Truncated; return false; }
+            var type = ReadUInt32(data, position + 4);
+            if (type == Actl)
+            {
+                if (length < 8) { error = DecodeError.InvalidData; return false; }
+                var declaredFrames = ReadUInt32(data, position + 8);
+                var declaredPlays = ReadUInt32(data, position + 12);
+                if (declaredFrames == 0 || declaredFrames > int.MaxValue || declaredPlays > int.MaxValue)
+                {
+                    error = DecodeError.InvalidData;
+                    return false;
+                }
+
+                frameCount = (int)declaredFrames;
+                loopCount = (int)declaredPlays;
+                break;
+            }
+
+            if (type == Idat || type == Iend) break;
+            position = (int)(position + 12L + length);
+        }
+
+        info = new AnimationInfo(ImageFormat.Png, plan.Width, plan.Height, frameCount, loopCount);
+        error = DecodeError.None;
+        return true;
+    }
+
     private static uint ReadUInt32(ReadOnlySpan<byte> data, int offset) =>
         ((uint)data[offset] << 24) | ((uint)data[offset + 1] << 16) | ((uint)data[offset + 2] << 8) | data[offset + 3];
 

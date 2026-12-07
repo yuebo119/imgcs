@@ -31,6 +31,11 @@
     <ProjectReference Include="..\..\src\ImgCs.Codecs.Webp\ImgCs.Codecs.Webp.csproj" />
   </ItemGroup>
 
+  <!-- 自生成夹具（渐进式 CMYK 等对照实现编不出的形态）：生成参数与哈希见 docs/corpus-registry.md。 -->
+  <ItemGroup>
+    <EmbeddedResource Include="TestData\Jpeg\*.jpg" />
+  </ItemGroup>
+
   <!-- 外部语料不随仓库分发：运行 dotnet tools/scripts/fetch-corpus.cs 下载到 testdata/（.gitignore 内）后，
        下列规则把图片复制到测试输出；未下载时条件为假，不影响构建与其余用例。 -->
   <ItemGroup>

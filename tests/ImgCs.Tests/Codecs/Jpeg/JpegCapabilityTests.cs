@@ -55,19 +55,37 @@ public class JpegCapabilityTests
     }
 
     [Fact]
-    public void Cmyk_IsExplicitlyUnsupported()
+    public void Cmyk_DecodesAndMatchesReference()
     {
-        var jpeg = JpegFixtures.EncodeWithColor(16, 16, JpegEncodingColor.Cmyk);
-        Assert.False(JpegParser.TryParse(jpeg, out _, out var error));
-        Assert.Equal(DecodeError.UnsupportedFeature, error);
+        var jpeg = JpegFixtures.EncodeWithColor(32, 32, JpegEncodingColor.Cmyk);
+        Assert.True(JpegParser.TryParse(jpeg, out var file, out _));
+        Assert.Equal(4, file.Frame.ComponentCount);
+        Assert.Equal(0, file.Frame.AdobeTransform);
+
+        var reference = JpegFixtures.DecodeWithImageSharp(jpeg);
+        var destination = new byte[32 * 32 * 4];
+        Assert.True(ImageCodec.TryDecodeInto(jpeg, destination, 32 * 4, out var info, out var error, DecodeOptions.Default), error.ToString());
+
+        Assert.Equal(ImageFormat.Jpeg, info.Format);
+        Assert.False(info.HasAlpha);
+        var summary = Oracle.Compare(reference, destination);
+        Assert.True(Oracle.MeetsLossyCriteria(summary), $"CMYK PSNR {summary.Psnr:F2} dB、最大误差 {summary.MaxAbsoluteError}");
     }
 
     [Fact]
-    public void Ycck_IsExplicitlyUnsupported()
+    public void Ycck_DecodesAndMatchesReference()
     {
-        var jpeg = JpegFixtures.EncodeWithColor(16, 16, JpegEncodingColor.Ycck);
-        Assert.False(JpegParser.TryParse(jpeg, out _, out var error));
-        Assert.Equal(DecodeError.UnsupportedFeature, error);
+        var jpeg = JpegFixtures.EncodeWithColor(32, 32, JpegEncodingColor.Ycck);
+        Assert.True(JpegParser.TryParse(jpeg, out var file, out _));
+        Assert.Equal(4, file.Frame.ComponentCount);
+        Assert.Equal(2, file.Frame.AdobeTransform);
+
+        var reference = JpegFixtures.DecodeWithImageSharp(jpeg);
+        var destination = new byte[32 * 32 * 4];
+        Assert.True(ImageCodec.TryDecodeInto(jpeg, destination, 32 * 4, out _, out var error, DecodeOptions.Default), error.ToString());
+
+        var summary = Oracle.Compare(reference, destination);
+        Assert.True(summary.Psnr >= 40, $"YCCK PSNR {summary.Psnr:F2} dB 低于 40 dB");
     }
 
     [Fact]

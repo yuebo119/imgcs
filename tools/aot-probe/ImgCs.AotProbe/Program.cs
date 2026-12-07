@@ -626,6 +626,14 @@ public static class Program
             return 1;
         }
 
+        // 动画信息查询（ADR-032）：静态 PNG 应返回 1 帧、循环 0。
+        if (!ImageCodec.TryReadAnimationInfo(encoded.AsSpan(0, written), out var animationInfo, out var animationError) ||
+            animationInfo.FrameCount != 1 || animationInfo.LoopCount != 0 || animationInfo.Width != size)
+        {
+            Console.Error.WriteLine($"动画信息查询失败：{animationError}，{animationInfo}");
+            return 1;
+        }
+
         return 0;
     }
 

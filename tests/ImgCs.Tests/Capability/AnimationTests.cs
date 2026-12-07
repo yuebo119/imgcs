@@ -360,7 +360,7 @@ public class AnimationTests
     }
 
     /// <summary>手工构造 APNG：画布与帧同尺寸、每帧独立重编码，帧数据为 None 滤波的 RGBA8。</summary>
-    private static byte[] BuildApng(int canvasWidth, int canvasHeight, byte[][] frames, byte[] blendOps, byte[] disposeOps)
+    private static byte[] BuildApng(int canvasWidth, int canvasHeight, byte[][] frames, byte[] blendOps, byte[] disposeOps, uint numPlays = 0)
     {
         Assert.Equal(frames.Length, blendOps.Length);
         Assert.Equal(frames.Length, disposeOps.Length);
@@ -377,7 +377,7 @@ public class AnimationTests
 
         var actl = new byte[8];
         BinaryPrimitives.WriteUInt32BigEndian(actl, (uint)frames.Length);
-        BinaryPrimitives.WriteUInt32BigEndian(actl.AsSpan(4), 0); // 无限循环
+        BinaryPrimitives.WriteUInt32BigEndian(actl.AsSpan(4), numPlays);
         PngTestWriter.WriteChunk(stream, "acTL"u8, actl);
 
         var sequence = 0;
@@ -687,5 +687,128 @@ public class AnimationTests
         Assert.False(ImageCodec.TryEnumerateFrames(data, limited, out _, out var error, options));
         Assert.Equal(DecodeError.DimensionTooLarge, error);
         Assert.Empty(limited);
+    }
+
+    [Fact]
+    public void AnimationInfo_Gif_ReadsFrameCountAndLoopCount()
+    {
+        const int width = 8;
+        const int height = 6;
+        AnimationFrame[] frames =
+        [
+            new AnimationFrame(SolidFrame(width, height, 255, 0, 0, 255), 100, 0, 0, width, height),
+            new AnimationFrame(SolidFrame(width, height, 0, 255, 0, 255), 100, 0, 0, width, height),
+            new AnimationFrame(SolidFrame(width, height, 0, 0, 255, 255), 100, 0, 0, width, height),
+        ];
+
+        var bound = ImageCodec.GetMaxEncodedSizeGifFrames(width, height, frames.Length);
+        var destination = new byte[bound];
+        Assert.True(
+            ImageCodec.TryEncodeGifFrames(frames, width, height, new GifAnimationEncodeOptions { LoopCount = 2 }, destination, out var written, out var encodeError),
+            encodeError.ToString());
+
+        Assert.True(ImageCodec.TryReadAnimationInfo(destination.AsSpan(0, written), out var info, out var error), error.ToString());
+        Assert.Equal(ImageFormat.Gif, info.Format);
+        Assert.Equal(width, info.Width);
+        Assert.Equal(height, info.Height);
+        Assert.Equal(3, info.FrameCount);
+        Assert.Equal(2, info.LoopCount);
+
+        // 静态 GIF：单帧、无循环声明。
+        var staticGif = EncodeSolidGif(width, height, 10, 20, 30);
+        Assert.True(ImageCodec.TryReadAnimationInfo(staticGif, out var staticInfo, out error), error.ToString());
+        Assert.Equal(1, staticInfo.FrameCount);
+        Assert.Equal(0, staticInfo.LoopCount);
+    }
+
+    [Fact]
+    public void AnimationInfo_GifWithoutNetscape_ReturnsZeroLoop()
+    {
+        var gif = BuildTwoFrameGif(8, 6, 255, 0, 0, 0, 0, 255);
+        Assert.True(ImageCodec.TryReadAnimationInfo(gif, out var info, out var error), error.ToString());
+        Assert.Equal(2, info.FrameCount);
+        Assert.Equal(0, info.LoopCount);
+    }
+
+    [Fact]
+    public void AnimationInfo_Apng_ReadsActl()
+    {
+        const int width = 20;
+        const int height = 10;
+        var first = SolidFrame(width, height, 255, 0, 0, 255);
+        var second = SolidFrame(width, height, 0, 255, 0, 255);
+        var apng = BuildApng(width, height, [first, second], blendOps: [0, 0], disposeOps: [0, 0], numPlays: 3);
+
+        Assert.True(ImageCodec.TryReadAnimationInfo(apng, out var info, out var error), error.ToString());
+        Assert.Equal(ImageFormat.Png, info.Format);
+        Assert.Equal(width, info.Width);
+        Assert.Equal(height, info.Height);
+        Assert.Equal(2, info.FrameCount);
+        Assert.Equal(3, info.LoopCount);
+    }
+
+    [Fact]
+    public void AnimationInfo_AnimatedWebp_MatchesTryReadInfoAndRejectsPixelDecode()
+    {
+        const int width = 20;
+        const int height = 10;
+        var first = SolidFrame(width, height, 255, 0, 0, 255);
+        var second = SolidFrame(width, height, 0, 255, 0, 255);
+        var webp = BuildAnimatedWebp(width, height, [first, second], blendFlags: [1, 0]);
+
+        Assert.True(ImageCodec.TryReadInfo(webp, out var imageInfo, out var error), error.ToString());
+        Assert.Equal(ImageFormat.Webp, imageInfo.Format);
+        Assert.Equal(width, imageInfo.Width);
+        Assert.Equal(height, imageInfo.Height);
+
+        Assert.True(ImageCodec.TryReadAnimationInfo(webp, out var info, out error), error.ToString());
+        Assert.Equal(width, info.Width);
+        Assert.Equal(height, info.Height);
+        Assert.Equal(2, info.FrameCount);
+        Assert.Equal(0, info.LoopCount);
+
+        // 辅助入口不解帧：能力边界，不是数据损坏（FR-02 / FR-10）。
+        Assert.False(ImageCodec.TryDecode(webp, out _, out _, out var decodeError));
+        Assert.Equal(DecodeError.UnsupportedFeature, decodeError);
+    }
+
+    [Fact]
+    public void AnimationInfo_AnimatedWebpWithBrokenAnmfLength_ReturnsInvalidData()
+    {
+        const int width = 8;
+        const int height = 6;
+        var frame = SolidFrame(width, height, 255, 0, 0, 255);
+        var webp = BuildAnimatedWebp(width, height, [frame, frame], blendFlags: [1, 1]);
+
+        var anmf = webp.AsSpan().IndexOf("ANMF"u8);
+        Assert.True(anmf > 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(webp.AsSpan(anmf + 4), 12); // 帧头不足 16 字节
+
+        Assert.False(ImageCodec.TryReadInfo(webp, out _, out var infoError));
+        Assert.Equal(DecodeError.InvalidData, infoError);
+        Assert.False(ImageCodec.TryReadAnimationInfo(webp, out _, out var animationError));
+        Assert.Equal(DecodeError.InvalidData, animationError);
+    }
+
+    [Fact]
+    public void AnimationInfo_StaticFormats_ReturnOneFrame()
+    {
+        var png = PngTestWriter.Build16BitRgba(4, 4);
+        Assert.True(ImageCodec.TryReadAnimationInfo(png, out var pngInfo, out var error), error.ToString());
+        Assert.Equal(ImageFormat.Png, pngInfo.Format);
+        Assert.Equal(1, pngInfo.FrameCount);
+        Assert.Equal(0, pngInfo.LoopCount);
+
+        var jpeg = JpegFixtures.Encode(8, 8);
+        Assert.True(ImageCodec.TryReadAnimationInfo(jpeg, out var jpegInfo, out error), error.ToString());
+        Assert.Equal(ImageFormat.Jpeg, jpegInfo.Format);
+        Assert.Equal(1, jpegInfo.FrameCount);
+        Assert.Equal(0, jpegInfo.LoopCount);
+
+        var staticWebp = EncodeWebpFrame(SolidFrame(8, 8, 1, 2, 3, 255), 8, 8);
+        Assert.True(ImageCodec.TryReadAnimationInfo(staticWebp, out var webpInfo, out error), error.ToString());
+        Assert.Equal(ImageFormat.Webp, webpInfo.Format);
+        Assert.Equal(1, webpInfo.FrameCount);
+        Assert.Equal(0, webpInfo.LoopCount);
     }
 }
