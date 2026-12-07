@@ -9,7 +9,7 @@ using System.Runtime.Intrinsics.X86;
 
 namespace ImgCs.Codecs.Jpeg.Kernels;
 
-internal static class ChromaSample
+internal static partial class ChromaSample
 {
     private const int Round = 8421376;
 
@@ -40,8 +40,9 @@ internal static class ChromaSample
     /// <summary>8×8 色度块 Vector128 采样（2×2 降采样）：每行 8 个源像素配对求和后两行合并。</summary>
     public static void SampleBlockVector128(ReadOnlySpan<byte> rgba, int sourceStride, Span<int> block, bool isCr)
     {
-        // PairSums 用 SSSE3 phaddd：非 X86（含 ARM64）回退标量等价实现。
-        if (!Ssse3.IsSupported) { SampleBlock(rgba, sourceStride, block, isCr); return; }
+        // PairSums 的 x64 快路径用 SSSE3 phaddd；ARM64 走通用组合（见 PairSumsPortable），
+        // 其余运算本就是通用 Vector128，故守卫放宽到 Vector128 硬件加速。
+        if (!Vector128.IsHardwareAccelerated) { SampleBlock(rgba, sourceStride, block, isCr); return; }
 
         var redIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[0, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
         var greenIndex = Vector128.Create<byte>((ReadOnlySpan<byte>)[1, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
@@ -371,10 +372,8 @@ internal static class ChromaSample
 
     /// <summary>
     /// 两组各 4 个采样的相邻两两相加，输出 [a0+a1, a2+a3, b0+b1, b2+b3]。
-    /// 即 phaddd 的语义，一条指令替代「两次 shuffle 配对 + 四次 GetElement 拼接」。
+    /// 实现与平台分支见 ChromaSample.PairSums.cs（file-size 门禁拆出）。
     /// </summary>
-    private static Vector128<int> PairSums(Vector128<int> first, Vector128<int> second) =>
-        Ssse3.HorizontalAdd(first, second);
 
     private static Vector128<int> DivideBy4(Vector128<int> value)    {
         var sign = Vector128.ShiftRightArithmetic(value, 31);
