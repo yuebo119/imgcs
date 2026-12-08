@@ -20,10 +20,14 @@ public static class Program
         ulong seed = DefaultSeed;
         var sizes = new List<(int Width, int Height)> { (DefaultWidth, DefaultHeight) };
         var png = false;
+        var capability = false;
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
             {
+                case "--capability":
+                    capability = true;
+                    break;
                 case "--out":
                     outputDirectory = Arg(args, ref i);
                     break;
@@ -53,13 +57,18 @@ public static class Program
                     png = true;
                     break;
                 default:
-                    Console.Error.WriteLine($"未知参数 {args[i]}。用法：--out <目录> --seed 0x.. --sizes 1920x1080,256x256 --png");
+                    Console.Error.WriteLine($"未知参数 {args[i]}。用法：--out <目录> --seed 0x.. --sizes 1920x1080,256x256 --png | --capability");
                     return 2;
             }
         }
 
         outputDirectory ??= Path.Combine("bench", "corpus");
         Directory.CreateDirectory(outputDirectory);
+
+        if (capability)
+        {
+            return CapabilityCorpus.Generate(outputDirectory);
+        }
 
         return png
             ? GeneratePngSet(outputDirectory, seed, sizes)

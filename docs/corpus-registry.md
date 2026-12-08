@@ -41,6 +41,17 @@
 | 消费 | `--matrix --from-streams`（哈希不符即失败）；本库编不出的流（JPEG-progressive）由诊断侧黑盒产出，manifest 记 reference |
 | 入库 | 不入库（可再生产物，种子 0xBEEF 与参照版本锁定）；基线侧分发随 v2 分发集 |
 
+### 一之四、能力验收语料（2026-12-08，ADR-035 批次 0.3）
+
+| 项 | 值 |
+|---|---|
+| 生成命令 | `dotnet run -c Release --project tools/ImgCs.CorpusGen -- --capability --out <目录>` |
+| 产物 | 15 个文件：`orient{3,6}.{jpg,png,webp}`（方向 3/6）、`icc.{png,jpg}`（RGB ICC profile）、`gray16.png`（16 位灰度）、`palette_trns.png`（64 色透明调色板）、`anim.gif`（3 帧）/`anim.png`（2 帧 APNG）/`anim.webp`（2 帧无损动画）、`truncated.jpg` 与 `empty.png`（负面语料） |
+| 容器实现 | 图像由本库编码器写出（64×48 梯度语料）；方向块与 ICC 由 TestKit 的 `MetadataSamples`/`IccSample` 字节构造后插入，不依赖外部工具是否写元数据 |
+| 校验 | 生成时内嵌读回自检：三类容器的方向读回等于写入值、ICC 读回非空、`BitsPerChannel == 16`、`HasAlpha == true`、三种动画帧数 3/2/2、两个负面语料 `TryReadInfo` 必须失败；任一项不符即非零退出 |
+| 输出 | 每个文件的标准输出为 `文件名<TAB>字节数<TAB>SHA-256`，供按需登记 |
+| 入库 | 不入库（可再生产物）；确定性已实测（两次运行 15 个哈希全同）。消费者侧测试可用同一命令生成后消费 |
+
 ## 二、外部语料（按需下载，不随仓库分发；本地路径 `tests/testdata/<格式>/<来源>/`）
 
 > 2026-12-06 发布前审计裁决：全部外部语料移出仓库与 git 历史。理由是公开再分发第三方图片、人物照片与含个人信息的真实截图存在肖像权、隐私权与许可冲突风险。获取脚本 `tools/fetch-corpus.sh`，下载目录在 `.gitignore` 内；未下载时相关测试自动跳过。

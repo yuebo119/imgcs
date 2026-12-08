@@ -53,6 +53,25 @@ public static class MetadataSamples
         return result;
     }
 
+    /// <summary>把 APP1 段插入 JPEG：SOI 之后、其它段之前。标识如 "Exif\0\0" 或 XMP 标识。</summary>
+    public static byte[] InsertJpegApp1(byte[] jpeg, ReadOnlySpan<byte> identifier, byte[] payload)
+    {
+        var segmentLength = identifier.Length + payload.Length + 2;
+        var segment = new byte[4 + identifier.Length + payload.Length];
+        segment[0] = 0xFF;
+        segment[1] = 0xE1;
+        segment[2] = (byte)(segmentLength >> 8);
+        segment[3] = (byte)segmentLength;
+        identifier.CopyTo(segment.AsSpan(4));
+        payload.CopyTo(segment.AsSpan(4 + identifier.Length));
+
+        var result = new byte[jpeg.Length + segment.Length];
+        jpeg.AsSpan(0, 2).CopyTo(result);
+        segment.CopyTo(result.AsSpan(2));
+        jpeg.AsSpan(2).CopyTo(result.AsSpan(2 + segment.Length));
+        return result;
+    }
+
     /// <summary>把 EXIF 块插入 WebP：在 RIFF 头之后插入，并更新 RIFF 总长。</summary>
     public static byte[] InsertWebpExif(byte[] webp, int orientation)
     {
