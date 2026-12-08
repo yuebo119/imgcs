@@ -52,14 +52,8 @@ internal static partial class Vp8Encoder
         int firstCoefficient,
         int context,
         ReadOnlySpan<int> block,
-        bool hasNonZero)
+        out bool hasNonZero)
     {
-        if (!hasNonZero)
-        {
-            var row = CoefficientRow(plane, firstCoefficient, context);
-            return Vp8RateModel.TokenCost[row * 12 + 11];
-        }
-
         var last = -1;
         for (var position = 15; position >= firstCoefficient; position--)
         {
@@ -68,6 +62,13 @@ internal static partial class Vp8Encoder
                 last = position;
                 break;
             }
+        }
+
+        hasNonZero = last >= firstCoefficient;
+        if (!hasNonZero)
+        {
+            var row = CoefficientRow(plane, firstCoefficient, context);
+            return Vp8RateModel.TokenCost[row * 12 + 11];
         }
 
         var bits = 0;
@@ -135,8 +136,7 @@ internal static partial class Vp8Encoder
         QuantizeRdBlock(workspace.Y2Quantized, plane: 1, firstCoefficient: 0, y2Context, dequant[0], dequant[1], lambda);
 
         var rate = Vp8RateModel.KfYModeCost[mode] + Vp8RateModel.UvModeCost[0];
-        var y2NonZero = HasNonZero(workspace.Y2Quantized);
-        rate += EstimateBlockBits(1, 0, y2Context, workspace.Y2Quantized, y2NonZero);
+        rate += EstimateBlockBits(1, 0, y2Context, workspace.Y2Quantized, out _);
 
         // 宏块内 16 个 AC 块的非零上下文按解码顺序传递；试算用本地副本，不触碰全局上下文。
         Span<byte> above = stackalloc byte[4];
@@ -151,8 +151,7 @@ internal static partial class Vp8Encoder
             var coefficients = workspace.Coeffs.AsSpan(b * 16, 16);
             QuantizeRdBlock(coefficients, plane: 0, firstCoefficient: 1, blockContext, dequant[2], dequant[3], lambda);
 
-            var nonZero = HasNonZero(coefficients);
-            rate += EstimateBlockBits(0, 1, blockContext, coefficients, nonZero);
+            rate += EstimateBlockBits(0, 1, blockContext, coefficients, out var nonZero);
             left[by] = nonZero ? (byte)1 : (byte)0;
             above[bx] = left[by];
         }
@@ -232,8 +231,7 @@ internal static partial class Vp8Encoder
             ForwardDct4x4(workspace.Block, workspace.Block);
             QuantizeRdBlock(workspace.Block, plane: 2, firstCoefficient: 0, context: left[by] + above[bx], dequant[4], dequant[5], lambda);
 
-            var nonZero = HasNonZero(workspace.Block);
-            rate += EstimateBlockBits(2, 0, left[by] + above[bx], workspace.Block, nonZero);
+            rate += EstimateBlockBits(2, 0, left[by] + above[bx], workspace.Block, out var nonZero);
             left[by] = nonZero ? (byte)1 : (byte)0;
             above[bx] = left[by];
 

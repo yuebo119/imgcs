@@ -11,6 +11,10 @@ internal static partial class Vp8Encoder
     // 这里用 SSD/4 的系数域失真，同时 rate 以 Q8 位计，实测 8% 在体积与 PSNR 间最稳。
     private const int RdLambdaPercent = 8;
 
+    // 高密度块（非零系数多）的 ±1 调整对体积影响很小，跳过 DP 直接取基电平。
+    // WhiteNoise 这类块在 DP 上占约 45% 时间，体积比却已在 1.01–1.04。
+    private const int DenseBlockThreshold = 13;
+
     // 状态：0/1/2 = 上下文 0/1/2 且前一系数非零；3 = 前一系数为零（tokenContext=0）。
     private const int RdStateCount = 4;
 
@@ -36,6 +40,7 @@ internal static partial class Vp8Encoder
         Span<int> baseLevels = stackalloc int[16];
         var lastPosition = firstCoefficient - 1;
         var hasChoice = false;
+        var nonzeroCount = 0;
         for (var position = firstCoefficient; position < 16; position++)
         {
             var step = position == 0 ? stepDc : stepAc;
@@ -44,6 +49,7 @@ internal static partial class Vp8Encoder
             if (baseLevel != 0)
             {
                 lastPosition = position;
+                nonzeroCount++;
                 if (Math.Abs(baseLevel) <= 3)
                 {
                     hasChoice = true;
@@ -61,8 +67,8 @@ internal static partial class Vp8Encoder
             return;
         }
 
-        // 没有 ±1 候选时 DP 只有一条路径（全取基电平），直接写回，省掉一整轮状态转移。
-        if (!hasChoice)
+        // 没有 ±1 候选，或块本身已足够密集时，DP 只有很小收益，直接写回基电平。
+        if (!hasChoice || nonzeroCount >= DenseBlockThreshold)
         {
             for (var position = firstCoefficient; position < 16; position++)
             {
@@ -93,6 +99,11 @@ internal static partial class Vp8Encoder
         var bestState = 0;
 
         Span<int> candidates = stackalloc int[3];
+        Span<int> tokens = stackalloc int[3];
+        Span<int> extraBits = stackalloc int[3];
+        Span<long> distortions = stackalloc long[3];
+        Span<byte> nextStates = stackalloc byte[3];
+        Span<bool> magnitudeOne = stackalloc bool[3];
         for (var position = firstCoefficient; position <= lastPosition; position++)
         {
             var value = original[Scan[position]];
@@ -114,6 +125,20 @@ internal static partial class Vp8Encoder
                 candidates[candidateCount++] = baseLevel;
             }
 
+            for (var i = 0; i < candidateCount; i++)
+            {
+                var level = candidates[i];
+                var magnitude = Math.Abs(level);
+                tokens[i] = TokenFor(level);
+                extraBits[i] = tokens[i] == 0
+                    ? 0
+                    : (Vp8RateModel.MagnitudeBits[tokens[i]] + 1) * Vp8RateModel.Scale;
+                nextStates[i] = level == 0 ? (byte)3 : (magnitude == 1 ? (byte)1 : (byte)2);
+                magnitudeOne[i] = magnitude == 1;
+                var residual = value - (level * step);
+                distortions[i] = ((long)residual * residual) / 4;
+            }
+
             var row0 = CoefficientRow(plane, position, 0);
             var row1 = CoefficientRow(plane, position, 1);
             var row2 = CoefficientRow(plane, position, 2);
@@ -132,22 +157,20 @@ internal static partial class Vp8Encoder
                 var previousWasZero = state == 3;
                 for (var i = 0; i < candidateCount; i++)
                 {
-                    var level = candidates[i];
-                    var magnitude = Math.Abs(level);
-                    var residual = value - (level * step);
-                    var next = current
-                        + (((long)residual * residual) / 4)
-                        + ((lambda * TokenRateBits(row, previousWasZero, level)) >> 8);
-                    var nextState = level == 0 ? 3 : (magnitude == 1 ? 1 : 2);
+                    var rate = previousWasZero
+                        ? (int)Vp8RateModel.TokenCostSkipEob[(row * 12) + tokens[i]]
+                        : (int)Vp8RateModel.TokenCost[(row * 12) + tokens[i]];
+                    var next = current + distortions[i] + ((lambda * (rate + extraBits[i])) >> 8);
+                    var nextState = nextStates[i];
                     var index = ((position + 1) * RdStateCount) + nextState;
                     if (next < cost[index])
                     {
                         cost[index] = next;
                         previousState[index] = (byte)state;
-                        chosenLevel[index] = level;
+                        chosenLevel[index] = candidates[i];
                     }
 
-                    if (level == 0)
+                    if (candidates[i] == 0)
                     {
                         continue;
                     }
@@ -156,7 +179,7 @@ internal static partial class Vp8Encoder
                     var terminal = next + suffix[position + 1];
                     if (position < 15)
                     {
-                        terminal += (lambda * (magnitude == 1 ? eobRate1 : eobRate2)) >> 8;
+                        terminal += (lambda * (magnitudeOne[i] ? eobRate1 : eobRate2)) >> 8;
                     }
 
                     if (terminal < bestCost)
@@ -198,20 +221,4 @@ internal static partial class Vp8Encoder
     /// <summary>EOB token 的位成本（Q8）；终止路径的前一系数非零，用普通树。</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int EobRateBits(int row) => (int)Vp8RateModel.TokenCost[(row * 12) + 11];
-
-    /// <summary>与 <c>EstimateBlockBits</c> 同口径的单 token 位成本（Q8）。</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int TokenRateBits(int row, bool previousWasZero, int level)
-    {
-        var token = TokenFor(level);
-        var cost = previousWasZero
-            ? (int)Vp8RateModel.TokenCostSkipEob[(row * 12) + token]
-            : (int)Vp8RateModel.TokenCost[(row * 12) + token];
-        if (token != 0)
-        {
-            cost += (Vp8RateModel.MagnitudeBits[token] + 1) * Vp8RateModel.Scale;
-        }
-
-        return cost;
-    }
 }

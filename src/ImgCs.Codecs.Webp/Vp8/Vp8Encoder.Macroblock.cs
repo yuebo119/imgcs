@@ -70,7 +70,6 @@ internal static partial class Vp8Encoder
         Span<int> block,
         Span<int> candidateCoeffs,
         Span<int> recon,
-        Span<byte> prediction4,
         out int bpRate,
         out long bpSsd)
     {
@@ -78,6 +77,11 @@ internal static partial class Vp8Encoder
         bpSsd = 0L;
         leftYNonZero[..4].CopyTo(bpLeftNonZero);
         aboveYNonZero.Slice(mbColumn * 4, 4).CopyTo(bpAboveNonZero);
+
+        // 十个模式的预测像素一次算完并留在缓冲里：SAD 枚举与前三名 RD 精选都不再重复预测。
+        Span<byte> predictions = stackalloc byte[10 * 16];
+        Span<int> bestRecon = stackalloc int[16];
+        Span<byte> bestPrediction = stackalloc byte[16];
 
         for (var b = 0; b < 16; b++)
         {
@@ -94,8 +98,9 @@ internal static partial class Vp8Encoder
             byte mode3 = 0;
             for (var mode = 0; mode < 10; mode++)
             {
-                Vp8Prediction.Predict4(y, yStride, px0, py0, mode, bpTopRight, prediction4);
-                var sad = Sad4x4(y, yStride, px0, py0, prediction4);
+                var prediction = predictions.Slice(mode * 16, 16);
+                Vp8Prediction.Predict4(y, yStride, px0, py0, mode, bpTopRight, prediction);
+                var sad = Sad4x4(y, yStride, px0, py0, prediction);
 
                 if (sad < sad1)
                 {
@@ -133,21 +138,20 @@ internal static partial class Vp8Encoder
             for (var candidate = 0; candidate < 3; candidate++)
             {
                 var mode = candidate == 0 ? mode1 : (candidate == 1 ? mode2 : mode3);
-                Vp8Prediction.Predict4(y, yStride, px0, py0, mode, bpTopRight, prediction4);
+                var prediction = predictions.Slice(mode * 16, 16);
                 for (var row = 0; row < 4; row++)
                 {
                     for (var col = 0; col < 4; col++)
                     {
                         block[(row * 4) + col] =
-                            y[(py0 + row + 1) * yStride + px0 + col + 1] - prediction4[(row * 4) + col];
+                            y[(py0 + row + 1) * yStride + px0 + col + 1] - prediction[(row * 4) + col];
                     }
                 }
 
                 ForwardDct4x4(block, block);
                 QuantizeRdBlock(block, plane: 3, firstCoefficient: 0, context: acContext, dequant[2], dequant[3], lambda);
 
-                var nonZero = HasNonZero(block);
-                var bits = EstimateBlockBits(3, 0, acContext, block, nonZero)
+                var bits = EstimateBlockBits(3, 0, acContext, block, out var nonZero)
                     + Vp8RateModel.BModeCost[modeContext + mode];
                 block[..16].CopyTo(candidateCoeffs);
 
@@ -162,7 +166,7 @@ internal static partial class Vp8Encoder
                 {
                     for (var col = 0; col < 4; col++)
                     {
-                        var value = Clamp(prediction4[(row * 4) + col] + recon[(row * 4) + col]);
+                        var value = Clamp(prediction[(row * 4) + col] + recon[(row * 4) + col]);
                         var d = y[(py0 + row + 1) * yStride + px0 + col + 1] - value;
                         ssd += d * d;
                     }
@@ -177,23 +181,18 @@ internal static partial class Vp8Encoder
                     bestNonZero = nonZero;
                     chosenMode = (byte)mode;
                     candidateCoeffs.CopyTo(rd.BpCoeffs.AsSpan(b * 16, 16));
+                    recon.CopyTo(bestRecon);
+                    prediction.CopyTo(bestPrediction);
                 }
             }
 
-            // 用选中模式重建本块，供下一块的预测使用。
-            Vp8Prediction.Predict4(y, yStride, px0, py0, chosenMode, bpTopRight, prediction4);
-            for (var k = 0; k < 16; k++)
-            {
-                block[k] = rd.BpCoeffs[(b * 16) + k] * (k == 0 ? dequant[2] : dequant[3]);
-            }
-
-            Vp8Decoder.InverseDct(block, recon);
+            // 直接用选中候选已算好的预测与重建，避免再跑一次预测、反量化与逆变换。
             for (var row = 0; row < 4; row++)
             {
                 for (var col = 0; col < 4; col++)
                 {
                     y[(py0 + row + 1) * yStride + px0 + col + 1] =
-                        Clamp(prediction4[(row * 4) + col] + recon[(row * 4) + col]);
+                        Clamp(bestPrediction[(row * 4) + col] + bestRecon[(row * 4) + col]);
                 }
             }
 

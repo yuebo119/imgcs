@@ -54,7 +54,6 @@ internal static partial class Vp8Encoder
         var block = new int[16];
         var candidateCoeffs = new int[16];
         var recon = new int[16];
-        var prediction4 = new byte[16];
         var bpModes = new byte[16];
         var bpTopRight = new byte[4];
         var aboveBModes = new byte[mbColumns * 4];
@@ -100,7 +99,7 @@ internal static partial class Vp8Encoder
                 TrialLumaBPred(
                     rd, y, yStride, x0, y0, mbColumn, dequant, lambda, bpTopRight,
                     aboveYNonZero, leftYNonZero, bpModes, aboveBModes, leftBModes,
-                    bpLeftNonZero, bpAboveNonZero, block, candidateCoeffs, recon, prediction4,
+                    bpLeftNonZero, bpAboveNonZero, block, candidateCoeffs, recon,
                     out var bpRate, out var bpSsd);
 
                 // ---- 3. 决策与写出：两条路径的预测像素已定，只差 token 与上下文写回 ----
