@@ -14,11 +14,13 @@ internal sealed class JpegRowWriter
     // 4 分量（CMYK/YCCK）的第 4 个分量（K）需要独立的垂直/水平暂存。
     private readonly byte[]? _chromaVerticalC;
     private readonly byte[]? _chromaFullC;
+    private readonly int _bytesPerPixel;
 
-    public JpegRowWriter(JpegFrame frame, ComponentPlane[] planes)
+    public JpegRowWriter(JpegFrame frame, ComponentPlane[] planes, int bytesPerPixel = 4)
     {
         _frame = frame;
         _planes = planes;
+        _bytesPerPixel = bytesPerPixel;
 
         if (frame.ComponentCount == 4)
         {
@@ -52,12 +54,14 @@ internal sealed class JpegRowWriter
             var y = startY + row;
             if (y >= _frame.Height) break;
 
-            var destinationRow = destination.Slice(y * stride, _frame.Width * 4);
+            var destinationRow = destination.Slice(y * stride, _frame.Width * _bytesPerPixel);
             var lumaRow = PlaneRow(_planes[0], mcuRow, row);
 
             if (_frame.ComponentCount == 1)
             {
-                ColorConvert.GrayToRgba(lumaRow[.._frame.Width], destinationRow, _frame.Width);
+                // 灰度直写（ADR-035，IR-06 6b）：Gray8 目标只写亮度平面。
+                if (_bytesPerPixel == 1) lumaRow[.._frame.Width].CopyTo(destinationRow);
+                else ColorConvert.GrayToRgba(lumaRow[.._frame.Width], destinationRow, _frame.Width);
                 continue;
             }
 

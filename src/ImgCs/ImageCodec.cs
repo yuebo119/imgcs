@@ -88,6 +88,11 @@ public static partial class ImageCodec
         // PNG 灰度直写（IR-06 6b）：调色板/交错形态由 helper 返回 false，继续走中转。
         if (options.PixelFormat == PixelFormat.Gray8 && FormatDetector.Detect(data) == ImageFormat.Png && TryDecodePngGray8Into(data, destination, destinationStride, out info, out error, options)) return true;
 
+        // JPEG 灰度直写（IR-06 6b）：只对单分量源生效；彩色源回退中转。
+        if (options.PixelFormat == PixelFormat.Gray8 && FormatDetector.Detect(data) == ImageFormat.Jpeg &&
+            TryReadSourceInfo(data, out var jpegHeader, out _, options) && jpegHeader.IsGrayscale &&
+            TryDecodeJpegGray8Into(data, destination, destinationStride, out info, out error, options)) return true;
+
         // 需要中转的情形（非 Rgba32 布局，或需按 EXIF Orientation 重排，见 ADR-016 / ADR-018）。
         // T-O04：统一池租借 RGBA8 中转（避免整图 GC 分配）；Orientation 的池 scratch 在
         // ApplyOrientationInto 内，输出直写调用方缓冲，中间物 finally 归还。

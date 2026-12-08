@@ -1,5 +1,6 @@
 // PNG 16 位直出的门面接线（ADR-035，IR-11）：目标布局为 16 位时走 PngCodec.TryDecode16，
 // 不经 8 位中转；其余格式仍由 RejectsHighDepthSource 拒绝。
+using ImgCs.Codecs.Jpeg;
 using ImgCs.Codecs.Png;
 using ImgCs.Core;
 using ImgCs.Primitives.Pixels;
@@ -8,6 +9,21 @@ namespace ImgCs;
 
 public static partial class ImageCodec
 {
+    private static bool TryDecodeJpegGray8Into(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, in DecodeOptions options)
+    {
+        var request = new DecodeRequest(data, new PixelDestination(destination, destinationStride), options, DecodeMode.DecodeInto, 0, int.MaxValue, outputBytesPerPixel: 1);
+        if (!JpegCodec.TryDecode(in request, out var result))
+        {
+            info = default;
+            error = result.Error;
+            return false;
+        }
+
+        info = EnrichInfo(result.Info, data, infoOnly: false);
+        error = DecodeError.None;
+        return true;
+    }
+
     private static bool TryDecodePngGray8Into(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, in DecodeOptions options)
     {
         var request = new DecodeRequest(data, new PixelDestination(destination, destinationStride), options, DecodeMode.DecodeInto, 0, int.MaxValue);

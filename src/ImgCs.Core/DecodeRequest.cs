@@ -73,6 +73,12 @@ internal readonly ref struct DecodeRequest
 
     public readonly int RowEnd;
 
+    /// <summary>
+    /// 解码器实际写出的每像素字节数（ADR-035，IR-06 6b）：默认 4（RGBA8 中转或直写）。
+    /// 门面直写 Gray8 时传 1，codec 按该值写单通道；<see cref="TryPrepare"/> 的容量校验也用它。
+    /// </summary>
+    public readonly int OutputBytesPerPixel;
+
     /// <summary>byte 域请求（现有 codec 调用点保持此构造）。</summary>
     public DecodeRequest(
         ReadOnlySpan<byte> input,
@@ -80,8 +86,9 @@ internal readonly ref struct DecodeRequest
         DecodeOptions options,
         DecodeMode mode,
         int rowStart = 0,
-        int rowEnd = int.MaxValue)
-        : this(input, destination, default, 0, OutputDomain.Bytes8, options, mode, rowStart, rowEnd)
+        int rowEnd = int.MaxValue,
+        int outputBytesPerPixel = 4)
+        : this(input, destination, default, 0, OutputDomain.Bytes8, options, mode, rowStart, rowEnd, outputBytesPerPixel)
     {
     }
 
@@ -92,7 +99,7 @@ internal readonly ref struct DecodeRequest
         int floatStride,
         DecodeOptions options,
         DecodeMode mode)
-        : this(input, default, floatDestination, floatStride, OutputDomain.Float32, options, mode, 0, int.MaxValue)
+        : this(input, default, floatDestination, floatStride, OutputDomain.Float32, options, mode, 0, int.MaxValue, 4)
     {
     }
 
@@ -105,7 +112,8 @@ internal readonly ref struct DecodeRequest
         DecodeOptions options,
         DecodeMode mode,
         int rowStart,
-        int rowEnd)
+        int rowEnd,
+        int outputBytesPerPixel)
     {
         Input = input;
         Destination = destination;
@@ -116,6 +124,7 @@ internal readonly ref struct DecodeRequest
         Mode = mode;
         RowStart = rowStart;
         RowEnd = rowEnd;
+        OutputBytesPerPixel = outputBytesPerPixel;
     }
 
     /// <summary>整图解码（行窗口为全域）。</summary>
@@ -169,7 +178,7 @@ internal readonly ref struct DecodeRequest
             return false;
         }
 
-        if (!DestinationGuard.Ensure(destination.Pixels, destination.Stride, info.Width, requiredRows, out error)) return false;
+        if (!DestinationGuard.Ensure(destination.Pixels, destination.Stride, info.Width, requiredRows, OutputBytesPerPixel, out error)) return false;
         return true;
     }
 

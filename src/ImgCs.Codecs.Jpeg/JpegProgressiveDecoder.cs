@@ -41,7 +41,7 @@ internal static partial class JpegProgressiveDecoder
     /// <summary>诊断：末遍重建（反量化 + IDCT + 写出）耗时（ms），仅 <see cref="ProfileScan"/> 为 true 时记录。</summary>
     internal static double ReconstructMs;
 
-    public static bool TryDecode(JpegFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error, CancellationToken cancellationToken = default)
+    public static bool TryDecode(JpegFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error, CancellationToken cancellationToken = default, int bytesPerPixel = 4)
     {
         error = DecodeError.None;
         var frame = file.Frame;
@@ -97,7 +97,7 @@ internal static partial class JpegProgressiveDecoder
                 if (!DecodeScan(frame, scan, data, coefficients, out error)) return false;
             }
 
-            var writer = new JpegRowWriter(frame, planes);
+            var writer = new JpegRowWriter(frame, planes, bytesPerPixel);
             var scratch = new int[512];
 
             // 自然序量化表：每分量一次预排，供末遍重建的向量反量化（系数按 natural 序存储，

@@ -21,7 +21,7 @@ internal static class JpegBaselineDecoder
     /// <summary>诊断：熵段子拆分累计（ms）：块清零 / DC / AC 查表链 / 幅度位读 / 其余（Extend + zigzag + 反量化 + 写系数）。按线程隔离。</summary>
     [ThreadStatic] internal static (double ClearMs, double DcMs, double TableMs, double ReaderMs, double RestMs) LastEntropySplit;
 
-    public static bool TryDecode(JpegFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error, CancellationToken cancellationToken = default)
+    public static bool TryDecode(JpegFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error, CancellationToken cancellationToken = default, int bytesPerPixel = 4)
     {
         error = DecodeError.None;
         var timing = Diagnostics.Timing;
@@ -58,7 +58,7 @@ internal static class JpegBaselineDecoder
                 planes[c] = new ComponentPlane(component, frame.McuColumns * component.HorizontalSampling, component.VerticalSampling * 8);
             }
 
-            var writer = new JpegRowWriter(frame, planes);
+            var writer = new JpegRowWriter(frame, planes, bytesPerPixel);
 
             var entropy = data[scan.EntropyStart..scan.EntropyEnd];
             var reader = new EntropyBitReader(entropy);

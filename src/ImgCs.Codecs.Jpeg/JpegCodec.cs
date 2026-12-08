@@ -64,8 +64,8 @@ internal static class JpegCodec
         }
 
         var decoded = frame.Progressive
-            ? JpegProgressiveDecoder.TryDecode(file, request.Input, destination.Pixels, destination.Stride, out error, request.Options.CancellationToken)
-            : JpegBaselineDecoder.TryDecode(file, request.Input, destination.Pixels, destination.Stride, out error, request.Options.CancellationToken);
+            ? JpegProgressiveDecoder.TryDecode(file, request.Input, destination.Pixels, destination.Stride, out error, request.Options.CancellationToken, request.OutputBytesPerPixel)
+            : JpegBaselineDecoder.TryDecode(file, request.Input, destination.Pixels, destination.Stride, out error, request.Options.CancellationToken, request.OutputBytesPerPixel);
         if (timing)
         {
             var phases = JpegBaselineDecoder.LastPhaseMs;
