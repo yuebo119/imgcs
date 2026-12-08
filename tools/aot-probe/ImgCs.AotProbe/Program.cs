@@ -350,6 +350,13 @@ public static class Program
             failures++;
         }
 
+        // IR-22：精确编码大小测量。
+        if (!ImageCodec.TryMeasureEncodedSize(losslessRgba, 2, 2, 8, ImageFormat.Webp, out var measuredSize, out var measureError) || measuredSize <= 0)
+        {
+            Console.Error.WriteLine($"编码大小测量失败：{measureError}");
+            failures++;
+        }
+
         foreach (var format in Formats)
         {
             failures += RoundTrip(format);

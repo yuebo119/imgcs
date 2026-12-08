@@ -1,4 +1,5 @@
 #nullable enable
+static ImgCs.ImageCodec.TryMeasureEncodedSize(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ImgCs.ImageFormat format, out int encodedSize, out ImgCs.EncodeError error, ImgCs.PixelFormat sourceFormat = ImgCs.PixelFormat.Rgba32) -> bool
 static ImgCs.ImageCodec.TryEncodeWebpLossless(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in ImgCs.WebpLosslessEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error, ImgCs.PixelFormat sourceFormat = ImgCs.PixelFormat.Rgba32) -> bool
 static ImgCs.ImageCodec.LastEncodeWarnings.get -> ImgCs.EncodeWarning
 static ImgCs.ImageCodec.ReadIccProfileInfo(System.ReadOnlySpan<byte> profile) -> ImgCs.IccProfileInfo

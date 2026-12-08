@@ -51,6 +51,7 @@
   "TryEncodeWebpLossless",
   "TryEncodeWebpLossy",
   "TryEnumerateFrames",
+  "TryMeasureEncodedSize",
   "TryReadAnimationInfo",
   "TryReadInfo",
   "TryReadMetadata",
