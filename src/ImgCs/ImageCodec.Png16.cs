@@ -9,9 +9,9 @@ namespace ImgCs;
 
 public static partial class ImageCodec
 {
-    private static bool TryDecodeJpegGray8Into(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, in DecodeOptions options)
+    private static bool TryDecodeJpegLayoutInto(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, in DecodeOptions options, int bytesPerPixel)
     {
-        var request = new DecodeRequest(data, new PixelDestination(destination, destinationStride), options, DecodeMode.DecodeInto, 0, int.MaxValue, outputBytesPerPixel: 1);
+        var request = new DecodeRequest(data, new PixelDestination(destination, destinationStride), options, DecodeMode.DecodeInto, 0, int.MaxValue, outputBytesPerPixel: bytesPerPixel);
         if (!JpegCodec.TryDecode(in request, out var result))
         {
             info = default;

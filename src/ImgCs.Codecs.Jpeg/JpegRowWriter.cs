@@ -1,5 +1,6 @@
-// 行写出：分量条带 → 上采样 → 色彩转换 → RGBA8 目标缓冲。基线解码与渐进式解码共用。
+// 行写出：分量条带 → 上采样 → 色彩转换 → 目标缓冲（RGBA8 / Rgb24 / Gray8 按 OutputBytesPerPixel）。
 using ImgCs.Codecs.Jpeg.Kernels;
+using ImgCs.Core.Pixels;
 
 namespace ImgCs.Codecs.Jpeg;
 
@@ -15,12 +16,15 @@ internal sealed class JpegRowWriter
     private readonly byte[]? _chromaVerticalC;
     private readonly byte[]? _chromaFullC;
     private readonly int _bytesPerPixel;
+    private readonly byte[]? _rgbaLine;
 
     public JpegRowWriter(JpegFrame frame, ComponentPlane[] planes, int bytesPerPixel = 4)
     {
         _frame = frame;
         _planes = planes;
         _bytesPerPixel = bytesPerPixel;
+        // Rgb24 直写：彩色路径仍由 4 字节内核产出，再按行转 3 字节，整图中转降为单行中转。
+        _rgbaLine = bytesPerPixel == 3 ? new byte[(frame.Width * 4) + 16] : null;
 
         if (frame.ComponentCount == 4)
         {
@@ -59,9 +63,26 @@ internal sealed class JpegRowWriter
 
             if (_frame.ComponentCount == 1)
             {
-                // 灰度直写（ADR-035，IR-06 6b）：Gray8 目标只写亮度平面。
-                if (_bytesPerPixel == 1) lumaRow[.._frame.Width].CopyTo(destinationRow);
-                else ColorConvert.GrayToRgba(lumaRow[.._frame.Width], destinationRow, _frame.Width);
+                // 灰度直写（ADR-035，IR-06 6b）：Gray8 写亮度平面，Rgb24 写三通道复制。
+                if (_bytesPerPixel == 1)
+                {
+                    lumaRow[.._frame.Width].CopyTo(destinationRow);
+                }
+                else if (_bytesPerPixel == 3)
+                {
+                    for (var x = 0; x < _frame.Width; x++)
+                    {
+                        var gray = lumaRow[x];
+                        destinationRow[x * 3] = gray;
+                        destinationRow[x * 3 + 1] = gray;
+                        destinationRow[x * 3 + 2] = gray;
+                    }
+                }
+                else
+                {
+                    ColorConvert.GrayToRgba(lumaRow[.._frame.Width], destinationRow, _frame.Width);
+                }
+
                 continue;
             }
 
@@ -74,11 +95,27 @@ internal sealed class JpegRowWriter
                 var c3 = FullRow(_planes[3], mcuRow, row, _chromaVerticalC!, _chromaFullC!);
                 if (_frame.AdobeTransform == 2)
                 {
-                    ColorConvert.YcckToRgba(lumaRow[.._frame.Width], c1, c2, c3, destinationRow, _frame.Width);
+                    if (_bytesPerPixel == 3)
+                    {
+                        ColorConvert.YcckToRgba(lumaRow[.._frame.Width], c1, c2, c3, _rgbaLine!, _frame.Width);
+                        PixelOps.RgbaToRgb(_rgbaLine!, _frame.Width * 4, destinationRow, _frame.Width * 3, _frame.Width, 1);
+                    }
+                    else
+                    {
+                        ColorConvert.YcckToRgba(lumaRow[.._frame.Width], c1, c2, c3, destinationRow, _frame.Width);
+                    }
                 }
                 else
                 {
-                    ColorConvert.CmykToRgba(lumaRow[.._frame.Width], c1, c2, c3, destinationRow, _frame.Width);
+                    if (_bytesPerPixel == 3)
+                    {
+                        ColorConvert.CmykToRgba(lumaRow[.._frame.Width], c1, c2, c3, _rgbaLine!, _frame.Width);
+                        PixelOps.RgbaToRgb(_rgbaLine!, _frame.Width * 4, destinationRow, _frame.Width * 3, _frame.Width, 1);
+                    }
+                    else
+                    {
+                        ColorConvert.CmykToRgba(lumaRow[.._frame.Width], c1, c2, c3, destinationRow, _frame.Width);
+                    }
                 }
 
                 continue;
@@ -101,7 +138,15 @@ internal sealed class JpegRowWriter
                 crRow = _chromaFullB!.AsSpan(0, _frame.Width);
             }
 
-            ColorConvert.YCbCrToRgba(lumaRow[.._frame.Width], cbRow[.._frame.Width], crRow[.._frame.Width], destinationRow, _frame.Width);
+            if (_bytesPerPixel == 3)
+            {
+                ColorConvert.YCbCrToRgba(lumaRow[.._frame.Width], cbRow[.._frame.Width], crRow[.._frame.Width], _rgbaLine!, _frame.Width);
+                PixelOps.RgbaToRgb(_rgbaLine!, _frame.Width * 4, destinationRow, _frame.Width * 3, _frame.Width, 1);
+            }
+            else
+            {
+                ColorConvert.YCbCrToRgba(lumaRow[.._frame.Width], cbRow[.._frame.Width], crRow[.._frame.Width], destinationRow, _frame.Width);
+            }
         }
     }
 
