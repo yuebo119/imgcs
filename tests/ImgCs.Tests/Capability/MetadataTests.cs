@@ -483,11 +483,16 @@ public class MetadataTests
     [Fact]
     public void ImageInfo_ContractUnchanged()
     {
-        // ADR-018：元数据不进 ImageInfo。字段集固定为 6 个。
+        // ADR-018 固定 6 字段；ADR-035 决策 1 扩 5 个只读字段（方向、ICC 存在性、灰度、无损、帧数）。
+        // 元数据原始块仍然只走 TryReadMetadata，不进入 ImageInfo。
         var properties = typeof(ImgCs.ImageInfo).GetProperties();
-        var names = properties.Select(p => p.Name).OrderBy(n => n).ToArray();
+        var names = properties.Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
         Assert.Equal(
-            new[] { "BitsPerChannel", "Format", "HasAlpha", "Height", "IsInterlaced", "Rgba8ByteCount", "Width" },
+            new[]
+            {
+                "BitsPerChannel", "Format", "FrameCount", "HasAlpha", "HasIccProfile", "Height",
+                "IsGrayscale", "IsInterlaced", "IsLossless", "Orientation", "Rgba8ByteCount", "Width",
+            },
             names);
     }
 

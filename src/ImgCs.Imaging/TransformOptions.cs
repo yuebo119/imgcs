@@ -38,6 +38,13 @@ public readonly struct ResizeOptions
             _resampler = value;
         }
     }
+
+    /// <summary>
+    /// 是否按 alpha 预乘后重采样、再反预乘（ADR-035，对应 IR-04）。默认 false，
+    /// 透明图缩放的产物与现状逐字节一致。开启后透明边缘不再渗入背景色，
+    /// 全透明像素的颜色分量归零。
+    /// </summary>
+    public bool PremultiplyAlpha { get; init; }
 }
 
 /// <summary>旋转与翻转选项。</summary>

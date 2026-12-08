@@ -1,4 +1,7 @@
 #nullable enable
+*REMOVED*ImgCs.ImageInfo.ImageInfo(ImgCs.ImageFormat format, int width, int height, byte bitsPerChannel = 8, bool hasAlpha = false, bool isInterlaced = false) -> void
+ImgCs.ImageInfo.ImageInfo(ImgCs.ImageFormat format, int width, int height) -> void
+ImgCs.ImageInfo.ImageInfo(ImgCs.ImageFormat format, int width, int height, byte bitsPerChannel, bool hasAlpha, bool isInterlaced) -> void
 ImgCs.PixelFormatExtensions
 static ImgCs.PixelFormatExtensions.GetBytesPerPixel(this ImgCs.PixelFormat format) -> int
 ImgCs.WebpLossyEncodeOptions
@@ -41,3 +44,82 @@ ImgCs.WebpAnimationEncodeOptions.LoopCount.get -> int
 ImgCs.WebpAnimationEncodeOptions.LoopCount.init -> void
 ImgCs.WebpAnimationEncodeOptions.Quality.get -> int
 ImgCs.WebpAnimationEncodeOptions.Quality.init -> void
+ImgCs.MetadataPolicy
+ImgCs.MetadataPolicy.KeepAll = 0 -> ImgCs.MetadataPolicy
+ImgCs.MetadataPolicy.StripLocation = 1 -> ImgCs.MetadataPolicy
+ImgCs.MetadataPolicy.StripAll = 2 -> ImgCs.MetadataPolicy
+ImgCs.IccColorSpace
+ImgCs.IccColorSpace.Unknown = 0 -> ImgCs.IccColorSpace
+ImgCs.IccColorSpace.Rgb = 1 -> ImgCs.IccColorSpace
+ImgCs.IccColorSpace.Cmyk = 2 -> ImgCs.IccColorSpace
+ImgCs.IccColorSpace.Gray = 3 -> ImgCs.IccColorSpace
+ImgCs.IccProfileInfo
+ImgCs.IccProfileInfo.IccProfileInfo() -> void
+ImgCs.IccProfileInfo.IccProfileInfo(bool isValid, ImgCs.IccColorSpace colorSpace, string? description) -> void
+ImgCs.IccProfileInfo.Equals(ImgCs.IccProfileInfo other) -> bool
+ImgCs.IccProfileInfo.ColorSpace.get -> ImgCs.IccColorSpace
+ImgCs.IccProfileInfo.Description.get -> string?
+ImgCs.IccProfileInfo.IsValid.get -> bool
+override ImgCs.IccProfileInfo.Equals(object? obj) -> bool
+override ImgCs.IccProfileInfo.GetHashCode() -> int
+override ImgCs.IccProfileInfo.ToString() -> string!
+static ImgCs.IccProfileInfo.Invalid.get -> ImgCs.IccProfileInfo
+static ImgCs.IccProfileInfo.operator !=(ImgCs.IccProfileInfo left, ImgCs.IccProfileInfo right) -> bool
+static ImgCs.IccProfileInfo.operator ==(ImgCs.IccProfileInfo left, ImgCs.IccProfileInfo right) -> bool
+ImgCs.WebpLosslessEffort
+ImgCs.WebpLosslessEffort.Fast = 0 -> ImgCs.WebpLosslessEffort
+ImgCs.WebpLosslessEffort.Default = 1 -> ImgCs.WebpLosslessEffort
+ImgCs.WebpLosslessEffort.High = 2 -> ImgCs.WebpLosslessEffort
+ImgCs.WebpLosslessEncodeOptions
+static ImgCs.WebpLosslessEncodeOptions.Default.get -> ImgCs.WebpLosslessEncodeOptions
+ImgCs.WebpLosslessEncodeOptions.WebpLosslessEncodeOptions() -> void
+ImgCs.WebpLosslessEncodeOptions.Effort.get -> ImgCs.WebpLosslessEffort
+ImgCs.WebpLosslessEncodeOptions.Effort.init -> void
+ImgCs.ImageInfo.FrameCount.get -> int
+ImgCs.ImageInfo.HasIccProfile.get -> bool
+ImgCs.ImageInfo.ImageInfo(ImgCs.ImageFormat format, int width, int height, byte bitsPerChannel, bool hasAlpha, bool isInterlaced, byte orientation, bool hasIccProfile, bool isGrayscale, bool isLossless, int frameCount) -> void
+ImgCs.ImageInfo.IsGrayscale.get -> bool
+ImgCs.ImageInfo.IsLossless.get -> bool
+ImgCs.ImageInfo.Orientation.get -> byte
+ImgCs.JpegEncodeOptions.Metadata.get -> ImgCs.ImageMetadata
+ImgCs.JpegEncodeOptions.Metadata.init -> void
+ImgCs.JpegEncodeOptions.MetadataPolicy.get -> ImgCs.MetadataPolicy
+ImgCs.JpegEncodeOptions.MetadataPolicy.init -> void
+ImgCs.JpegEncodeOptions.OptimizeHuffmanTables.get -> bool
+ImgCs.JpegEncodeOptions.OptimizeHuffmanTables.init -> void
+ImgCs.PngEncodeOptions.BitDepth.get -> byte
+ImgCs.PngEncodeOptions.BitDepth.init -> void
+ImgCs.PngEncodeOptions.Metadata.get -> ImgCs.ImageMetadata
+ImgCs.PngEncodeOptions.Metadata.init -> void
+ImgCs.PngEncodeOptions.MetadataPolicy.get -> ImgCs.MetadataPolicy
+ImgCs.PngEncodeOptions.MetadataPolicy.init -> void
+ImgCs.WebpLossyEncodeOptions.Metadata.get -> ImgCs.ImageMetadata
+ImgCs.WebpLossyEncodeOptions.Metadata.init -> void
+ImgCs.WebpLossyEncodeOptions.MetadataPolicy.get -> ImgCs.MetadataPolicy
+ImgCs.WebpLossyEncodeOptions.MetadataPolicy.init -> void
+ImgCs.WebpAnimationEncodeOptions.Metadata.get -> ImgCs.ImageMetadata
+ImgCs.WebpAnimationEncodeOptions.Metadata.init -> void
+ImgCs.WebpAnimationEncodeOptions.MetadataPolicy.get -> ImgCs.MetadataPolicy
+ImgCs.WebpAnimationEncodeOptions.MetadataPolicy.init -> void
+ImgCs.ApngEncodeOptions.Metadata.get -> ImgCs.ImageMetadata
+ImgCs.ApngEncodeOptions.Metadata.init -> void
+ImgCs.ApngEncodeOptions.MetadataPolicy.get -> ImgCs.MetadataPolicy
+ImgCs.ApngEncodeOptions.MetadataPolicy.init -> void
+ImgCs.GifEncodeOptions.PaletteColors.get -> int
+ImgCs.GifEncodeOptions.PaletteColors.init -> void
+ImgCs.GifEncodeOptions.Dither.get -> bool
+ImgCs.GifEncodeOptions.Dither.init -> void
+ImgCs.GifAnimationEncodeOptions.PaletteColors.get -> int
+ImgCs.GifAnimationEncodeOptions.PaletteColors.init -> void
+ImgCs.GifAnimationEncodeOptions.Dither.get -> bool
+ImgCs.GifAnimationEncodeOptions.Dither.init -> void
+ImgCs.DecodeOptions.CancellationToken.get -> System.Threading.CancellationToken
+ImgCs.DecodeOptions.CancellationToken.init -> void
+ImgCs.DecodeOptions.AllowAboveDefaultPixels.get -> bool
+ImgCs.DecodeOptions.AllowAboveDefaultPixels.init -> void
+ImgCs.DecodeOptions.MaxWorkingSetBytes.get -> long
+ImgCs.DecodeOptions.MaxWorkingSetBytes.init -> void
+ImgCs.DecodeError.Cancelled = 8 -> ImgCs.DecodeError
+ImgCs.DecodeError.UnsupportedArithmeticCoding = 9 -> ImgCs.DecodeError
+ImgCs.DecodeError.UnsupportedBitDepth12 = 10 -> ImgCs.DecodeError
+ImgCs.DecodeError.UnsupportedComponentCount = 11 -> ImgCs.DecodeError

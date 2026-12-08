@@ -50,7 +50,8 @@ internal static class ApiSurface
         "ImgCs.WebpEncodeOptions",
         "RestartInterval",
         "DeflateLevel",
-        ".Effort",
+        // 「.Effort」曾因 ADR-021 的旧表面清理列入禁用；ADR-035 决策 2 按 IR-18 新增
+        // WebpLosslessEncodeOptions.Effort（三档枚举），禁令解除。
         "static ImgCs.ImageCodec.TryEncode(",
         // ADR-021：浮点入口统一为 Float 后缀，Stream 编码入口删除。
         "static ImgCs.ImageCodec.TryDecodeExr(",

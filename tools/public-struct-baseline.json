@@ -16,7 +16,9 @@
   },
   "ImgCs.ApngEncodeOptions": {
     "_loopCount": "Nullable\u003C$Int32\u003E",
-    "_compressionLevel": "Nullable\u003C$PngCompressionLevel\u003E"
+    "_compressionLevel": "Nullable\u003C$PngCompressionLevel\u003E",
+    "\u003CMetadata\u003Ek__BackingField": "ImageMetadata",
+    "_metadataPolicy": "Nullable\u003C$MetadataPolicy\u003E"
   },
   "ImgCs.BmpEncodeOptions": {
     "\u003CForce32Bit\u003Ek__BackingField": "Boolean"
@@ -31,17 +33,29 @@
     "_maxInputBytes": "Int64",
     "_pixelFormat": "PixelFormat",
     "_applyOrientation": "Boolean",
-    "_scaleDenom": "Int32"
+    "_scaleDenom": "Int32",
+    "_cancellationToken": "CancellationToken",
+    "_allowAboveDefaultPixels": "Boolean",
+    "_maxWorkingSetBytes": "Int64"
   },
   "ImgCs.ExrEncodeOptions": {
     "_pixelType": "Nullable\u003C$ExrPixelType\u003E",
     "_compression": "Nullable\u003C$ExrCompression\u003E"
   },
   "ImgCs.GifAnimationEncodeOptions": {
-    "_loopCount": "Nullable\u003C$Int32\u003E"
+    "_loopCount": "Nullable\u003C$Int32\u003E",
+    "_paletteColors": "Nullable\u003C$Int32\u003E",
+    "\u003CDither\u003Ek__BackingField": "Boolean"
   },
   "ImgCs.GifEncodeOptions": {
-    "_transparency": "Nullable\u003C$Boolean\u003E"
+    "_transparency": "Nullable\u003C$Boolean\u003E",
+    "_paletteColors": "Nullable\u003C$Int32\u003E",
+    "\u003CDither\u003Ek__BackingField": "Boolean"
+  },
+  "ImgCs.IccProfileInfo": {
+    "\u003CIsValid\u003Ek__BackingField": "Boolean",
+    "\u003CColorSpace\u003Ek__BackingField": "IccColorSpace",
+    "\u003CDescription\u003Ek__BackingField": "String"
   },
   "ImgCs.IconFrame": {
     "\u003CPixels\u003Ek__BackingField": "ReadOnlyMemory\u003C$Byte\u003E",
@@ -57,7 +71,12 @@
     "\u003CHeight\u003Ek__BackingField": "Int32",
     "\u003CBitsPerChannel\u003Ek__BackingField": "Byte",
     "\u003CHasAlpha\u003Ek__BackingField": "Boolean",
-    "\u003CIsInterlaced\u003Ek__BackingField": "Boolean"
+    "\u003CIsInterlaced\u003Ek__BackingField": "Boolean",
+    "\u003COrientation\u003Ek__BackingField": "Byte",
+    "\u003CHasIccProfile\u003Ek__BackingField": "Boolean",
+    "\u003CIsGrayscale\u003Ek__BackingField": "Boolean",
+    "\u003CIsLossless\u003Ek__BackingField": "Boolean",
+    "\u003CFrameCount\u003Ek__BackingField": "Int32"
   },
   "ImgCs.ImageMetadata": {
     "_iccProfile": "ReadOnlyMemory\u003C$Byte\u003E",
@@ -135,7 +154,8 @@
     "\u003CColorCount\u003Ek__BackingField": "Int32"
   },
   "ImgCs.Imaging.ResizeOptions": {
-    "_resampler": "Nullable\u003C$ResamplerKind\u003E"
+    "_resampler": "Nullable\u003C$ResamplerKind\u003E",
+    "\u003CPremultiplyAlpha\u003Ek__BackingField": "Boolean"
   },
   "ImgCs.Imaging.RotateOptions": {
     "_angle": "Nullable\u003C$Double\u003E",
@@ -160,7 +180,10 @@
   },
   "ImgCs.JpegEncodeOptions": {
     "_quality": "Nullable\u003C$Int32\u003E",
-    "_sampling": "Nullable\u003C$JpegSampling\u003E"
+    "_sampling": "Nullable\u003C$JpegSampling\u003E",
+    "\u003CMetadata\u003Ek__BackingField": "ImageMetadata",
+    "_metadataPolicy": "Nullable\u003C$MetadataPolicy\u003E",
+    "\u003COptimizeHuffmanTables\u003Ek__BackingField": "Boolean"
   },
   "ImgCs.PbmEncodeOptions": {
     "\u003CAscii\u003Ek__BackingField": "Boolean"
@@ -175,7 +198,10 @@
     "_paletteColors": "Int32",
     "_colorType": "Nullable\u003C$PngColorType\u003E",
     "_compressionLevel": "Nullable\u003C$PngCompressionLevel\u003E",
-    "\u003CDither\u003Ek__BackingField": "Boolean"
+    "\u003CDither\u003Ek__BackingField": "Boolean",
+    "\u003CMetadata\u003Ek__BackingField": "ImageMetadata",
+    "_metadataPolicy": "Nullable\u003C$MetadataPolicy\u003E",
+    "_bitDepth": "Nullable\u003C$Byte\u003E"
   },
   "ImgCs.TgaEncodeOptions": {
     "_useRle": "Nullable\u003C$Boolean\u003E"
@@ -191,9 +217,16 @@
   "ImgCs.WebpAnimationEncodeOptions": {
     "_loopCount": "Nullable\u003C$Int32\u003E",
     "_quality": "Nullable\u003C$Int32\u003E",
-    "\u003CLossless\u003Ek__BackingField": "Boolean"
+    "\u003CLossless\u003Ek__BackingField": "Boolean",
+    "\u003CMetadata\u003Ek__BackingField": "ImageMetadata",
+    "_metadataPolicy": "Nullable\u003C$MetadataPolicy\u003E"
+  },
+  "ImgCs.WebpLosslessEncodeOptions": {
+    "_effort": "Nullable\u003C$WebpLosslessEffort\u003E"
   },
   "ImgCs.WebpLossyEncodeOptions": {
-    "_quality": "Nullable\u003C$Int32\u003E"
+    "_quality": "Nullable\u003C$Int32\u003E",
+    "\u003CMetadata\u003Ek__BackingField": "ImageMetadata",
+    "_metadataPolicy": "Nullable\u003C$MetadataPolicy\u003E"
   }
 }

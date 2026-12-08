@@ -28,4 +28,16 @@ public enum DecodeError : byte
 
     /// <summary>头部信息可读，但图像数据缺失或不足。</summary>
     Incomplete = 7,
+
+    /// <summary>调用方通过 <see cref="DecodeOptions.CancellationToken"/> 取消了操作；不产出半成品（ADR-035）。</summary>
+    Cancelled = 8,
+
+    /// <summary>格式合法但使用算术编码熵流（JPEG 的 SOF9），当前不支持（ADR-035）。</summary>
+    UnsupportedArithmeticCoding = 9,
+
+    /// <summary>格式合法但位深为 12 位（JPEG 的 SOF 精度字段），当前不支持（ADR-035）。</summary>
+    UnsupportedBitDepth12 = 10,
+
+    /// <summary>格式合法但分量数当前不支持（如 JPEG 的 3 分量以外的非灰度非 CMYK 组合，ADR-035）。</summary>
+    UnsupportedComponentCount = 11,
 }

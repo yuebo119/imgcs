@@ -43,6 +43,8 @@ internal static class ArchInvariants
         ["M22"] = "跨字段约束：有限性与行列式，入口校验",
         ["OffsetX"] = "跨字段约束：有限性与行列式，入口校验",
         ["OffsetY"] = "跨字段约束：有限性与行列式，入口校验",
+        ["Metadata"] = "任意字节块快照（ADR-035 IR-02）：无值域；空快照即默认值，策略由 MetadataPolicy 的枚举校验承担",
+        ["CancellationToken"] = "非值域令牌（ADR-035 IR-21）：default 等价 None，任一令牌合法",
     };
 
     private static readonly string[] PublicApiFiles =

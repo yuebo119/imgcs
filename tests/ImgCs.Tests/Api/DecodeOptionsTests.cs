@@ -29,8 +29,14 @@ public class DecodeOptionsTests
         Assert.Equal(1_000_000, options.MaxPixels);
         Assert.Equal(1024, options.MaxInputBytes);
         Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { MaxEdge = DecodeOptions.Default.MaxEdge + 1 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { MaxPixels = DecodeOptions.Default.MaxPixels + 1 });
         Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { MaxInputBytes = (long)int.MaxValue + 1 });
+
+        // ADR-035：MaxPixels 的 init 上限放宽到绝对上限；是否生效由 AllowAboveDefaultPixels 决定。
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { MaxPixels = 500_000_001 });
+        var aboveDefault = new DecodeOptions { MaxPixels = 200_000_000 };
+        Assert.False(aboveDefault.IsValid(16384, 8192));
+        var relaxed = new DecodeOptions { AllowAboveDefaultPixels = true, MaxPixels = 200_000_000 };
+        Assert.True(relaxed.IsValid(16384, 8192));
     }
 
     [Theory]

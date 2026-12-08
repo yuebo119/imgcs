@@ -322,7 +322,7 @@ public static class Program
             failures++;
         }
 
-        var info = new ImageInfo(ImageFormat.Png, 16, 16, bitsPerChannel: 8, hasAlpha: true);
+        var info = new ImageInfo(ImageFormat.Png, 16, 16, bitsPerChannel: 8, hasAlpha: true, isInterlaced: false);
         if (info.Rgba8ByteCount != 16 * 16 * 4)
         {
             Console.Error.WriteLine("ImageInfo 计算失败");

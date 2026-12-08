@@ -1,4 +1,6 @@
 #nullable enable
+ImgCs.Imaging.ResizeOptions.PremultiplyAlpha.get -> bool
+ImgCs.Imaging.ResizeOptions.PremultiplyAlpha.init -> void
 ImgCs.Imaging.ImageView.Deconstruct(out System.ReadOnlySpan<byte> pixels, out int width, out int height, out int stride, out ImgCs.PixelFormat format) -> void
 static ImgCs.Imaging.ImageOps.Mask(in ImgCs.Imaging.ImageView image, in ImgCs.Imaging.ImageView mask, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.MaskOptions options, out ImgCs.Imaging.ProcessingError error) -> bool
 static ImgCs.Imaging.ImageOps.Overlay(in ImgCs.Imaging.ImageView image, in ImgCs.Imaging.ImageView overlay, System.Span<byte> destination, int destinationStride, in ImgCs.Imaging.OverlayOptions options, out ImgCs.Imaging.ProcessingError error) -> bool

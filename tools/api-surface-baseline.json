@@ -1,6 +1,6 @@
 {
  "_readme": "公开 API 整表哈希基线（G-3）。改 API 必须重新生成并单独提交。",
  "facade": "8d1373d850ff5d728d2478a5e82249251d5e39781b2e94b11324cd73f0cea31a",
- "abstractions": "45fc097013c725c96da963fa8ccc9167bc8876c67ef6540943399c88f68be50c",
- "imaging": "0cd833a6cf3bd290540c3b7015f5bebb0bb5d32edf96a04b4c034310346cb04e"
+ "abstractions": "f0642ea13b43cfc1b8c1641c9c080a8fc9b643454064fb43cd85e5f99ba3f124",
+ "imaging": "25ee0486dc98a8b01badf7c4d0b3214b534acf9c03446b3bf6257257dc1b9e11"
 }

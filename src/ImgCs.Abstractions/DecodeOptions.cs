@@ -11,8 +11,11 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
     private readonly PixelFormat _pixelFormat;
     private readonly bool _applyOrientation;
     private readonly int _scaleDenom;
+    private readonly CancellationToken _cancellationToken;
+    private readonly bool _allowAboveDefaultPixels;
+    private readonly long _maxWorkingSetBytes;
 
-    /// <summary>默认选项（等价于 <c>default</c>）：项目硬上限、Rgba32 输出、不转正、原尺寸。</summary>
+    /// <summary>默认选项（等价于 <c>default</c>）：项目硬上限、Rgba32 输出、不转正、原尺寸、无取消、不放宽。</summary>
     public static DecodeOptions Default => default;
 
     /// <summary>输出像素布局，默认 <see cref="ImgCs.PixelFormat.Rgba32"/>（零拷贝直写）。</summary>
@@ -25,7 +28,7 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
     /// <summary>
     /// 是否按 EXIF Orientation 自动转正（ADR-018）。默认 <c>false</c>：解码输出与源像素顺序一致。
     /// 置 <c>true</c> 时对 Orientation 2..8 做对应变换，输出尺寸在 5..8 时宽高互换。
-    /// 只对 JPEG 生效；TIFF 的 Orientation 2..8 在解析阶段即被拒绝（format-scope 2.1），其余格式恒为 1。
+    /// 对 JPEG（APP1）、PNG（eXIf）与 WebP（EXIF）生效（ADR-035）；TIFF 的 Orientation 2..8 在解析阶段即被拒绝（format-scope 2.1），其余格式恒为 1。
     /// </summary>
     public bool ApplyOrientation
     {
@@ -59,13 +62,19 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
         }
     }
 
-    /// <summary>单图最大像素总数，范围 1 至 <see cref="ImageSizeLimits.MaxPixels"/>。</summary>
+    /// <summary>
+    /// 单图最大像素总数。默认在 <see cref="AllowAboveDefaultPixels"/> 为 false 时取项目硬上限
+    /// （一亿像素）；开关为 true 且本属性未显式设置时取 <see cref="ImageSizeLimits.AbsoluteMaxPixels"/>。
+    /// 显式值范围 1 至 <see cref="ImageSizeLimits.AbsoluteMaxPixels"/>。
+    /// </summary>
     public long MaxPixels
     {
-        get => _maxPixels == 0 ? ImageSizeLimits.MaxPixels : _maxPixels;
+        get => _maxPixels == 0
+            ? (_allowAboveDefaultPixels ? ImageSizeLimits.AbsoluteMaxPixels : ImageSizeLimits.MaxPixels)
+            : _maxPixels;
         init
         {
-            if (value <= 0 || value > ImageSizeLimits.MaxPixels) throw new ArgumentOutOfRangeException(nameof(value));
+            if (value <= 0 || value > ImageSizeLimits.AbsoluteMaxPixels) throw new ArgumentOutOfRangeException(nameof(value));
             _maxPixels = value;
         }
     }
@@ -81,11 +90,50 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
         }
     }
 
+    /// <summary>
+    /// 是否允许超过默认一亿像素上限（ADR-035，对应 IR-15）。默认 false，行为与现状一致。
+    /// 置 true 时上限取 <see cref="MaxPixels"/>（未显式设置则为五亿像素的绝对上限）；
+    /// 解码器分配前按目标布局估算工作集，超过 <see cref="MaxWorkingSetBytes"/> 时拒绝。
+    /// </summary>
+    public bool AllowAboveDefaultPixels
+    {
+        get => _allowAboveDefaultPixels;
+        init => _allowAboveDefaultPixels = value;
+    }
+
+    /// <summary>
+    /// 解码工作集预算（字节）。0 表示不限制（默认）。非零时解码器在分配前估算
+    /// 「像素缓冲 + 行缓冲 + 格式内部状态」并拒绝超预算请求。
+    /// </summary>
+    public long MaxWorkingSetBytes
+    {
+        get => _maxWorkingSetBytes;
+        init
+        {
+            if (value < 0) throw new ArgumentOutOfRangeException(nameof(value), "MaxWorkingSetBytes 不能为负");
+            _maxWorkingSetBytes = value;
+        }
+    }
+
+    /// <summary>
+    /// 取消令牌（ADR-035，对应 IR-21）。默认 <see cref="CancellationToken.None"/>。
+    /// 解码器在块级或行级边界检查；取消返回 <see cref="DecodeError.Cancelled"/>，不抛异常。
+    /// </summary>
+    public CancellationToken CancellationToken
+    {
+        get => _cancellationToken;
+        init => _cancellationToken = value;
+    }
+
+    /// <summary>生效的单图像素上限：未放宽时不超过项目默认上限，放宽后取 <see cref="MaxPixels"/>。</summary>
+    private long EffectiveMaxPixels =>
+        _allowAboveDefaultPixels ? MaxPixels : Math.Min(MaxPixels, ImageSizeLimits.MaxPixels);
+
     /// <summary>尺寸是否同时满足全局硬上限（<see cref="ImageSizeLimits"/>）与本实例的收紧上限。</summary>
     public bool IsValid(int width, int height) =>
-        ImageSizeLimits.IsValid(width, height) &&
+        width > 0 && height > 0 &&
         width <= MaxEdge && height <= MaxEdge &&
-        (long)width * height <= MaxPixels;
+        (long)width * height <= EffectiveMaxPixels;
 
     /// <summary>输入长度是否不超过本实例的字节上限。</summary>
     public bool IsInputLengthValid(int length) => length >= 0 && length <= MaxInputBytes;
@@ -94,11 +142,25 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
     public bool Equals(DecodeOptions other) =>
         _maxEdge == other._maxEdge && _maxPixels == other._maxPixels && _maxInputBytes == other._maxInputBytes &&
         _pixelFormat == other._pixelFormat && _applyOrientation == other._applyOrientation &&
-        ScaleDenom == other.ScaleDenom;
+        ScaleDenom == other.ScaleDenom && _cancellationToken.Equals(other._cancellationToken) &&
+        _allowAboveDefaultPixels == other._allowAboveDefaultPixels && _maxWorkingSetBytes == other._maxWorkingSetBytes;
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) => obj is DecodeOptions other && Equals(other);
 
     /// <inheritdoc/>
-    public override int GetHashCode() => HashCode.Combine(_maxEdge, _maxPixels, _maxInputBytes, (byte)_pixelFormat, _applyOrientation, ScaleDenom);
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(_maxEdge);
+        hash.Add(_maxPixels);
+        hash.Add(_maxInputBytes);
+        hash.Add((byte)_pixelFormat);
+        hash.Add(_applyOrientation);
+        hash.Add(ScaleDenom);
+        hash.Add(_cancellationToken);
+        hash.Add(_allowAboveDefaultPixels);
+        hash.Add(_maxWorkingSetBytes);
+        return hash.ToHashCode();
+    }
 }

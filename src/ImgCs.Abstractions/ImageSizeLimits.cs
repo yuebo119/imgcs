@@ -16,9 +16,21 @@ internal static class ImageSizeLimits
     /// <summary>单图最大像素总数（宽 × 高）。</summary>
     internal const long MaxPixels = 100_000_000;
 
+    /// <summary>
+    /// 放宽后的绝对像素上限（ADR-035）：显式开启 <see cref="DecodeOptions.AllowAboveDefaultPixels"/> 时可取。
+    /// 受 .NET 单数组 2 GB 约束（五亿像素 × 4 字节），超过需分段缓冲，本轮不做。
+    /// </summary>
+    internal const long AbsoluteMaxPixels = 500_000_000;
+
     /// <summary>尺寸是否同时满足边长与像素总量上限。</summary>
     internal static bool IsValid(int width, int height) =>
         width > 0 && height > 0 &&
         width <= MaxEdge && height <= MaxEdge &&
         (long)width * height <= MaxPixels;
+
+    /// <summary>尺寸是否满足放宽后的绝对上限（不含默认上限）。</summary>
+    internal static bool IsValidAboveDefault(int width, int height) =>
+        width > 0 && height > 0 &&
+        width <= MaxEdge && height <= MaxEdge &&
+        (long)width * height <= AbsoluteMaxPixels;
 }
