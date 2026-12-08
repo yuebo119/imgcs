@@ -21,7 +21,7 @@ internal static class JpegBaselineDecoder
     /// <summary>诊断：熵段子拆分累计（ms）：块清零 / DC / AC 查表链 / 幅度位读 / 其余（Extend + zigzag + 反量化 + 写系数）。按线程隔离。</summary>
     [ThreadStatic] internal static (double ClearMs, double DcMs, double TableMs, double ReaderMs, double RestMs) LastEntropySplit;
 
-    public static bool TryDecode(JpegFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error)
+    public static bool TryDecode(JpegFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error, CancellationToken cancellationToken = default)
     {
         error = DecodeError.None;
         var timing = Diagnostics.Timing;
@@ -65,11 +65,10 @@ internal static class JpegBaselineDecoder
             var mcuSinceRestart = 0;
             var mcuIndex = 0;
 
-            long entropyTicks = 0;
-            long transformTicks = 0;
-            long writeTicks = 0;
+            long entropyTicks = 0, transformTicks = 0, writeTicks = 0;
             for (var mcuRow = 0; mcuRow < frame.McuRows; mcuRow++)
             {
+                if (cancellationToken.IsCancellationRequested) { error = DecodeError.Cancelled; return false; } // IR-21：MCU 行边界
                 var entropyStart = timing ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
                 for (var mcuX = 0; mcuX < frame.McuColumns; mcuX++)
                 {

@@ -36,7 +36,7 @@ internal static partial class PngCodec
 
         var decoded = PngDecoder.TryDecodeRows(
             file, request.Input, destination.Pixels, destination.Stride,
-            request.RowStart, request.RowEnd, out error);
+            request.RowStart, request.RowEnd, out error, request.Options.CancellationToken);
         if (timing)
         {
             var phases = PngDecoder.LastPhaseMs;
@@ -71,8 +71,8 @@ internal static class PngDecoder
         (0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2),
     ];
 
-    public static bool TryDecode(PngPlan file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error) =>
-        TryDecodeRows(file, data, destination, stride, 0, int.MaxValue, out error);
+    public static bool TryDecode(PngPlan file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error, CancellationToken cancellationToken = default) =>
+        TryDecodeRows(file, data, destination, stride, 0, int.MaxValue, out error, cancellationToken);
 
     /// <summary>
     /// 带行窗口的解码（ADR-018 区域解码）。只写 <paramref name="rowStart"/>..<paramref name="rowEnd"/> 的行，
@@ -89,7 +89,8 @@ internal static class PngDecoder
         int stride,
         int rowStart,
         int rowEnd,
-        out DecodeError error)
+        out DecodeError error,
+        CancellationToken cancellationToken = default)
     {
         error = DecodeError.None;
         var timing = Diagnostics.Timing;
@@ -127,7 +128,7 @@ internal static class PngDecoder
         int produced;
         // 零拷贝：inflate 直接消费输入里各 IDAT 块的切片，不再先拼接到 contiguous 缓冲
         // （原路径每个字节多读一次、多写一次；8.3 MB 的白噪流一趟约 16 MB 内存流量）
-        if (!TryInflateMultipart(data, file.IdatStart, file.IdatEnd, raw, out produced, out error)) return false;
+        if (!TryInflateMultipart(data, file.IdatStart, file.IdatEnd, raw, cancellationToken, out produced, out error)) return false;
 
         inflateWatch?.Stop();
         if (produced < rawSize)
@@ -277,6 +278,7 @@ internal static class PngDecoder
         int idatStart,
         int idatEnd,
         Span<byte> destination,
+        CancellationToken cancellationToken,
         out int produced,
         out DecodeError error)
     {
@@ -292,6 +294,8 @@ internal static class PngDecoder
             var inflateDone = false;
             while (cursor < idatEnd)
             {
+                // IR-21：IDAT 块边界检查，不产出半成品。
+                if (cancellationToken.IsCancellationRequested) { error = DecodeError.Cancelled; return false; }
                 if (cursor < 0 || cursor + 12 > data.Length)
                 {
                     error = DecodeError.InvalidData;

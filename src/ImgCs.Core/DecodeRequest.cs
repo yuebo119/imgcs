@@ -117,6 +117,9 @@ internal readonly ref struct DecodeRequest
     /// <summary>整图解码（行窗口为全域）。</summary>
     public bool IsFullImage => RowStart <= 0 && RowEnd == int.MaxValue;
 
+    /// <summary>调用方是否已请求取消（ADR-035，IR-21）。解码器在行级或块级边界检查。</summary>
+    public bool IsCancellationRequested => Options.CancellationToken.IsCancellationRequested;
+
     public bool TryPrepare(ImageInfo info, out PixelDestination destination, out byte[]? allocatedRgba, out DecodeError error)
     {
         destination = Destination;

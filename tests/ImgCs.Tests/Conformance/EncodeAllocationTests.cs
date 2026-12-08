@@ -146,7 +146,7 @@ public class EncodeAllocationTests
         for (var i = 0; i < 3; i++)
         {
             Assert.True(
-                ImgCs.Codecs.Jpeg.JpegProgressiveDecoder.TryDecode(file, jpeg, destination, Width * 4, out var warmError),
+                ImgCs.Codecs.Jpeg.JpegProgressiveDecoder.TryDecode(file, jpeg, destination, Width * 4, out var warmError, TestContext.Current.CancellationToken),
                 warmError.ToString());
         }
 
@@ -155,7 +155,7 @@ public class EncodeAllocationTests
         for (var i = 0; i < iterations; i++)
         {
             Assert.True(
-                ImgCs.Codecs.Jpeg.JpegProgressiveDecoder.TryDecode(file, jpeg, destination, Width * 4, out var error),
+                ImgCs.Codecs.Jpeg.JpegProgressiveDecoder.TryDecode(file, jpeg, destination, Width * 4, out var error, TestContext.Current.CancellationToken),
                 error.ToString());
         }
 

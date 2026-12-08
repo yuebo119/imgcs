@@ -237,6 +237,13 @@ public static partial class ImageCodec
 
     private static bool TryDecodeCore(ReadOnlySpan<byte> data, Span<byte> destination, int stride, DecodeMode mode, in DecodeOptions options, out DecodeResult result, int rowStart, int rowEnd)
     {
+        // 取消（ADR-035，IR-21）：入口先判一次，解码器在行级或块级边界再判。
+        if (options.CancellationToken.IsCancellationRequested)
+        {
+            result = DecodeResult.Failure(DecodeError.Cancelled);
+            return false;
+        }
+
         // 空输入没有魔数可判定，按长度不足归类（S-14）：长度不足 Truncated，魔数不符才 InvalidSignature。
         if (data.IsEmpty)
         {

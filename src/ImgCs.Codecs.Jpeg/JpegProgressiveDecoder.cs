@@ -41,7 +41,7 @@ internal static partial class JpegProgressiveDecoder
     /// <summary>诊断：末遍重建（反量化 + IDCT + 写出）耗时（ms），仅 <see cref="ProfileScan"/> 为 true 时记录。</summary>
     internal static double ReconstructMs;
 
-    public static bool TryDecode(JpegFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error)
+    public static bool TryDecode(JpegFile file, ReadOnlySpan<byte> data, Span<byte> destination, int stride, out DecodeError error, CancellationToken cancellationToken = default)
     {
         error = DecodeError.None;
         var frame = file.Frame;
@@ -114,6 +114,13 @@ internal static partial class JpegProgressiveDecoder
             var reconstructStart = ProfileScan ? Stopwatch.GetTimestamp() : 0L;
             for (var mcuRow = 0; mcuRow < frame.McuRows; mcuRow++)
             {
+                // 取消（ADR-035，IR-21）：重构阶段按 MCU 行检查。
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    error = DecodeError.Cancelled;
+                    return false;
+                }
+
                 ReconstructMcuRow(file, planes, coefficients, quantNatural, mcuRow, scratch);
                 if (mcuRow >= 1)
                 {
