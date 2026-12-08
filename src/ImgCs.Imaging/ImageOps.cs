@@ -48,7 +48,8 @@ public static partial class ImageOps
             source, sourceWidth, sourceHeight, sourceStride,
             destination, destinationWidth, destinationHeight, destinationStride,
             options.Resampler,
-            out error);
+            out error,
+            options.PremultiplyAlpha);
     }
 
     /// <summary>从源图裁剪矩形到目标。</summary>
