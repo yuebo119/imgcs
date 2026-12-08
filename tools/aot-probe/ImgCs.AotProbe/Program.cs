@@ -335,6 +335,21 @@ public static class Program
             failures++;
         }
 
+        // IR-02/IR-18：WebP 无损选项入口（effort + 元数据）与编码警告查询。
+        var losslessRgba = new byte[4 * 4];
+        for (var i = 3; i < losslessRgba.Length; i += 4) losslessRgba[i] = 255;
+        var losslessDestination = new byte[ImageCodec.GetMaxEncodedSize(2, 2, ImageFormat.Webp) + 256];
+        if (!ImageCodec.TryEncodeWebpLossless(losslessRgba, 2, 2, 8, WebpLosslessEncodeOptions.Default, losslessDestination, out _, out var losslessError))
+        {
+            Console.Error.WriteLine($"WebP 无损选项编码失败：{losslessError}");
+            failures++;
+        }
+        else if (ImageCodec.LastEncodeWarnings != EncodeWarning.None)
+        {
+            Console.Error.WriteLine("编码警告：默认选项应为 None");
+            failures++;
+        }
+
         foreach (var format in Formats)
         {
             failures += RoundTrip(format);

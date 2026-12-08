@@ -22,10 +22,12 @@ internal static partial class PngCodec
         in ApngEncodeOptions options,
         Span<byte> destination,
         out int bytesWritten,
-        out EncodeError error)
+        out EncodeError error,
+        out EncodeWarning warnings)
     {
         bytesWritten = 0;
         error = EncodeError.None;
+        warnings = EncodeWarning.None;
 
         if (frames.Length == 0)
         {
@@ -47,6 +49,10 @@ internal static partial class PngCodec
             ? CompressionLevel.SmallestSize
             : CompressionLevel.Optimal;
 
+        // 元数据（ADR-035，IR-02）：单帧写进该帧的 IHDR 之后；多帧在文件级 IHDR 之后写一次。
+        var metadata = MetadataWriter.ApplyPolicy(options.Metadata, options.MetadataPolicy, out warnings);
+        var metadataOverhead = (int)PngMetadataWriter.GetOverhead(metadata);
+
         // 单帧：静态 PNG（无 acTL/fcTL/fdAT），与 TryEncodePng 的产物语义一致。
         if (frames.Length == 1)
         {
@@ -58,11 +64,12 @@ internal static partial class PngCodec
                 return false;
             }
 
-            var singleBound = GetMaxEncodedSize(canvasWidth, canvasHeight);
+            var singleBound = GetMaxEncodedSize(canvasWidth, canvasHeight) + metadataOverhead;
             var singleBuffer = RentLarge(singleBound);
             try
             {
-                var singleWritten = Encode(rgba, canvasWidth, canvasHeight, canvasWidth * 4, format, 0, zlibLevel, singleBuffer);
+                var singleWritten = Encode(rgba, canvasWidth, canvasHeight, canvasWidth * 4, format, 0, zlibLevel, singleBuffer, metadata, out var singleWarnings);
+                warnings |= singleWarnings;
                 if (!EncodeDestinationGuard.Ensure(destination, singleWritten, out bytesWritten, out error)) return false;
                 singleBuffer.AsSpan(0, singleWritten).CopyTo(destination);
                 return true;
@@ -73,7 +80,7 @@ internal static partial class PngCodec
             }
         }
 
-        var bound = GetFramesMaxEncodedSize(canvasWidth, canvasHeight, frames.Length);
+        var bound = GetFramesMaxEncodedSize(canvasWidth, canvasHeight, frames.Length) + metadataOverhead;
         byte[]? scratchOutput = null;
         var target = destination;
         if (destination.Length < bound)
@@ -90,6 +97,11 @@ internal static partial class PngCodec
             WriteSignature(target);
             var position = 8;
             position = WriteIhdr(target, position, canvasWidth, canvasHeight, colorType: 6, bitDepth: 8);
+            if (!metadata.IsEmpty)
+            {
+                position = PngMetadataWriter.Write(target, position, metadata, out var writeWarnings);
+                warnings |= writeWarnings;
+            }
 
             Span<byte> actl = stackalloc byte[8];
             WriteUInt32Big(actl, 0, (uint)frames.Length);
@@ -102,7 +114,7 @@ internal static partial class PngCodec
             {
                 var rgba = frames[i].Pixels.Span;
                 var format = new ChosenFormat(6, 8, null, null, null);
-                var frameWritten = Encode(rgba, canvasWidth, canvasHeight, canvasWidth * 4, format, 0, zlibLevel, frameBuffer);
+                var frameWritten = Encode(rgba, canvasWidth, canvasHeight, canvasWidth * 4, format, 0, zlibLevel, frameBuffer, ImageMetadata.Empty, out _);
 
                 WriteUInt32Big(fctl, 0, sequence++);
                 WriteUInt32Big(fctl, 4, (uint)canvasWidth);

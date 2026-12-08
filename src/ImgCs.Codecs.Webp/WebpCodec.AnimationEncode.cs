@@ -23,10 +23,12 @@ internal static partial class WebpCodec
         in WebpAnimationEncodeOptions options,
         Span<byte> destination,
         out int bytesWritten,
-        out EncodeError error)
+        out EncodeError error,
+        out EncodeWarning warnings)
     {
         bytesWritten = 0;
         error = EncodeError.None;
+        warnings = EncodeWarning.None;
 
         if (frames.Length == 0)
         {
@@ -44,19 +46,25 @@ internal static partial class WebpCodec
             }
         }
 
+        // 元数据（ADR-035，IR-02）：单帧写进静态容器；多帧在文件级 VP8X 之后写一次。
+        var metadata = MetadataWriter.ApplyPolicy(options.Metadata, options.MetadataPolicy, out warnings);
+        var metadataOverhead = (int)WebpMetadataWriter.GetChunkBytes(metadata) + (WebpMetadataWriter.HasAny(metadata) ? 18 : 0);
+
         // 单帧：静态编码（有损带 ALPH、无损 VP8L），不写 VP8X/ANIM/ANMF（ADR-031 §3）。
         if (frames.Length == 1)
         {
-            var singleBound = GetMaxEncodedSize(canvasWidth, canvasHeight);
+            var singleBound = GetMaxEncodedSize(canvasWidth, canvasHeight) + metadataOverhead;
             var singleBuffer = Vp8lEncoder.RentLarge(singleBound);
             try
             {
-                if (!EncodeStaticFrame(frames[0].Pixels.Span, canvasWidth, canvasHeight, options, singleBuffer, out var singleLength, out error))
+                if (!EncodeStaticFrame(frames[0].Pixels.Span, canvasWidth, canvasHeight, options, metadata, singleBuffer, out var singleLength, out error, out var singleWarnings))
                 {
                     bytesWritten = singleLength;
+                    warnings |= singleWarnings;
                     return false;
                 }
 
+                warnings |= singleWarnings;
                 if (!EncodeDestinationGuard.Ensure(destination, singleLength, out bytesWritten, out error)) return false;
                 singleBuffer.AsSpan(0, singleLength).CopyTo(destination);
                 return true;
@@ -79,7 +87,7 @@ internal static partial class WebpCodec
             if (hasAlpha) break;
         }
 
-        var bound = GetAnimationMaxEncodedSize(canvasWidth, canvasHeight, frames.Length);
+        var bound = GetAnimationMaxEncodedSize(canvasWidth, canvasHeight, frames.Length) + metadataOverhead;
         byte[]? scratchOutput = null;
         var target = destination;
         if (destination.Length < bound)
@@ -93,11 +101,12 @@ internal static partial class WebpCodec
         try
         {
             var position = 0;
-            WriteRiffHeader(target, ref position, frames.Length, canvasWidth, canvasHeight, options, hasAlpha);
+            WriteRiffHeader(target, ref position, frames.Length, canvasWidth, canvasHeight, options, hasAlpha, metadata, out var headerWarnings);
+            warnings |= headerWarnings;
 
             for (var i = 0; i < frames.Length; i++)
             {
-                var staticBytes = EncodeStaticFrame(frames[i].Pixels.Span, canvasWidth, canvasHeight, options, frameBuffer, out var staticLength, out error);
+                var staticBytes = EncodeStaticFrame(frames[i].Pixels.Span, canvasWidth, canvasHeight, options, ImageMetadata.Empty, frameBuffer, out var staticLength, out error, out _);
                 if (!staticBytes) return false;
 
                 position = WriteAnmf(target, position, canvasWidth, canvasHeight, frames[i].DelayMilliseconds, frameBuffer.AsSpan(0, staticLength), options.Lossless);
@@ -123,39 +132,47 @@ internal static partial class WebpCodec
         int width,
         int height,
         in WebpAnimationEncodeOptions options,
+        ImageMetadata metadata,
         byte[] buffer,
         out int length,
-        out EncodeError error)
+        out EncodeError error,
+        out EncodeWarning warnings)
     {
+        warnings = EncodeWarning.None;
         var destination = buffer.AsSpan();
         if (options.Lossless)
         {
-            var request = new EncodeRequest<EmptyEncodeConfig>(new PixelSource(rgba, width, height, width * 4), destination, default);
-            if (!TryEncode(in request, out var result))
+            var losslessOptions = new WebpLosslessEncodeOptions { Metadata = metadata };
+            var request = new EncodeRequest<WebpLosslessEncodeOptions>(new PixelSource(rgba, width, height, width * 4), destination, losslessOptions);
+            if (!TryEncodeLossless(in request, out var result))
             {
                 length = result.BytesWrittenOrRequired;
                 error = result.Error;
+                warnings = result.Warnings;
                 return false;
             }
 
             length = result.BytesWrittenOrRequired;
             error = EncodeError.None;
+            warnings = result.Warnings;
             return true;
         }
 
         var lossyRequest = new EncodeRequest<WebpLossyEncodeOptions>(
             new PixelSource(rgba, width, height, width * 4),
             destination,
-            new WebpLossyEncodeOptions { Quality = options.Quality });
+            new WebpLossyEncodeOptions { Quality = options.Quality, Metadata = metadata });
         if (!TryEncodeLossy(in lossyRequest, out var lossyResult))
         {
             length = lossyResult.BytesWrittenOrRequired;
             error = lossyResult.Error;
+            warnings = lossyResult.Warnings;
             return false;
         }
 
         length = lossyResult.BytesWrittenOrRequired;
         error = EncodeError.None;
+        warnings = lossyResult.Warnings;
         return true;
     }
 
@@ -166,7 +183,9 @@ internal static partial class WebpCodec
         int canvasWidth,
         int canvasHeight,
         in WebpAnimationEncodeOptions options,
-        bool hasAlpha)
+        bool hasAlpha,
+        ImageMetadata metadata,
+        out EncodeWarning warnings)
     {
         destination[0] = (byte)'R';
         destination[1] = (byte)'I';
@@ -180,14 +199,12 @@ internal static partial class WebpCodec
         destination[11] = (byte)'P';
         position = 12;
 
-        Span<byte> vp8x = stackalloc byte[10];
-        vp8x[0] = (byte)(0x02 | (hasAlpha ? 0x10 : 0));
-        vp8x[1] = 0;
-        vp8x[2] = 0;
-        vp8x[3] = 0;
-        WriteUInt24(vp8x, 4, canvasWidth - 1);
-        WriteUInt24(vp8x, 7, canvasHeight - 1);
-        position = WriteChunk(destination, position, "VP8X"u8, vp8x);
+        position = WebpMetadataWriter.WriteVp8x(destination, position, WebpMetadataWriter.Flags(metadata, hasAlpha, hasAnimation: true), canvasWidth, canvasHeight);
+        warnings = EncodeWarning.None;
+        if (WebpMetadataWriter.HasAny(metadata))
+        {
+            position = WebpMetadataWriter.WriteChunks(destination, position, metadata, out warnings);
+        }
 
         Span<byte> anim = stackalloc byte[6];
         anim.Clear();

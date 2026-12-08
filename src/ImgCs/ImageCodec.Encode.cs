@@ -132,7 +132,9 @@ public static partial class ImageCodec
             }
         }
 
-        return WebpCodec.TryEncodeAnimation(frames, canvasWidth, canvasHeight, options, destination, out bytesWritten, out error);
+        var encoded = WebpCodec.TryEncodeAnimation(frames, canvasWidth, canvasHeight, options, destination, out bytesWritten, out error, out var warnings);
+        _lastEncodeWarnings = warnings;
+        return encoded;
     }
 
     /// <summary>
@@ -193,7 +195,9 @@ public static partial class ImageCodec
             }
         }
 
-        return PngCodec.TryEncodeFrames(frames, canvasWidth, canvasHeight, options, destination, out bytesWritten, out error);
+        var encoded = PngCodec.TryEncodeFrames(frames, canvasWidth, canvasHeight, options, destination, out bytesWritten, out error, out var warnings);
+        _lastEncodeWarnings = warnings;
+        return encoded;
     }
 
     /// <summary>
@@ -306,6 +310,17 @@ public static partial class ImageCodec
         return CompleteEncode(result, out bytesWritten, out error);
     }
 
+    /// <summary>编码 WebP 无损图像（ADR-035，IR-18）：接受 effort 与元数据选项。源布局契约同 <see cref="TryEncodeJpeg"/>。</summary>
+    public static bool TryEncodeWebpLossless(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in WebpLosslessEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
+    {
+        using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
+        if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
+
+        var request = new EncodeRequest<WebpLosslessEncodeOptions>(new PixelSource(source.Pixels, width, height, sourceStride), destination, options);
+        if (!WebpCodec.TryEncodeLossless(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
+        return CompleteEncode(result, out bytesWritten, out error);
+    }
+
     /// <summary>编码 ICO 到调用方缓冲；单尺寸，条目用 PNG。容量不足时回填所需字节数（FR-E-04）。源布局契约同 <see cref="TryEncodeJpeg"/>。</summary>
     public static bool TryEncodeIco(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
         => TryEncodeIcon(rgba, width, height, sourceStride, 0, 0, isCursor: false, destination, out bytesWritten, out error, sourceFormat);
@@ -340,6 +355,7 @@ public static partial class ImageCodec
     {
         bytesWritten = result.BytesWrittenOrRequired;
         error = result.Error;
+        _lastEncodeWarnings = result.Warnings;
         return false;
     }
 
@@ -347,6 +363,16 @@ public static partial class ImageCodec
     {
         bytesWritten = result.BytesWrittenOrRequired;
         error = result.Error;
+        _lastEncodeWarnings = result.Warnings;
         return true;
     }
+
+    [ThreadStatic]
+    private static EncodeWarning _lastEncodeWarnings;
+
+    /// <summary>
+    /// 最近一次编码跳过的元数据项（ADR-035，IR-02）。按线程记录，供诊断与可观察性；
+    /// 编码成功与失败都会写入，调用前无需重置。正常编码返回 <see cref="EncodeWarning.None"/>。
+    /// </summary>
+    public static EncodeWarning LastEncodeWarnings => _lastEncodeWarnings;
 }

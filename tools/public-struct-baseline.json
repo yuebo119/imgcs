@@ -222,7 +222,9 @@
     "_metadataPolicy": "Nullable\u003C$MetadataPolicy\u003E"
   },
   "ImgCs.WebpLosslessEncodeOptions": {
-    "_effort": "Nullable\u003C$WebpLosslessEffort\u003E"
+    "_effort": "Nullable\u003C$WebpLosslessEffort\u003E",
+    "\u003CMetadata\u003Ek__BackingField": "ImageMetadata",
+    "_metadataPolicy": "Nullable\u003C$MetadataPolicy\u003E"
   },
   "ImgCs.WebpLossyEncodeOptions": {
     "_quality": "Nullable\u003C$Int32\u003E",

@@ -48,6 +48,7 @@
   "TryEncodeTiff",
   "TryEncodeWebp",
   "TryEncodeWebpFrames",
+  "TryEncodeWebpLossless",
   "TryEncodeWebpLossy",
   "TryEnumerateFrames",
   "TryReadAnimationInfo",

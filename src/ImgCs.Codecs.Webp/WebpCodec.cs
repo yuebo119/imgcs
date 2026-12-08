@@ -152,20 +152,31 @@ internal static partial class WebpCodec
             return false;
         }
 
-        var encoded = EncodeCore(in request, out var bytesWritten, out error);
-        result = new EncodeResult(bytesWritten, error);
+        var encoded = EncodeCore(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Destination, ImageMetadata.Empty, out var bytesWritten, out error, out var warnings);
+        result = new EncodeResult(bytesWritten, error, warnings);
         return encoded;
     }
 
-    private static bool EncodeCore(in EncodeRequest<EmptyEncodeConfig> request, out int bytesWritten, out EncodeError error)
+    /// <summary>WebP 无损编码（ADR-035，IR-18）：接受 effort 与元数据选项。</summary>
+    public static bool TryEncodeLossless(in EncodeRequest<WebpLosslessEncodeOptions> request, out EncodeResult result)
+    {
+        if (!request.TryPrepare(out var error))
+        {
+            result = EncodeResult.Failure(error);
+            return false;
+        }
+
+        var metadata = MetadataWriter.ApplyPolicy(request.Options.Metadata, request.Options.MetadataPolicy, out var policyWarnings);
+        var encoded = EncodeCore(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Destination, metadata, out var bytesWritten, out error, out var warnings);
+        result = new EncodeResult(bytesWritten, error, policyWarnings | warnings);
+        return encoded;
+    }
+
+    private static bool EncodeCore(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, ImageMetadata metadata, out int bytesWritten, out EncodeError error, out EncodeWarning warnings)
     {
         bytesWritten = 0;
         error = EncodeError.None;
-        var rgba = request.Source.Pixels;
-        var width = request.Source.Width;
-        var height = request.Source.Height;
-        var stride = request.Source.Stride;
-        var destination = request.Destination;
+        warnings = EncodeWarning.None;
 
         // T-F07：容器层上界（width×height×8 + 1 KB）超过共享池 16 MB 档，改局部池复用。
         var bound = GetMaxEncodedSize(width, height);
@@ -181,7 +192,11 @@ internal static partial class WebpCodec
                 return false;
             }
 
-            var riffSize = 4 + 8 + payloadLength + (payloadLength & 1);
+            // 元数据（ADR-035，IR-02）：有任一可写块时容器升级为 VP8X，块序在 VP8L 之前。
+            var hasMetadata = WebpMetadataWriter.HasAny(metadata);
+            var vp8xSize = hasMetadata ? 18 : 0;
+            var metaSize = (int)WebpMetadataWriter.GetChunkBytes(metadata);
+            var riffSize = 4 + vp8xSize + metaSize + 8 + payloadLength + (payloadLength & 1);
             var total = 8 + riffSize;
             if (!EncodeDestinationGuard.Ensure(destination, total, out bytesWritten, out error)) return false;
 
@@ -194,13 +209,22 @@ internal static partial class WebpCodec
             destination[9] = (byte)'E';
             destination[10] = (byte)'B';
             destination[11] = (byte)'P';
-            destination[12] = (byte)'V';
-            destination[13] = (byte)'P';
-            destination[14] = (byte)'8';
-            destination[15] = (byte)'L';
-            WriteInt32(destination, 16, payloadLength);
-            rented[..payloadLength].CopyTo(destination[20..]);
-            if ((payloadLength & 1) != 0) destination[20 + payloadLength] = 0;
+
+            var offset = 12;
+            if (hasMetadata)
+            {
+                offset = WebpMetadataWriter.WriteVp8x(destination, offset, WebpMetadataWriter.Flags(metadata, hasAlpha: false, hasAnimation: false), width, height);
+                offset = WebpMetadataWriter.WriteChunks(destination, offset, metadata, out var writeWarnings);
+                warnings |= writeWarnings;
+            }
+
+            destination[offset] = (byte)'V';
+            destination[offset + 1] = (byte)'P';
+            destination[offset + 2] = (byte)'8';
+            destination[offset + 3] = (byte)'L';
+            WriteInt32(destination, offset + 4, payloadLength);
+            rented[..payloadLength].CopyTo(destination[(offset + 8)..]);
+            if ((payloadLength & 1) != 0) destination[offset + 8 + payloadLength] = 0;
 
             bytesWritten = total;
             return true;
@@ -288,11 +312,16 @@ internal static partial class WebpCodec
 
         // RIFF 块长度必须是偶数：VP8 载荷为奇数时补 1 字节 0 并把补位计入 chunk size 与 RIFF size。
         // 旧实现只在有 ALPH 时补齐；无 alpha 的奇数载荷缺补位，严格解码器拒绝解码（2026-12-07 修复）。
+        // 元数据（ADR-035，IR-02）：有任一可写块时容器升级为 VP8X，块序 ICCP、EXIF、XMP 在图像数据之前。
+        var metadata = MetadataWriter.ApplyPolicy(request.Options.Metadata, request.Options.MetadataPolicy, out var warnings);
+        var hasMetadata = WebpMetadataWriter.HasAny(metadata);
+        var hasVp8x = hasAlpha || hasMetadata;
         var vp8ChunkSize = payloadLength + (payloadLength & 1);
-        var vp8xSize = hasAlpha ? 18 : 0;
+        var vp8xSize = hasVp8x ? 18 : 0;
+        var metaSize = (int)WebpMetadataWriter.GetChunkBytes(metadata);
         var alphSize = hasAlpha ? 8 + 1 + alphaLength + ((1 + alphaLength) & 1) : 0;
         var vp8Size = 8 + vp8ChunkSize;
-        var riffSize = 4 + vp8xSize + alphSize + vp8Size;
+        var riffSize = 4 + vp8xSize + metaSize + alphSize + vp8Size;
         var total = 8 + riffSize;
         // B-5 例外：本函数直接构造 EncodeResult（无边写变量形态），判据与回填与 EncodeDestinationGuard 一致。
         if (destination.Length < total)
@@ -312,27 +341,19 @@ internal static partial class WebpCodec
         destination[11] = (byte)'P';
 
         var offset = 12;
+        if (hasVp8x)
+        {
+            offset = WebpMetadataWriter.WriteVp8x(destination, offset, WebpMetadataWriter.Flags(metadata, hasAlpha, hasAnimation: false), width, height);
+        }
+
+        if (hasMetadata)
+        {
+            offset = WebpMetadataWriter.WriteChunks(destination, offset, metadata, out var writeWarnings);
+            warnings |= writeWarnings;
+        }
+
         if (hasAlpha)
         {
-            destination[offset] = (byte)'V';
-            destination[offset + 1] = (byte)'P';
-            destination[offset + 2] = (byte)'8';
-            destination[offset + 3] = (byte)'X';
-            WriteInt32(destination, offset + 4, 10);
-            destination[offset + 8] = 0x10; // flags：bit 4 = alpha
-            destination[offset + 9] = 0;
-            destination[offset + 10] = 0;
-            destination[offset + 11] = 0;
-            var canvasWidth = width - 1;
-            destination[offset + 12] = (byte)canvasWidth;
-            destination[offset + 13] = (byte)(canvasWidth >> 8);
-            destination[offset + 14] = (byte)(canvasWidth >> 16);
-            var canvasHeight = height - 1;
-            destination[offset + 15] = (byte)canvasHeight;
-            destination[offset + 16] = (byte)(canvasHeight >> 8);
-            destination[offset + 17] = (byte)(canvasHeight >> 16);
-            offset += 18;
-
             destination[offset] = (byte)'A';
             destination[offset + 1] = (byte)'L';
             destination[offset + 2] = (byte)'P';
@@ -361,7 +382,7 @@ internal static partial class WebpCodec
 
         offset += 8 + vp8ChunkSize;
 
-        result = new EncodeResult(total, EncodeError.None);
+        result = new EncodeResult(total, EncodeError.None, warnings);
         return true;
     }
 

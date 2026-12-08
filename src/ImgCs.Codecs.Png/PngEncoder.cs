@@ -53,15 +53,16 @@ internal static partial class PngCodec
             return false;
         }
 
-        var encoded = EncodeCore(in request, out var bytesWritten, out error);
-        result = new EncodeResult(bytesWritten, error);
+        var encoded = EncodeCore(in request, out var bytesWritten, out error, out var warnings);
+        result = new EncodeResult(bytesWritten, error, warnings);
         return encoded;
     }
 
-    private static bool EncodeCore(in EncodeRequest<PngEncodeOptions> request, out int bytesWritten, out EncodeError error)
+    private static bool EncodeCore(in EncodeRequest<PngEncodeOptions> request, out int bytesWritten, out EncodeError error, out EncodeWarning warnings)
     {
         bytesWritten = 0;
         error = EncodeError.None;
+        warnings = EncodeWarning.None;
         var rgba = request.Source.Pixels;
         var width = request.Source.Width;
         var height = request.Source.Height;
@@ -82,11 +83,13 @@ internal static partial class PngCodec
             return false;
         }
 
-        var bound = GetMaxEncodedSize(width, height);
+        var metadata = MetadataWriter.ApplyPolicy(options.Metadata, options.MetadataPolicy, out warnings);
+        var bound = GetMaxEncodedSize(width, height) + (int)PngMetadataWriter.GetOverhead(metadata);
         var buffer = RentLarge(bound);
         try
         {
-            var written = Encode(rgba, width, height, sourceStride, format, timing ? scanWatch!.Elapsed.TotalMilliseconds : 0, zlibLevel, buffer);
+            var written = Encode(rgba, width, height, sourceStride, format, timing ? scanWatch!.Elapsed.TotalMilliseconds : 0, zlibLevel, buffer, metadata, out var writeWarnings);
+            warnings |= writeWarnings;
 
             if (!EncodeDestinationGuard.Ensure(destination, written, out bytesWritten, out error)) return false;
 
@@ -99,8 +102,9 @@ internal static partial class PngCodec
         }
     }
 
-    private static int Encode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ChosenFormat format, double scanMs, CompressionLevel zlibLevel, byte[] destination)
+    private static int Encode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ChosenFormat format, double scanMs, CompressionLevel zlibLevel, byte[] destination, ImageMetadata metadata, out EncodeWarning warnings)
     {
+        warnings = EncodeWarning.None;
         var timing = Diagnostics.Timing;
         var colorType = format.ColorType;
         var channels = colorType switch { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4, _ => 4 };
@@ -158,6 +162,7 @@ internal static partial class PngCodec
             WriteSignature(destination);
             position = 8;
             position = WriteIhdr(destination, position, width, height, colorType, format.BitDepth);
+            if (!metadata.IsEmpty) position = PngMetadataWriter.Write(destination, position, metadata, out warnings);
             if (format.Palette is not null) position = WritePalette(destination, position, format.Palette);
             if (format.Transparency is not null && colorType == 3) position = WriteChunk(destination, position, 0x74524E53, format.Transparency);
 

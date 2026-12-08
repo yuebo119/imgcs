@@ -87,8 +87,8 @@ internal static class JpegCodec
             return false;
         }
 
-        var encoded = JpegEncoder.EncodeCore(in request, out var bytesWritten, out error);
-        result = new EncodeResult(bytesWritten, error);
+        var encoded = JpegEncoder.EncodeCore(in request, out var bytesWritten, out error, out var warnings);
+        result = new EncodeResult(bytesWritten, error, warnings);
         return encoded;
     }
 }

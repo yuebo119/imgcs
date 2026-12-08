@@ -31,10 +31,14 @@ internal readonly struct EncodeResult
     public readonly int BytesWrittenOrRequired;
     public readonly EncodeError Error;
 
-    public EncodeResult(int bytesWrittenOrRequired, EncodeError error)
+    /// <summary>元数据写入时被跳过或调整的项（ADR-035）；默认 None。</summary>
+    public readonly EncodeWarning Warnings;
+
+    public EncodeResult(int bytesWrittenOrRequired, EncodeError error, EncodeWarning warnings = EncodeWarning.None)
     {
         BytesWrittenOrRequired = bytesWrittenOrRequired;
         Error = error;
+        Warnings = warnings;
     }
 
     public static EncodeResult Failure(EncodeError error) => new(0, error);

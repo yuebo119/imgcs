@@ -75,6 +75,10 @@ static ImgCs.WebpLosslessEncodeOptions.Default.get -> ImgCs.WebpLosslessEncodeOp
 ImgCs.WebpLosslessEncodeOptions.WebpLosslessEncodeOptions() -> void
 ImgCs.WebpLosslessEncodeOptions.Effort.get -> ImgCs.WebpLosslessEffort
 ImgCs.WebpLosslessEncodeOptions.Effort.init -> void
+ImgCs.WebpLosslessEncodeOptions.Metadata.get -> ImgCs.ImageMetadata
+ImgCs.WebpLosslessEncodeOptions.Metadata.init -> void
+ImgCs.WebpLosslessEncodeOptions.MetadataPolicy.get -> ImgCs.MetadataPolicy
+ImgCs.WebpLosslessEncodeOptions.MetadataPolicy.init -> void
 ImgCs.ImageInfo.FrameCount.get -> int
 ImgCs.ImageInfo.HasIccProfile.get -> bool
 ImgCs.ImageInfo.ImageInfo(ImgCs.ImageFormat format, int width, int height, byte bitsPerChannel, bool hasAlpha, bool isInterlaced, byte orientation, bool hasIccProfile, bool isGrayscale, bool isLossless, int frameCount) -> void
@@ -123,3 +127,9 @@ ImgCs.DecodeError.Cancelled = 8 -> ImgCs.DecodeError
 ImgCs.DecodeError.UnsupportedArithmeticCoding = 9 -> ImgCs.DecodeError
 ImgCs.DecodeError.UnsupportedBitDepth12 = 10 -> ImgCs.DecodeError
 ImgCs.DecodeError.UnsupportedComponentCount = 11 -> ImgCs.DecodeError
+ImgCs.EncodeWarning
+ImgCs.EncodeWarning.None = 0 -> ImgCs.EncodeWarning
+ImgCs.EncodeWarning.IccSkippedColorSpace = 1 -> ImgCs.EncodeWarning
+ImgCs.EncodeWarning.ExifTooLarge = 2 -> ImgCs.EncodeWarning
+ImgCs.EncodeWarning.XmpTooLarge = 4 -> ImgCs.EncodeWarning
+ImgCs.EncodeWarning.IccTooLarge = 8 -> ImgCs.EncodeWarning

@@ -43,10 +43,11 @@ internal static partial class JpegEncoder
 
     public static int GetMaxEncodedSize(int width, int height) => 1024 + (width * height * 6) + height * 8;
 
-    internal static bool EncodeCore(in EncodeRequest<JpegEncodeOptions> request, out int bytesWritten, out EncodeError error)
+    internal static bool EncodeCore(in EncodeRequest<JpegEncodeOptions> request, out int bytesWritten, out EncodeError error, out EncodeWarning warnings)
     {
         bytesWritten = 0;
         error = EncodeError.None;
+        warnings = EncodeWarning.None;
         var rgba = request.Source.Pixels;
         var width = request.Source.Width;
         var height = request.Source.Height;
@@ -72,7 +73,8 @@ internal static partial class JpegEncoder
             vMax = 1;
         }
 
-        var bound = GetMaxEncodedSize(width, height);
+        var metadata = MetadataWriter.ApplyPolicy(options.Metadata, options.MetadataPolicy, out warnings);
+        var bound = GetMaxEncodedSize(width, height) + (int)JpegMetadataWriter.GetOverhead(metadata);
         // 调用方缓冲达到上界（常态）时直接写目标缓冲：零临时缓冲、零整产物拷贝、零池常驻。
         // 不足上界时（两段式容量查询）用池缓冲编码，最终按实际 position 判容量并返回 BufferTooSmall。
         var direct = destination.Length >= bound;
@@ -96,6 +98,13 @@ internal static partial class JpegEncoder
         WriteUInt16BigEndian(buffer, ref position, 72);
         buffer[position++] = 0;
         buffer[position++] = 0;
+
+        // 元数据段（ADR-035，IR-02）：SOI/APP0 之后、DQT 之前。
+        if (!metadata.IsEmpty)
+        {
+            JpegMetadataWriter.Write(buffer, ref position, metadata, out var writeWarnings);
+            warnings |= writeWarnings;
+        }
 
         var luminanceQuant = ToZigZagOrder(ScaleQuantTable(LuminanceQuantZigZag, options.Quality));
         var chrominanceQuant = ToZigZagOrder(ScaleQuantTable(ChrominanceQuantZigZag, options.Quality));

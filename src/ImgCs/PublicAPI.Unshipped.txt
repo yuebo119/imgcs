@@ -1,4 +1,6 @@
 #nullable enable
+static ImgCs.ImageCodec.TryEncodeWebpLossless(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in ImgCs.WebpLosslessEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error, ImgCs.PixelFormat sourceFormat = ImgCs.PixelFormat.Rgba32) -> bool
+static ImgCs.ImageCodec.LastEncodeWarnings.get -> ImgCs.EncodeWarning
 static ImgCs.ImageCodec.ReadIccProfileInfo(System.ReadOnlySpan<byte> profile) -> ImgCs.IccProfileInfo
 static ImgCs.ImageCodec.TryEncodeWebpLossy(System.ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in ImgCs.WebpLossyEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error, ImgCs.PixelFormat sourceFormat = ImgCs.PixelFormat.Rgba32) -> bool
 static ImgCs.ImageCodec.TryEncodeGifFrames(System.ReadOnlySpan<ImgCs.AnimationFrame> frames, int canvasWidth, int canvasHeight, in ImgCs.GifAnimationEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
