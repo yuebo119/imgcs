@@ -66,13 +66,60 @@ public class EncodeSourceLayoutTests
     [InlineData("webp")]
     [InlineData("ico")]
     [InlineData("cur")]
-    public void UnsupportedSourceFormat_ReturnsInvalidArgument(string format)
+    public void HighDepthSourceFormat_ReturnsInvalidArgument(string format)
     {
+        // ADR-035 决策 2 起 8 位的 Gray8/Rgb24/Bgr24 已接受；16 位源布局仍由编码入口拒绝。
         var rgba = MakeRgba();
-        var bytes = Encode(format, rgba, PixelFormat.Rgb24, out var error);
+        var bytes = Encode(format, rgba, PixelFormat.Rgba64, out var error);
 
         Assert.Empty(bytes);
         Assert.Equal(EncodeError.InvalidArgument, error);
+    }
+
+    [Fact]
+    public void Gray8Source_MatchesRgbaGrayEncode()
+    {
+        var rgba = MakeRgba();
+        var gray = ToGray8(rgba);
+        var expected = new byte[ImageCodec.GetMaxEncodedSize(Width, Height, ImageFormat.Jpeg)];
+        Assert.True(ImageCodec.TryEncodeJpeg(rgba, Width, Height, Stride, new JpegEncodeOptions { Sampling = JpegSampling.Grayscale }, expected, out var expectedWritten, out var expectedError), expectedError.ToString());
+
+        var actual = new byte[expected.Length];
+        Assert.True(ImageCodec.TryEncodeJpeg(gray, Width, Height, Width, new JpegEncodeOptions { Sampling = JpegSampling.Grayscale }, actual, out var written, out var error, PixelFormat.Gray8), error.ToString());
+
+        Assert.Equal(expectedWritten, written);
+        Assert.True(expected.AsSpan(0, expectedWritten).SequenceEqual(actual.AsSpan(0, written)));
+    }
+
+    [Fact]
+    public void Rgb24Source_MatchesRgbaEncode()
+    {
+        var rgba = MakeRgba();
+        var rgb = ToRgb24(rgba, swapRedBlue: false);
+        var expected = new byte[ImageCodec.GetMaxEncodedSize(Width, Height, ImageFormat.Png)];
+        Assert.True(ImageCodec.TryEncodePng(rgba, Width, Height, Stride, PngEncodeOptions.Default, expected, out var expectedWritten, out var expectedError), expectedError.ToString());
+
+        var actual = new byte[expected.Length];
+        Assert.True(ImageCodec.TryEncodePng(rgb, Width, Height, Width * 3, PngEncodeOptions.Default, actual, out var written, out var error, PixelFormat.Rgb24), error.ToString());
+
+        Assert.Equal(expectedWritten, written);
+        Assert.True(expected.AsSpan(0, expectedWritten).SequenceEqual(actual.AsSpan(0, written)));
+    }
+
+    [Fact]
+    public void Bgr24Source_IsChannelSwapped()
+    {
+        var rgba = MakeRgba();
+        var rgb = ToRgb24(rgba, swapRedBlue: false);
+        var bgr = ToRgb24(rgba, swapRedBlue: true);
+
+        var fromRgb = new byte[ImageCodec.GetMaxEncodedSize(Width, Height, ImageFormat.Png)];
+        var fromBgr = new byte[fromRgb.Length];
+        Assert.True(ImageCodec.TryEncodePng(rgb, Width, Height, Width * 3, PngEncodeOptions.Default, fromRgb, out var rgbWritten, out var rgbError, PixelFormat.Rgb24), rgbError.ToString());
+        Assert.True(ImageCodec.TryEncodePng(bgr, Width, Height, Width * 3, PngEncodeOptions.Default, fromBgr, out var bgrWritten, out var bgrError, PixelFormat.Bgr24), bgrError.ToString());
+
+        Assert.Equal(rgbWritten, bgrWritten);
+        Assert.True(fromRgb.AsSpan(0, rgbWritten).SequenceEqual(fromBgr.AsSpan(0, bgrWritten)));
     }
 
     [Fact]
@@ -175,5 +222,31 @@ public class EncodeSourceLayoutTests
         }
 
         return bgra;
+    }
+
+    private static byte[] ToGray8(byte[] rgba)
+    {
+        // 与 JPEG 灰度采样同一条 BT.601 luma 公式，保证两个源布局编码到同一亮度平面。
+        var gray = new byte[Width * Height];
+        for (var i = 0; i < gray.Length; i++)
+        {
+            var offset = i * 4;
+            gray[i] = (byte)((19595 * rgba[offset] + 38470 * rgba[offset + 1] + 7471 * rgba[offset + 2] + 32768) >> 16);
+        }
+
+        return gray;
+    }
+
+    private static byte[] ToRgb24(byte[] rgba, bool swapRedBlue)
+    {
+        var rgb = new byte[Width * Height * 3];
+        for (var i = 0; i < Width * Height; i++)
+        {
+            rgb[i * 3] = swapRedBlue ? rgba[i * 4 + 2] : rgba[i * 4];
+            rgb[i * 3 + 1] = rgba[i * 4 + 1];
+            rgb[i * 3 + 2] = swapRedBlue ? rgba[i * 4] : rgba[i * 4 + 2];
+        }
+
+        return rgb;
     }
 }
