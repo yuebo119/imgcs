@@ -161,7 +161,7 @@ internal static partial class Vp8lEncoder
         start = now;
     }
 
-    public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, out int bytesWritten, out EncodeError error)
+    public static bool TryEncode(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, out int bytesWritten, out EncodeError error, WebpLosslessEffort effort = WebpLosslessEffort.Default)
     {
         bytesWritten = 0;
         // 双搜索形态取体积小：稀疏幅度（步长 2 抽样 + 圆周绝对差，行结构语料优）与
@@ -182,11 +182,14 @@ internal static partial class Vp8lEncoder
         {
             var prepared = PreparePixels(rgba, width, height, stride, scratch);
             AllocMark("prepare", ref allocStart);
-            var okSparse = EncodeCore(rgba, width, height, stride, prepared, buffer, useMatch: false, step: 2, out var sparseBytes, out error, out var usedPredictor, out var sparseModes, null, scratch);
+            // effort（ADR-035，IR-18）：Fast 单遍（稀疏形态）；Default 双形态四模式；High 稠密遍试全 14 模式。
+            // 单模式 L 的码表更小、体积可能反而低于四模式，故 Fast 不改候选集，只省掉稠密遍。
+            const int sparseCandidates = 0;
+            var okSparse = EncodeCore(rgba, width, height, stride, prepared, buffer, useMatch: false, step: 2, out var sparseBytes, out error, out var usedPredictor, out var sparseModes, null, scratch, sparseCandidates);
             AllocMark("pass-sparse", ref allocStart);
             if (!okSparse) return false; // 尺寸/缓冲类失败与形态无关，临时缓冲按上界租用不会触发 BufferTooSmall
 
-            if (!usedPredictor)
+            if (!usedPredictor || effort == WebpLosslessEffort.Fast)
             {
                 if (destination.Length < sparseBytes)
                 {
@@ -201,8 +204,38 @@ internal static partial class Vp8lEncoder
             }
 
             LastPredictorModeGrid = grid;
-            var okDense = EncodeCore(rgba, width, height, stride, prepared, destination, useMatch: true, step: 1, out var denseBytes, out error, out _, out _, sparseModes, scratch);
+            // effort（ADR-035，IR-18）：Default 的稠密遍按稀疏赢家收窄候选；High 再跑一遍全四模式取更小者。
+            // 全 14 模式实测体积反增（模式码表开销），不作 High 档；候选更多也不保证更小，
+            // 因此 High 用「两遍稠密取 min」保证体积不劣于 Default。
+            const int denseCandidates = 0;
+            var okDense = EncodeCore(rgba, width, height, stride, prepared, destination, useMatch: true, step: 1, out var denseBytes, out error, out _, out _, sparseModes, scratch, denseCandidates);
             AllocMark("pass-dense", ref allocStart);
+            if (effort == WebpLosslessEffort.High)
+            {
+                var wideBuffer = RentLarge(checked(width * height * 6) + 1024);
+                try
+                {
+                    var okWide = EncodeCore(rgba, width, height, stride, prepared, wideBuffer, useMatch: true, step: 1, out var wideBytes, out _, out _, out _, null, scratch, denseCandidates);
+                    if (okWide && (!okDense || wideBytes < denseBytes))
+                    {
+                        denseBytes = wideBytes;
+                        okDense = true;
+                        if (destination.Length < wideBytes)
+                        {
+                            bytesWritten = wideBytes;
+                            error = EncodeError.DestinationTooSmall;
+                            return false;
+                        }
+
+                        wideBuffer.AsSpan(0, wideBytes).CopyTo(destination);
+                    }
+                }
+                finally
+                {
+                    LargePool.Return(wideBuffer);
+                }
+            }
+
             if (okDense && denseBytes <= sparseBytes)
             {
                 bytesWritten = denseBytes;

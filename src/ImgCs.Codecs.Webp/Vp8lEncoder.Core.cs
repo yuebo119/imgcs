@@ -6,7 +6,7 @@ namespace ImgCs.Codecs.Webp;
 
 internal static partial class Vp8lEncoder
 {
-    private static bool EncodeCore(ReadOnlySpan<byte> rgba, int width, int height, int stride, (uint[] Pixels, bool AlphaUsed, Dictionary<uint, int> ColorToIndex, List<uint> Palette, byte[] Indices)? prepared, Span<byte> destination, bool useMatch, int step, out int bytesWritten, out EncodeError error, out bool usedPredictor, out int[]? selectedModes, int[]? perBlockHint, EncodeScratch? scratch = null)
+    private static bool EncodeCore(ReadOnlySpan<byte> rgba, int width, int height, int stride, (uint[] Pixels, bool AlphaUsed, Dictionary<uint, int> ColorToIndex, List<uint> Palette, byte[] Indices)? prepared, Span<byte> destination, bool useMatch, int step, out int bytesWritten, out EncodeError error, out bool usedPredictor, out int[]? selectedModes, int[]? perBlockHint, EncodeScratch? scratch = null, int candidateSet = 0)
     {
         bytesWritten = 0;
         error = EncodeError.None;
@@ -124,7 +124,7 @@ internal static partial class Vp8lEncoder
                     ? cachedResidual
                     : scratch.Residual = new uint[pixelCount];
             }
-            mainPixels = BuildPredictorResidual(pixels, width, height, predictorBits, useMatch, step, perBlockHint, out predictorModes, residualBuffer, scratch?.PredictorModes);
+            mainPixels = BuildPredictorResidual(pixels, width, height, predictorBits, useMatch, step, perBlockHint, out predictorModes, residualBuffer, scratch?.PredictorModes, candidateSet);
             if (ProfilePhase) { LastPhaseSplit.SelectMs += PhaseTick(phaseStamp); phaseStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
             mainWidth = width;
             usedPredictor = true;

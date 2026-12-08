@@ -152,7 +152,7 @@ internal static partial class WebpCodec
             return false;
         }
 
-        var encoded = EncodeCore(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Destination, ImageMetadata.Empty, out var bytesWritten, out error, out var warnings);
+        var encoded = EncodeCore(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Destination, ImageMetadata.Empty, WebpLosslessEffort.Default, out var bytesWritten, out error, out var warnings);
         result = new EncodeResult(bytesWritten, error, warnings);
         return encoded;
     }
@@ -167,12 +167,12 @@ internal static partial class WebpCodec
         }
 
         var metadata = MetadataWriter.ApplyPolicy(request.Options.Metadata, request.Options.MetadataPolicy, out var policyWarnings);
-        var encoded = EncodeCore(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Destination, metadata, out var bytesWritten, out error, out var warnings);
+        var encoded = EncodeCore(request.Source.Pixels, request.Source.Width, request.Source.Height, request.Source.Stride, request.Destination, metadata, request.Options.Effort, out var bytesWritten, out error, out var warnings);
         result = new EncodeResult(bytesWritten, error, policyWarnings | warnings);
         return encoded;
     }
 
-    private static bool EncodeCore(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, ImageMetadata metadata, out int bytesWritten, out EncodeError error, out EncodeWarning warnings)
+    private static bool EncodeCore(ReadOnlySpan<byte> rgba, int width, int height, int stride, Span<byte> destination, ImageMetadata metadata, WebpLosslessEffort effort, out int bytesWritten, out EncodeError error, out EncodeWarning warnings)
     {
         bytesWritten = 0;
         error = EncodeError.None;
@@ -184,7 +184,7 @@ internal static partial class WebpCodec
         var rented = rentedBuffer.AsSpan(0, bound);
         try
         {
-            if (!Vp8lEncoder.TryEncode(rgba, width, height, stride, rented, out var payloadLength, out error))
+            if (!Vp8lEncoder.TryEncode(rgba, width, height, stride, rented, out var payloadLength, out error, effort))
             {
                 // S-9：回填容器总长（RIFF 头 12 + chunk 头 8 + payload + 偶数字节填充），
                 // 不是 VP8L 载荷长度，否则按回填值扩容后仍会缺 20 字节。

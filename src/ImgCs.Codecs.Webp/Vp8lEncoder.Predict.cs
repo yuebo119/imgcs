@@ -10,7 +10,7 @@ internal static partial class Vp8lEncoder
 {
     /// <summary>逐块选预测模式并产出残差图。成本按圆周绝对差（残差模 256），每块抽样 1/4 像素试候选模式。
     /// 模式存绿色通道（解码端取 (mode >> 8) &amp; 0xFF）与规范一致。</summary>
-    private static uint[] BuildPredictorResidual(uint[] pixels, int width, int height, int bits, bool useMatch, int step, int[]? perBlockHint, out List<uint> modes, uint[]? residualBuffer = null, List<uint>? modesBuffer = null)
+    private static uint[] BuildPredictorResidual(uint[] pixels, int width, int height, int bits, bool useMatch, int step, int[]? perBlockHint, out List<uint> modes, uint[]? residualBuffer = null, List<uint>? modesBuffer = null, int candidateSet = 0)
     {
         var blockSize = 1 << bits;
         var blocksWide = (width + blockSize - 1) >> bits;
@@ -20,7 +20,22 @@ internal static partial class Vp8lEncoder
         // 缓冲长度按当前图像素数定：pixels 可能是跨调用复用的更长数组，其 Length 不是当前图尺寸。
         // 每个块的 apply 段都逐像素写满，不存在未覆盖槽位，因此复用缓冲不会读到上一遍的残差。
         var residual = residualBuffer ?? new uint[width * height];
-        Span<int> candidates = [1, 2, 7, 11]; // 默认四模式
+        Span<int> candidates = stackalloc int[14]; // 候选集按 effort：默认四模式 / 仅 L / 全 14 模式
+        var baseCandidateCount = 4;
+        if (candidateSet == 2)
+        {
+            for (var i = 0; i < 14; i++) candidates[i] = i;
+            baseCandidateCount = 14;
+        }
+        else
+        {
+            candidates[0] = 1;
+            candidates[1] = 2;
+            candidates[2] = 7;
+            candidates[3] = 11;
+            if (candidateSet == 1) baseCandidateCount = 1;
+        }
+
         Span<uint> previous = stackalloc uint[blockSize]; // 块宽上限 16，循环外分配（CA2014）
         // 残差缓存：只有全像素遍（step=1，稠密遍）能缓存——抽样遍（step=2）只算偶数行，
         // 写残差会漏奇数行。L 恒为首位候选（candidates[0]=1），其 delta 在第一遍已经算过，
@@ -42,7 +57,7 @@ internal static partial class Vp8lEncoder
                 var bestMode = 1;
                 var bestCost = long.MaxValue;
                 var bestUnmatchable = int.MaxValue;
-                var candidateCount = 4;
+                var candidateCount = baseCandidateCount;
                 if (perBlockHint is not null)
                 {
                     // 逐块提示（双形态第二遍）：候选收窄为 [L, 稀疏遍该块赢家]——L 恒在首位作
