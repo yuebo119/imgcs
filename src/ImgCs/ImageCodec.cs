@@ -75,12 +75,11 @@ public static partial class ImageCodec
             return true;
         }
 
-        // 16 位源请求 16 位布局：先读头判定并拒绝，避免为注定失败的请求分配整图（ADR-022 决策 3）。
-        if (PixelFormatInfo.Is16Bit(options.PixelFormat) && RejectsHighDepthSource(data, options))
+        // 16 位布局：PNG 16 位源直出（ADR-035，IR-11）；其余格式仍显式拒绝（ADR-022 决策 3）。
+        if (PixelFormatInfo.Is16Bit(options.PixelFormat))
         {
-            info = default;
-            error = DecodeError.UnsupportedFeature;
-            return false;
+            if (FormatDetector.Detect(data) == ImageFormat.Png) return TryDecodePng16Into(data, destination, destinationStride, out info, out error, options);
+            if (RejectsHighDepthSource(data, options)) { info = default; error = DecodeError.UnsupportedFeature; return false; }
         }
 
         // 需要中转的情形（非 Rgba32 布局，或需按 EXIF Orientation 重排，见 ADR-016 / ADR-018）。
@@ -148,12 +147,11 @@ public static partial class ImageCodec
             return false;
         }
 
-        // 16 位源请求 16 位布局：先读头判定并拒绝，避免整图分配（理由同 TryDecodeInto）。
-        if (PixelFormatInfo.Is16Bit(options.PixelFormat) && RejectsHighDepthSource(data, options))
+        // 16 位布局：PNG 16 位源直出（ADR-035，IR-11）；其余格式仍显式拒绝（理由同 TryDecodeInto）。
+        if (PixelFormatInfo.Is16Bit(options.PixelFormat))
         {
-            info = default;
-            error = DecodeError.UnsupportedFeature;
-            return false;
+            if (FormatDetector.Detect(data) == ImageFormat.Png) return TryDecodePng16Allocate(data, out rgba, out info, out error, options);
+            if (RejectsHighDepthSource(data, options)) { info = default; error = DecodeError.UnsupportedFeature; return false; }
         }
 
         if (!TryDecodeCore(data, default, 0, DecodeMode.DecodeAllocate, options, out var result)) return Fail(result, out info, out error);

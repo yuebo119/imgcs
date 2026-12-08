@@ -46,7 +46,7 @@ internal static partial class PngCodec
         return decoded;
     }
 }
-internal static class PngDecoder
+internal static partial class PngDecoder
 {
     /// <summary>解码三段耗时（诊断用）：解析与 CRC / inflate / 反滤波，供段归因探针读取。按线程隔离。</summary>
     [ThreadStatic] internal static (double ParseMs, double InflateMs, double UnfilterMs) LastPhaseMs;
@@ -90,7 +90,8 @@ internal static class PngDecoder
         int rowStart,
         int rowEnd,
         out DecodeError error,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        PixelFormat directFormat = PixelFormat.Rgba32)
     {
         error = DecodeError.None;
         var timing = Diagnostics.Timing;
@@ -240,11 +241,10 @@ internal static class PngDecoder
                             var expandWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
                             // 区域模式下目标第 0 行对应源图第 rowStart 行。
                             var targetRow = fullImage ? sourceY : sourceY - rowStart;
-                            if (!ExpandRow(file, current, passWidth, pass.X0, pass.XStep, targetRow, destination, stride, bitsPerPixel, paletteLut))
-                            {
-                                error = DecodeError.InvalidData;
-                                return false;
-                            }
+                            var expanded = directFormat == PixelFormat.Rgba32
+                                ? ExpandRow(file, current, passWidth, pass.X0, pass.XStep, targetRow, destination, stride, bitsPerPixel, paletteLut)
+                                : ExpandRow16(file, current, passWidth, pass.X0, pass.XStep, targetRow, destination, stride, directFormat);
+                            if (!expanded) { error = DecodeError.InvalidData; return false; }
 
                             expandWatch?.Stop();
                             if (timing) LastExpandMs += expandWatch!.Elapsed.TotalMilliseconds;
