@@ -8,8 +8,10 @@ namespace ImgCs.Tests;
 public class WebpRobustnessTests
 {
     [Fact]
-    public void TryDecode_OverPixelLimit_ReturnsDimensionTooLargeBeforeAllocation()
+    public void TryDecode_OverPixelLimit_DecidedAtFacadeNotInsideDecoder()
     {
+        // ADR-035（IR-15）：像素上限判定移到门面（DecodeOptions.IsValid），内部解码器只守
+        // 五亿的绝对上限。VP8 尺寸字段最大 16383×16383（268 MP）：默认一亿拒绝，放宽后可解。
         var payload = new byte[10];
         payload[3] = 0x9D;
         payload[4] = 0x01;
@@ -21,8 +23,10 @@ public class WebpRobustnessTests
 
         var ok = Vp8Decoder.TryDecode(payload, new byte[1], 4, out _, out _, out var error);
 
-        Assert.False(ok);
-        Assert.Equal(DecodeError.DimensionTooLarge, error);
+        Assert.False(ok); // 载荷本身不完整
+        Assert.NotEqual(DecodeError.DimensionTooLarge, error);
+        Assert.False(DecodeOptions.Default.IsValid(16383, 16383));
+        Assert.True(new DecodeOptions { AllowAboveDefaultPixels = true }.IsValid(16383, 16383));
     }
 
     [Fact]
