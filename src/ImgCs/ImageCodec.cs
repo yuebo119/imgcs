@@ -85,6 +85,12 @@ public static partial class ImageCodec
             return false;
         }
 
+        // PNG 灰度直写（ADR-035，IR-06 6b）：跳过 RGBA8 中转，按位深归一化直写单通道。
+        if (options.PixelFormat == PixelFormat.Gray8 && FormatDetector.Detect(data) == ImageFormat.Png)
+        {
+            return TryDecodePngGray8Into(data, destination, destinationStride, out info, out error, options);
+        }
+
         // 需要中转的情形（非 Rgba32 布局，或需按 EXIF Orientation 重排，见 ADR-016 / ADR-018）。
         // T-O04：统一池租借 RGBA8 中转（避免整图 GC 分配）；Orientation 的池 scratch 在
         // ApplyOrientationInto 内，输出直写调用方缓冲，中间物 finally 归还。

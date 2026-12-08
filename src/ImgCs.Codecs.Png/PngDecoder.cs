@@ -241,8 +241,8 @@ internal static partial class PngDecoder
                             var expandWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
                             // 区域模式下目标第 0 行对应源图第 rowStart 行。
                             var targetRow = fullImage ? sourceY : sourceY - rowStart;
-                            var expanded = directFormat == PixelFormat.Rgba32
-                                ? ExpandRow(file, current, passWidth, pass.X0, pass.XStep, targetRow, destination, stride, bitsPerPixel, paletteLut)
+                            var expanded = directFormat == PixelFormat.Gray8 ? ExpandRowGray8(file, current, passWidth, pass.X0, pass.XStep, targetRow, destination, stride)
+                                : directFormat == PixelFormat.Rgba32 ? ExpandRow(file, current, passWidth, pass.X0, pass.XStep, targetRow, destination, stride, bitsPerPixel, paletteLut)
                                 : ExpandRow16(file, current, passWidth, pass.X0, pass.XStep, targetRow, destination, stride, directFormat);
                             if (!expanded) { error = DecodeError.InvalidData; return false; }
 

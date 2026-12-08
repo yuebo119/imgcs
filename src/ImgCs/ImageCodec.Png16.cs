@@ -8,6 +8,21 @@ namespace ImgCs;
 
 public static partial class ImageCodec
 {
+    private static bool TryDecodePngGray8Into(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, in DecodeOptions options)
+    {
+        var request = new DecodeRequest(data, new PixelDestination(destination, destinationStride), options, DecodeMode.DecodeInto, 0, int.MaxValue);
+        if (!PngDecoder.TryDecodeGray8(in request, out var result))
+        {
+            info = default;
+            error = result.Error;
+            return false;
+        }
+
+        info = EnrichInfo(result.Info, data, infoOnly: false);
+        error = DecodeError.None;
+        return true;
+    }
+
     private static bool TryDecodePng16Into(ReadOnlySpan<byte> data, Span<byte> destination, int destinationStride, out ImageInfo info, out DecodeError error, in DecodeOptions options)
     {
         var request = new DecodeRequest(data, new PixelDestination(destination, destinationStride), options, DecodeMode.DecodeInto, 0, int.MaxValue);
