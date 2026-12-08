@@ -14,6 +14,38 @@
 
 - 无。
 
+## v0.3.0（2026-12-08）
+
+第三个公开版本（ADR-035）。公开 API 一次性扩容：元数据读写、完整头信息、方向、8 种输出布局、16 位 PNG、动画帧差、取消与上限放宽。默认路径的产物与像素逐字节不变；0.x 阶段仍允许 breaking 变更，稳定性承诺从 1.0.0 起算。完整说明与迁移对照见 [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md)。
+
+### 新功能
+
+- 元数据写入（IR-02、IR-09）：五种编码选项新增 `Metadata` 与 `MetadataPolicy`；JPEG 走 APP1/APP2（ICC 自动分包），PNG 写 `iCCP`/`eXIf`/`iTXt`，WebP 升级 VP8X 写 `ICCP`/`EXIF`/`XMP`；剥离策略三档。
+- 完整头信息（IR-03）：`ImageInfo` 新增方向、ICC 存在性、灰度、无损、帧数五个字段，`TryReadInfo` 一次返回，读头不解压 ICC（零分配）。
+- 方向扩展到 PNG 与 WebP（IR-01）：`eXIf` 与 `EXIF` 的方向值参与 `ApplyOrientation` 重排，编码时方向归一化为 1。
+- ICC 解析助手（IR-10）：`ReadIccProfileInfo` 返回色彩空间、描述与有效性，只读 header，不做色彩转换。
+- 灰度与 24 位 RGB 直写（IR-06）：解码输出新增 `Gray8` 与 `Rgb24`；编码源新增 `Gray8`、`Rgb24`、`Bgr24` 与 PNG 的 `Rgb48`、`Gray16`。
+- 16 位 PNG 直出与编码（IR-11、IR-12）：16 位源直出 `Rgba64`/`Rgb48`/`Gray16`，逐通道等值往返；`PngEncodeOptions.BitDepth` 显式选择 0/8/16。
+- PNG 有损调色板支持透明（IR-14）：量化路径支持透明索引与 `tRNS`。
+- 动画帧差编码（IR-08）：GIF、APNG、动画 WebP 按变化矩形编码，disposal 与 blend 按差异选择；4 帧色块语料体积为整帧独立编码的 26%。
+- JPEG 优化 Huffman 表（IR-13）：`OptimizeHuffmanTables` 按实际符号频率生成表，默认关闭，耗时约为单遍的 1.5 至 1.9 倍。
+- GIF 调色板与抖动（IR-17）：`PaletteColors` 支持 2 至 256，`Dither` 开启 Floyd-Steinberg 误差扩散（质量优先，耗时约 10 倍）。
+- WebP 无损 effort（IR-18）：`WebpLosslessEncodeOptions.Effort` 三档与 `TryEncodeWebpLossless`；`Fast` 约 0.73 至 0.77 倍耗时，`High` 约 2.75 至 3.15 倍且体积与 `Default` 相同。
+- 超大图上限放宽（IR-15）：`AllowAboveDefaultPixels` 与 `MaxWorkingSetBytes` 显式放宽 1 亿像素上限，默认仍拒绝。
+- 取消（IR-21）：解码与编码接受取消令牌，块级检查，取消返回 `DecodeError.Cancelled` 且不产出半成品；未触发时零回退。
+- 精确大小测量（IR-22）：`TryMeasureEncodedSize` 用 1 字节探测给出精确字节数。
+- 错误细分（IR-19）：`DecodeError` 新增算术编码、12 位、不支持分量数与取消四个值。
+- 预乘缩放（IR-04）：`ResizeOptions.PremultiplyAlpha` 开启后透明边缘不再渗入背景色，耗时约 1.28 倍。
+
+### 优化
+
+- 直写路径性能验收（ADR-035 性能验收节）：JPEG Gray8 直写为「RGBA 解码 + 转换」的 0.61 至 0.65 倍，Rgb24 为 0.79 至 0.84 倍，PNG Gray8 为 0.75 至 0.79 倍，16 位直出在 1024² 为 0.77 倍。
+- PNG 灰度直出 CT0 8 位改为整行直拷，从 1.88 倍降到 0.75 至 0.79 倍。
+
+### 问题修复
+
+- 无面向已发布行为的缺陷修复。
+
 ## v0.2.0（2026-12-08）
 
 第二个公开版本。新增 CMYK/YCCK JPEG 解码、动画信息查询与 APNG/动画 WebP 编码；WebP 有损编码的质量、体积与耗时显著改善；ARM64 补齐主要热路径的 SIMD 实现。

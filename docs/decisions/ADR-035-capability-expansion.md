@@ -1,4 +1,4 @@
-# ADR-035：能力扩容与四处既有裁决翻案（v1.0.0）
+# ADR-035：能力扩容与四处既有裁决翻案（v0.3.0）
 
 - 状态：已接受（2026-12-08）
 - 决策人：项目负责人（「按方案，最优完整实施」授权）
@@ -10,9 +10,9 @@
 
 本 ADR 记录四项裁决：API 扩容面与版本选择；五处既有裁决的处理（四处翻案加一处修订）；不做清单冻结；默认路径不变承诺。逐条实现细节见实施方案第 3 节与第 5 节。
 
-## 决策 1：v1.0.0 一次性承载公开 API 扩容
+## 决策 1：v0.3.0 一次性承载公开 API 扩容
 
-ADR-027 §2 裁决 4 规定公开 struct 字段增删走主版本。本轮的字段变更集中在十一个公开类型上，打包进一次 1.0.0，避免消费方连续迁移多个 breaking 版本；1.0.0 同时作为稳定性承诺起点。
+ADR-027 §2 裁决 4 规定公开 struct 字段增删走主版本。本轮的字段变更集中在十一个公开类型上，打包进一次 0.3.0，避免消费方连续迁移多个 breaking 版本。0.x 阶段 breaking 变更按次版本发布（`docs/release-process.md` §2），1.0.0 的稳定性承诺留待 API 面经消费方验证之后。2026-12-08 用户裁决：以 0.3.0 发布。
 
 | 类型 | 变更 | 默认值 | 需求 |
 |---|---|---|---|
@@ -38,9 +38,9 @@ ADR-027 §2 裁决 4 规定公开 struct 字段增删走主版本。本轮的字
 1. 默认值必须让所有既有路径逐字节不变：`Metadata.Empty`、`MetadataPolicy.KeepAll`、`PremultiplyAlpha=false`、`CancellationToken.None`、`AllowAboveDefaultPixels=false`、`BitDepth=0`、`PaletteColors=256`、`Dither=false`、`Effort=Default`。
 2. `ImageInfo` 与 `DecodeOptions` 的 `Equals`／`GetHashCode` 覆盖全部新增字段，避免相等性测试假绿。
 3. `public-struct-baseline.json`、三包 `PublicAPI.Unshipped.txt` 与 `api-surface-baseline.json` 同批更新，提交信息带 `api-baseline:` 前缀。
-4. 迁移说明进 `docs/releases/v1.0.0.md`。
+4. 迁移说明进 `docs/releases/v0.3.0.md`。
 
-落选方案：0.3.0 承载。与 ADR-027 字面冲突；0.x 阶段允许 breaking，但变更面大，1.0.0 更适合承载稳定性承诺。拆成多次主版本会让消费方多次迁移。
+落选方案：1.0.0 承载。1.0.0 的稳定性承诺更有分量，但本轮的 API 面尚未经消费方验证，提前给出 1.0 承诺没有依据；0.x 阶段 breaking 变更按次版本发布是既定规则（`docs/release-process.md` §2）。拆成多次次版本会让消费方多次迁移，故合并为一次 0.3.0。
 
 ## 决策 2：五处既有裁决的翻案与修订
 
