@@ -6,12 +6,12 @@ namespace ImgCs.Imaging;
 public static partial class ImageOps
 {
     /// <summary>
-    /// 几何入口的布局校验（ADR-023）：几何内核按 4 字节通道独立处理，
-    /// 接受 Rgba32 与 Bgra32；其它布局显式拒绝，不得静默按 4 字节解释。
+    /// 几何入口的布局校验（ADR-023，ADR-035 IR-06 6c 扩展）：几何内核按布局 bpp 处理，
+    /// 接受 5 种 8 位布局；16 位布局显式拒绝，不得静默按 8 位解释。
     /// </summary>
     private static bool EnsureGeometry(in ImageView image, out ProcessingError error)
     {
-        if (image.Format is not (PixelFormat.Rgba32 or PixelFormat.Bgra32))
+        if (image.Format is not (PixelFormat.Rgba32 or PixelFormat.Bgra32 or PixelFormat.Rgb24 or PixelFormat.Bgr24 or PixelFormat.Gray8))
         {
             error = ProcessingError.UnsupportedFeature;
             return false;

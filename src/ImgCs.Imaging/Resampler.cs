@@ -30,9 +30,10 @@ internal static partial class Resampler
         int destinationStride,
         ResamplerKind kind,
         out ProcessingError error,
-        bool premultiplyAlpha = false)
+        bool premultiplyAlpha = false,
+        int bytesPerPixel = 4)
     {
-        if (!Validate(source, sourceWidth, sourceHeight, sourceStride, out error))
+        if (!Validate(source, sourceWidth, sourceHeight, sourceStride, bytesPerPixel, out error))
         {
             return false;
         }
@@ -43,7 +44,7 @@ internal static partial class Resampler
             return false;
         }
 
-        if (!Validate(destination, destinationWidth, destinationHeight, destinationStride, out error))
+        if (!Validate(destination, destinationWidth, destinationHeight, destinationStride, bytesPerPixel, out error))
         {
             return false;
         }
@@ -54,11 +55,12 @@ internal static partial class Resampler
             return false;
         }
 
-        if (premultiplyAlpha) return TryResizePremultiplied(source, sourceWidth, sourceHeight, sourceStride, destination, destinationWidth, destinationHeight, destinationStride, kind, out error);
+        // 预乘只对 4 字节 RGBA 布局有意义（IR-04）；其它布局忽略该开关。
+        if (premultiplyAlpha && bytesPerPixel == 4) return TryResizePremultiplied(source, sourceWidth, sourceHeight, sourceStride, destination, destinationWidth, destinationHeight, destinationStride, kind, out error);
 
         if (kind == ResamplerKind.Nearest)
         {
-            ResizeNearest(source, sourceWidth, sourceHeight, sourceStride, destination, destinationWidth, destinationHeight, destinationStride);
+            ResizeNearest(source, sourceWidth, sourceHeight, sourceStride, destination, destinationWidth, destinationHeight, destinationStride, bytesPerPixel);
             error = ProcessingError.None;
             return true;
         }
@@ -77,7 +79,7 @@ internal static partial class Resampler
         var windowSize = 1;
         while (windowSize < maxCount) windowSize <<= 1;
         var windowMask = windowSize - 1;
-        var stripStride = destinationWidth * 4;
+        var stripStride = destinationWidth * bytesPerPixel;
         using var stripOwner = new PooledBuffer(windowSize * stripStride);
         var strip = stripOwner.View;
         var generated = 0;
@@ -86,14 +88,16 @@ internal static partial class Resampler
             var required = tableY.Starts[y] + tableY.Counts[y];
             while (generated < required)
             {
-                var sourceRow = source.Slice(generated * sourceStride, sourceWidth * 4);
+                var sourceRow = source.Slice(generated * sourceStride, sourceWidth * bytesPerPixel);
                 var targetRow = strip.Slice((generated & windowMask) * stripStride, stripStride);
-                ResampleRow(sourceRow, targetRow, destinationWidth, tableX);
+                if (bytesPerPixel == 4) ResampleRow(sourceRow, targetRow, destinationWidth, tableX);
+                else ResampleRowScalar(sourceRow, targetRow, destinationWidth, tableX, bytesPerPixel);
                 generated++;
             }
 
-            var destinationRow = destination.Slice(y * destinationStride, destinationWidth * 4);
-            ResampleColumnWindow(strip, stripStride, windowMask, destinationWidth, destinationRow, tableY, y);
+            var destinationRow = destination.Slice(y * destinationStride, destinationWidth * bytesPerPixel);
+            if (bytesPerPixel == 4) ResampleColumnWindow(strip, stripStride, windowMask, destinationWidth, destinationRow, tableY, y);
+            else ResampleColumnWindowScalar(strip, stripStride, windowMask, destinationWidth, destinationRow, tableY, y, bytesPerPixel);
         }
 
         error = ProcessingError.None;
@@ -105,15 +109,15 @@ internal static partial class Resampler
         kind is ResamplerKind.Nearest or ResamplerKind.Bilinear or ResamplerKind.Bicubic
             or ResamplerKind.Lanczos2 or ResamplerKind.Lanczos3;
 
-    private static bool Validate(ReadOnlySpan<byte> pixels, int width, int height, int stride, out ProcessingError error)
+    private static bool Validate(ReadOnlySpan<byte> pixels, int width, int height, int stride, int bytesPerPixel, out ProcessingError error)
     {
-        if (width <= 0 || height <= 0 || stride < width * 4)
+        if (width <= 0 || height <= 0 || bytesPerPixel <= 0 || stride < width * bytesPerPixel)
         {
             error = ProcessingError.InvalidArgument;
             return false;
         }
 
-        var required = (long)stride * (height - 1) + width * 4L;
+        var required = (long)stride * (height - 1) + (long)width * bytesPerPixel;
         if (pixels.Length < required)
         {
             error = ProcessingError.DestinationTooSmall;
@@ -132,23 +136,24 @@ internal static partial class Resampler
         Span<byte> destination,
         int destinationWidth,
         int destinationHeight,
-        int destinationStride)
+        int destinationStride,
+        int bytesPerPixel)
     {
         var scaleX = (double)sourceWidth / destinationWidth;
         var scaleY = (double)sourceHeight / destinationHeight;
         for (var y = 0; y < destinationHeight; y++)
         {
             var sourceY = Math.Min(sourceHeight - 1, (int)((y + 0.5) * scaleY));
-            var sourceRow = source.Slice(sourceY * sourceStride, sourceWidth * 4);
-            var destinationRow = destination.Slice(y * destinationStride, destinationWidth * 4);
+            var sourceRow = source.Slice(sourceY * sourceStride, sourceWidth * bytesPerPixel);
+            var destinationRow = destination.Slice(y * destinationStride, destinationWidth * bytesPerPixel);
             for (var x = 0; x < destinationWidth; x++)
             {
                 var sourceX = Math.Min(sourceWidth - 1, (int)((x + 0.5) * scaleX));
-                var offset = sourceX * 4;
-                destinationRow[x * 4] = sourceRow[offset];
-                destinationRow[x * 4 + 1] = sourceRow[offset + 1];
-                destinationRow[x * 4 + 2] = sourceRow[offset + 2];
-                destinationRow[x * 4 + 3] = sourceRow[offset + 3];
+                var offset = sourceX * bytesPerPixel;
+                for (var c = 0; c < bytesPerPixel; c++)
+                {
+                    destinationRow[x * bytesPerPixel + c] = sourceRow[offset + c];
+                }
             }
         }
     }

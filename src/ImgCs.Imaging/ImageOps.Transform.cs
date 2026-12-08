@@ -26,6 +26,15 @@ public static partial class ImageOps
             return false;
         }
 
+        // 任意角度旋转与仿射仍是 4 字节内核（ADR-035 IR-06 6c 只扩展缩放）；非 RGBA/BGRA 显式拒绝。
+        if (image.Format is not (PixelFormat.Rgba32 or PixelFormat.Bgra32))
+        {
+            destinationWidth = 0;
+            destinationHeight = 0;
+            error = ProcessingError.UnsupportedFeature;
+            return false;
+        }
+
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
         if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, out error))
         {
@@ -62,6 +71,15 @@ public static partial class ImageOps
         {
             destinationWidth = 0;
             destinationHeight = 0;
+            return false;
+        }
+
+        // 仿射仍是 4 字节内核（ADR-035 IR-06 6c 只扩展缩放）；非 RGBA/BGRA 显式拒绝。
+        if (image.Format is not (PixelFormat.Rgba32 or PixelFormat.Bgra32))
+        {
+            destinationWidth = 0;
+            destinationHeight = 0;
+            error = ProcessingError.UnsupportedFeature;
             return false;
         }
 

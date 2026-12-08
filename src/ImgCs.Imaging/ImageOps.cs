@@ -22,22 +22,23 @@ public static partial class ImageOps
     {
         if (!EnsureGeometry(image, out error)) return false;
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        var bpp = ImgCs.Primitives.Pixels.PixelFormatInfo.BytesPerPixel(image.Format);
         if (sourceWidth == destinationWidth && sourceHeight == destinationHeight)
         {
-            if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, out error))
+            if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, bpp, out error))
             {
                 return false;
             }
 
-            if (!EnsureDestination(destination, destinationWidth, destinationHeight, destinationStride, out error))
+            if (!EnsureDestination(destination, destinationWidth, destinationHeight, destinationStride, bpp, out error))
             {
                 return false;
             }
 
             for (var y = 0; y < sourceHeight; y++)
             {
-                source.Slice(y * sourceStride, sourceWidth * 4)
-                    .CopyTo(destination.Slice(y * destinationStride, destinationWidth * 4));
+                source.Slice(y * sourceStride, sourceWidth * bpp)
+                    .CopyTo(destination.Slice(y * destinationStride, destinationWidth * bpp));
             }
 
             error = ProcessingError.None;
@@ -49,7 +50,8 @@ public static partial class ImageOps
             destination, destinationWidth, destinationHeight, destinationStride,
             options.Resampler,
             out error,
-            options.PremultiplyAlpha);
+            options.PremultiplyAlpha,
+            bpp);
     }
 
     /// <summary>从源图裁剪矩形到目标。</summary>
