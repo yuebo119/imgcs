@@ -49,6 +49,19 @@ public class SanityTests
     }
 
     [Fact]
+    public void ImageSizeLimits_RejectsOversizeAndAcceptsExactBoundary()
+    {
+        // 变异回放的两个 limits 变异体以此用例为杀死判据（DecodeOptions.IsValid 自 ADR-035 起
+        // 有自己的放宽语义，不再转发到 ImageSizeLimits）。
+        Assert.True(ImageSizeLimits.IsValid(1920, 1080));
+        Assert.False(ImageSizeLimits.IsValid(0, 1080));
+        Assert.False(ImageSizeLimits.IsValid(-1, 1));
+        Assert.False(ImageSizeLimits.IsValid(ImageSizeLimits.MaxEdge + 1, 1));
+        Assert.True(ImageSizeLimits.IsValid(10_000, 10_000)); // 恰好等于像素上限
+        Assert.False(ImageSizeLimits.IsValid(10_001, 10_000));
+    }
+
+    [Fact]
     public void EncodeOptions_Defaults_MatchFormatContracts()
     {
         Assert.Equal(85, JpegEncodeOptions.Default.Quality);

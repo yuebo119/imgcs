@@ -41,7 +41,7 @@
   },
   {
     "id": "png-palette-range-lower",
-    "file": "src/ImgCs.Abstractions/EncodeOptions.cs",
+    "file": "src/ImgCs.Abstractions/PngEncodeOptions.cs",
     "find": "            if (value != 0 && value is < 2 or > 256)",
     "replace": "            if (value != 0 && value is < 1 or > 256)",
     "reason": "调色板色数下限从 2 放宽到 1：单色被当作合法值",
