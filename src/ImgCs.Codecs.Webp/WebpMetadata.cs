@@ -12,6 +12,29 @@ internal static class WebpMetadata
 
     private static ReadOnlySpan<byte> Xmp => "XMP "u8;
 
+    /// <summary>只判定是否携带 ICCP（ADR-035，IR-03）：只扫块头，不切片载荷。</summary>
+    public static bool HasIccProfile(ReadOnlySpan<byte> span)
+    {
+        if (span.Length < 12) return false;
+        if (!span[..4].SequenceEqual("RIFF"u8) || !span.Slice(8, 4).SequenceEqual("WEBP"u8)) return false;
+
+        var riffSize = ReadUInt32(span, 4);
+        var end = (long)riffSize + 8;
+        if (end > span.Length || end < 12) end = span.Length;
+
+        var position = 12L;
+        while (position + 8 <= end)
+        {
+            var fourCc = span.Slice((int)position, 4);
+            var chunkSize = ReadUInt32(span, (int)position + 4);
+            if (position + 8 + chunkSize > end) break;
+            if (fourCc.SequenceEqual(Iccp)) return true;
+            position += 8 + chunkSize + (chunkSize & 1);
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// 只读 Orientation 的轻量入口（ADR-035）：只扫 EXIF 块，不切 ICC 与 XMP，也不产生分配。
     /// RIFF 块顺序不固定，循环扫到 EXIF 或容器末尾为止。

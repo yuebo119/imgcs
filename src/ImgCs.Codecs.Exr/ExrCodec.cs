@@ -68,5 +68,6 @@ internal static class ExrCodec
     public static int GetMaxEncodedSize(int width, int height) => ExrEncoder.GetMaxEncodedSize(width, height);
 
     private static ImageInfo InfoFor(in ExrHeader header) =>
-        new(ImageFormat.Exr, header.Width, header.Height, (byte)header.BitsPerChannel, header.HasAlpha, isInterlaced: false);
+        new(ImageFormat.Exr, header.Width, header.Height, (byte)header.BitsPerChannel, header.HasAlpha, isInterlaced: false,
+            orientation: 1, hasIccProfile: false, isGrayscale: false, isLossless: true, frameCount: 1);
 }

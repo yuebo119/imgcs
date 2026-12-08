@@ -29,7 +29,12 @@ internal static partial class WebpCodec
                 file.CanvasHeight,
                 bitsPerChannel: 8,
                 hasAlpha: file.HasAlphaFlag || file.AlphaLength > 0,
-                isInterlaced: false);
+                isInterlaced: false,
+                orientation: 1,
+                hasIccProfile: false,
+                isGrayscale: false,
+                isLossless: file.HasLossless,
+                frameCount: file.FrameCount > 1 ? file.FrameCount : 1);
             if (!request.TryPrepare(info, out _, out var allocatedCanvas, out error))
             {
                 result = DecodeResult.Failure(error);
@@ -49,7 +54,8 @@ internal static partial class WebpCodec
                 return false;
             }
 
-            info = new ImageInfo(ImageFormat.Webp, width, height, 8, hasAlpha || file.HasAlphaFlag, isInterlaced: false);
+            info = new ImageInfo(ImageFormat.Webp, width, height, 8, hasAlpha || file.HasAlphaFlag, isInterlaced: false,
+                orientation: 1, hasIccProfile: false, isGrayscale: false, isLossless: true, frameCount: file.FrameCount > 1 ? file.FrameCount : 1);
             if (!request.TryPrepare(info, out var destination, out var allocatedLossless, out error))
             {
                 result = DecodeResult.Failure(error);
@@ -90,7 +96,8 @@ internal static partial class WebpCodec
             return false;
         }
 
-        info = new ImageInfo(ImageFormat.Webp, lossyWidth, lossyHeight, 8, file.AlphaLength > 0 || file.HasAlphaFlag, isInterlaced: false);
+        info = new ImageInfo(ImageFormat.Webp, lossyWidth, lossyHeight, 8, file.AlphaLength > 0 || file.HasAlphaFlag, isInterlaced: false,
+            orientation: 1, hasIccProfile: false, isGrayscale: false, isLossless: false, frameCount: file.FrameCount > 1 ? file.FrameCount : 1);
         if (!request.TryPrepare(info, out var lossyDestination, out var allocatedRgba, out error))
         {
             result = DecodeResult.Failure(error);

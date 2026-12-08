@@ -29,7 +29,8 @@ internal static class JpegCodec
             }
 
             var (scaledWidth, scaledHeight) = JpegScaledDecoder.GetScaledSize(frame, scaleDenom);
-            var scaledInfo = new ImageInfo(ImageFormat.Jpeg, scaledWidth, scaledHeight, bitsPerChannel: 8, hasAlpha: false, isInterlaced: frame.Progressive);
+            var scaledInfo = new ImageInfo(ImageFormat.Jpeg, scaledWidth, scaledHeight, bitsPerChannel: 8, hasAlpha: false, isInterlaced: frame.Progressive,
+                orientation: 1, hasIccProfile: false, isGrayscale: frame.ComponentCount == 1, isLossless: false, frameCount: 1);
             if (!request.TryPrepare(scaledInfo, out var scaledDestination, out var scaledAllocated, out error))
             {
                 result = DecodeResult.Failure(error);
@@ -48,7 +49,8 @@ internal static class JpegCodec
             return scaledDecoded;
         }
 
-        var info = new ImageInfo(ImageFormat.Jpeg, frame.Width, frame.Height, bitsPerChannel: 8, hasAlpha: false, isInterlaced: frame.Progressive);
+        var info = new ImageInfo(ImageFormat.Jpeg, frame.Width, frame.Height, bitsPerChannel: 8, hasAlpha: false, isInterlaced: frame.Progressive,
+            orientation: 1, hasIccProfile: false, isGrayscale: frame.ComponentCount == 1, isLossless: false, frameCount: 1);
         if (!request.TryPrepare(info, out var destination, out var allocatedRgba, out error))
         {
             result = DecodeResult.Failure(error);

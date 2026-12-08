@@ -25,7 +25,8 @@ internal static partial class TiffCodec
             return false;
         }
 
-        var info = new ImageInfo(ImageFormat.Tiff, file.Width, file.Height, (byte)file.BitsPerSample, file.HasAlpha, isInterlaced: false);
+        var info = new ImageInfo(ImageFormat.Tiff, file.Width, file.Height, (byte)file.BitsPerSample, file.HasAlpha, isInterlaced: false,
+            orientation: 1, hasIccProfile: false, isGrayscale: false, isLossless: true, frameCount: 1);
 
         // 浮点域（ADR-022 决策 2）：由请求的输出域决定，不再是平行入口。
         if (request.Domain == OutputDomain.Float32)

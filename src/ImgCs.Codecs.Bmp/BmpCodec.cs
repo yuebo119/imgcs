@@ -14,7 +14,8 @@ internal static partial class BmpCodec
             return false;
         }
 
-        var info = new ImageInfo(ImageFormat.Bmp, header.Width, header.Height, (byte)(header.BitsPerPixel <= 8 ? header.BitsPerPixel : 8), header.HasAlpha, isInterlaced: false);
+        var info = new ImageInfo(ImageFormat.Bmp, header.Width, header.Height, (byte)(header.BitsPerPixel <= 8 ? header.BitsPerPixel : 8), header.HasAlpha, isInterlaced: false,
+            orientation: 1, hasIccProfile: false, isGrayscale: false, isLossless: true, frameCount: 1);
         if (!request.TryPrepare(info, out var destination, out var allocatedRgba, out error))
         {
             result = DecodeResult.Failure(error);

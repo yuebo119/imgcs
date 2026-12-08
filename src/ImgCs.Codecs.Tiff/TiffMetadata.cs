@@ -9,6 +9,30 @@ internal static class TiffMetadata
     private const ushort TagExifIfd = 34665;
     private const ushort TagIcc = 34675;
 
+    /// <summary>只判定 IFD0 是否含 ICC 标签（ADR-035，IR-03）：只看 entry 表，不读取 profile 载荷。</summary>
+    public static bool HasIccProfile(ReadOnlySpan<byte> span)
+    {
+        if (span.Length < 8) return false;
+
+        var little = span[0] == (byte)'I' && span[1] == (byte)'I';
+        var big = span[0] == (byte)'M' && span[1] == (byte)'M';
+        if (!little && !big) return false;
+        if (ReadUInt16(span, 2, little) != 42) return false;
+
+        var ifdOffset = ReadInt32(span, 4, little);
+        if (ifdOffset <= 0 || (long)ifdOffset + 2 > span.Length) return false;
+
+        var entryCount = ReadUInt16(span, ifdOffset, little);
+        if (entryCount == 0 || (long)ifdOffset + 2 + entryCount * 12L > span.Length) return false;
+
+        for (var i = 0; i < entryCount; i++)
+        {
+            if (ReadUInt16(span, ifdOffset + 2 + i * 12, little) == TagIcc) return true;
+        }
+
+        return false;
+    }
+
     public static bool TryRead(ReadOnlyMemory<byte> data, out ImageMetadata metadata, out DecodeError error)
     {
         metadata = ImageMetadata.Empty;

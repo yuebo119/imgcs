@@ -35,7 +35,8 @@ public static partial class ImageCodec
         }
 
         var entry = container.Entry;
-        var info = new ImageInfo(format, entry.Width, entry.Height, bitsPerChannel: 8, hasAlpha: true, isInterlaced: false);
+        var info = new ImageInfo(format, entry.Width, entry.Height, bitsPerChannel: 8, hasAlpha: true, isInterlaced: false,
+            orientation: 1, hasIccProfile: false, isGrayscale: false, isLossless: true, frameCount: 1);
         if (!request.TryPrepare(info, out var destination, out var allocated, out error))
         {
             result = DecodeResult.Failure(error);

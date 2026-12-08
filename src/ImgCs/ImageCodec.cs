@@ -40,7 +40,7 @@ public static partial class ImageCodec
     private static bool TryReadSourceInfo(ReadOnlySpan<byte> data, out ImageInfo info, out DecodeError error, in DecodeOptions options)
     {
         if (!TryDecodeCore(data, default, 0, DecodeMode.InfoOnly, options, out var result)) return Fail(result, out info, out error);
-        info = result.Info;
+        info = EnrichInfo(result.Info, data, infoOnly: true);
         error = result.Error;
         return true;
     }
@@ -70,7 +70,7 @@ public static partial class ImageCodec
         if (options.PixelFormat == PixelFormat.Rgba32 && !ShouldApplyOrientation(data, options))
         {
             if (!TryDecodeCore(data, destination, destinationStride, DecodeMode.DecodeInto, options, out var result)) return Fail(result, out info, out error);
-            info = result.Info;
+            info = EnrichInfo(result.Info, data, infoOnly: false);
             error = result.Error;
             return true;
         }
@@ -108,7 +108,7 @@ public static partial class ImageCodec
                 return Fail(decoded, out info, out error);
             }
 
-            var decodedInfo = decoded.Info;
+            var decodedInfo = EnrichInfo(decoded.Info, data, infoOnly: false);
 
             // 后置复检：预检与解码所见位深不一致时仍显式拒绝，不静默降质。
             if (PixelFormatInfo.Is16Bit(options.PixelFormat) && decodedInfo.BitsPerChannel > 8)
@@ -157,7 +157,7 @@ public static partial class ImageCodec
         }
 
         if (!TryDecodeCore(data, default, 0, DecodeMode.DecodeAllocate, options, out var result)) return Fail(result, out info, out error);
-        info = result.Info;
+        info = EnrichInfo(result.Info, data, infoOnly: false);
         error = result.Error;
         var source = result.AllocatedRgba!;
 
@@ -190,6 +190,46 @@ public static partial class ImageCodec
         info = default;
         error = result.Error;
         return false;
+    }
+
+    /// <summary>
+    /// 补齐头信息里的元数据字段（ADR-035，IR-03）：Orientation 与 HasIccProfile 只扫块头或 IFD entry，
+    /// 不读取载荷、不解压 profile。FrameCount 只在 InfoOnly 路径补（动画帧计数需扫全部帧头），
+    /// 解码路径保留 codec 已解析的值（WebP 动画容器在容器解析阶段即得帧数）。
+    /// </summary>
+    private static ImageInfo EnrichInfo(ImageInfo info, ReadOnlySpan<byte> data, bool infoOnly)
+    {
+        var orientation = info.Orientation;
+        var hasIcc = info.HasIccProfile;
+        if (info.Format is ImageFormat.Jpeg or ImageFormat.Png or ImageFormat.Webp or ImageFormat.Tiff)
+        {
+            orientation = (byte)FacadePost.ReadOrientation(info.Format, data);
+            hasIcc = MetadataPresence.HasIccProfile(info.Format, data);
+        }
+
+        var frameCount = info.FrameCount;
+        if (infoOnly && frameCount <= 1)
+        {
+            frameCount = info.Format switch
+            {
+                ImageFormat.Gif when GifFrameReader.TryReadAnimationInfo(data, out var gifInfo, out _) => gifInfo.FrameCount,
+                ImageFormat.Png when PngFrameReader.TryReadAnimationInfo(data, out var pngInfo, out _) => pngInfo.FrameCount,
+                _ => frameCount,
+            };
+        }
+
+        return new ImageInfo(
+            info.Format,
+            info.Width,
+            info.Height,
+            info.BitsPerChannel,
+            info.HasAlpha,
+            info.IsInterlaced,
+            orientation,
+            hasIcc,
+            info.IsGrayscale,
+            info.IsLossless,
+            frameCount);
     }
 
     private static bool TryDecodeCore(ReadOnlySpan<byte> data, Span<byte> destination, int stride, DecodeMode mode, in DecodeOptions options, out DecodeResult result) =>

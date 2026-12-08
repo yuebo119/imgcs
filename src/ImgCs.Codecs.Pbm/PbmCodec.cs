@@ -32,7 +32,12 @@ internal static class PbmCodec
             height,
             bitsPerChannel: (byte)(maxValue > 255 ? 16 : kind is Kind.BitmapAscii or Kind.BitmapBinary ? 1 : 8),
             hasAlpha: false,
-            isInterlaced: false);
+            isInterlaced: false,
+            orientation: 1,
+            hasIccProfile: false,
+            isGrayscale: true,
+            isLossless: true,
+            frameCount: 1);
         if (!request.TryPrepare(info, out var prepared, out var allocatedRgba, out error))
         {
             result = DecodeResult.Failure(error);

@@ -80,6 +80,44 @@ internal static class JpegMetadata
     }
 
     /// <summary>
+    /// 只判定是否携带 ICC（ADR-035，IR-03）：扫到第一个 ICC_PROFILE APP2 即返回，不读取载荷。
+    /// </summary>
+    public static bool HasIccProfile(ReadOnlySpan<byte> span)
+    {
+        if (span.Length < 2 || span[0] != 0xFF || span[1] != JpegMarkers.Soi) return false;
+
+        var position = 2;
+        while (position + 4 <= span.Length)
+        {
+            if (span[position] != 0xFF)
+            {
+                position++;
+                continue;
+            }
+
+            while (position < span.Length && span[position] == 0xFF) position++;
+            if (position >= span.Length) break;
+
+            var marker = span[position++];
+            if (marker is JpegMarkers.Eoi or JpegMarkers.Sos) break;
+            if (marker is 0x01 or (>= 0xD0 and <= 0xD9)) continue;
+
+            if (position + 2 > span.Length) break;
+            var length = (span[position] << 8) | span[position + 1];
+            if (length < 2 || position + length > span.Length) break;
+
+            if (marker == 0xE2 && length - 2 >= IccIdentifier.Length && span.Slice(position + 2, IccIdentifier.Length).SequenceEqual(IccIdentifier))
+            {
+                return true;
+            }
+
+            position += length;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// 只读 Orientation 的轻量入口，供 <c>DecodeOptions.ApplyOrientation</c> 在解码前判定尺寸。
     /// 只扫到第一个含 Exif 标识的 APP1 段即返回，不分配。
     /// </summary>

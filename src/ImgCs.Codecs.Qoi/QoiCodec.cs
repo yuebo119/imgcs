@@ -15,7 +15,8 @@ internal static partial class QoiCodec
             return false;
         }
 
-        var info = new ImageInfo(ImageFormat.Qoi, width, height, 8, hasAlpha: channels == 4, isInterlaced: false);
+        var info = new ImageInfo(ImageFormat.Qoi, width, height, 8, hasAlpha: channels == 4, isInterlaced: false,
+            orientation: 1, hasIccProfile: false, isGrayscale: false, isLossless: true, frameCount: 1);
         if (!request.TryPrepare(info, out var prepared, out var allocatedRgba, out error))
         {
             result = DecodeResult.Failure(error);

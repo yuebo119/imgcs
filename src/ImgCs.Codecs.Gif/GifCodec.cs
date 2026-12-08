@@ -44,7 +44,8 @@ internal static partial class GifCodec
             return false;
         }
 
-        var info = new ImageInfo(ImageFormat.Gif, header.Width, header.Height, 8, header.HasTransparency, header.IsInterlaced);
+        var info = new ImageInfo(ImageFormat.Gif, header.Width, header.Height, 8, header.HasTransparency, header.IsInterlaced,
+            orientation: 1, hasIccProfile: false, isGrayscale: false, isLossless: true, frameCount: 1);
         if (!request.TryPrepare(info, out var destination, out var allocatedRgba, out error))
         {
             result = DecodeResult.Failure(error);

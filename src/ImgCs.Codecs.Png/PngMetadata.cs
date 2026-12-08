@@ -18,6 +18,24 @@ internal static class PngMetadata
 
     private static ReadOnlySpan<byte> XmpKeyword => "XML:com.adobe.xmp"u8;
 
+    /// <summary>只判定是否携带 iCCP（ADR-035，IR-03）：只扫块头，不解压 profile。</summary>
+    public static bool HasIccProfile(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 8) return false;
+        var position = 8;
+        while (position + 12 <= data.Length)
+        {
+            var length = ReadUInt32(data, position);
+            if (length > int.MaxValue || position + 12L + length > data.Length) break;
+            var type = ReadUInt32(data, position + 4);
+            if (type == Iccp) return true;
+            if (type == 0x49454E44) break; // IEND
+            position += 12 + (int)length;
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// 只读 Orientation 的轻量入口（ADR-035）：只扫 eXIf 块，不解压 iCCP、不解压 XMP，
     /// 也不产生分配。eXIf 可能位于 IDAT 之后，循环扫到 eXIf 或 IEND 为止。

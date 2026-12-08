@@ -24,7 +24,7 @@ internal static partial class TgaCodec
             return false;
         }
 
-        var info = new ImageInfo(ImageFormat.Tga, header.Width, header.Height, 8, header.HasAlpha, isInterlaced: false);
+        var info = new ImageInfo(ImageFormat.Tga, header.Width, header.Height, 8, header.HasAlpha, false, 1, false, false, true, 1);
         if (!request.TryPrepare(info, out var destination, out var allocatedRgba, out error))
         {
             result = DecodeResult.Failure(error);
