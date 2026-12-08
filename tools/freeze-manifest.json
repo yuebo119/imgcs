@@ -1,20 +1,20 @@
 {
  "_readme": "发布契约文件哈希清单（ADR-027 §6）。改文件必须显式重生成。",
  "files": {
-  "README.md": "4cea8771cac39b431e50c07795aa22b72c5fb06c0c6c1cb8a3e21f1f0749e4e1",
+  "README.md": "b61c56f9866c77fae4343414ea1968ff2d6f623ed620c17bfb541a2d7b90ac60",
   "docs/architecture.md": "6320ae1c2628915798da019fd8a9d4c38015d00276d55f88246fae867452a570",
   "docs/format-scope.md": "6bdfbe39d356a1966ed722a6edd5f2296c9367be85b5548c5e76e43354fc5dd8",
   "docs/decisions/ADR-027-architecture-freeze.md": "72757cef1a86610ba87dd28733eaecfb0c9357d1695eb47c010e806c1e5fb641",
-  "perf-thresholds.md": "fae96d56849e69f291e56ba7e54d8534304028f968a314f93e0c852dd4ed2a55",
+  "perf-thresholds.md": "c64db847a2b7a2b5915aa69a5be74ae0501ca0e18da8c457760950ccda9b9ce8",
   "perf-budgets.md": "69ef63ec1540c85cd5dc7284b3d07ebabc71b44de4106f4906ec61c88c1c8489",
   "src/ImgCs.Abstractions/PublicAPI.Shipped.txt": "614159f82972afa99cf09b4e95690a5759ebe3db96f5c0257f1589f45822b999",
-  "src/ImgCs.Abstractions/PublicAPI.Unshipped.txt": "564344731474536f59b5c2c9e76c0cdcbf08a22348e53785f168d778f8edc9cd",
+  "src/ImgCs.Abstractions/PublicAPI.Unshipped.txt": "e6890e9bcd818cf4dc005fbbdb307b0e914950e6e1c6e8de90e73a5e2ab7f264",
   "src/ImgCs/PublicAPI.Shipped.txt": "bddd95397b5539a49b7d7599e980c70a33da3470e47bcba5cb9913331cc7408f",
-  "src/ImgCs/PublicAPI.Unshipped.txt": "9fc449b3219f1d0ef33a9fc511a67ea4af4c335b8bf732ec49ae080575993993",
+  "src/ImgCs/PublicAPI.Unshipped.txt": "63f95ebd5e3d7d6c35b36c01bd73896046c989ea5abdab6e75888df3ce111a3e",
   "src/ImgCs.Imaging/PublicAPI.Shipped.txt": "d5fb287c25f9e8bf056a41b73db95caf838db81d1b63c229045ca09b87cc42e5",
-  "src/ImgCs.Imaging/PublicAPI.Unshipped.txt": "04c715b2a244af70461d104cd77ab9a6402a379d5f5c4b6fb35d6edbd4e5694b",
-  "tools/api-surface-baseline.json": "484b0fcfdb008a3f71456b5efdf5358ffea540efbadce6e1f3ef6cab3c34ca95",
-  "tools/arch-invariants-baseline.json": "1a38fde0b240d3106941c1fcf890b377b093f05de4e623cf91b9d1a20d05c4d4",
-  "tools/public-struct-baseline.json": "14d5153f071f6e0ea31b6521d0597af20bc6beada84d83a49b1f0e319d2eb2da"
+  "src/ImgCs.Imaging/PublicAPI.Unshipped.txt": "7178deee12d509a8ab85e12ed497d9a5a6ea6d853daafff30db8b166e87f53f1",
+  "tools/api-surface-baseline.json": "d29f327c5103bda2e630121adfb87557c9767ff92017431f5fe54dd49275e6f8",
+  "tools/arch-invariants-baseline.json": "f4c3126ab064353792c75913064e631a19714e6ea336d0c233aa792e723008be",
+  "tools/public-struct-baseline.json": "aa63c406f5cd6908fb399684cb0a0147195b7a3c61d911edc902fb33cdc344f3"
  }
 }
