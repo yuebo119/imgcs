@@ -27,4 +27,11 @@ internal static class ImageSizeLimits
         width > 0 && height > 0 &&
         width <= MaxEdge && height <= MaxEdge &&
         (long)width * height <= MaxPixels;
+
+    /// <summary>
+    /// 放宽后的绝对上限（ADR-035，IR-15）：解码侧解析器用它兜底，默认一亿上限由
+    /// <see cref="DecodeOptions.IsValid"/> 在门面判定；编码侧仍用 <see cref="IsValid"/>。
+    /// </summary>
+    internal static bool IsValidAboveDefault(int width, int height) =>
+        width > 0 && height > 0 && width <= MaxEdge && height <= MaxEdge && (long)width * height <= AbsoluteMaxPixels;
 }

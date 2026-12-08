@@ -164,7 +164,7 @@ internal static partial class QoiCodec
         var colorSpace = data[13];
 
         if (width <= 0 || height <= 0) { error = DecodeError.InvalidData; return false; }
-        if (!ImageSizeLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
+        if (!ImageSizeLimits.IsValidAboveDefault(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
         if (channels is not (3 or 4)) { error = DecodeError.InvalidData; return false; }
         if (colorSpace > 1) { error = DecodeError.UnsupportedFeature; return false; }
         return true;

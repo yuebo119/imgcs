@@ -33,7 +33,7 @@ internal static partial class TiffCodec
             return false;
         }
 
-        if (!ImageSizeLimits.IsValid(width, height))
+        if (!ImageSizeLimits.IsValidAboveDefault(width, height))
         {
             error = EncodeError.DimensionTooLarge;
             return false;

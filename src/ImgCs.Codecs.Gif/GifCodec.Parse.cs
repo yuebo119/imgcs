@@ -26,7 +26,7 @@ internal static partial class GifCodec
         var width = data[6] | data[7] << 8;
         var height = data[8] | data[9] << 8;
         if (width <= 0 || height <= 0) { error = DecodeError.InvalidData; return false; }
-        if (!ImageSizeLimits.IsValid(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
+        if (!ImageSizeLimits.IsValidAboveDefault(width, height)) { error = DecodeError.DimensionTooLarge; return false; }
 
         var packed = data[10];
         var paletteOffset = 13;
@@ -116,7 +116,7 @@ internal static partial class GifCodec
             return false;
         }
 
-        if (!ImageSizeLimits.IsValid(width, height))
+        if (!ImageSizeLimits.IsValidAboveDefault(width, height))
         {
             error = DecodeError.DimensionTooLarge;
             return false;

@@ -96,7 +96,7 @@ internal static class GifFrameReader
                 position += bytes;
             }
 
-            if (!ImageSizeLimits.IsValid(frameWidth, frameHeight))
+            if (!ImageSizeLimits.IsValidAboveDefault(frameWidth, frameHeight))
             {
                 error = frameWidth <= 0 || frameHeight <= 0 ? DecodeError.InvalidData : DecodeError.DimensionTooLarge;
                 return false;

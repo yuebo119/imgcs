@@ -110,7 +110,7 @@ internal static partial class PngFrameReader
                 if (length < 26) { error = DecodeError.InvalidData; return false; }
                 frameWidth = (int)ReadUInt32(span, payloadStart + 4);
                 frameHeight = (int)ReadUInt32(span, payloadStart + 8);
-                if (!ImageSizeLimits.IsValid(frameWidth, frameHeight))
+                if (!ImageSizeLimits.IsValidAboveDefault(frameWidth, frameHeight))
                 {
                     error = frameWidth <= 0 || frameHeight <= 0 ? DecodeError.InvalidData : DecodeError.DimensionTooLarge;
                     return false;

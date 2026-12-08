@@ -78,7 +78,7 @@ internal static partial class GifCodec
 
             var paletteTable = BuildPaletteTable(localPalette);
 
-            if (!ImageSizeLimits.IsValid(width, height))
+            if (!ImageSizeLimits.IsValidAboveDefault(width, height))
             {
                 error = width <= 0 || height <= 0 ? DecodeError.InvalidData : DecodeError.DimensionTooLarge;
                 return false;

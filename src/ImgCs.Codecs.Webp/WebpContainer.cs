@@ -140,7 +140,7 @@ internal static class WebpContainer
                 vp8xFlags = payload[Vp8xFlagsOffset];
                 canvasWidth = ReadUInt24(payload, Vp8xCanvasWidthOffset) + 1;
                 canvasHeight = ReadUInt24(payload, Vp8xCanvasHeightOffset) + 1;
-                if (!ImageSizeLimits.IsValid(canvasWidth, canvasHeight))
+                if (!ImageSizeLimits.IsValidAboveDefault(canvasWidth, canvasHeight))
                 {
                     error = DecodeError.DimensionTooLarge;
                     return false;

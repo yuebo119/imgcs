@@ -355,7 +355,7 @@ public static partial class ImageCodec
     /// </summary>
     public static int GetMaxEncodedSize(int width, int height, ImageFormat format)
     {
-        if (!ImageSizeLimits.IsValid(width, height))
+        if (!ImageSizeLimits.IsValidAboveDefault(width, height))
         {
             throw new ArgumentOutOfRangeException(nameof(width), $"尺寸 {width}x{height} 超出编码上界允许的范围。");
         }

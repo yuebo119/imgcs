@@ -127,6 +127,13 @@ internal readonly ref struct DecodeRequest
             return false;
         }
 
+        // 工作集预算（ADR-035，IR-15）：分配前按输出布局估算，超过预算直接拒绝。
+        if (Options.MaxWorkingSetBytes > 0 && info.Rgba8ByteCount > Options.MaxWorkingSetBytes)
+        {
+            error = DecodeError.DimensionTooLarge;
+            return false;
+        }
+
         if (Mode == DecodeMode.InfoOnly)
         {
             error = DecodeError.None;
