@@ -3,21 +3,21 @@
 > 由 `dotnet tools/scripts/capability-matrix.cs --write` 从 `src/ImgCs.Core/Capabilities/CodecCapabilityTable.cs` 生成。
 > 请勿手改；能力变化改代码表后重新生成。`--check` 在 CI 与验证入口中校验一致性。
 
-| 格式 | 解码能力 | 编码能力 |
-|---|---|---|
-| Jpeg | Info, Rgba8, Metadata, Orientation, Scale | Rgba8 |
-| Png | Info, Rgba8, Window, Frames, Metadata, Orientation | Rgba8, Frames |
-| Gif | Info, Rgba8, Frames | Rgba8, Frames |
-| Bmp | Info, Rgba8 | Rgba8 |
-| Tiff | Info, Rgba8, Pages, Float32, Metadata | Rgba8, Float32, Tiles |
-| Webp | Info, Rgba8, Frames, Metadata, Orientation | Rgba8, Lossy, Frames |
-| Qoi | Info, Rgba8 | Rgba8 |
-| Tga | Info, Rgba8 | Rgba8 |
-| Pbm | Info, Rgba8 | Rgba8 |
-| Ico | Info, Rgba8 | Rgba8, Frames |
-| Cur | Info, Rgba8 | Rgba8, Frames |
-| Ani | Info, Rgba8 | None |
-| Exr | Info, Float32 | Float32 |
+| 格式 | 解码能力 | 编码能力 | 选项效果 |
+|---|---|---|---|
+| Jpeg | Info, Rgba8, Metadata, Orientation, Scale | Rgba8, Metadata | ApplyOrientation、ScaleDenom、元数据写回 |
+| Png | Info, Rgba8, Window, Frames, Metadata, Orientation | Rgba8, Frames, Metadata | ApplyOrientation、元数据写回、帧序列 |
+| Gif | Info, Rgba8, Frames | Rgba8, Frames | 帧序列 |
+| Bmp | Info, Rgba8 | Rgba8 | — |
+| Tiff | Info, Rgba8, Pages, Float32, Metadata | Rgba8, Float32, Tiles | — |
+| Webp | Info, Rgba8, Frames, Metadata, Orientation | Rgba8, Lossy, Frames, Metadata | ApplyOrientation、元数据写回、Quality、帧序列 |
+| Qoi | Info, Rgba8 | Rgba8 | — |
+| Tga | Info, Rgba8 | Rgba8 | — |
+| Pbm | Info, Rgba8 | Rgba8 | — |
+| Ico | Info, Rgba8 | Rgba8, Frames | 帧序列 |
+| Cur | Info, Rgba8 | Rgba8, Frames | 帧序列 |
+| Ani | Info, Rgba8 | None | — |
+| Exr | Info, Float32 | Float32 | — |
 
 ## 能力位含义
 

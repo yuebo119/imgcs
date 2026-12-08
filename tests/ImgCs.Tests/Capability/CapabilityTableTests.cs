@@ -141,6 +141,10 @@ public class CapabilityTableTests
             Assert.Equal(format == ImageFormat.Tiff, CodecCapabilityTable.SupportsEncode(format, EncodeCapability.Tiles));
             // ADR-026（2026-12-06 裁决）：WebP 有损编码公开并声明 Lossy；其余格式无有损编码。
             Assert.Equal(format == ImageFormat.Webp, CodecCapabilityTable.SupportsEncode(format, EncodeCapability.Lossy));
+            // ADR-035（IR-02）：元数据写回只声明在 JPEG、PNG 与 WebP 的编码侧。
+            Assert.Equal(
+                format is ImageFormat.Jpeg or ImageFormat.Png or ImageFormat.Webp,
+                CodecCapabilityTable.SupportsEncode(format, EncodeCapability.Metadata));
         }
     }
 

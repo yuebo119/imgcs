@@ -64,6 +64,18 @@ internal static class CapabilityMatrix
         return Tool.Ok;
     }
 
+    /// <summary>从能力位派生「选项效果」列（DX-04）：解码形态选项与编码参数由位集声明，不手写。</summary>
+    private static string OptionEffects(List<string> decode, List<string> encode)
+    {
+        var effects = new List<string>();
+        if (decode.Contains("Orientation")) effects.Add("ApplyOrientation");
+        if (decode.Contains("Scale")) effects.Add("ScaleDenom");
+        if (encode.Contains("Metadata")) effects.Add("元数据写回");
+        if (encode.Contains("Lossy")) effects.Add("Quality");
+        if (encode.Contains("Frames")) effects.Add("帧序列");
+        return effects.Count == 0 ? "—" : string.Join("、", effects);
+    }
+
     private static List<(string Format, List<string> Decode, List<string> Encode)> ParseEntries(string text)
     {
         var entries = new List<(string Format, List<string> Decode, List<string> Encode)>();
@@ -114,12 +126,13 @@ internal static class CapabilityMatrix
             "> 由 `dotnet tools/scripts/capability-matrix.cs --write` 从 `src/ImgCs.Core/Capabilities/CodecCapabilityTable.cs` 生成。",
             "> 请勿手改；能力变化改代码表后重新生成。`--check` 在 CI 与验证入口中校验一致性。",
             "",
-            "| 格式 | 解码能力 | 编码能力 |",
-            "|---|---|---|",
+            "| 格式 | 解码能力 | 编码能力 | 选项效果 |",
+            "|---|---|---|---|",
         };
         foreach (var (format, decode, encode) in entries)
         {
-            lines.Add($"| {format} | {(decode.Count > 0 ? string.Join(", ", decode) : "None")} | {(encode.Count > 0 ? string.Join(", ", encode) : "None")} |");
+            var optionEffects = OptionEffects(decode, encode);
+            lines.Add($"| {format} | {(decode.Count > 0 ? string.Join(", ", decode) : "None")} | {(encode.Count > 0 ? string.Join(", ", encode) : "None")} | {optionEffects} |");
         }
 
         lines.Add("");

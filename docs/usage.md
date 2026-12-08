@@ -167,7 +167,30 @@ if (ImageCodec.TryEncodePng(rgba, width, height, stride, PngEncodeOptions.Defaul
 }
 ```
 
-JPEG、PNG、GIF、BMP、TIFF、TGA、PBM 各自接收对应选项；QOI 与 WebP 无损无选项。目标不足时返回 `false`、`EncodeError.DestinationTooSmall`，并回填所需字节数。
+JPEG、PNG、GIF、BMP、TIFF、TGA、PBM 各自接收对应选项；QOI 无选项；WebP 无损既有入口无选项，需要 effort 或元数据时用 `TryEncodeWebpLossless`。目标不足时返回 `false`、`EncodeError.DestinationTooSmall`，并回填所需字节数。
+
+### 2.1.1 编码选项默认值（DX-03）
+
+`Default` 等价于 `default`。所有默认值保持既有产物逐字节不变。
+
+| 选项 | 字段 | 默认值 |
+|---|---|---|
+| `JpegEncodeOptions` | `Quality` / `Sampling` / `Metadata` / `MetadataPolicy` / `OptimizeHuffmanTables` | 85 / 4:2:0 / 空 / `KeepAll` / `false` |
+| `PngEncodeOptions` | `ColorType` / `CompressionLevel` / `PaletteColors` / `Dither` / `Metadata` / `MetadataPolicy` / `BitDepth` | `Auto` / `Default` / 0（关闭）/ `false` / 空 / `KeepAll` / 0（自动） |
+| `WebpLossyEncodeOptions` | `Quality` / `Metadata` / `MetadataPolicy` | 75 / 空 / `KeepAll` |
+| `WebpLosslessEncodeOptions` | `Effort` / `Metadata` / `MetadataPolicy` | `Default` / 空 / `KeepAll` |
+| `WebpAnimationEncodeOptions` | `Quality` / `Lossless` / `LoopCount` / `Metadata` / `MetadataPolicy` | 75 / `false` / 0（无限）/ 空 / `KeepAll` |
+| `GifEncodeOptions` | `Transparency` / `PaletteColors` / `Dither` | `true` / 256 / `false` |
+| `GifAnimationEncodeOptions` | `LoopCount` / `PaletteColors` / `Dither` | 0（无限）/ 256 / `false` |
+| `ApngEncodeOptions` | `LoopCount` / `CompressionLevel` / `Metadata` / `MetadataPolicy` | 0（无限）/ `Default` / 空 / `KeepAll` |
+| `TiffEncodeOptions` | `Compression` / `Tiling` / `TileWidth` | `None` / `false` / 256 |
+| `TgaEncodeOptions` | `UseRle` | `true` |
+| `BmpEncodeOptions` | `Force32Bit` | `false` |
+| `PbmEncodeOptions` | `Ascii` | `false` |
+
+`GetMaxEncodedSize` 不含元数据开销。带元数据编码时按 `DestinationTooSmall` 回填值二次分配，或按元数据长度自行扩容。
+
+元数据写回（ADR-035）：JPEG、PNG、WebP（含有损、无损与动画）与 APNG 接受 `ImageMetadata`；EXIF 的 Orientation 写入前归一为 1；ICC 声明 CMYK 或灰度时跳过，并经 `ImageCodec.LastEncodeWarnings` 报告。默认空元数据不改变任何产物字节。
 
 核心 API 只接收 `ReadOnlySpan<byte>` 与 `Span<byte>`；流式入口只有解码侧 `TryDecodeStream`（ADR-019），编码侧不提供 Stream 形态。
 
