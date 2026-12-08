@@ -1,4 +1,5 @@
-// 系数级 RD 量化（简化 trellis）：对 |level|≤3 的系数试 round±1，再单独评估尾部清零以利用 EOB 提前。
+// 块内 RD 动态规划（简化 trellis）：状态为 token 上下文与前一系数是否为零，
+// 逐位置选量化电平，终点计入 EOB，回溯出最小 SSD/4 + lambda*rate 的路径。
 // 正向 DCT 的二维 DC 增益为 8，像素域 SSE = 系数域平方误差和 / 4（M·Mᵀ = 4I 推导）。
 using System.Runtime.CompilerServices;
 
@@ -9,6 +10,9 @@ internal static partial class Vp8Encoder
     // 系数级 RD 的 lambda 相对模式决策 lambda 的比例。模式决策的 lambda 以像素域 SSD 为量纲，
     // 这里用 SSD/4 的系数域失真，同时 rate 以 Q8 位计，实测 8% 在体积与 PSNR 间最稳。
     private const int RdLambdaPercent = 8;
+
+    // 状态：0/1/2 = 上下文 0/1/2 且前一系数非零；3 = 前一系数为零（tokenContext=0）。
+    private const int RdStateCount = 4;
 
     /// <summary>
     /// 对一个块的量化系数做 RD 选择。输入原位系数（DCT 域），输出量化电平，写回 <paramref name="block"/>。
@@ -27,96 +31,173 @@ internal static partial class Vp8Encoder
         Span<int> original = stackalloc int[16];
         block[..16].CopyTo(original);
 
-        var tokenContext = context;
-        var previousWasZero = false;
+        // 先取每个位置的基电平，并确定最后一个可能非零的位置。尾部全零位置没有候选，
+        // DP 到那里只会重复「零 token + EOB」，截断后产物不变、时间随尾部零长度下降。
+        Span<int> baseLevels = stackalloc int[16];
+        var lastPosition = firstCoefficient - 1;
+        var hasChoice = false;
         for (var position = firstCoefficient; position < 16; position++)
         {
-            var index = Scan[position];
-            var value = block[index];
             var step = position == 0 ? stepDc : stepAc;
-            var baseLevel = Quantize(value, step);
-
-            // 零与大幅值不试邻域：零的选择已是最省位的，|level|>3 的 ±1 调整收益低于评估成本。
-            if (baseLevel == 0 || Math.Abs(baseLevel) > 3)
+            var baseLevel = Quantize(original[Scan[position]], step);
+            baseLevels[position] = baseLevel;
+            if (baseLevel != 0)
             {
-                block[index] = baseLevel;
-                tokenContext = Math.Min(Math.Abs(baseLevel), 2);
-                previousWasZero = baseLevel == 0;
-                continue;
-            }
-
-            var row = CoefficientRow(plane, position, Math.Min(tokenContext, 2));
-            var bestLevel = baseLevel;
-            var bestCost = long.MaxValue;
-            for (var delta = -1; delta <= 1; delta++)
-            {
-                var level = baseLevel + delta;
-                var residual = value - (level * step);
-                var distortion = ((long)residual * residual) / 4;
-                // 位成本是 Q8（256=1 bit）；系数级决策把 lambda 折回「每 bit」量级，
-                // 否则 rate 项比单个系数的失真大两个数量级，会把系数全部清零。
-                var cost = distortion + ((lambda * TokenRateBits(row, previousWasZero, level)) >> 8);
-                if (cost < bestCost)
+                lastPosition = position;
+                if (Math.Abs(baseLevel) <= 3)
                 {
-                    bestCost = cost;
-                    bestLevel = level;
+                    hasChoice = true;
                 }
             }
-
-            block[index] = bestLevel;
-            tokenContext = Math.Min(Math.Abs(bestLevel), 2);
-            previousWasZero = bestLevel == 0;
         }
 
-        // 逐系数决策看不见 EOB：清零最后一个非零系数可以让 EOB 提前，省掉尾部零 token 与旧 EOB。
-        // 这里用整块重算的位成本补一次尾部评估，只有 last<15（存在 EOB）时生效。
-        TrimLastCoefficient(block, original, plane, firstCoefficient, context, lambda);
-    }
-
-    /// <summary>评估清零最后一个非零系数是否划算；EOB 提前的位成本由整块重算给出。</summary>
-    private static void TrimLastCoefficient(
-        Span<int> block,
-        ReadOnlySpan<int> original,
-        int plane,
-        int firstCoefficient,
-        int context,
-        long lambda)
-    {
-        var last = 15;
-        while (last >= firstCoefficient && block[Scan[last]] == 0)
+        if (lastPosition < firstCoefficient)
         {
-            last--;
-        }
+            for (var position = firstCoefficient; position < 16; position++)
+            {
+                block[Scan[position]] = 0;
+            }
 
-        if (last < firstCoefficient || last >= 15)
-        {
             return;
         }
 
-        var level = block[Scan[last]];
-        var originalValue = original[Scan[last]];
-        var oldBits = EstimateBlockBits(plane, firstCoefficient, context, block, hasNonZero: true);
-        block[Scan[last]] = 0;
-
-        var hasNonZero = false;
-        for (var position = last - 1; position >= firstCoefficient; position--)
+        // 没有 ±1 候选时 DP 只有一条路径（全取基电平），直接写回，省掉一整轮状态转移。
+        if (!hasChoice)
         {
-            if (block[Scan[position]] != 0)
+            for (var position = firstCoefficient; position < 16; position++)
             {
-                hasNonZero = true;
-                break;
+                block[Scan[position]] = baseLevels[position];
+            }
+
+            return;
+        }
+
+        Span<long> suffix = stackalloc long[17];
+        for (var position = 15; position >= firstCoefficient; position--)
+        {
+            var value = original[Scan[position]];
+            suffix[position] = suffix[position + 1] + (((long)value * value) / 4);
+        }
+
+        var initialState = context == 0 ? 0 : context;
+        Span<long> cost = stackalloc long[17 * RdStateCount];
+        cost.Fill(long.MaxValue);
+        Span<byte> previousState = stackalloc byte[17 * RdStateCount];
+        Span<int> chosenLevel = stackalloc int[17 * RdStateCount];
+        cost[(firstCoefficient * RdStateCount) + initialState] = 0;
+
+        // 全零块也要写一个 EOB token，作为基准候选。
+        var bestCost = suffix[firstCoefficient]
+            + ((lambda * EobRateBits(CoefficientRow(plane, firstCoefficient, context))) >> 8);
+        var bestPosition = -1;
+        var bestState = 0;
+
+        Span<int> candidates = stackalloc int[3];
+        for (var position = firstCoefficient; position <= lastPosition; position++)
+        {
+            var value = original[Scan[position]];
+            var step = position == 0 ? stepDc : stepAc;
+            var baseLevel = baseLevels[position];
+            var candidateCount = 0;
+            if (baseLevel == 0)
+            {
+                candidates[candidateCount++] = 0;
+            }
+            else if (Math.Abs(baseLevel) <= 3)
+            {
+                candidates[candidateCount++] = baseLevel - 1;
+                candidates[candidateCount++] = baseLevel;
+                candidates[candidateCount++] = baseLevel + 1;
+            }
+            else
+            {
+                candidates[candidateCount++] = baseLevel;
+            }
+
+            var row0 = CoefficientRow(plane, position, 0);
+            var row1 = CoefficientRow(plane, position, 1);
+            var row2 = CoefficientRow(plane, position, 2);
+            var eobRate1 = position < 15 ? EobRateBits(CoefficientRow(plane, position + 1, 1)) : 0;
+            var eobRate2 = position < 15 ? EobRateBits(CoefficientRow(plane, position + 1, 2)) : 0;
+
+            for (var state = 0; state < RdStateCount; state++)
+            {
+                var current = cost[(position * RdStateCount) + state];
+                if (current == long.MaxValue)
+                {
+                    continue;
+                }
+
+                var row = state == 1 ? row1 : state == 2 ? row2 : row0;
+                var previousWasZero = state == 3;
+                for (var i = 0; i < candidateCount; i++)
+                {
+                    var level = candidates[i];
+                    var magnitude = Math.Abs(level);
+                    var residual = value - (level * step);
+                    var next = current
+                        + (((long)residual * residual) / 4)
+                        + ((lambda * TokenRateBits(row, previousWasZero, level)) >> 8);
+                    var nextState = level == 0 ? 3 : (magnitude == 1 ? 1 : 2);
+                    var index = ((position + 1) * RdStateCount) + nextState;
+                    if (next < cost[index])
+                    {
+                        cost[index] = next;
+                        previousState[index] = (byte)state;
+                        chosenLevel[index] = level;
+                    }
+
+                    if (level == 0)
+                    {
+                        continue;
+                    }
+
+                    // 以当前位置为最后一个非零系数：尾部全零的失真加上 EOB token 的位成本。
+                    var terminal = next + suffix[position + 1];
+                    if (position < 15)
+                    {
+                        terminal += (lambda * (magnitude == 1 ? eobRate1 : eobRate2)) >> 8;
+                    }
+
+                    if (terminal < bestCost)
+                    {
+                        bestCost = terminal;
+                        bestPosition = position;
+                        bestState = nextState;
+                    }
+                }
             }
         }
 
-        var newBits = EstimateBlockBits(plane, firstCoefficient, context, block, hasNonZero);
-        var distortion = ((long)originalValue * originalValue) / 4;
-        // 尾部清零影响的是一整块，比单系数决策更敏感；用半个 lambda 提高清零门槛。
-        var delta = distortion + (((lambda / 2) * (newBits - oldBits)) >> 8);
-        if (delta >= 0)
+        if (bestPosition < 0)
         {
-            block[Scan[last]] = level;
+            for (var position = firstCoefficient; position < 16; position++)
+            {
+                block[Scan[position]] = 0;
+            }
+
+            return;
+        }
+
+        var writePosition = bestPosition;
+        var writeState = bestState;
+        while (writePosition >= firstCoefficient)
+        {
+            var index = ((writePosition + 1) * RdStateCount) + writeState;
+            block[Scan[writePosition]] = chosenLevel[index];
+            writeState = previousState[index];
+            writePosition--;
+        }
+
+        for (var position = bestPosition + 1; position < 16; position++)
+        {
+            block[Scan[position]] = 0;
         }
     }
+
+    /// <summary>EOB token 的位成本（Q8）；终止路径的前一系数非零，用普通树。</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int EobRateBits(int row) => (int)Vp8RateModel.TokenCost[(row * 12) + 11];
 
     /// <summary>与 <c>EstimateBlockBits</c> 同口径的单 token 位成本（Q8）。</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

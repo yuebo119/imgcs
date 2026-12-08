@@ -106,7 +106,7 @@
 | TIFF（LZW、Deflate、PackBits） | TIFF 6.0（Adobe） | LZW 同上；Deflate 专利到期；PackBits 无已知专利 | 强：PKWARE US 5,051,745 于 2008-09-24 到期；LZW 同 GIF |
 | WebP 有损（VP8） | RFC 6386、WebP 容器规范 | WebM bitstream license 免费不可撤销；MPEG LA 与 11 家持有人 2013-03 协议授权 Google 向任何 VP8 实现者再许可；Nokia 诉 VP8 于曼海姆地方法院 2013-08-05（7 O 201/12）败诉。VP8 Patent Cross-License 要求使用者回授自身 VP8 必要专利并承诺不起诉其他许可方 | 强但有条件：ADR-026 记有许可条款与案号；回授与不起诉条款须在使用与再许可时遵守 |
 | WebP 无损（VP8L） | RFC 9649 | 可能涉及仍在有效期内的第三方专利；公开声明对独立实现的覆盖存在不确定性；无公开诉讼 | 不足：商业发行前须法务复核；处置见 ADR-028 |
-| 编码器优化（RD、trellis、分段量化、率控制） | 各格式规范之外的本库实现技术 | 部分实现技术可能涉及第三方专利，不属于格式必要专利；RDO 与 lambda 的核心专利已过期；本库未实现完整 trellis，2026-12-08 实现逐系数 RD 量化（局部贪心，非跨系数回溯的完整 trellis） | 中：商业发行前须法务复核 |
+| 编码器优化（RD、trellis、分段量化、率控制） | 各格式规范之外的本库实现技术 | 部分实现技术可能涉及第三方专利，不属于格式必要专利；RDO 与 lambda 的核心专利已过期；2026-12-08 实现块内上下文 DP（16 系数 × 4 状态、含 EOB 回溯），非跨块或全帧联合 trellis | 中：商业发行前须法务复核 |
 | BMP、TGA、PBM、QOI | 各自公开规范 | 无压缩算法专利 | 中：公开规范，未逐项 FTO |
 | ICO、CUR、ANI | ICONDIR/DIB、RIFF ACON 公开规范 | 无专利问题（ADR-012） | 中 |
 | EXR（NONE/RLE/ZIPS/ZIP） | OpenEXR 规范（ILM，BSD-3-Clause） | BSD-3-Clause 覆盖实现；只做上述四种压缩，PIZ/B44/DWA 与 tiled/deep/multipart 显式拒绝 | 中偏强：规避专利压缩方法 |
