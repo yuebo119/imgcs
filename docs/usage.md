@@ -136,6 +136,21 @@ if (ImageCodec.TryDecodeInto(jpeg, preview, w * 4, out var info, out var error,
 
 `ScaleDenom` 接受 1（默认）、2、4、8：2 与 4 走 N×N 缩减 IDCT（只保留低频系数），8 只取每块的 DC。支持灰度、4:4:4、4:2:0 与 4:2:2；缩放后每像素语义上是「原 8×8 尺度的平均值」，因此极小尺寸也不会整体偏移。需要非整数倍时在此基础上再用 `ImageOps.Resize`。
 
+生成缩略图的推荐形态（DX-02）：
+
+```csharp
+// 先用 1/8 拿到小预览，再按需 Resize 到目标尺寸；熵解码仍要扫完整条扫描，
+// 省下的是 IDCT 与写出，耗时收益不随分母线性放大。
+var thumbW = (width + 7) / 8;
+var thumbH = (height + 7) / 8;
+var preview = new byte[thumbW * thumbH * 4];
+if (ImageCodec.TryDecodeInto(jpeg, preview, thumbW * 4, out var previewInfo, out var error,
+        new DecodeOptions { ScaleDenom = 8 }))
+{
+    // previewInfo.Width/Height 为 1/8 尺寸，可直接喂给 ImageOps.Resize。
+}
+```
+
 ### 1.8 TIFF 多页
 
 ```csharp
@@ -266,6 +281,18 @@ if (ImageCodec.TryEnumerateFrames(data, frames, out var canvasInfo, out var erro
 ```
 
 接口收 `ICollection<AnimationFrame>` 而非返回数组：每帧都是整画布大小，100 帧 1080p 约 830 MB。需要低内存时传自定义集合实现，只保留当前帧。静态图返回单帧。
+
+DX-01：只为判断「是不是动画」时不要调 `TryEnumerateFrames`——静态图也会完整解码一次。用 `TryReadAnimationInfo` 读帧数（只读容器头）或 `TryReadInfo` 的 `FrameCount`。
+
+动画语义（IR-20）：
+
+| 项 | 语义 |
+|---|---|
+| `DelayMilliseconds` | 毫秒。GIF 存百分之一秒，解码时 ×10；编码时按 `(ms + 5) / 10` 四舍五入到 1/100 秒，写回后可能差 ±5 ms |
+| `LoopCount` | 0 表示无限循环（GIF 的 NETSCAPE2.0、APNG 的 `num_plays`、WebP 的 ANIM 一致）；有限次数在各格式上限内截断 |
+| disposal | GIF 支持 4 种（0 未指定、1 保留、2 恢复背景、3 恢复前一帧）；APNG 支持 `NONE`/`BACKGROUND`/`PREVIOUS`；WebP 支持 `NONE`/`BACKGROUND`。枚举输出一律是已合成像素，调用方不需要处理 |
+| blend | APNG 的 `SOURCE`/`OVER` 与 WebP 的 `NO_BLEND`/`BLEND` 在枚举阶段已应用；编码输入是已合成整画布 |
+| 静态图 | `TryEnumerateFrames` 返回单帧，`FrameCount` 为 1 |
 
 只读动画头（帧数、画布、循环次数）不解码像素：
 
