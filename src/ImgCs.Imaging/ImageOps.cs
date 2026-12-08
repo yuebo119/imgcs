@@ -67,8 +67,9 @@ public static partial class ImageOps
     {
         if (!EnsureGeometry(image, out error)) return false;
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
-        if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, out error) ||
-            !EnsureDestination(destination, width, height, destinationStride, out error))
+        var bpp = ImgCs.Primitives.Pixels.PixelFormatInfo.BytesPerPixel(image.Format);
+        if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, bpp, out error) ||
+            !EnsureDestination(destination, width, height, destinationStride, bpp, out error))
         {
             return false;
         }
@@ -84,8 +85,8 @@ public static partial class ImageOps
 
         for (var row = 0; row < height; row++)
         {
-            source.Slice((y + row) * sourceStride + x * 4, width * 4)
-                .CopyTo(destination.Slice(row * destinationStride, width * 4));
+            source.Slice((y + row) * sourceStride + x * bpp, width * bpp)
+                .CopyTo(destination.Slice(row * destinationStride, width * bpp));
         }
 
         error = ProcessingError.None;
@@ -103,6 +104,14 @@ public static partial class ImageOps
         out ProcessingError error)
     {
         if (!EnsureGeometry(image, out error)) return false;
+
+        // Pad 的背景色与写出仍是 4 字节内核（ADR-035 IR-06 6c 只扩展 Resize/Crop/Transform）。
+        if (image.Format is not (PixelFormat.Rgba32 or PixelFormat.Bgra32))
+        {
+            error = ProcessingError.UnsupportedFeature;
+            return false;
+        }
+
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
         if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, out error) ||
             !EnsureDestination(destination, destinationWidth, destinationHeight, destinationStride, out error))
@@ -162,7 +171,8 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, out error))
+        var bpp = ImgCs.Primitives.Pixels.PixelFormatInfo.BytesPerPixel(image.Format);
+        if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, bpp, out error))
         {
             return false;
         }
@@ -171,14 +181,14 @@ public static partial class ImageOps
         var rotatedHeight = degrees is 90 or 270 ? sourceWidth : sourceHeight;
         destinationWidth = rotatedWidth;
         destinationHeight = rotatedHeight;
-        if (!EnsureDestination(destination, rotatedWidth, rotatedHeight, destinationStride, out error))
+        if (!EnsureDestination(destination, rotatedWidth, rotatedHeight, destinationStride, bpp, out error))
         {
             return false;
         }
 
         for (var y = 0; y < rotatedHeight; y++)
         {
-            var row = destination.Slice(y * destinationStride, rotatedWidth * 4);
+            var row = destination.Slice(y * destinationStride, rotatedWidth * bpp);
             for (var x = 0; x < rotatedWidth; x++)
             {
                 var rx = options.FlipHorizontal ? rotatedWidth - 1 - x : x;
@@ -190,11 +200,11 @@ public static partial class ImageOps
                     270 => (sourceWidth - 1 - ry, rx),
                     _ => (rx, ry),
                 };
-                var p = sy * sourceStride + sx * 4;
-                row[x * 4] = source[p];
-                row[x * 4 + 1] = source[p + 1];
-                row[x * 4 + 2] = source[p + 2];
-                row[x * 4 + 3] = source[p + 3];
+                var p = sy * sourceStride + sx * bpp;
+                for (var c = 0; c < bpp; c++)
+                {
+                    row[x * bpp + c] = source[p + c];
+                }
             }
         }
 

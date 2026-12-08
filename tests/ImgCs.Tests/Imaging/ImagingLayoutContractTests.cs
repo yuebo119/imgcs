@@ -37,13 +37,10 @@ public class ImagingLayoutContractTests
     }
 
     [Theory]
-    [InlineData(PixelFormat.Rgb24)]
-    [InlineData(PixelFormat.Bgr24)]
-    [InlineData(PixelFormat.Gray8)]
     [InlineData(PixelFormat.Rgba64)]
     [InlineData(PixelFormat.Rgb48)]
     [InlineData(PixelFormat.Gray16)]
-    public void Resize_RejectsNonFourByteLayouts(PixelFormat format)
+    public void Resize_RejectsHighDepthLayouts(PixelFormat format)
     {
         var bpp = BytesPerPixel(format);
         var source = Source(format);
@@ -56,11 +53,9 @@ public class ImagingLayoutContractTests
     }
 
     [Theory]
-    [InlineData(PixelFormat.Rgb24)]
-    [InlineData(PixelFormat.Gray8)]
     [InlineData(PixelFormat.Rgba64)]
     [InlineData(PixelFormat.Rgb48)]
-    public void Crop_RejectsNonFourByteLayouts(PixelFormat format)
+    public void Crop_RejectsHighDepthLayouts(PixelFormat format)
     {
         var bpp = BytesPerPixel(format);
         var source = Source(format);
@@ -73,9 +68,8 @@ public class ImagingLayoutContractTests
     }
 
     [Theory]
-    [InlineData(PixelFormat.Bgr24)]
     [InlineData(PixelFormat.Gray16)]
-    public void Transform_RejectsNonFourByteLayouts(PixelFormat format)
+    public void Transform_RejectsHighDepthLayouts(PixelFormat format)
     {
         var bpp = BytesPerPixel(format);
         var source = Source(format);
