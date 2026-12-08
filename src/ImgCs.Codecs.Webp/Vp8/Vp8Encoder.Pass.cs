@@ -61,6 +61,8 @@ internal static partial class Vp8Encoder
         var bpLeftNonZero = new byte[4];
         var bpAboveNonZero = new byte[4];
         var rd = new RdWorkspace();
+        Span<int> chromaSad = stackalloc int[3];
+        Span<int> chromaModes = stackalloc int[2];
 
         // J = SSD + lambda * rate。lambda 取基础 AC 量化步长平方的 1/4（推导见 W3-1 记录）。
         var lambda = Math.Max(1, dequantBase[3] * dequantBase[3] / 4);
@@ -169,11 +171,38 @@ internal static partial class Vp8Encoder
                     }
                 }
 
-                // ---- 4. 色度：三模式联合 RD（VP8 每宏块只有一个 uv_mode，U/V 共用） ----
-                var bestChromaSum = long.MaxValue;
-                var bestChromaMode = 0;
+                // ---- 4. 色度：三模式先按 U/V 合计 SAD 预筛前二名，再联合 RD ----
                 for (var mode = 0; mode < 3; mode++)
                 {
+                    chromaSad[mode] = ChromaSad(u, uvStride, mbColumn * 8, mbRow * 8, mode, rd)
+                        + ChromaSad(v, uvStride, mbColumn * 8, mbRow * 8, mode, rd);
+                }
+
+                var firstChromaMode = 0;
+                var secondChromaMode = 1;
+                if (chromaSad[1] < chromaSad[0])
+                {
+                    firstChromaMode = 1;
+                    secondChromaMode = 0;
+                }
+
+                if (chromaSad[2] < chromaSad[firstChromaMode])
+                {
+                    secondChromaMode = firstChromaMode;
+                    firstChromaMode = 2;
+                }
+                else if (chromaSad[2] < chromaSad[secondChromaMode])
+                {
+                    secondChromaMode = 2;
+                }
+
+                chromaModes[0] = firstChromaMode;
+                chromaModes[1] = secondChromaMode;
+                var bestChromaSum = long.MaxValue;
+                var bestChromaMode = 0;
+                for (var candidateIndex = 0; candidateIndex < 2; candidateIndex++)
+                {
+                    var mode = chromaModes[candidateIndex];
                     var rateU = TrialChromaMode(
                         rd, u, uvStride, mbColumn * 8, mbRow * 8, mode, dequant,
                         aboveUNonZero.AsSpan(mbColumn * 2, 2), leftUNonZero, lambda, out var ssdU);

@@ -9,7 +9,7 @@ internal static partial class Vp8Encoder
 {
     // 系数级 RD 的 lambda 相对模式决策 lambda 的比例。模式决策的 lambda 以像素域 SSD 为量纲，
     // 这里用 SSD/4 的系数域失真，同时 rate 以 Q8 位计，实测 8% 在体积与 PSNR 间最稳。
-    private const int RdLambdaPercent = 8;
+    private const int RdLambdaPercent = 10;
 
     // 高密度块（非零系数多）的 ±1 调整对体积影响很小，跳过 DP 直接取基电平。
     // WhiteNoise 这类块在 DP 上占约 45% 时间，体积比却已在 1.01–1.04。

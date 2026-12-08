@@ -193,6 +193,28 @@ internal static partial class Vp8Encoder
     /// 试算一个 8×8 色度模式：四模式预测、四个 4×4 块的变换量化、位成本与 SSD。
     /// 结果写入 <paramref name="workspace"/> 的 ChromaCoeffs / ChromaRecon，返回 Q8 位成本。
     /// </summary>
+    /// <summary>色度模式的 8×8 SAD，用于三模式预筛；不进入变换与 DP。</summary>
+    private static int ChromaSad(
+        ReadOnlySpan<byte> plane,
+        int stride,
+        int x0,
+        int y0,
+        int mode,
+        RdWorkspace workspace)
+    {
+        Vp8Prediction.Predict8(plane, stride, x0, y0, mode, workspace.ChromaPrediction);
+        var sad = 0;
+        for (var py = 0; py < 8; py++)
+        {
+            for (var px = 0; px < 8; px++)
+            {
+                sad += Math.Abs(plane[((y0 + py + 1) * stride) + x0 + px + 1] - workspace.ChromaPrediction[(py * 8) + px]);
+            }
+        }
+
+        return sad;
+    }
+
     private static int TrialChromaMode(
         RdWorkspace workspace,
         Span<byte> plane,

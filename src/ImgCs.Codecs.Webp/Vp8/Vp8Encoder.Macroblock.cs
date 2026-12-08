@@ -26,8 +26,52 @@ internal static partial class Vp8Encoder
         int i16Y2Context)
     {
         var bestI16J = long.MaxValue;
+
+        // I16 先用 16×16 SAD 排序，只对前两名跑完整 RD。四模式全量试算占宏块决策的大头，
+        // 预筛后省掉两个模式的预测、变换、DP 与位估算；代价是第三/四名偶尔更优时选不到。
+        Span<int> sad = stackalloc int[4];
         for (var mode = 0; mode < 4; mode++)
         {
+            Vp8Prediction.Predict16(y, yStride, x0, y0, mode, rd.Prediction);
+            var sum = 0;
+            for (var row = 0; row < 16; row++)
+            {
+                for (var col = 0; col < 16; col++)
+                {
+                    sum += Math.Abs(y[((y0 + row + 1) * yStride) + x0 + col + 1] - rd.Prediction[(row * 16) + col]);
+                }
+            }
+
+            sad[mode] = sum;
+        }
+
+        var firstMode = 0;
+        var secondMode = 1;
+        if (sad[1] < sad[0])
+        {
+            firstMode = 1;
+            secondMode = 0;
+        }
+
+        for (var mode = 2; mode < 4; mode++)
+        {
+            if (sad[mode] < sad[firstMode])
+            {
+                secondMode = firstMode;
+                firstMode = mode;
+            }
+            else if (sad[mode] < sad[secondMode])
+            {
+                secondMode = mode;
+            }
+        }
+
+        Span<int> modes = stackalloc int[2];
+        modes[0] = firstMode;
+        modes[1] = secondMode;
+        for (var candidateIndex = 0; candidateIndex < 2; candidateIndex++)
+        {
+            var mode = modes[candidateIndex];
             var rate = TrialI16Mode(
                 rd, y, yStride, x0, y0, mode, dequant, aboveI16, leftYNonZero, i16Y2Context, lambda, out var ssd);
             var candidate = ssd + (lambda * rate);
@@ -135,7 +179,8 @@ internal static partial class Vp8Encoder
             var bestBits = 0;
             var bestNonZero = false;
             var chosenMode = mode1;
-            for (var candidate = 0; candidate < 3; candidate++)
+            var candidateLimit = (long)sad3 * 10 <= (long)sad1 * 11 ? 3 : 2;
+            for (var candidate = 0; candidate < candidateLimit; candidate++)
             {
                 var mode = candidate == 0 ? mode1 : (candidate == 1 ? mode2 : mode3);
                 var prediction = predictions.Slice(mode * 16, 16);
