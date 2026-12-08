@@ -1,4 +1,4 @@
-// 系数级 RD 量化（简化 trellis）：只对 |level|≤2 的系数试 round±1，按 SSD/4 + lambda*rate 选。
+// 系数级 RD 量化（简化 trellis）：对 |level|≤3 的系数试 round±1，再单独评估尾部清零以利用 EOB 提前。
 // 正向 DCT 的二维 DC 增益为 8，像素域 SSE = 系数域平方误差和 / 4（M·Mᵀ = 4I 推导）。
 using System.Runtime.CompilerServices;
 
@@ -24,19 +24,20 @@ internal static partial class Vp8Encoder
         long lambda)
     {
         lambda = Math.Max(1, lambda * RdLambdaPercent / 100);
+        Span<int> original = stackalloc int[16];
+        block[..16].CopyTo(original);
 
         var tokenContext = context;
         var previousWasZero = false;
         for (var position = firstCoefficient; position < 16; position++)
         {
             var index = Scan[position];
-            // 每个扫描位置只写一次，直接读原位值即可，不需要整块拷贝。
             var value = block[index];
             var step = position == 0 ? stepDc : stepAc;
             var baseLevel = Quantize(value, step);
 
-            // 零与大幅值不试邻域：零的选择已是最省位的，|level|>2 的 ±1 调整收益低于评估成本。
-            if (baseLevel == 0 || Math.Abs(baseLevel) > 2)
+            // 零与大幅值不试邻域：零的选择已是最省位的，|level|>3 的 ±1 调整收益低于评估成本。
+            if (baseLevel == 0 || Math.Abs(baseLevel) > 3)
             {
                 block[index] = baseLevel;
                 tokenContext = Math.Min(Math.Abs(baseLevel), 2);
@@ -65,6 +66,55 @@ internal static partial class Vp8Encoder
             block[index] = bestLevel;
             tokenContext = Math.Min(Math.Abs(bestLevel), 2);
             previousWasZero = bestLevel == 0;
+        }
+
+        // 逐系数决策看不见 EOB：清零最后一个非零系数可以让 EOB 提前，省掉尾部零 token 与旧 EOB。
+        // 这里用整块重算的位成本补一次尾部评估，只有 last<15（存在 EOB）时生效。
+        TrimLastCoefficient(block, original, plane, firstCoefficient, context, lambda);
+    }
+
+    /// <summary>评估清零最后一个非零系数是否划算；EOB 提前的位成本由整块重算给出。</summary>
+    private static void TrimLastCoefficient(
+        Span<int> block,
+        ReadOnlySpan<int> original,
+        int plane,
+        int firstCoefficient,
+        int context,
+        long lambda)
+    {
+        var last = 15;
+        while (last >= firstCoefficient && block[Scan[last]] == 0)
+        {
+            last--;
+        }
+
+        if (last < firstCoefficient || last >= 15)
+        {
+            return;
+        }
+
+        var level = block[Scan[last]];
+        var originalValue = original[Scan[last]];
+        var oldBits = EstimateBlockBits(plane, firstCoefficient, context, block, hasNonZero: true);
+        block[Scan[last]] = 0;
+
+        var hasNonZero = false;
+        for (var position = last - 1; position >= firstCoefficient; position--)
+        {
+            if (block[Scan[position]] != 0)
+            {
+                hasNonZero = true;
+                break;
+            }
+        }
+
+        var newBits = EstimateBlockBits(plane, firstCoefficient, context, block, hasNonZero);
+        var distortion = ((long)originalValue * originalValue) / 4;
+        // 尾部清零影响的是一整块，比单系数决策更敏感；用半个 lambda 提高清零门槛。
+        var delta = distortion + (((lambda / 2) * (newBits - oldBits)) >> 8);
+        if (delta >= 0)
+        {
+            block[Scan[last]] = level;
         }
     }
 
