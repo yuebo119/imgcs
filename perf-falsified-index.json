@@ -7,7 +7,7 @@
   "maintenance": "每轮收尾新增条目；条目只增不改，结论翻转时新增一条并给原条目加 supersededBy。"
  },
  "project": "imgcs",
- "updated": "2026-12-04",
+ "updated": "2026-12-08",
  "modules": [
   "jpeg",
   "png",
@@ -2358,6 +2358,22 @@
    "baselineKey": "",
    "shareAtRound": "",
    "source": "2026-12-06 --kernel orientation（T-F20 探针，随回退删除）"
+  },
+  {
+   "id": "BL-152",
+   "class": "falsified",
+   "module": "webp",
+   "segment": "encode.lossless-effort",
+   "technique": "restructure",
+   "variant": "WebP 无损 High 档（逐块多预测模式按代价选优 + 加深 LZ77 匹配）相对 Default 的体积收益",
+   "verdict": "neutral",
+   "reason": "三语料实测 High 与 Default 产物逐字节相同：Gradient 512² 284/284 B、WhiteNoise 256² 262342/262342 B、UiLowEntropy 256² 33694/33694 B；耗时 2.75 至 3.15 倍（同进程交替 24 轮末 6 轮）。High 档保留为「更慢且等价」的可选档位，不能作为省体积手段。",
+   "revival": "换用高熵照片类语料（PhotoLike 1920）仍无收益时关闭该档；或预测模式尝试集合扩大后重测。",
+   "type": "方向",
+   "proofType": "measured_equal",
+   "baselineKey": "",
+   "shareAtRound": "",
+   "source": "2026-12-08 能力预算探针（ADR-035 性能验收节）"
   }
  ]
 }
