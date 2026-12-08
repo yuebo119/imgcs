@@ -1,7 +1,8 @@
-// GIF 动画编码（ADR-030）：整画布帧 + 每帧局部调色板，帧间 disposal=2（恢复背景）。
+// GIF 动画编码（ADR-030）：整画布输入帧 + 每帧局部调色板；ADR-035（IR-08）起按帧差写变化矩形，
+// disposal=1（保留），无变化帧写 1×1 占位。
 // 输入帧语义与 TryEnumerateFrames 输出对接：Pixels 是已合成到画布的完整 RGBA8。
-// 不做帧差与跨帧调色板复用：正确性与往返优先，体积代价登记在 ADR-030。
 using ImgCs.Core;
+using ImgCs.Core.Animation;
 using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Codecs.Gif;
@@ -67,55 +68,78 @@ internal static partial class GifCodec
                 rented[position++] = 0;
             }
 
+            var previousFrame = ReadOnlySpan<byte>.Empty;
+            using var rectOwner = new PooledBuffer(canvasWidth * canvasHeight * 4);
+            var rectBuffer = rectOwner.View;
             for (var f = 0; f < frames.Length; f++)
             {
                 var frame = frames[f];
-                var rgba = frame.Pixels.Span;
+                var canvas = frame.Pixels.Span;
+
+                // 帧差（IR-08）：首帧整画布；后续帧只写变化矩形，无变化写 1×1 占位（取画布原点像素）。
+                int rectX = 0, rectY = 0, rectWidth = canvasWidth, rectHeight = canvasHeight;
+                ReadOnlySpan<byte> rgba = canvas;
+                if (f > 0)
+                {
+                    if (FrameDiff.TryGetChangedRect(previousFrame, canvas, canvasWidth, canvasHeight, out var rect))
+                    {
+                        rectX = rect.X;
+                        rectY = rect.Y;
+                        rectWidth = rect.Width;
+                        rectHeight = rect.Height;
+                        FrameDiff.CopyRect(canvas, canvasWidth, rectX, rectY, rectWidth, rectHeight, rectBuffer);
+                        rgba = rectBuffer[..(rectWidth * rectHeight * 4)];
+                    }
+                    else
+                    {
+                        rectWidth = 1;
+                        rectHeight = 1;
+                        rgba = canvas[..4];
+                    }
+                }
+
+                previousFrame = canvas;
 
                 var hasTransparency = false;
-                for (var y = 0; y < canvasHeight && !hasTransparency; y++)
+                for (var i = 3; i < rgba.Length; i += 4)
                 {
-                    var row = y * canvasWidth * 4;
-                    for (var x = 0; x < canvasWidth; x++)
+                    if (rgba[i] < 128)
                     {
-                        if (rgba[row + x * 4 + 3] < 128)
-                        {
-                            hasTransparency = true;
-                            break;
-                        }
+                        hasTransparency = true;
+                        break;
                     }
                 }
 
                 var maxColors = Math.Clamp(options.PaletteColors, 2, 256);
                 var paletteSize = Math.Min(maxColors, hasTransparency ? 255 : 256);
                 var palette = Quantizer.Build(
-                    rgba, canvasWidth, canvasHeight, canvasWidth * 4, paletteSize, hasTransparency, indicesView, out var usedColors, options.Dither);
+                    rgba, rectWidth, rectHeight, rectWidth * 4, paletteSize, hasTransparency, indicesView, out var usedColors, options.Dither);
 
                 var logicalPaletteSize = 2;
                 while (logicalPaletteSize < Math.Max(2, usedColors + (hasTransparency ? 1 : 0))) logicalPaletteSize <<= 1;
                 logicalPaletteSize = Math.Min(256, logicalPaletteSize);
 
-                // 图形控制扩展：disposal=2（恢复背景），透明索引紧随局部色表末尾。
+                // 图形控制扩展：disposal=1（保留），帧差依赖上一帧；透明索引紧随局部色表末尾。
                 rented[position++] = 0x21;
                 rented[position++] = 0xF9;
                 rented[position++] = 4;
-                rented[position++] = (byte)((2 << 2) | (hasTransparency ? 1 : 0));
+                rented[position++] = (byte)((1 << 2) | (hasTransparency ? 1 : 0));
                 var delay = Math.Clamp((frame.DelayMilliseconds + 5) / 10, 0, 65535); // 毫秒 → 1/100 秒
                 rented[position++] = (byte)delay;
                 rented[position++] = (byte)(delay >> 8);
                 rented[position++] = hasTransparency ? (byte)usedColors : (byte)0;
                 rented[position++] = 0;
 
-                // 图像描述符：全画布 + 局部颜色表。
+                // 图像描述符：变化矩形 + 局部颜色表。
                 rented[position++] = 0x2C;
-                rented[position++] = 0;
-                rented[position++] = 0;
-                rented[position++] = 0;
-                rented[position++] = 0;
-                rented[position++] = (byte)canvasWidth;
-                rented[position++] = (byte)(canvasWidth >> 8);
-                rented[position++] = (byte)canvasHeight;
-                rented[position++] = (byte)(canvasHeight >> 8);
+                rented[position++] = (byte)rectX;
+                rented[position++] = (byte)(rectX >> 8);
+                rented[position++] = (byte)rectY;
+                rented[position++] = (byte)(rectY >> 8);
+                rented[position++] = (byte)rectWidth;
+                rented[position++] = (byte)(rectWidth >> 8);
+                rented[position++] = (byte)rectHeight;
+                rented[position++] = (byte)(rectHeight >> 8);
                 rented[position++] = (byte)(0x80 | (BitsForSize(logicalPaletteSize) - 1));
 
                 for (var i = 0; i < logicalPaletteSize; i++)
@@ -126,7 +150,7 @@ internal static partial class GifCodec
                     rented[position++] = b;
                 }
 
-                var lzw = LzwEncoder.Encode(indicesView, 8, out var lzwLength);
+                var lzw = LzwEncoder.Encode(indicesView[..(rectWidth * rectHeight)], 8, out var lzwLength);
                 try
                 {
                     rented[position++] = 8; // 最小码长

@@ -1,7 +1,9 @@
 // 动画 WebP 帧序列编码（ADR-031）：RIFF + VP8X + ANIM + 每帧 ANMF（16 字节帧头 + VP8/VP8L/ALPH 子块）。
-// 每帧复用静态编码器产物，整画布、无帧差。
+// 每帧复用静态编码器产物；ADR-035（IR-08）起按帧差写变化矩形，无变化帧写 1×1 占位。
 using ImgCs.Codecs.Webp.Vp8;
 using ImgCs.Core;
+using ImgCs.Core.Animation;
+using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Codecs.Webp;
 
@@ -104,12 +106,41 @@ internal static partial class WebpCodec
             WriteRiffHeader(target, ref position, frames.Length, canvasWidth, canvasHeight, options, hasAlpha, metadata, out var headerWarnings);
             warnings |= headerWarnings;
 
+            var previousFrame = ReadOnlySpan<byte>.Empty;
+            using var rectOwner = new PooledBuffer(canvasWidth * canvasHeight * 4);
+            var rectBuffer = rectOwner.View;
             for (var i = 0; i < frames.Length; i++)
             {
-                var staticBytes = EncodeStaticFrame(frames[i].Pixels.Span, canvasWidth, canvasHeight, options, ImageMetadata.Empty, frameBuffer, out var staticLength, out error, out _);
+                var canvas = frames[i].Pixels.Span;
+
+                // 帧差（IR-08）：首帧整画布；后续帧只编码变化矩形，无变化写 1×1 占位（取画布原点像素）。
+                int rectX = 0, rectY = 0, rectWidth = canvasWidth, rectHeight = canvasHeight;
+                ReadOnlySpan<byte> rgba = canvas;
+                if (i > 0)
+                {
+                    if (FrameDiff.TryGetChangedRect(previousFrame, canvas, canvasWidth, canvasHeight, out var rect))
+                    {
+                        rectX = rect.X;
+                        rectY = rect.Y;
+                        rectWidth = rect.Width;
+                        rectHeight = rect.Height;
+                        FrameDiff.CopyRect(canvas, canvasWidth, rectX, rectY, rectWidth, rectHeight, rectBuffer);
+                        rgba = rectBuffer[..(rectWidth * rectHeight * 4)];
+                    }
+                    else
+                    {
+                        rectWidth = 1;
+                        rectHeight = 1;
+                        rgba = canvas[..4];
+                    }
+                }
+
+                previousFrame = canvas;
+
+                var staticBytes = EncodeStaticFrame(rgba, rectWidth, rectHeight, options, ImageMetadata.Empty, frameBuffer, out var staticLength, out error, out _);
                 if (!staticBytes) return false;
 
-                position = WriteAnmf(target, position, canvasWidth, canvasHeight, frames[i].DelayMilliseconds, frameBuffer.AsSpan(0, staticLength), options.Lossless);
+                position = WriteAnmf(target, position, rectX, rectY, rectWidth, rectHeight, frames[i].DelayMilliseconds, frameBuffer.AsSpan(0, staticLength), options.Lossless);
             }
 
             // RIFF 大小回填：总长 - 8（header 8 字节不计）。
@@ -216,8 +247,10 @@ internal static partial class WebpCodec
     private static int WriteAnmf(
         Span<byte> destination,
         int position,
-        int canvasWidth,
-        int canvasHeight,
+        int rectX,
+        int rectY,
+        int rectWidth,
+        int rectHeight,
         int delayMilliseconds,
         ReadOnlySpan<byte> staticWebp,
         bool lossless)
@@ -226,10 +259,10 @@ internal static partial class WebpCodec
         var payloadStart = position + 8;
         var header = destination.Slice(payloadStart, 16);
         header.Clear();
-        WriteUInt24(header, 0, 0); // X
-        WriteUInt24(header, 3, 0); // Y
-        WriteUInt24(header, 6, canvasWidth - 1);
-        WriteUInt24(header, 9, canvasHeight - 1);
+        WriteUInt24(header, 0, rectX);
+        WriteUInt24(header, 3, rectY);
+        WriteUInt24(header, 6, rectWidth - 1);
+        WriteUInt24(header, 9, rectHeight - 1);
         var duration = Math.Clamp(delayMilliseconds, 0, 0xFFFFFF);
         WriteUInt24(header, 12, duration);
         // bit0 dispose=0（none），bit1 blend=1（no-blend：整画布已合成，直接覆盖）。

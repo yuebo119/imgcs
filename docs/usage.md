@@ -307,7 +307,7 @@ GIF 的循环次数来自循环应用扩展，APNG 来自 `acTL`，WebP 来自 `
 
 ### 4.1 动画帧编码
 
-三种格式的帧序列编码入口输入同一契约：每帧 `AnimationFrame.Pixels` 是**已合成到画布**的整画布 RGBA8（直接对接 `TryEnumerateFrames` 的输出）。
+三种格式的帧序列编码入口输入同一契约：每帧 `AnimationFrame.Pixels` 是**已合成到画布**的整画布 RGBA8（直接对接 `TryEnumerateFrames` 的输出）。编码器内部按相邻帧差写变化矩形（IR-08）：无变化帧写 1×1 占位，局部变化只编码变化区域；GIF 的 disposal 为 1（保留），APNG 与 WebP 用不处置加源替换。
 
 ```csharp
 var frames = new List<AnimationFrame>();

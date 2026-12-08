@@ -1,6 +1,8 @@
-// APNG 帧序列编码（ADR-031）：acTL + 每帧 fcTL/IDAT 或 fcTL/fdAT，整画布、无混合。
+// APNG 帧序列编码（ADR-031）：acTL + 每帧 fcTL/IDAT 或 fcTL/fdAT；ADR-035（IR-08）起按帧差写变化矩形。
 using System.IO.Compression;
 using ImgCs.Core;
+using ImgCs.Core.Animation;
+using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Codecs.Png;
 
@@ -110,17 +112,45 @@ internal static partial class PngCodec
 
             var sequence = 0u;
             Span<byte> fctl = stackalloc byte[26];
+            var previousFrame = ReadOnlySpan<byte>.Empty;
+            using var rectOwner = new PooledBuffer(canvasWidth * canvasHeight * 4);
+            var rectBuffer = rectOwner.View;
             for (var i = 0; i < frames.Length; i++)
             {
-                var rgba = frames[i].Pixels.Span;
+                var canvas = frames[i].Pixels.Span;
+
+                // 帧差（IR-08）：首帧整画布；后续帧只编码变化矩形，无变化写 1×1 占位（取画布原点像素）。
+                int rectX = 0, rectY = 0, rectWidth = canvasWidth, rectHeight = canvasHeight;
+                ReadOnlySpan<byte> rgba = canvas;
+                if (i > 0)
+                {
+                    if (FrameDiff.TryGetChangedRect(previousFrame, canvas, canvasWidth, canvasHeight, out var rect))
+                    {
+                        rectX = rect.X;
+                        rectY = rect.Y;
+                        rectWidth = rect.Width;
+                        rectHeight = rect.Height;
+                        FrameDiff.CopyRect(canvas, canvasWidth, rectX, rectY, rectWidth, rectHeight, rectBuffer);
+                        rgba = rectBuffer[..(rectWidth * rectHeight * 4)];
+                    }
+                    else
+                    {
+                        rectWidth = 1;
+                        rectHeight = 1;
+                        rgba = canvas[..4];
+                    }
+                }
+
+                previousFrame = canvas;
+
                 var format = new ChosenFormat(6, 8, null, null, null);
-                var frameWritten = Encode(rgba, canvasWidth, canvasHeight, canvasWidth * 4, format, 0, zlibLevel, frameBuffer, ImageMetadata.Empty, out _);
+                var frameWritten = Encode(rgba, rectWidth, rectHeight, rectWidth * 4, format, 0, zlibLevel, frameBuffer, ImageMetadata.Empty, out _);
 
                 WriteUInt32Big(fctl, 0, sequence++);
-                WriteUInt32Big(fctl, 4, (uint)canvasWidth);
-                WriteUInt32Big(fctl, 8, (uint)canvasHeight);
-                WriteUInt32Big(fctl, 12, 0);
-                WriteUInt32Big(fctl, 16, 0);
+                WriteUInt32Big(fctl, 4, (uint)rectWidth);
+                WriteUInt32Big(fctl, 8, (uint)rectHeight);
+                WriteUInt32Big(fctl, 12, (uint)rectX);
+                WriteUInt32Big(fctl, 16, (uint)rectY);
                 var (delayNum, delayDen) = DelayToApng(frames[i].DelayMilliseconds);
                 fctl[20] = (byte)(delayNum >> 8);
                 fctl[21] = (byte)delayNum;
