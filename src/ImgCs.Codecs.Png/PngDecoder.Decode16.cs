@@ -65,6 +65,13 @@ internal static partial class PngDecoder
         if (channels == 0) return false;
 
         var destinationRow = destination.Slice(y * stride, file.Width);
+        // 8 位单通道灰度（CT0）非交错：像素值与源字节恒等，整行直拷，避开逐像素位深分支。
+        if (file.BitDepth == 8 && channels == 1 && x0 == 0 && xStep == 1)
+        {
+            row[..passWidth].CopyTo(destinationRow);
+            return true;
+        }
+
         for (var i = 0; i < passWidth; i++)
         {
             var value = ReadSample(row, i * channels, file.BitDepth);
