@@ -27,10 +27,4 @@ internal static class ImageSizeLimits
         width > 0 && height > 0 &&
         width <= MaxEdge && height <= MaxEdge &&
         (long)width * height <= MaxPixels;
-
-    /// <summary>尺寸是否满足放宽后的绝对上限（不含默认上限）。</summary>
-    internal static bool IsValidAboveDefault(int width, int height) =>
-        width > 0 && height > 0 &&
-        width <= MaxEdge && height <= MaxEdge &&
-        (long)width * height <= AbsoluteMaxPixels;
 }

@@ -10,8 +10,9 @@ internal static partial class JpegParser
     {
         // 段布局：长度(2) + "Adobe"(5) + version(2) + flags0(2) + flags1(2) + transform(1)。
         if (segment.Length < 14 || !segment.Slice(2, 5).SequenceEqual("Adobe"u8)) return;
-        var transform = segment[13];
-        if (transform is 0 or 2) file.Frame.AdobeTransform = transform;
+
+        // 记录原始值：4 分量在 Validate 里按 0（CMYK）/2（YCCK）判定，其它值报不支持（ADR-035 IR-19）。
+        file.Frame.AdobeTransform = segment[13];
     }
 
     private static bool ParseSof(ReadOnlySpan<byte> segment, bool progressive, JpegFile file, out DecodeError error)
@@ -30,7 +31,7 @@ internal static partial class JpegParser
 
         if (precision != 8)
         {
-            error = DecodeError.UnsupportedFeature; // 12 位
+            error = DecodeError.UnsupportedBitDepth12; // ADR-035 IR-19：12 位精度可区分
             return false;
         }
 

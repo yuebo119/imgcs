@@ -33,7 +33,7 @@ public class ErrorSemanticsTests
     }
 
     [Fact]
-    public void TwelveBitJpeg_IsUnsupportedFeature()
+    public void TwelveBitJpeg_ReportsBitDepth12()
     {
         var jpeg = JpegFixtures.Encode(16, 16);
         var sof = FindMarker(jpeg, 0xC0, 0xC1, 0xC2);
@@ -41,7 +41,7 @@ public class ErrorSemanticsTests
         jpeg[sof + 4] = 12; // 精度字节
 
         Assert.False(ImageCodec.TryReadInfo(jpeg, out _, out var error));
-        Assert.Equal(DecodeError.UnsupportedFeature, error);
+        Assert.Equal(DecodeError.UnsupportedBitDepth12, error);
     }
 
     [Fact]

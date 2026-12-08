@@ -98,11 +98,15 @@ internal static partial class JpegParser
                     break;
 
                 case JpegMarkers.Sof3:
+                    file = new JpegFile();
+                    error = DecodeError.UnsupportedFeature; // 无损 JPEG（SOF3），首版不支持
+                    return false;
+
                 case JpegMarkers.Sof9:
                 case JpegMarkers.Sof10:
                 case JpegMarkers.Sof11:
                     file = new JpegFile();
-                    error = DecodeError.UnsupportedFeature; // 无损 / 算术编码熵流，首版不支持
+                    error = DecodeError.UnsupportedArithmeticCoding; // ADR-035 IR-19：算术编码熵流
                     return false;
 
                 case JpegMarkers.App14:
@@ -163,7 +167,8 @@ internal static partial class JpegParser
             }
             else if (file.Frame.AdobeTransform != 2)
             {
-                error = DecodeError.UnsupportedFeature;
+                // ADR-035 IR-19：4 分量只接受 transform 0（CMYK）与 2（YCCK），其它值属不支持的组合。
+                error = DecodeError.UnsupportedComponentCount;
                 return false;
             }
         }

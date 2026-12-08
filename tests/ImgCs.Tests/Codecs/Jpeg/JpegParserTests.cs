@@ -83,7 +83,7 @@ public class JpegParserTests
         jpeg[sofOffset + 1] = 0xC9;
 
         Assert.False(JpegParser.TryParse(jpeg, out _, out var error));
-        Assert.Equal(DecodeError.UnsupportedFeature, error);
+        Assert.Equal(DecodeError.UnsupportedArithmeticCoding, error);
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public class JpegParserTests
         jpeg[sofOffset + 4] = 12;
 
         Assert.False(JpegParser.TryParse(jpeg, out _, out var error));
-        Assert.Equal(DecodeError.UnsupportedFeature, error);
+        Assert.Equal(DecodeError.UnsupportedBitDepth12, error);
     }
 
     [Fact]
@@ -208,6 +208,32 @@ public class JpegParserTests
 
         Assert.False(JpegParser.TryParse(jpeg, out _, out var error));
         Assert.Equal(DecodeError.UnsupportedFeature, error);
+    }
+
+    [Fact]
+    public void FourComponentInvalidTransform_ReturnsUnsupportedComponentCount()
+    {
+        // 4 分量只接受 transform 0（CMYK）与 2（YCCK）；改成 1 属不支持的组合（ADR-035 IR-19）。
+        var jpeg = JpegFixtures.EncodeWithColor(16, 16, SixLabors.ImageSharp.Formats.Jpeg.JpegEncodingColor.Cmyk);
+        var adobe = FindAscii(jpeg, "Adobe");
+        Assert.True(adobe > 4, "找不到 APP14 Adobe 标识");
+        Assert.True(jpeg[adobe - 4] == 0xFF && jpeg[adobe - 3] == 0xEE, $"Adobe 标识不在 APP14 段内（偏移 {adobe}）");
+        jpeg[adobe + 11] = 1; // 版本 2 + flags0 2 + flags1 2 之后的 transform 字节
+
+        // Validate 在门面入口执行（解析器本身只收集段），用 TryReadInfo 走完整链路。
+        Assert.False(ImageCodec.TryReadInfo(jpeg, out _, out var error));
+        Assert.Equal(DecodeError.UnsupportedComponentCount, error);
+    }
+
+    private static int FindAscii(byte[] data, string text)
+    {
+        var pattern = System.Text.Encoding.ASCII.GetBytes(text);
+        for (var i = 0; i + pattern.Length <= data.Length; i++)
+        {
+            if (data.AsSpan(i, pattern.Length).SequenceEqual(pattern)) return i;
+        }
+
+        return -1;
     }
 
     private static int FindMarker(byte[] data, byte first, byte second, byte third)
