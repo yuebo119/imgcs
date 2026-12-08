@@ -31,11 +31,11 @@
 | FR-D-06 | 损坏输入（非法熵流、越界索引、循环引用）在有限步内失败 | 每格式至少 2 个畸形样本；要求不超时、不越界 |
 | FR-D-07 | 模糊测试：每格式至少一个种子语料目录，变异输入连续运行不得崩溃、不得超时、不得无界分配 | 每格式连续运行 30 分钟无崩溃与超时，覆盖路径数入台账 |
 | FR-D-08 | 高位深输入（16 位 PNG/TIFF/PBM）输出到 RGBA8 时按四舍五入归一化：`(v * 255 + 32767) / 65535`，等价于 `(v + 128) / 257` | 16 位阶梯用例（0、1、128、32767、65535 与随机采样）逐值核对 |
-| FR-D-09 | 输出像素布局可配置：`DecodeOptions.PixelFormat` 支持 Rgba32（默认）、Bgra32、Rgb24、Bgr24、Gray8 五种 8 位布局，以及 Rgba64、Rgb48、Gray16 三种 16 位布局；非 Rgba32 允许一次中间 RGBA 转换（ADR-016 / ADR-018）。16 位布局只接受 8 位源：源位深大于 8 时返回 `UnsupportedFeature`，不做有损中转（ADR-022） | 各布局与 RGBA 参考转换逐字节一致；集式入口长度按目标 bpp；stride/容量按目标 bpp 校验；16 位布局下 8 位源按 `v * 257` 升位，端点 0/255 精确映射到 0/65535；16 位源请求 16 位布局返回 `UnsupportedFeature` |
+| FR-D-09 | 输出像素布局可配置：`DecodeOptions.PixelFormat` 支持 Rgba32（默认）、Bgra32、Rgb24、Bgr24、Gray8 五种 8 位布局，以及 Rgba64、Rgb48、Gray16 三种 16 位布局；非 Rgba32 允许一次中间 RGBA 转换（ADR-016 / ADR-018）。16 位布局：PNG 16 位源按 color type 直出（ADR-035），其余格式源位深大于 8 时返回 `UnsupportedFeature`，不做有损中转（ADR-022） | 各布局与 RGBA 参考转换逐字节一致；集式入口长度按目标 bpp；stride/容量按目标 bpp 校验；16 位布局下 8 位源按 `v * 257` 升位，端点 0/255 精确映射到 0/65535；16 位 PNG 源往返逐通道相等；非 PNG 的 16 位源请求 16 位布局返回 `UnsupportedFeature` |
 | FR-D-10 | 浮点 TIFF（SampleFormat=IEEEFP、32 位）与 EXR 共用专用入口 `TryDecodeFloat` / `TryDecodeFloatInto`；通用 RGBA8 路径返回 UnsupportedFeature | 浮点往返 float 逐值一致；`TryReadInfo` 报 BitsPerChannel=32；通用解码显式不支持 |
 | FR-D-11 | 区域解码：`TryDecodeRegion` 输出指定像素矩形，布局随 `DecodeOptions.PixelFormat`。策略按格式分级（ADR-018）：PNG 整宽 + 8 位 RGBA 走按需行窗口（反滤波仍到窗口末行，窗口外跳过展开与写出）；其余情形为整图解码后裁剪 | 子区域与整图对应区逐字节一致（含 Adam7 交错与五语料）；越界返回 InvalidData；容量不足返回 DestinationTooSmall；行窗口模式下目标只按窗口高度分配 |
 | FR-D-12 | 元数据读取：`TryReadMetadata` 返回 ICC / EXIF / XMP 原始块与 EXIF Orientation 标量，覆盖 PNG、JPEG、TIFF、WebP；其它格式返回空快照且不报错（ADR-018） | 四格式各至少一个块提取用例；Orientation 1..8 全值可读；损坏块不影响解码；`ImageInfo` 字段集不变 |
-| FR-D-13 | EXIF Orientation 转正：`DecodeOptions.ApplyOrientation` 置 true 时按 8 种 EXIF 值重排像素，5..8 宽高互换；默认 false（ADR-018）。只对 JPEG 生效，TIFF 的 Orientation 2..8 在解析阶段即被拒绝 | 各 Orientation 与手工构造的期望映射逐像素一致；对合变换两次复合回原图；6/8 两次复合等于 180° |
+| FR-D-13 | EXIF Orientation 转正：`DecodeOptions.ApplyOrientation` 置 true 时按 8 种 EXIF 值重排像素，5..8 宽高互换；默认 false（ADR-018）。对 JPEG（APP1）、PNG（eXIf）与 WebP（EXIF）生效，TIFF 的 Orientation 2..8 在解析阶段即被拒绝 | 各 Orientation 与手工构造的期望映射逐像素一致；对合变换两次复合回原图；6/8 两次复合等于 180°；三格式 8 方向读头尺寸与解码像素同时正确 |
 | FR-D-14 | 流式解码入口：`TryDecodeStream` 从 `Stream` 读取，内部先读满再走既有 span 路径（ADR-019/021）。不保证零分配，零分配承诺只对 span 入口成立；编码侧不提供 Stream 入口，调用方用 `GetMaxEncodedSize` + 强类型 span 入口 + `Stream.Write` | 与 span 路径逐字节一致；不可 seek 流可用；`MaxInputBytes` 超限返回 DimensionTooLarge；空流与截断返回 Truncated |
 | FR-D-15 | 动画帧枚举：`TryEnumerateFrames` 支持 GIF（4 种 disposal）、动画 WebP（ANMF blend/dispose）、APNG（dispose/blend）；每帧输出已合成到画布的 RGBA8；静态图返回单帧（ADR-019） | 三格式各自的 disposal 逐值验证；帧数与尺寸正确；非动画格式单帧；调用方可传自定义集合做流式消费 |
 | FR-D-16 | JPEG DCT 缩放：`DecodeOptions.ScaleDenom` 取 2/4/8 时输出 `ceil(w/N)×ceil(h/N)`；2 与 4 走 N×N 缩减 IDCT（Q14 定点），8 只取每块 DC；支持任意色度采样率（ADR-019/020） | 三档尺寸正确（含 ceil 边界）；缩减 IDCT 的 DC-only 输出恒为 DC/8；与全解后 resize 的相关系数 >0.85；4:2:0 与 4:4:4 均可缩放；非法取值抛 ArgumentOutOfRangeException |
@@ -191,7 +191,7 @@ WebP 有损编码的体积判据单列（ADR-026）：六语料 q75 产物字节
 | 项 | 理由 |
 |---|---|
 | APNG 与动画 WebP **编码**、跨格式动画转换 | GIF 动画编码已按 ADR-030 落地，APNG 与动画 WebP 帧编码已按 ADR-031 落地（`TryEncodePngFrames` / `TryEncodeWebpFrames`）；跨格式动画转换仍需统一时间轴模型，另立需求 |
-| ICC 色彩空间转换 | 只透传 ICC profile 原始字节（FR-D-12），不做 profile 解析与色彩空间转换 |
+| ICC 色彩空间转换 | 只透传 ICC profile 原始字节（FR-D-12）；允许读取 header 128 字节做色彩空间与描述判断（ADR-035），不做色彩转换、CMM 与完整校验 |
 | EXIF/XMP 字段级解析 | 只透传原始块，并读 Orientation 一个字段（FR-D-12/13）；不建通用标签框架 |
 | 多线程并行 | 单线程口径，避免与性能对比的可比性冲突 |
 | GPU 加速 | 纯托管约束下无收益路径 |

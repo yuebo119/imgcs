@@ -82,6 +82,10 @@ public static int GetMaxEncodedSizeWebpFrames(int canvasWidth, int canvasHeight,
 - 不做跨格式动画转换（GIF↔APNG↔WebP）：需要统一时间轴与调色板/alpha 语义，另立需求。
 - APNG 不写 `dispose_op = BACKGROUND` 或 `PREVIOUS` 的编码策略；解码侧继续支持全部值。
 
+## 2026-12-08 后续修订
+
+§6「不做帧差编码、变化区域 bbox、跨帧调色板复用」被 ADR-035 决策 2 取代：同源 APNG 重编码体积 +19% 是真实开销，三格式改为统一帧差引擎，`fcTL` 的偏移与尺寸按变化矩形写出，`dispose_op` 与 `blend_op` 按差异选择。输入契约（已合成整画布帧）不变。原文不追溯改写。
+
 ## 后果
 
 - 三种格式的动画资产都能「解码 → 变换 → 重编码」，不再静默退化首帧。
