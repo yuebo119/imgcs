@@ -10,7 +10,7 @@ internal static partial class Quantizer
     /// <summary>诊断：把计时戳差转成 ms（仅 PhaseTrace 为 true 时调用）。</summary>
     private static double PhaseMs(long start) =>
         (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-    public static (byte R, byte G, byte B)[] Build(ReadOnlySpan<byte> rgba, int width, int height, int stride, int maxColors, bool transparency, Span<byte> indices, out int usedColors)
+    public static (byte R, byte G, byte B)[] Build(ReadOnlySpan<byte> rgba, int width, int height, int stride, int maxColors, bool transparency, Span<byte> indices, out int usedColors, bool dither = false)
     {
         // 精确颜色统计（≤ ExactColorLimit 时保持「唯一色往返无损」）；超过阈值切 5-5-5 直方图，
         // 把 MedianCut 的输入规模从「唯一色数」压到 ≤ 32768（WhiteNoise 的 207 万色降到 3 万级）。
@@ -271,6 +271,20 @@ internal static partial class Quantizer
         GifCodec.AllocMark("q-colors", ref allocStart);
         var medianCutMs = trace ? PhaseMs(phaseStart) : 0;
         if (trace) phaseStart = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        if (dither)
+        {
+            // 抖动路径逐像素扩散误差，不能走精确字典与 5-5-5 缓存（会抹掉扩散效果）。
+            MapWithDither(rgba, width, height, stride, palette, transparency, indices);
+            if (trace)
+            {
+                GifCodec.QuantizeBreakdown = (histogramMs, medianCutMs, PhaseMs(phaseStart));
+            }
+
+            usedColors = palette.Length;
+            GifCodec.AllocMark("q-map", ref allocStart);
+            return palette;
+        }
 
         // 精确颜色直映射（唯一色 ≤ 调色板容量时往返无损），其余走 5-5-5 缓存。
         // 走 5-5-5 直方图路径时唯一色必然远超调色板容量，跳过精确字典以省一次逐像素查找。

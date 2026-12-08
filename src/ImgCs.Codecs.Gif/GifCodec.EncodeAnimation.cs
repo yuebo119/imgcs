@@ -86,9 +86,10 @@ internal static partial class GifCodec
                     }
                 }
 
-                var paletteSize = hasTransparency ? 255 : 256;
+                var maxColors = Math.Clamp(options.PaletteColors, 2, 256);
+                var paletteSize = Math.Min(maxColors, hasTransparency ? 255 : 256);
                 var palette = Quantizer.Build(
-                    rgba, canvasWidth, canvasHeight, canvasWidth * 4, paletteSize, hasTransparency, indicesView, out var usedColors);
+                    rgba, canvasWidth, canvasHeight, canvasWidth * 4, paletteSize, hasTransparency, indicesView, out var usedColors, options.Dither);
 
                 var logicalPaletteSize = 2;
                 while (logicalPaletteSize < Math.Max(2, usedColors + (hasTransparency ? 1 : 0))) logicalPaletteSize <<= 1;

@@ -36,7 +36,8 @@ internal static partial class GifCodec
 
         var afterAlphaScan = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 
-        var paletteSize = hasTransparency ? 255 : 256;
+        var maxColors = Math.Clamp(options.PaletteColors, 2, 256);
+        var paletteSize = Math.Min(maxColors, hasTransparency ? 255 : 256);
         var allocStart = AllocNow();
         // indices 与输出缓冲都走池租借（ADR-003）。池返回的数组可能大于请求，indices 的有效长度是像素数
         var pixelCount = width * height;
@@ -46,7 +47,7 @@ internal static partial class GifCodec
         try
         {
             AllocMark("indices", ref allocStart);
-            var palette = Quantizer.Build(rgba, width, height, sourceStride, paletteSize, hasTransparency, indicesView, out var usedColors);
+            var palette = Quantizer.Build(rgba, width, height, sourceStride, paletteSize, hasTransparency, indicesView, out var usedColors, options.Dither);
             AllocMark("quantize", ref allocStart);
 
             var afterQuantize = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
