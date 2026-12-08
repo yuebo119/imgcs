@@ -108,6 +108,86 @@ public class Png16BitTests
         Assert.Equal(default, info);
     }
 
+    [Fact]
+    public void Rgba64Source_RoundTripsThroughEncoder()
+    {
+        var source = BuildRgba64Source();
+        var png = new byte[ImageCodec.GetMaxEncodedSize(Width, Height, ImageFormat.Png) * 2];
+        var ok = ImageCodec.TryEncodePng(source, Width, Height, Width * 8, PngEncodeOptions.Default, png, out var written, out var encodeError, PixelFormat.Rgba64);
+        Assert.Equal(EncodeError.None, encodeError);
+        Assert.True(ok);
+
+        Assert.True(ImageCodec.TryDecode(png.AsSpan(0, written), out var pixels, out var info, out var error, new DecodeOptions { PixelFormat = PixelFormat.Rgba64 }), error.ToString());
+        Assert.Equal(16, info.BitsPerChannel);
+        Assert.True(source.AsSpan(0, Width * Height * 8).SequenceEqual(pixels));
+    }
+
+    [Fact]
+    public void Rgb48AndGray16_RoundTrip()
+    {
+        var rgbSource = new byte[Width * Height * 6];
+        var graySource = new byte[Width * Height * 2];
+        for (var i = 0; i < Width * Height; i++)
+        {
+            var value = (ushort)(i * 911 + 1234);
+            rgbSource[i * 6] = (byte)value;
+            rgbSource[i * 6 + 1] = (byte)(value >> 8);
+            rgbSource[i * 6 + 2] = (byte)(value >> 4);
+            rgbSource[i * 6 + 3] = (byte)(value >> 12);
+            rgbSource[i * 6 + 4] = (byte)(value >> 8);
+            rgbSource[i * 6 + 5] = (byte)value;
+            graySource[i * 2] = (byte)value;
+            graySource[i * 2 + 1] = (byte)(value >> 8);
+        }
+
+        var rgbPng = new byte[ImageCodec.GetMaxEncodedSize(Width, Height, ImageFormat.Png) * 2];
+        Assert.True(ImageCodec.TryEncodePng(rgbSource, Width, Height, Width * 6, PngEncodeOptions.Default, rgbPng, out var rgbWritten, out var rgbError, PixelFormat.Rgb48), rgbError.ToString());
+        Assert.True(ImageCodec.TryDecode(rgbPng.AsSpan(0, rgbWritten), out var rgbPixels, out _, out var rgbDecodeError, new DecodeOptions { PixelFormat = PixelFormat.Rgb48 }), rgbDecodeError.ToString());
+        Assert.True(rgbSource.AsSpan(0, Width * Height * 6).SequenceEqual(rgbPixels));
+
+        var grayPng = new byte[ImageCodec.GetMaxEncodedSize(Width, Height, ImageFormat.Png) * 2];
+        Assert.True(ImageCodec.TryEncodePng(graySource, Width, Height, Width * 2, PngEncodeOptions.Default, grayPng, out var grayWritten, out var grayError, PixelFormat.Gray16), grayError.ToString());
+        Assert.True(ImageCodec.TryDecode(grayPng.AsSpan(0, grayWritten), out var grayPixels, out _, out var grayDecodeError, new DecodeOptions { PixelFormat = PixelFormat.Gray16 }), grayDecodeError.ToString());
+        Assert.True(graySource.AsSpan(0, Width * Height * 2).SequenceEqual(grayPixels));
+    }
+
+    [Fact]
+    public void BitDepth16_WithEightBitSource_ReturnsInvalidArgument()
+    {
+        var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, Width, Height, 3);
+        var png = new byte[ImageCodec.GetMaxEncodedSize(Width, Height, ImageFormat.Png)];
+        Assert.False(ImageCodec.TryEncodePng(rgba, Width, Height, Width * 4, new PngEncodeOptions { BitDepth = 16 }, png, out _, out var error));
+        Assert.Equal(EncodeError.InvalidArgument, error);
+    }
+
+    [Fact]
+    public void BitDepth8_WithSixteenBitSource_Downcasts()
+    {
+        var source = BuildRgba64Source();
+        var png = new byte[ImageCodec.GetMaxEncodedSize(Width, Height, ImageFormat.Png)];
+        Assert.True(ImageCodec.TryEncodePng(source, Width, Height, Width * 8, new PngEncodeOptions { BitDepth = 8 }, png, out var written, out var encodeError, PixelFormat.Rgba64), encodeError.ToString());
+
+        Assert.True(ImageCodec.TryDecode(png.AsSpan(0, written), out var pixels, out _, out var error), error.ToString());
+        for (var i = 0; i < Width * Height * 4; i++)
+        {
+            var value = (ushort)(source[i * 2] | source[i * 2 + 1] << 8);
+            Assert.Equal((byte)((value + 128) / 257), pixels[i]);
+        }
+    }
+
+    private static byte[] BuildRgba64Source()
+    {
+        var source = new byte[Width * Height * 8];
+        for (var i = 0; i < Width * Height * 4; i++)
+        {
+            var value = (ushort)(i * 1234 + 7);
+            source[i * 2] = (byte)value;
+            source[i * 2 + 1] = (byte)(value >> 8);
+        }
+
+        return source;
+    }
+
     /// <summary>构造 16 位 PNG（非交错）：IHDR + zlib(IDAT) + IEND。</summary>
     private static byte[] BuildPng16(int colorType, ushort[] samples)
     {

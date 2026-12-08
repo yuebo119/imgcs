@@ -22,18 +22,34 @@ public static partial class ImageCodec
         using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
         if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
 
-        var request = new EncodeRequest<JpegEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride), destination, options);
+        var request = new EncodeRequest<JpegEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride, source.SourceFormat), destination, options);
         if (!JpegCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
 
-    /// <summary>编码 PNG 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。源布局契约同 <see cref="TryEncodeJpeg"/>。</summary>
+    /// <summary>编码 PNG 到调用方缓冲；容量不足时回填所需字节数（FR-E-04）。源布局契约同 <see cref="TryEncodeJpeg"/>，另接受 16 位源（ADR-035，IR-11）。</summary>
     public static bool TryEncodePng(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, in PngEncodeOptions options, Span<byte> destination, out int bytesWritten, out EncodeError error, PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
-        using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
+        using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat, allow16Bit: true);
         if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
 
-        var request = new EncodeRequest<PngEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride), destination, options);
+        var is16BitSource = ImgCs.Primitives.Pixels.PixelFormatInfo.Is16Bit(source.SourceFormat);
+        if (options.BitDepth == 16 && !is16BitSource)
+        {
+            bytesWritten = 0;
+            error = EncodeError.InvalidArgument;
+            return false;
+        }
+
+        // BitDepth=8 时 16 位源按 (v + 128) / 257 降位；其余情形保留原布局（16 位源直写 16 位 PNG）。
+        using var downcast = is16BitSource && options.BitDepth == 8
+            ? Downcast16ToRgba8(source.Pixels, width, height, source.Stride, source.SourceFormat)
+            : default;
+        var pixels = downcast.Ok ? downcast.Pixels : source.Pixels;
+        var effectiveStride = downcast.Ok ? downcast.Stride : source.Stride;
+        var effectiveFormat = downcast.Ok ? PixelFormat.Rgba32 : source.SourceFormat;
+
+        var request = new EncodeRequest<PngEncodeOptions>(new PixelSource(pixels, width, height, effectiveStride, effectiveFormat), destination, options);
         if (!PngCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
@@ -44,7 +60,7 @@ public static partial class ImageCodec
         using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
         if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
 
-        var request = new EncodeRequest<GifEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride), destination, options);
+        var request = new EncodeRequest<GifEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride, source.SourceFormat), destination, options);
         if (!GifCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
@@ -250,7 +266,7 @@ public static partial class ImageCodec
         using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
         if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
 
-        var request = new EncodeRequest<BmpEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride), destination, options);
+        var request = new EncodeRequest<BmpEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride, source.SourceFormat), destination, options);
         if (!BmpCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
@@ -261,7 +277,7 @@ public static partial class ImageCodec
         using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
         if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
 
-        var request = new EncodeRequest<TiffEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride), destination, options);
+        var request = new EncodeRequest<TiffEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride, source.SourceFormat), destination, options);
         if (!TiffCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
@@ -272,7 +288,7 @@ public static partial class ImageCodec
         using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
         if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
 
-        var request = new EncodeRequest<TgaEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride), destination, options);
+        var request = new EncodeRequest<TgaEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride, source.SourceFormat), destination, options);
         if (!TgaCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
@@ -283,7 +299,7 @@ public static partial class ImageCodec
         using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
         if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
 
-        var request = new EncodeRequest<PbmEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride), destination, options);
+        var request = new EncodeRequest<PbmEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride, source.SourceFormat), destination, options);
         if (!PbmCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
@@ -294,7 +310,7 @@ public static partial class ImageCodec
         using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
         if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
 
-        var request = new EncodeRequest<EmptyEncodeConfig>(new PixelSource(source.Pixels, width, height, source.Stride), destination, default);
+        var request = new EncodeRequest<EmptyEncodeConfig>(new PixelSource(source.Pixels, width, height, source.Stride, source.SourceFormat), destination, default);
         if (!QoiCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
@@ -305,7 +321,7 @@ public static partial class ImageCodec
         using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
         if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
 
-        var request = new EncodeRequest<EmptyEncodeConfig>(new PixelSource(source.Pixels, width, height, source.Stride), destination, default);
+        var request = new EncodeRequest<EmptyEncodeConfig>(new PixelSource(source.Pixels, width, height, source.Stride, source.SourceFormat), destination, default);
         if (!WebpCodec.TryEncode(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
@@ -316,7 +332,7 @@ public static partial class ImageCodec
         using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
         if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
 
-        var request = new EncodeRequest<WebpLosslessEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride), destination, options);
+        var request = new EncodeRequest<WebpLosslessEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride, source.SourceFormat), destination, options);
         if (!WebpCodec.TryEncodeLossless(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }
@@ -339,7 +355,7 @@ public static partial class ImageCodec
         using var source = NormalizeSource(rgba, width, height, sourceStride, sourceFormat);
         if (!source.Ok) return FailSourceLayout(out bytesWritten, out error);
 
-        var request = new EncodeRequest<WebpLossyEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride), destination, options);
+        var request = new EncodeRequest<WebpLossyEncodeOptions>(new PixelSource(source.Pixels, width, height, source.Stride, source.SourceFormat), destination, options);
         if (!WebpCodec.TryEncodeLossy(in request, out var result)) return FailEncode(result, out bytesWritten, out error);
         return CompleteEncode(result, out bytesWritten, out error);
     }

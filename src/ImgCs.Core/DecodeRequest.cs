@@ -7,12 +7,16 @@ internal readonly ref struct PixelSource
     public readonly int Height;
     public readonly int Stride;
 
-    public PixelSource(ReadOnlySpan<byte> pixels, int width, int height, int stride)
+    /// <summary>归一化后的源布局（ADR-035，IR-11）：8 位入口一律 Rgba32；PNG 16 位源保留原布局。</summary>
+    public readonly PixelFormat SourceFormat;
+
+    public PixelSource(ReadOnlySpan<byte> pixels, int width, int height, int stride, PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
         Pixels = pixels;
         Width = width;
         Height = height;
         Stride = stride;
+        SourceFormat = sourceFormat;
     }
 }
 

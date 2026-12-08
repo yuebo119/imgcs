@@ -75,7 +75,7 @@ internal static partial class PngCodec
 
         var timing = Diagnostics.Timing;
         var scanWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
-        var format = ChooseColorType(rgba, width, height, sourceStride, options);
+        var format = ChooseColorType(rgba, width, height, sourceStride, options, request.Source.SourceFormat);
         scanWatch?.Stop();
         if (format.ColorType < 0)
         {
@@ -85,10 +85,13 @@ internal static partial class PngCodec
 
         var metadata = MetadataWriter.ApplyPolicy(options.Metadata, options.MetadataPolicy, out warnings);
         var bound = GetMaxEncodedSize(width, height) + (int)PngMetadataWriter.GetOverhead(metadata);
+        // 16 位源的滤波后原始字节是 8 位的两倍（ADR-035，IR-11）；公开上界接口不含位深参数，
+        // 调用方按 GetMaxEncodedSize 分配时由 BufferTooSmall 回填值二次分配。
+        if (format.BitDepth == 16) bound *= 2;
         var buffer = RentLarge(bound);
         try
         {
-            var written = Encode(rgba, width, height, sourceStride, format, timing ? scanWatch!.Elapsed.TotalMilliseconds : 0, zlibLevel, buffer, metadata, out var writeWarnings);
+            var written = Encode(rgba, width, height, sourceStride, format, timing ? scanWatch!.Elapsed.TotalMilliseconds : 0, zlibLevel, buffer, metadata, out var writeWarnings, request.Source.SourceFormat);
             warnings |= writeWarnings;
 
             if (!EncodeDestinationGuard.Ensure(destination, written, out bytesWritten, out error)) return false;
@@ -102,15 +105,15 @@ internal static partial class PngCodec
         }
     }
 
-    private static int Encode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ChosenFormat format, double scanMs, CompressionLevel zlibLevel, byte[] destination, ImageMetadata metadata, out EncodeWarning warnings)
+    private static int Encode(ReadOnlySpan<byte> rgba, int width, int height, int sourceStride, ChosenFormat format, double scanMs, CompressionLevel zlibLevel, byte[] destination, ImageMetadata metadata, out EncodeWarning warnings, PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
         warnings = EncodeWarning.None;
         var timing = Diagnostics.Timing;
         var colorType = format.ColorType;
         var channels = colorType switch { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4, _ => 4 };
         var rowBytes = (width * channels * format.BitDepth + 7) / 8;
-        // 滤波字节差基准（PNG 规范）：位深不足 8 位的索引行按单字节算
-        var filterUnit = format.BitDepth < 8 ? 1 : channels;
+        // 滤波字节差基准（PNG 规范）：位深不足 8 位的索引行按单字节算，16 位按每样本 2 字节。
+        var filterUnit = format.BitDepth < 8 ? 1 : channels * (format.BitDepth / 8);
         var rawBytes = (rowBytes + 1) * height;
         // T-F06：滤波后 raw 走两级池（1920×1080 RGBA 8.3 MB 命中 16 MB 档，跨调用复用）；
         // 四行缓冲（previous/current/bestRow/spareRow）合并为一次租借，不再每帧四次新建。
@@ -131,10 +134,12 @@ internal static partial class PngCodec
             previous.Clear();
 
             var rawOffset = 0;
+            var sourceBpp = format.BitDepth == 16 ? ImgCs.Primitives.Pixels.PixelFormatInfo.BytesPerPixel(sourceFormat) : 4;
             for (var y = 0; y < height; y++)
             {
-                var row = rgba.Slice(y * sourceStride, width * 4);
-                BuildRow(row, format, width, current, y);
+                var row = rgba.Slice(y * sourceStride, width * sourceBpp);
+                if (format.BitDepth == 16) BuildRow16(row, format, width, current, sourceFormat);
+                else BuildRow(row, format, width, current, y);
 
                 var bestFilter = 0;
                 long bestScore = long.MaxValue;
@@ -251,8 +256,7 @@ internal static partial class PngCodec
         }
     }
 
-    private readonly record struct ChosenFormat(int ColorType, int BitDepth, byte[]? Palette, byte[]? Transparency, Dictionary<uint, int>? ColorMap, byte[]? Indices = null);
-
+    internal readonly record struct ChosenFormat(int ColorType, int BitDepth, byte[]? Palette, byte[]? Transparency, Dictionary<uint, int>? ColorMap, byte[]? Indices = null);
     /// <summary>索引位深按色数收窄：2/4/16/256 色对 1/2/4/8 位（PNG 规范 colorType 3 的合法档）。</summary>
     private static int PaletteBitDepth(int colorCount) =>
         colorCount <= 2 ? 1 : colorCount <= 4 ? 2 : colorCount <= 16 ? 4 : 8;
@@ -296,8 +300,11 @@ internal static partial class PngCodec
         return true;
     }
 
-    private static ChosenFormat ChooseColorType(ReadOnlySpan<byte> rgba, int width, int height, int stride, PngEncodeOptions options)
+    private static ChosenFormat ChooseColorType(ReadOnlySpan<byte> rgba, int width, int height, int stride, PngEncodeOptions options, PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
+        // 16 位源（ADR-035，IR-11）：按源布局直选 16 位 color type；有损调色板不适用于 16 位源。
+        if (ImgCs.Primitives.Pixels.PixelFormatInfo.Is16Bit(sourceFormat)) return ChooseColorType16(sourceFormat, options);
+
         // 有损调色板（默认关闭）：Wu 量化生成调色板与索引，只支持全不透明输入。
         // 输入含透明像素时放弃有损路径，落回下面的 Auto/显式形态，保持可编码。
         if (options.PaletteColors is >= 2 and <= 256 &&
