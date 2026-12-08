@@ -109,6 +109,11 @@ internal static partial class JpegEncoder
         var luminanceQuant = ToZigZagOrder(ScaleQuantTable(LuminanceQuantZigZag, options.Quality));
         var chrominanceQuant = ToZigZagOrder(ScaleQuantTable(ChrominanceQuantZigZag, options.Quality));
 
+        // IR-13：按内容优化 Huffman 表（默认关闭）。第一遍只统计符号，第二遍用新表编码。
+        var tables = options.OptimizeHuffmanTables
+            ? CountAndOptimize(rgba, stride, width, height, gray, hMax, vMax, luminanceQuant, chrominanceQuant)
+            : HuffmanTableSet.Standard;
+
         // DQT
         WriteMarker(buffer, ref position, 0xDB);
         WriteUInt16BigEndian(buffer, ref position, (ushort)(2 + (gray ? 65 : 130)));
@@ -134,17 +139,17 @@ internal static partial class JpegEncoder
             buffer[position++] = (byte)(c == 0 ? 0 : 1);
         }
 
-        // DHT（Annex K 标准表）
+        // DHT（标准表或按内容优化的表）
         WriteMarker(buffer, ref position, 0xC4);
-        var dhtLength = 2 + 17 + StandardDcLuminanceValues.Length + 17 + StandardAcLuminanceValues.Length;
-        if (!gray) dhtLength += 17 + StandardDcChrominanceValues.Length + 17 + StandardAcChrominanceValues.Length;
+        var dhtLength = 2 + 17 + tables.DcLuminanceValues.Length + 17 + tables.AcLuminanceValues.Length;
+        if (!gray) dhtLength += 17 + tables.DcChrominanceValues.Length + 17 + tables.AcChrominanceValues.Length;
         WriteUInt16BigEndian(buffer, ref position, (ushort)dhtLength);
-        WriteHuffmanTable(buffer, ref position, 0x00, StandardDcLuminanceCounts, StandardDcLuminanceValues);
-        WriteHuffmanTable(buffer, ref position, 0x10, StandardAcLuminanceCounts, StandardAcLuminanceValues);
+        WriteHuffmanTable(buffer, ref position, 0x00, tables.DcLuminanceCounts, tables.DcLuminanceValues);
+        WriteHuffmanTable(buffer, ref position, 0x10, tables.AcLuminanceCounts, tables.AcLuminanceValues);
         if (!gray)
         {
-            WriteHuffmanTable(buffer, ref position, 0x01, StandardDcChrominanceCounts, StandardDcChrominanceValues);
-            WriteHuffmanTable(buffer, ref position, 0x11, StandardAcChrominanceCounts, StandardAcChrominanceValues);
+            WriteHuffmanTable(buffer, ref position, 0x01, tables.DcChrominanceCounts, tables.DcChrominanceValues);
+            WriteHuffmanTable(buffer, ref position, 0x11, tables.AcChrominanceCounts, tables.AcChrominanceValues);
         }
 
         // SOS
@@ -164,10 +169,10 @@ internal static partial class JpegEncoder
         // 熵编码
         var bitWriter = new JpegBitWriter(buffer, position);
         var dcPredictors = new int[componentCount];
-        var luminanceDc = HuffmanEncodeTable.Build(StandardDcLuminanceCounts, StandardDcLuminanceValues);
-        var luminanceAc = HuffmanEncodeTable.Build(StandardAcLuminanceCounts, StandardAcLuminanceValues);
-        var chrominanceDc = gray ? luminanceDc : HuffmanEncodeTable.Build(StandardDcChrominanceCounts, StandardDcChrominanceValues);
-        var chrominanceAc = gray ? luminanceAc : HuffmanEncodeTable.Build(StandardAcChrominanceCounts, StandardAcChrominanceValues);
+        var luminanceDc = HuffmanEncodeTable.Build(tables.DcLuminanceCounts, tables.DcLuminanceValues);
+        var luminanceAc = HuffmanEncodeTable.Build(tables.AcLuminanceCounts, tables.AcLuminanceValues);
+        var chrominanceDc = gray ? luminanceDc : HuffmanEncodeTable.Build(tables.DcChrominanceCounts, tables.DcChrominanceValues);
+        var chrominanceAc = gray ? luminanceAc : HuffmanEncodeTable.Build(tables.AcChrominanceCounts, tables.AcChrominanceValues);
 
         var mcuWidth = hMax * 8;
         var mcuHeight = vMax * 8;

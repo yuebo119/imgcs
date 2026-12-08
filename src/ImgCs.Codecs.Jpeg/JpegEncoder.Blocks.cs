@@ -249,7 +249,8 @@ internal static partial class JpegEncoder
     [ThreadStatic] private static int[]? _codeBuffer;
     [ThreadStatic] private static byte[]? _lenBuffer;
 
-    private static void EncodeBlock(ref JpegBitWriter writer, int[] block, HuffmanEncodeTable dcTable, HuffmanEncodeTable acTable, ref int dcPredictor)
+    private static void EncodeBlock(ref JpegBitWriter writer, int[] block, HuffmanEncodeTable dcTable, HuffmanEncodeTable acTable, ref int dcPredictor,
+        long[]? dcCounts = null, long[]? acCounts = null, bool countOnly = false)
     {
         var codeBuffer = _codeBuffer ??= new int[64];
         var lenBuffer = _lenBuffer ??= new byte[64];
@@ -270,6 +271,7 @@ internal static partial class JpegEncoder
         dcPredictor = dc;
 
         var dcCategory = EntropyCategory.Log2(diff);
+        if (dcCounts is not null) dcCounts[dcCategory]++;
         var dcEntry = dcTable.EntryOf(dcCategory);
         var dcCode = (int)(dcEntry >> 16);
         var dcLength = (int)(dcEntry & 0xFFFF);
@@ -307,6 +309,7 @@ internal static partial class JpegEncoder
 
             while (run > 15)
             {
+                if (acCounts is not null) acCounts[0xF0]++;
                 var zrl = acTable.EntryOf(0xF0);
                 System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = (int)(zrl >> 16);
                 System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = (byte)(zrl & 0xFFFF);
@@ -316,6 +319,7 @@ internal static partial class JpegEncoder
 
             var size = EntropyCategory.Log2(value);
             var symbol = (run << 4) | size;
+            if (acCounts is not null) acCounts[symbol]++;
             var amp = EncodeAmplitude(value, size) & ((1 << size) - 1);
             var entry = acTable.EntryOf(symbol);
             System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = ((int)(entry >> 16) << size) | amp;
@@ -327,6 +331,7 @@ internal static partial class JpegEncoder
         // 只有尾部还有零时才需要 EOB；末系数非零时写 EOB 会污染后续块
         if (run > 0)
         {
+            if (acCounts is not null) acCounts[0]++;
             var eob = acTable.EntryOf(0);
             System.Runtime.CompilerServices.Unsafe.Add(ref codesRef, count) = (int)(eob >> 16);
             System.Runtime.CompilerServices.Unsafe.Add(ref lensRef, count) = (byte)(eob & 0xFFFF);
@@ -337,6 +342,6 @@ internal static partial class JpegEncoder
         // 用于熵段内部构成取证（PhaseTrace 式开关，生产零开销）。
         if (ProfileSymbols) SymbolTicks += System.Diagnostics.Stopwatch.GetTimestamp() - _symStart;
 
-        writer.WriteBlock(codeBuffer, lenBuffer, count);
+        if (!countOnly) writer.WriteBlock(codeBuffer, lenBuffer, count);
     }
 }
