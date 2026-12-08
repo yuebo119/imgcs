@@ -290,8 +290,8 @@ DX-01：只为判断「是不是动画」时不要调 `TryEnumerateFrames`——
 |---|---|
 | `DelayMilliseconds` | 毫秒。GIF 存百分之一秒，解码时 ×10；编码时按 `(ms + 5) / 10` 四舍五入到 1/100 秒，写回后可能差 ±5 ms |
 | `LoopCount` | 0 表示无限循环（GIF 的 NETSCAPE2.0、APNG 的 `num_plays`、WebP 的 ANIM 一致）；有限次数在各格式上限内截断 |
-| disposal | GIF 支持 4 种（0 未指定、1 保留、2 恢复背景、3 恢复前一帧）；APNG 支持 `NONE`/`BACKGROUND`/`PREVIOUS`；WebP 支持 `NONE`/`BACKGROUND`。枚举输出一律是已合成像素，调用方不需要处理 |
-| blend | APNG 的 `SOURCE`/`OVER` 与 WebP 的 `NO_BLEND`/`BLEND` 在枚举阶段已应用；编码输入是已合成整画布 |
+| disposal | GIF 支持 4 种（0 未指定、1 保留、2 恢复背景、3 恢复前一帧）；APNG 支持不处置、恢复背景、恢复前一帧三种；WebP 支持不处置与恢复背景。枚举输出一律是已合成像素，调用方不需要处理 |
+| blend | APNG 的源替换与叠加、WebP 的不混合与混合，在枚举阶段已应用；编码输入是已合成整画布 |
 | 静态图 | `TryEnumerateFrames` 返回单帧，`FrameCount` 为 1 |
 
 只读动画头（帧数、画布、循环次数）不解码像素：

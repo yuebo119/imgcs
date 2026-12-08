@@ -201,13 +201,13 @@ public class HighDepthOutputTests
         Assert.Equal(0, ImgCs.ImageCodec.GetBytesPerPixel((ImgCs.PixelFormat)200));
     }
 
-    // 16 位源请求 16 位布局：当前链路经 RGBA8 中转会丢低 8 位，因此显式拒绝
-    // （ADR-022 决策 3）。8 位输出不受影响，见下一条用例。
+    // 16 位源请求 16 位布局：PNG 自 ADR-035（IR-11）起直出，不再经 RGBA8 中转；
+    // 其余格式仍显式拒绝（ADR-022 决策 3）。
     [Theory]
     [InlineData(ImgCs.PixelFormat.Rgba64)]
     [InlineData(ImgCs.PixelFormat.Rgb48)]
     [InlineData(ImgCs.PixelFormat.Gray16)]
-    public void SixteenBitLayout_From16BitSource_ReturnsUnsupported(ImgCs.PixelFormat format)
+    public void SixteenBitLayout_From16BitSource_DirectOutputs(ImgCs.PixelFormat format)
     {
         var width = 3;
         var height = 2;
@@ -217,19 +217,20 @@ public class HighDepthOutputTests
         var target = new byte[width * bpp * height];
         var options = new ImgCs.DecodeOptions { PixelFormat = format };
 
-        Assert.False(ImgCs.ImageCodec.TryDecodeInto(png, target, width * bpp, out _, out var error, options));
-        Assert.Equal(ImgCs.DecodeError.UnsupportedFeature, error);
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(png, target, width * bpp, out var info, out var error, options), error.ToString());
+        Assert.Equal(16, info.BitsPerChannel);
+        Assert.Equal(width, info.Width);
+        Assert.Equal(height, info.Height);
     }
 
     [Fact]
-    public void AllocatedSixteenBitDecode_From16BitSource_ReturnsUnsupported()
+    public void AllocatedSixteenBitDecode_From16BitSource_ReturnsDoubleSizedBuffer()
     {
         var png = PngTestWriter.Build16BitRgba(3, 2);
         var options = new ImgCs.DecodeOptions { PixelFormat = ImgCs.PixelFormat.Rgba64 };
 
-        Assert.False(ImgCs.ImageCodec.TryDecode(png, out var pixels, out _, out var error, options));
-        Assert.Equal(ImgCs.DecodeError.UnsupportedFeature, error);
-        Assert.Empty(pixels);
+        Assert.True(ImgCs.ImageCodec.TryDecode(png, out var pixels, out _, out var error, options), error.ToString());
+        Assert.Equal(3 * 2 * 8, pixels.Length);
     }
 
     [Fact]
@@ -247,24 +248,22 @@ public class HighDepthOutputTests
     }
 
     [Fact]
-    public void SixteenBitLayout_From16BitSource_RejectsBeforeWholeImageAllocation()
+    public void SixteenBitLayout_From16BitSource_DirectPathSkipsRgba8Intermediate()
     {
-        // 大图放大「先整图分配再拒绝」的浪费：256×256 的 RGBA8 中转缓冲是 262144 B。
-        // 预检走 TryReadInfo，只解析头，不分配整图。
+        // 直出路径（IR-11）只分配 inflate 缓冲（池化）与行缓冲，不分配整图 RGBA8 中转（262144 B）。
         const int width = 256;
         const int height = 256;
         var png = PngTestWriter.Build16BitRgba(width, height);
+        var target = new byte[width * height * 8];
         var options = new ImgCs.DecodeOptions { PixelFormat = ImgCs.PixelFormat.Rgba64 };
 
-        // 预热：排除 JIT 与静态表初始化。
-        Assert.False(ImgCs.ImageCodec.TryDecode(png, out _, out _, out _, options));
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(png, target, width * 8, out _, out _, options));
 
         var before = GC.GetAllocatedBytesForCurrentThread();
-        Assert.False(ImgCs.ImageCodec.TryDecode(png, out _, out _, out var error, options));
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(png, target, width * 8, out _, out var error, options), error.ToString());
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        Assert.Equal(ImgCs.DecodeError.UnsupportedFeature, error);
-        Assert.True(allocated < width * height * 4 / 4,
-            $"分配 {allocated} B，应远小于整图中转缓冲 {width * height * 4} B（预检未生效？）");
+        Assert.True(allocated < width * height * 4,
+            $"分配 {allocated} B，应小于整图 RGBA8 中转 {width * height * 4} B（直出路径未生效？）");
     }
 }
