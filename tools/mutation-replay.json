@@ -2,8 +2,8 @@
   {
     "id": "limits-always-valid",
     "file": "src/ImgCs.Abstractions/ImageSizeLimits.cs",
-    "find": "        width > 0 && height > 0 &&",
-    "replace": "        true ||",
+    "find": "        width > 0 && height > 0 &&\n        width <= MaxEdge && height <= MaxEdge &&\n        (long)width * height <= MaxPixels;",
+    "replace": "        true ||\n        width <= MaxEdge && height <= MaxEdge &&\n        (long)width * height <= MaxPixels;",
     "reason": "尺寸上限恒真：负数与超限尺寸会被错误接受",
     "testFilter": "FullyQualifiedName~SanityTests"
   },
