@@ -25,6 +25,7 @@
   "GetMaxEncodedSizeGifFrames",
   "GetMaxEncodedSizePngFrames",
   "GetMaxEncodedSizeWebpFrames",
+  "ReadIccProfileInfo",
   "TryDecode",
   "TryDecodeFloat",
   "TryDecodeFloatInto",

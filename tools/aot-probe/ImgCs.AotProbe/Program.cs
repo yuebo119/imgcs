@@ -329,6 +329,12 @@ public static class Program
             failures++;
         }
 
+        if (ImageCodec.ReadIccProfileInfo([]).IsValid)
+        {
+            Console.Error.WriteLine("ICC 摘要：空输入应判定无效");
+            failures++;
+        }
+
         foreach (var format in Formats)
         {
             failures += RoundTrip(format);

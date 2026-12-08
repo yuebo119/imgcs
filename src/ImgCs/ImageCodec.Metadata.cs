@@ -49,4 +49,11 @@ public static partial class ImageCodec
                 return true;
         }
     }
+
+    /// <summary>
+    /// 读取 ICC profile 的 header 摘要（ADR-035，IR-10）：色彩空间、描述与有效性。
+    /// 只读 128 字节 header 与描述标签，不做色彩转换、CMM 与完整校验；
+    /// 损坏输入返回 <see cref="IccProfileInfo.Invalid"/>，不抛异常。
+    /// </summary>
+    public static IccProfileInfo ReadIccProfileInfo(ReadOnlySpan<byte> profile) => IccProfileReader.Read(profile);
 }
