@@ -18,6 +18,31 @@ internal static class PngMetadata
 
     private static ReadOnlySpan<byte> XmpKeyword => "XML:com.adobe.xmp"u8;
 
+    /// <summary>
+    /// 只读 Orientation 的轻量入口（ADR-035）：只扫 eXIf 块，不解压 iCCP、不解压 XMP，
+    /// 也不产生分配。eXIf 可能位于 IDAT 之后，循环扫到 eXIf 或 IEND 为止。
+    /// </summary>
+    public static int ReadOrientation(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 8) return 1;
+        var position = 8;
+        while (position + 12 <= data.Length)
+        {
+            var length = ReadUInt32(data, position);
+            if (length > int.MaxValue || position + 12L + length > data.Length) break;
+            var type = ReadUInt32(data, position + 4);
+            if (type == Exif)
+            {
+                return ExifReader.ReadOrientation(data.Slice(position + 8, (int)length));
+            }
+
+            if (type == 0x49454E44) break; // IEND
+            position += 12 + (int)length;
+        }
+
+        return 1;
+    }
+
     public static bool TryRead(ReadOnlyMemory<byte> data, out ImageMetadata metadata, out DecodeError error)
     {
         metadata = ImageMetadata.Empty;

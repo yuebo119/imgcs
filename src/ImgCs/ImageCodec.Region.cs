@@ -143,6 +143,11 @@ public static partial class ImageCodec
             info.Width,
             info.BitsPerChannel,
             info.HasAlpha,
-            info.IsInterlaced);
+            info.IsInterlaced,
+            info.Orientation,
+            info.HasIccProfile,
+            info.IsGrayscale,
+            info.IsLossless,
+            info.FrameCount);
     }
 }

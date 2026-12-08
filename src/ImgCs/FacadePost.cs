@@ -1,4 +1,6 @@
 using ImgCs.Codecs.Jpeg;
+using ImgCs.Codecs.Png;
+using ImgCs.Codecs.Webp;
 using ImgCs.Core;
 using ImgCs.Core.Capabilities;
 using ImgCs.Core.Pixels;
@@ -97,7 +99,8 @@ internal static class FacadePost
 
     /// <summary>
     /// 读取方向值（B-3）：<see cref="DecodeCapability.Orientation"/> 是总开关，
-    /// 只有声明该能力的格式才解析方向；具体读取按格式分派，当前仅 JPEG 携带。
+    /// 只有声明该能力的格式才解析方向；具体读取按格式分派（JPEG APP1、PNG eXIf、WebP EXIF，ADR-035）。
+    /// 三个读取器都只扫目标块，不触发 ICC 解压。
     /// </summary>
     internal static int ReadOrientation(ImageFormat format, ReadOnlySpan<byte> data)
     {
@@ -105,6 +108,8 @@ internal static class FacadePost
         return format switch
         {
             ImageFormat.Jpeg => JpegMetadata.ReadOrientation(data),
+            ImageFormat.Png => PngMetadata.ReadOrientation(data),
+            ImageFormat.Webp => WebpMetadata.ReadOrientation(data),
             _ => 1,
         };
     }
@@ -130,7 +135,8 @@ internal static class FacadePost
         OrientationTransform.Apply(pixels, width * 4, rotated, destinationWidth * 4, width, height, 4, orientation);
 
         pixels = rotated;
-        info = new ImageInfo(info.Format, destinationWidth, destinationHeight, info.BitsPerChannel, info.HasAlpha, info.IsInterlaced);
+        info = new ImageInfo(info.Format, destinationWidth, destinationHeight, info.BitsPerChannel, info.HasAlpha, info.IsInterlaced,
+            info.Orientation, info.HasIccProfile, info.IsGrayscale, info.IsLossless, info.FrameCount);
     }
 
     /// <summary>
@@ -159,7 +165,8 @@ internal static class FacadePost
 
         using var scratch = new PooledBuffer(destinationWidth * destinationHeight * 4);
         OrientationTransform.Apply(pixels, info.Width * 4, scratch.View, destinationWidth * 4, info.Width, info.Height, 4, orientation);
-        info = new ImageInfo(info.Format, destinationWidth, destinationHeight, info.BitsPerChannel, info.HasAlpha, info.IsInterlaced);
+        info = new ImageInfo(info.Format, destinationWidth, destinationHeight, info.BitsPerChannel, info.HasAlpha, info.IsInterlaced,
+            info.Orientation, info.HasIccProfile, info.IsGrayscale, info.IsLossless, info.FrameCount);
         return ConvertLayout(scratch.View, info, destination, destinationStride, format, out error);
     }
 

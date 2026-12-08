@@ -12,6 +12,44 @@ internal static class WebpMetadata
 
     private static ReadOnlySpan<byte> Xmp => "XMP "u8;
 
+    /// <summary>
+    /// 只读 Orientation 的轻量入口（ADR-035）：只扫 EXIF 块，不切 ICC 与 XMP，也不产生分配。
+    /// RIFF 块顺序不固定，循环扫到 EXIF 或容器末尾为止。
+    /// </summary>
+    public static int ReadOrientation(ReadOnlySpan<byte> span)
+    {
+        if (span.Length < 12) return 1;
+        if (!span[..4].SequenceEqual("RIFF"u8) || !span.Slice(8, 4).SequenceEqual("WEBP"u8)) return 1;
+
+        var riffSize = ReadUInt32(span, 4);
+        var end = (long)riffSize + 8;
+        if (end > span.Length || end < 12) end = span.Length;
+
+        var position = 12L;
+        while (position + 8 <= end)
+        {
+            var fourCc = span.Slice((int)position, 4);
+            var chunkSize = ReadUInt32(span, (int)position + 4);
+            var payloadStart = position + 8;
+            if (payloadStart + chunkSize > end) break;
+
+            if (fourCc.SequenceEqual(Exif) && chunkSize > 0 && chunkSize <= int.MaxValue)
+            {
+                var payload = span.Slice((int)payloadStart, (int)chunkSize);
+                if (payload.Length > 6 && payload[..6].SequenceEqual("Exif\0\0"u8))
+                {
+                    return ExifReader.ReadOrientation(payload[6..]);
+                }
+
+                return ExifReader.ReadOrientation(payload);
+            }
+
+            position = payloadStart + chunkSize + (chunkSize & 1);
+        }
+
+        return 1;
+    }
+
     public static bool TryRead(ReadOnlyMemory<byte> data, out ImageMetadata metadata, out DecodeError error)
     {
         metadata = ImageMetadata.Empty;
