@@ -281,18 +281,11 @@ internal static partial class PngCodec
         return new ChosenFormat(3, PaletteBitDepth(count), plte, trns, colorMap);
     }
 
-    /// <summary>有损调色板：全不透明输入 + Wu 量化，构建索引色格式（ADR-016）。</summary>
+    /// <summary>有损调色板：含透明时走透明索引路径（IR-14），全不透明走 Wu 量化（ADR-016）。</summary>
     private static bool TryBuildLossyPalette(ReadOnlySpan<byte> rgba, int width, int height, int stride, PngEncodeOptions options, out ChosenFormat format)
     {
         format = default;
-        for (var y = 0; y < height; y++)
-        {
-            var row = rgba.Slice(y * stride, width * 4);
-            for (var x = 0; x < width; x++)
-            {
-                if (row[x * 4 + 3] != 255) return false;
-            }
-        }
+        if (TryBuildLossyPaletteWithAlpha(rgba, width, height, stride, options, out format)) return true;
 
         if (WuQuantizer.Build(rgba, width, height, stride, options.PaletteColors, options.Dither, out var quantized) != QuantizeStatus.Ok)
         {

@@ -58,7 +58,7 @@ public class PngLossyPaletteTests
     }
 
     [Fact]
-    public void LossyPalette_TransparentInput_FallsBackToLossless()
+    public void LossyPalette_TransparentInput_PreservesAlphaBands()
     {
         const int width = 32;
         const int height = 32;
@@ -68,8 +68,27 @@ public class PngLossyPaletteTests
         var lossy = EncodePng(rgba, width, height, new PngEncodeOptions { PaletteColors = 16 });
         var decoded = new byte[width * height * 4];
         Assert.True(ImageCodec.TryDecodeInto(lossy, decoded, width * 4, out var info, out var error, DecodeOptions.Default), error.ToString());
-        Assert.True(info.HasAlpha, "透明输入应回退到保留 alpha 的形态");
-        for (var i = 0; i < width * height; i += 3) Assert.Equal(128, decoded[i * 4 + 3]);
+        Assert.True(info.HasAlpha, "透明输入应保留 alpha");
+        // IR-14：半透明按 64/128/192 三档，128 落到 192 档。
+        for (var i = 0; i < width * height; i += 3) Assert.Equal(192, decoded[i * 4 + 3]);
+        for (var i = 1; i < width * height; i += 3) Assert.Equal(255, decoded[i * 4 + 3]);
+    }
+
+    [Fact]
+    public void LossyPalette_FullyTransparent_KeepsZeroAlphaAndShrinks()
+    {
+        const int width = 32;
+        const int height = 32;
+        var rgba = TestCorpus.Build(TestCorpusProfile.Gradient, width, height, 97);
+        for (var i = 0; i < width * height; i++) rgba[i * 4 + 3] = 0;
+
+        var lossy = EncodePng(rgba, width, height, new PngEncodeOptions { PaletteColors = 16 });
+        var plain = EncodePng(rgba, width, height, PngEncodeOptions.Default);
+        Assert.True(lossy.Length < plain.Length, $"全透明量化产物 {lossy.Length} B 应小于 RGBA {plain.Length} B");
+
+        var decoded = new byte[width * height * 4];
+        Assert.True(ImageCodec.TryDecodeInto(lossy, decoded, width * 4, out _, out var error, DecodeOptions.Default), error.ToString());
+        for (var i = 0; i < width * height; i++) Assert.Equal(0, decoded[i * 4 + 3]);
     }
 
     [Fact]
