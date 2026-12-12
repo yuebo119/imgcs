@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 提交级静态门禁（G-7）。仓库无远程，pre-push 不触发，pre-commit 是唯一自动执行点。
+# 提交级静态门禁（G-7）。本地唯一自动执行点；CI 另跑 verify 全量。
 # 目标 5 秒内：只跑静态脚本与增量构建，不跑测试。
-# git 在 Windows 上用 sh 执行 hooks，本文件只做协议垫片；六项检查在单个 C# 进程内执行
+# git 在 Windows 上用 sh 执行 hooks，本文件只做协议垫片；七项检查在单个 C# 进程内执行
 # （tools/scripts/pre-commit.cs），省去每项脚本的进程启动开销。
 # 安装：git config core.hooksPath tools/githooks
 set -uo pipefail

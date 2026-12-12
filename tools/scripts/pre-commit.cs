@@ -1,7 +1,7 @@
 #!/usr/bin/env dotnet
-// 提交级静态门禁（G-7）。仓库无远程，pre-push 不触发，pre-commit 是唯一自动执行点。
+// 提交级静态门禁（G-7）。本地唯一自动执行点；CI 另跑 verify 全量。
 // 目标 5 秒内：只跑静态脚本与增量构建，不跑测试。
-// 单进程依次跑六项检查，每项输出先缓冲，失败时打印末尾 20 行（等价旧 /tmp 日志形态）。
+// 单进程依次跑七项检查，每项输出先缓冲，失败时打印末尾 20 行（等价旧 /tmp 日志形态）。
 #:property PublishAot=false
 #:include Shared/*.cs
 #:include Checks/FileSizeCheck.cs
@@ -10,6 +10,7 @@
 #:include Checks/ArchInvariants.cs
 #:include Checks/ApiSurface.cs
 #:include Checks/CapabilityMatrix.cs
+#:include Checks/ReadmeFormats.cs
 
 Tool.EnterRepo();
 
@@ -54,6 +55,7 @@ RunCheck("错误模型", () => ErrorModelCheck.Run(["--check"]));
 RunCheck("架构不变量", () => ArchInvariants.Run(["--check"]));
 RunCheck("公开 API", () => ApiSurface.Run(["--check"]));
 RunCheck("能力矩阵", () => CapabilityMatrix.Run(["--check"]));
+RunCheck("README 格式清单", () => ReadmeFormats.Run(["--check"]));
 
 if (failed)
 {
