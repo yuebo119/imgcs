@@ -67,7 +67,9 @@ public static partial class ImageCodec
             return false;
         }
 
-        if (options.PixelFormat == PixelFormat.Rgba32 && !ShouldApplyOrientation(data, options))
+        // 方向生效时直写会产出未转正像素（P0-G02/TP01）：统一回退中转收口（D2）。
+        var orientationApplies = ShouldApplyOrientation(data, options);
+        if (options.PixelFormat == PixelFormat.Rgba32 && !orientationApplies)
         {
             if (!TryDecodeCore(data, destination, destinationStride, DecodeMode.DecodeInto, options, out var result)) return Fail(result, out info, out error);
             info = EnrichInfo(result.Info, data, infoOnly: false);
@@ -76,22 +78,23 @@ public static partial class ImageCodec
         }
 
         // 16 位源 + 16 位布局：PNG 直出（ADR-035，IR-11）；其余格式显式拒绝（ADR-022 决策 3）。
-        // 8 位源仍走既有升位路径（v * 257），不进入本分支。
+        // TP01：方向生效时同理显式拒绝（无无损转正管线），转正留 TP13。
         if (PixelFormatInfo.Is16Bit(options.PixelFormat) && RejectsHighDepthSource(data, options))
         {
-            if (FormatDetector.Detect(data) == ImageFormat.Png) return TryDecodePng16Into(data, destination, destinationStride, out info, out error, options);
+            if (FormatDetector.Detect(data) == ImageFormat.Png && !orientationApplies) return TryDecodePng16Into(data, destination, destinationStride, out info, out error, options);
             info = default;
             error = DecodeError.UnsupportedFeature;
             return false;
         }
 
         // PNG 灰度直写（IR-06 6b）：调色板/交错形态由 helper 返回 false，继续走中转。
-        if (options.PixelFormat == PixelFormat.Gray8 && FormatDetector.Detect(data) == ImageFormat.Png && TryDecodePngGray8Into(data, destination, destinationStride, out info, out error, options)) return true;
+        if (!orientationApplies && options.PixelFormat == PixelFormat.Gray8 && FormatDetector.Detect(data) == ImageFormat.Png && TryDecodePngGray8Into(data, destination, destinationStride, out info, out error, options)) return true;
 
         // JPEG 直写（IR-06 6b）：Rgb24 任意源形态；Gray8 只对单分量源。其余回退中转。
-        if (options.PixelFormat == PixelFormat.Rgb24 && FormatDetector.Detect(data) == ImageFormat.Jpeg &&
+        // TP01：ScaledDecoder 恒写 RGBA8，ScaleDenom>1 回退中转（P0-G01，布局扩展随 TP13）。
+        if (!orientationApplies && options.ScaleDenom == 1 && options.PixelFormat == PixelFormat.Rgb24 && FormatDetector.Detect(data) == ImageFormat.Jpeg &&
             TryDecodeJpegLayoutInto(data, destination, destinationStride, out info, out error, options, bytesPerPixel: 3)) return true;
-        if (options.PixelFormat == PixelFormat.Gray8 && FormatDetector.Detect(data) == ImageFormat.Jpeg && TryReadSourceInfo(data, out var jpegHeader, out _, options) && jpegHeader.IsGrayscale &&
+        if (!orientationApplies && options.ScaleDenom == 1 && options.PixelFormat == PixelFormat.Gray8 && FormatDetector.Detect(data) == ImageFormat.Jpeg && TryReadSourceInfo(data, out var jpegHeader, out _, options) && jpegHeader.IsGrayscale &&
             TryDecodeJpegLayoutInto(data, destination, destinationStride, out info, out error, options, bytesPerPixel: 1)) return true;
 
         // 需要中转的情形（非 Rgba32 布局，或需按 EXIF Orientation 重排，见 ADR-016 / ADR-018）。
@@ -160,9 +163,12 @@ public static partial class ImageCodec
         }
 
         // 16 位源 + 16 位布局：PNG 直出（ADR-035，IR-11）；其余格式显式拒绝（理由同 TryDecodeInto）。
+        // TP01：方向生效时 PNG16 直出同样绕过转正（P0-G02 的分配路径同族），此处回落
+        // DecodeAllocate + ApplyOrientation + 升位转换收口，与 TryDecodeInto 同一判定。
         if (PixelFormatInfo.Is16Bit(options.PixelFormat) && RejectsHighDepthSource(data, options))
         {
-            if (FormatDetector.Detect(data) == ImageFormat.Png) return TryDecodePng16Allocate(data, out rgba, out info, out error, options);
+            if (FormatDetector.Detect(data) == ImageFormat.Png &&
+                !ShouldApplyOrientation(data, options)) return TryDecodePng16Allocate(data, out rgba, out info, out error, options);
             info = default;
             error = DecodeError.UnsupportedFeature;
             return false;
@@ -244,74 +250,6 @@ public static partial class ImageCodec
             frameCount);
     }
 
-    private static bool TryDecodeCore(ReadOnlySpan<byte> data, Span<byte> destination, int stride, DecodeMode mode, in DecodeOptions options, out DecodeResult result) =>
-        TryDecodeCore(data, destination, stride, mode, options, out result, 0, int.MaxValue);
-
-    private static bool TryDecodeCore(ReadOnlySpan<byte> data, Span<byte> destination, int stride, DecodeMode mode, in DecodeOptions options, out DecodeResult result, int rowStart, int rowEnd)
-    {
-        // 取消（ADR-035，IR-21）：入口先判一次，解码器在行级或块级边界再判。
-        if (options.CancellationToken.IsCancellationRequested)
-        {
-            result = DecodeResult.Failure(DecodeError.Cancelled);
-            return false;
-        }
-
-        // 空输入没有魔数可判定，按长度不足归类（S-14）：长度不足 Truncated，魔数不符才 InvalidSignature。
-        if (data.IsEmpty)
-        {
-            result = DecodeResult.Failure(DecodeError.Truncated);
-            return false;
-        }
-
-        var format = FormatDetector.Detect(data);
-        if (format == ImageFormat.Unknown)
-        {
-            result = DecodeResult.Failure(DecodeError.InvalidSignature);
-            return false;
-        }
-
-        // 能力表前置（ADR-022 决策 1）：不支持的能力在解析前拒绝，零解析成本。
-        var required = mode == DecodeMode.InfoOnly ? DecodeCapability.Info : DecodeCapability.Rgba8;
-        if (!CodecCapabilityTable.SupportsDecode(format, required))
-        {
-            result = DecodeResult.Failure(DecodeError.UnsupportedFeature);
-            return false;
-        }
-
-        var request = new DecodeRequest(data, new PixelDestination(destination, stride), options, mode, rowStart, rowEnd);
-        switch (format)
-        {
-            case ImageFormat.Jpeg:
-                return JpegCodec.TryDecode(in request, out result);
-            case ImageFormat.Png:
-                return PngCodec.TryDecode(in request, out result);
-            case ImageFormat.Qoi:
-                return QoiCodec.TryDecode(in request, out result);
-            case ImageFormat.Pbm:
-                return PbmCodec.TryDecode(in request, out result);
-            case ImageFormat.Bmp:
-                return BmpCodec.TryDecode(in request, out result);
-            case ImageFormat.Tga:
-                return TgaCodec.TryDecode(in request, out result);
-            case ImageFormat.Gif:
-                return GifCodec.TryDecode(in request, out result);
-            case ImageFormat.Tiff:
-                return TiffCodec.TryDecode(in request, out result);
-            case ImageFormat.Webp:
-                return WebpCodec.TryDecode(in request, out result);
-            case ImageFormat.Ico:
-            case ImageFormat.Cur:
-            case ImageFormat.Ani:
-                return TryDecodeIcon(in request, format, out result);
-            case ImageFormat.Exr:
-                // 能力表已拦截非 InfoOnly 的 byte 域请求（EXR 未声明 Rgba8）。
-                return ExrCodec.TryDecode(in request, out result);
-            default:
-                result = DecodeResult.Failure(DecodeError.UnsupportedFeature);
-                return false;
-        }
-    }
-
     /// <summary>
     /// float 输出域的解码核心（ADR-022 决策 2）。与 byte 域共用 codec 入口，
     /// 门面按域路由；能力表保证只有声明 Float32 的格式进入。
@@ -324,6 +262,13 @@ public static partial class ImageCodec
         in DecodeOptions options,
         out DecodeResult result)
     {
+        // 取消（TP01，与 byte 域对称）：入口先判一次，解码器在行级或块级边界再判。
+        if (options.CancellationToken.IsCancellationRequested)
+        {
+            result = DecodeResult.Failure(DecodeError.Cancelled);
+            return false;
+        }
+
         // 与 byte 域同判据（S-14）：空输入归长度不足。
         if (data.IsEmpty)
         {

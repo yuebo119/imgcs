@@ -172,4 +172,49 @@ public class DecodeOverwriteTests
         data[pixelOffset + 3] = 1;
         return data;
     }
+
+    [Theory]
+    [InlineData(ImgCs.PixelFormat.Rgb24, 3)]
+    [InlineData(ImgCs.PixelFormat.Gray8, 1)]
+    public void DecodeInto_ScaledJpegOverwritesNonRgbaDestination(ImgCs.PixelFormat format, int bytesPerPixel)
+    {
+        // TP01/P0-G01：缩放解码器恒写 RGBA8 时，Rgb24/Gray8 直写曾按 3/1 B/像素校验后错位写出。
+        // 锁定方式：与整图路径逐字节一致，且尾部无 0xCC 残留（全写不变量）。
+        var jpeg = EncodeRgba(ImgCs.ImageFormat.Jpeg, out _);
+        var options = new ImgCs.DecodeOptions { PixelFormat = format, ScaleDenom = 8 };
+        var scaledWidth = (Width + 7) / 8;
+        var scaledHeight = (Height + 7) / 8;
+        var size = scaledWidth * scaledHeight * bytesPerPixel;
+
+        var zeroed = new byte[size];
+        var prefilled = new byte[size];
+        Array.Fill(prefilled, (byte)0xCC);
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(jpeg, zeroed, scaledWidth * bytesPerPixel, out var zeroInfo, out var firstError, options), firstError.ToString());
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(jpeg, prefilled, scaledWidth * bytesPerPixel, out var preInfo, out var secondError, options), secondError.ToString());
+        Assert.Equal(scaledWidth, zeroInfo.Width);
+        Assert.Equal(scaledHeight, zeroInfo.Height);
+        Assert.Equal(zeroInfo.Width, preInfo.Width);
+        Assert.Equal(zeroed, prefilled);
+
+        var expectedRgba = new byte[scaledWidth * scaledHeight * 4];
+        Assert.True(ImgCs.ImageCodec.TryDecodeInto(jpeg, expectedRgba, scaledWidth * 4, out _, out var rgbaError, new ImgCs.DecodeOptions { ScaleDenom = 8 }), rgbaError.ToString());
+        var expected = new byte[size];
+        var expectedSpan = expected.AsSpan();
+        var expectedSource = expectedRgba.AsSpan();
+        for (var i = 0; i < scaledWidth * scaledHeight; i++)
+        {
+            var rgba = expectedSource.Slice(i * 4, 4);
+            if (format == ImgCs.PixelFormat.Gray8)
+            {
+                // 中转路径的灰度取 R 通道（PixelOps.RgbaToGrayScalar 的既定语义），与直猜公式无关。
+                expectedSpan[i] = rgba[0];
+            }
+            else
+            {
+                rgba[..3].CopyTo(expectedSpan.Slice(i * 3, 3));
+            }
+        }
+
+        Assert.Equal(expected, zeroed);
+    }
 }
