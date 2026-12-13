@@ -123,7 +123,7 @@ internal sealed partial class Vp8Decoder
                 var tokenDecoder = tokens[mbRow % _partitionCount];
                 var readsBefore = trace ? tokenDecoder.ReadCount : 0;
                 var hasCoefficients = DecodeMacroblockCoefficients(tokenDecoder, mbIndex);
-                _mbHasCoefficients[mbIndex] = hasCoefficients;
+                _ = hasCoefficients; // TP20/G21：死状态已删，返回值仅为调用契约保留
                 if (trace && ProbeCoeffLimit > 0 && mbIndex < ProbeCoeffLimit)
                 {
                     // 系数快照：Y2（仅非 B_PRED）、Y×16、U×4、V×4，每块 16 个自然序值。

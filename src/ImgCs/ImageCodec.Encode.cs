@@ -81,6 +81,7 @@ public static partial class ImageCodec
     {
         bytesWritten = 0;
         error = EncodeError.None;
+        _lastEncodeWarnings = EncodeWarning.None; // TP15 入口清零防残值
 
         if (frames.Length < 1)
         {
@@ -126,6 +127,7 @@ public static partial class ImageCodec
     {
         bytesWritten = 0;
         error = EncodeError.None;
+        _lastEncodeWarnings = EncodeWarning.None; // TP15 入口清零防残值
 
         if (frames.Length < 1)
         {
@@ -189,6 +191,7 @@ public static partial class ImageCodec
     {
         bytesWritten = 0;
         error = EncodeError.None;
+        _lastEncodeWarnings = EncodeWarning.None; // TP15 入口清零防残值
 
         if (frames.Length < 1)
         {

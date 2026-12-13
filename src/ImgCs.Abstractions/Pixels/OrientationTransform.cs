@@ -8,7 +8,7 @@ namespace ImgCs.Primitives.Pixels;
 /// 5 转置（沿主对角线）；6 顺时针 90°；7 反转置（沿副对角线）；8 逆时针 90°。
 /// </para>
 /// <para>
-/// 5..8 输出宽高互换。输入输出可以是同一块缓冲（原地），由调用方保证尺寸够。
+/// 5..8 输出宽高互换。输入输出必须是独立缓冲：case 2/3/4 原地写会先写后读破坏未读数据，禁止原地调用。
 /// </para>
 /// </summary>
 internal static class OrientationTransform

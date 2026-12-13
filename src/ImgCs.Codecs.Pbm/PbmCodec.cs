@@ -356,7 +356,7 @@ internal static class PbmCodec
             // 无符号比较排除非数字：byte 减 byte 提升为 int，小于 '0' 时得负值，必须按 uint 比较
             var digit = System.Runtime.CompilerServices.Unsafe.Add(ref head, (nint)position) - (byte)'0';
             if ((uint)digit > 9) break;
-            if (accumulator > int.MaxValue / 10) { error = DecodeError.InvalidData; return false; }
+            if (accumulator > (int.MaxValue - digit) / 10) { error = DecodeError.InvalidData; return false; } // TP20/G19 含末位守卫
             accumulator = accumulator * 10 + digit;
             position++;
         }

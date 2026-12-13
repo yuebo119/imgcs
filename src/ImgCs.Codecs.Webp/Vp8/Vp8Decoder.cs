@@ -87,7 +87,6 @@ internal sealed partial class Vp8Decoder
     private readonly byte[] _mbYMode;
     private readonly byte[] _mbUvMode;
     private readonly byte[][] _mbSubModes;
-    private readonly bool[] _mbHasCoefficients;
 
     private readonly byte[] _aboveYNonZero;
     private readonly byte[] _aboveUNonZero;
@@ -257,7 +256,6 @@ internal sealed partial class Vp8Decoder
         _mbSkip = new bool[_mbCount];
         _mbYMode = new byte[_mbCount];
         _mbUvMode = new byte[_mbCount];
-        _mbHasCoefficients = new bool[_mbCount];
         _mbSubModes = new byte[_mbCount][];
         _aboveYNonZero = new byte[_mbColumns * 4];
         _aboveUNonZero = new byte[_mbColumns * 2];

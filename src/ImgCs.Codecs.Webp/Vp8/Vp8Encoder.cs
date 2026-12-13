@@ -66,7 +66,7 @@ internal static partial class Vp8Encoder
         if (!AnalyzePass(
                 rgba, width, height, stride, quantizer, coeffProbs, stats, records, out error))
         {
-            written = output.Length;
+            written = 0; // TP20/G23：失败不回填内部上界长度
             return false;
         }
 
@@ -77,7 +77,7 @@ internal static partial class Vp8Encoder
                 records, width, height, quantizer, coeffProbs,
                 headerBytes, tokenBytes, out var headerLength, out var tokenLength, out error))
         {
-            written = output.Length;
+            written = 0; // TP20/G23：失败不回填内部上界长度
             return false;
         }
 

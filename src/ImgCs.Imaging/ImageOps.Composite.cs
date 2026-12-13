@@ -119,7 +119,7 @@ public static partial class ImageOps
 
     /// <summary>
     /// 遮罩：<paramref name="mask"/> 须与 source 同尺寸，布局从视图取（5 种 8 位布局）；
-    /// 按 alpha 或亮度决定两层的混合比例。遮罩全白保留 source，全黑保留遮罩层内容。
+    /// 按 alpha 或亮度决定两层的混合比例。遮罩全白取遮罩层内容，全黑保留 source（与 Compositing.ApplyMask 实现一致）。
     /// alpha 来源要求遮罩布局有 alpha 通道，否则返回 UnsupportedFeature。
     /// </summary>
     public static bool Mask(

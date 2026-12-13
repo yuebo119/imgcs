@@ -195,12 +195,16 @@ internal static partial class TiffParser
             var type = ReadUInt16(data, offset + 2, little);
             var count = layout.IsBigTiff ? ReadInt64(data, offset + 4, little) : ReadInt32(data, offset + 4, little);
             if (count < 0 || count > int.MaxValue) { error = DecodeError.InvalidData; return false; }
-            tags[tag] = (offset, (int)count, type);
+            // TP16/P2-G10：重复标签静默后写胜改为显式拒绝（TIFF 规范要求标签唯一）。
+            if (!tags.TryAdd(tag, (offset, (int)count, type))) { error = DecodeError.InvalidData; return false; }
         }
 
         // 单页入口遇到多页直接拒绝，保持既有语义；多页入口允许。
         var nextIfdPosition = (int)(ifdOffset + layout.EntryCountSize + entryCount * layout.EntrySize);
-        var nextIfd = layout.IsBigTiff ? ReadInt64(data, nextIfdPosition, little) : ReadInt32(data, nextIfdPosition, little);
+        var nextIfdLong = layout.IsBigTiff ? ReadInt64(data, nextIfdPosition, little) : ReadInt32(data, nextIfdPosition, little);
+        // TP16/P2-G10：BigTIFF nextIfd 超 int 范围时拒绝而非截断。
+        if (nextIfdLong > int.MaxValue) { error = DecodeError.InvalidData; return false; }
+        var nextIfd = (int)nextIfdLong;
         if (requireSinglePage && nextIfd != 0) { error = DecodeError.UnsupportedFeature; return false; }
 
         if (!TryGetInt(data, tags, 256, layout, out var width, out error)) return false;
