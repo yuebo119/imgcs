@@ -1,5 +1,6 @@
 // APNG 帧枚举（ADR-019）：解析 acTL / fcTL / fdAT，按 APNG 规范合成到画布。
 // 合成语义：dispose（none/background/previous）与 blend（source/over）两套标志。
+using System.Linq;
 using ImgCs.Core;
 using ImgCs.Primitives.Memory;
 
@@ -19,6 +20,24 @@ internal static partial class PngFrameReader
         out ImageInfo canvasInfo,
         out DecodeError error,
         in DecodeOptions options = default)
+    {
+        // TP08/P1-G08：失败回滚本轮新增帧（与 Gif/WebpFrameReader 同口径）。
+        var initialCount = frames.Count;
+        if (!TryEnumerateCore(data, frames, out canvasInfo, out error, options))
+        {
+            while (frames.Count > initialCount) frames.Remove(frames.Last());
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryEnumerateCore(
+        ReadOnlySpan<byte> data,
+        ICollection<AnimationFrame> frames,
+        out ImageInfo canvasInfo,
+        out DecodeError error,
+        in DecodeOptions options)
     {
         canvasInfo = default;
         error = DecodeError.UnsupportedFeature;

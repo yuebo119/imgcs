@@ -1,5 +1,6 @@
 // WebP 动画帧枚举（ADR-019）：解析 ANMF 块，把每帧子图拼成独立 RIFF 后复用静态解码器。
 // 合成语义按 WebP 容器规范：blend（是否与画布混合）与 dispose（处置方式）两套标志。
+using System.Linq;
 using ImgCs.Core;
 using ImgCs.Primitives.Memory;
 
@@ -19,6 +20,24 @@ internal static class WebpFrameReader
         out ImageInfo canvasInfo,
         out DecodeError error,
         in DecodeOptions options = default)
+    {
+        // TP08/P1-G08：失败回滚本轮新增帧（与 Gif/PngFrameReader 同口径）。
+        var initialCount = frames.Count;
+        if (!TryEnumerateCore(data, frames, out canvasInfo, out error, options))
+        {
+            while (frames.Count > initialCount) frames.Remove(frames.Last());
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryEnumerateCore(
+        ReadOnlySpan<byte> data,
+        ICollection<AnimationFrame> frames,
+        out ImageInfo canvasInfo,
+        out DecodeError error,
+        in DecodeOptions options)
     {
         canvasInfo = default;
         error = DecodeError.UnsupportedFeature;

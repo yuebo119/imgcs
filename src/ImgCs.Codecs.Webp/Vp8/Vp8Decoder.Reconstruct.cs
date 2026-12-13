@@ -180,13 +180,18 @@ internal sealed partial class Vp8Decoder
             return;
         }
 
-        // Dequant（DequantizeBlock 向量体，输出留寄存器不落内存）
+        // Dequant（DequantizeBlock 向量体，输出留寄存器不落内存）。
+        // TP07/P1-G07：与标量路径（Predict.cs DequantizeBlock）同口径钳位到 int16。
+        // 畸形/极端合法流下乘积可超 short，Loeffler 蝶形 int32 溢出环绕成垃圾像素；
+        // 补 Min/Max 后融合路径与标量回退逐块一致（P0-C09 同族）。
         ref var sourceRef = ref MemoryMarshal.GetReference(coefficients);
         var ac = Vector256.Create(acFactor);
-        var low = Vector256.Multiply(Vector256.LoadUnsafe(ref sourceRef), ac);
-        var high = Vector256.Multiply(Vector256.LoadUnsafe(ref sourceRef, 8), ac);
+        var minVector = Vector256.Create((int)short.MinValue);
+        var maxVector = Vector256.Create((int)short.MaxValue);
+        var low = Vector256.Min(Vector256.Max(Vector256.Multiply(Vector256.LoadUnsafe(ref sourceRef), ac), minVector), maxVector);
+        var high = Vector256.Min(Vector256.Max(Vector256.Multiply(Vector256.LoadUnsafe(ref sourceRef, 8), ac), minVector), maxVector);
         var dcMask = Vector256.Create(-1, 0, 0, 0, 0, 0, 0, 0);
-        var dcValue = Vector256.Create(coefficients[0] * dcFactor);
+        var dcValue = Vector256.Create(Math.Clamp(coefficients[0] * dcFactor, short.MinValue, short.MaxValue));
         low = Vector256.BitwiseOr(Vector256.BitwiseAnd(dcMask, dcValue), Vector256.AndNot(low, dcMask));
         if (whtAdd != 0)
         {

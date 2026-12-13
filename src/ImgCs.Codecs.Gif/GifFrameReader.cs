@@ -1,5 +1,6 @@
 // GIF 动画帧枚举（ADR-019）：解析全部帧并合成到画布。
 // 合成语义按 GIF89a 规范：disposal 0/1（不处置）、2（恢复背景）、3（恢复上一帧）。
+using System.Linq;
 using ImgCs.Core;
 using ImgCs.Primitives.Memory;
 
@@ -22,6 +23,28 @@ internal static class GifFrameReader
         out ImageInfo canvasInfo,
         out DecodeError error,
         in DecodeOptions options = default)
+    {
+        canvasInfo = default;
+        error = DecodeError.None;
+
+        // TP08/P1-G08 契约（与 Webp/PngFrameReader 同口径）：枚举失败时回滚本轮新增帧，
+        // 调用方不得把部分帧当作结果消费。记录进入时的计数，任意失败出口统一还原。
+        var initialCount = frames.Count;
+        if (!TryEnumerateCore(data, frames, out canvasInfo, out error, options))
+        {
+            while (frames.Count > initialCount) frames.Remove(frames.Last());
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryEnumerateCore(
+        ReadOnlySpan<byte> data,
+        ICollection<AnimationFrame> frames,
+        out ImageInfo canvasInfo,
+        out DecodeError error,
+        in DecodeOptions options)
     {
         canvasInfo = default;
         error = DecodeError.None;
