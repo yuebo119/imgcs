@@ -68,7 +68,10 @@ public static partial class ImageCodec
         }
 
         // 方向生效时直写会产出未转正像素（P0-G02/TP01）：统一回退中转收口（D2）。
-        var orientationApplies = ShouldApplyOrientation(data, options);
+        // TP13 子集：格式只探测一次并随判定传递（原内联 Detect 在本方法重复五次）。
+        var detected = FormatDetector.Detect(data);
+        var orientationApplies = options.ApplyOrientation &&
+            CodecCapabilityTable.SupportsDecode(detected, DecodeCapability.Orientation);
         if (options.PixelFormat == PixelFormat.Rgba32 && !orientationApplies)
         {
             if (!TryDecodeCore(data, destination, destinationStride, DecodeMode.DecodeInto, options, out var result)) return Fail(result, out info, out error);
@@ -81,20 +84,20 @@ public static partial class ImageCodec
         // TP01：方向生效时同理显式拒绝（无无损转正管线），转正留 TP13。
         if (PixelFormatInfo.Is16Bit(options.PixelFormat) && RejectsHighDepthSource(data, options))
         {
-            if (FormatDetector.Detect(data) == ImageFormat.Png && !orientationApplies) return TryDecodePng16Into(data, destination, destinationStride, out info, out error, options);
+            if (detected == ImageFormat.Png && !orientationApplies) return TryDecodePng16Into(data, destination, destinationStride, out info, out error, options);
             info = default;
             error = DecodeError.UnsupportedFeature;
             return false;
         }
 
         // PNG 灰度直写（IR-06 6b）：调色板/交错形态由 helper 返回 false，继续走中转。
-        if (!orientationApplies && options.PixelFormat == PixelFormat.Gray8 && FormatDetector.Detect(data) == ImageFormat.Png && TryDecodePngGray8Into(data, destination, destinationStride, out info, out error, options)) return true;
+        if (!orientationApplies && options.PixelFormat == PixelFormat.Gray8 && detected == ImageFormat.Png && TryDecodePngGray8Into(data, destination, destinationStride, out info, out error, options)) return true;
 
         // JPEG 直写（IR-06 6b）：Rgb24 任意源形态；Gray8 只对单分量源。其余回退中转。
         // TP01：ScaledDecoder 恒写 RGBA8，ScaleDenom>1 回退中转（P0-G01，布局扩展随 TP13）。
-        if (!orientationApplies && options.ScaleDenom == 1 && options.PixelFormat == PixelFormat.Rgb24 && FormatDetector.Detect(data) == ImageFormat.Jpeg &&
+        if (!orientationApplies && options.ScaleDenom == 1 && options.PixelFormat == PixelFormat.Rgb24 && detected == ImageFormat.Jpeg &&
             TryDecodeJpegLayoutInto(data, destination, destinationStride, out info, out error, options, bytesPerPixel: 3)) return true;
-        if (!orientationApplies && options.ScaleDenom == 1 && options.PixelFormat == PixelFormat.Gray8 && FormatDetector.Detect(data) == ImageFormat.Jpeg && TryReadSourceInfo(data, out var jpegHeader, out _, options) && jpegHeader.IsGrayscale &&
+        if (!orientationApplies && options.ScaleDenom == 1 && options.PixelFormat == PixelFormat.Gray8 && detected == ImageFormat.Jpeg && TryReadSourceInfo(data, out var jpegHeader, out _, options) && jpegHeader.IsGrayscale &&
             TryDecodeJpegLayoutInto(data, destination, destinationStride, out info, out error, options, bytesPerPixel: 1)) return true;
 
         // 需要中转的情形（非 Rgba32 布局，或需按 EXIF Orientation 重排，见 ADR-016 / ADR-018）。
