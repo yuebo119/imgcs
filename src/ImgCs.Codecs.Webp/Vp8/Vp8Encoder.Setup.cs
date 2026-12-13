@@ -237,6 +237,15 @@ internal static partial class Vp8Encoder
         ReadOnlySpan<byte> tokenBytes,
         out int written)
     {
+        // TP04/P0-G08：first_part_size 是 19 位字段（RFC 6386 §9.1），headerLength 超限时
+        // 左移溢出截断，解码端按错误分区长度错位解析。返回哨兵 -1 区分于「目标太小」，
+        // 调用方据此报 DimensionTooLarge 而非 DestinationTooSmall。
+        if (headerLength > 0x7FFFF)
+        {
+            written = -1;
+            return false;
+        }
+
         var total = 10 + headerLength + tokenLength;
         if (output.Length < total)
         {

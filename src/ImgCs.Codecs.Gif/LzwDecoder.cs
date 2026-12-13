@@ -168,31 +168,12 @@ internal static class LzwDecoder
             }
             else
             {
-                // 剩余空间放不下整条链（只可能来自截断流）：从 output 尾部倒写，放不下的
-                // 链头部丢弃，与原 stack 路径逐字节截断的语义一致。链首字符仍要入字典：
-                // walk 结束于 root，其 suffix 即链首字符（与 stack 路径 stack[size-1] 同值）。
-                var pos = outputLength - 1;
-                var w = chainWalk;
-                var remaining = outputLength - written;
-                firstChar = 0;
-                while (w >= 0)
-                {
-                    var entry = System.Runtime.CompilerServices.Unsafe.Add(ref packedRef, w);
-                    firstChar = (byte)entry;
-                    if (remaining > 0)
-                    {
-                        System.Runtime.CompilerServices.Unsafe.Add(ref outRef, pos--) = (byte)entry;
-                        remaining--;
-                    }
-                    w = entry >> 16;
-                }
-                written = outputLength;
-                if (current == -1)
-                {
-                    // 新码还要多写一个首字符，已无空间
-                    error = DecodeError.InvalidData;
-                    return false;
-                }
+                // 剩余空间放不下整条链（P0-G03/TP04）：单块像素数超过声明的 outputLength
+                // （width×height）即属畸形流。旧实现从尾部倒写并置 written=outputLength，
+                // 以「写满」冒充「读满」判成功，末段像素是链后缀垃圾。此处改判 InvalidData：
+                // 完整性只能由读满保证，写满不是判据。
+                error = DecodeError.InvalidData;
+                return false;
             }
 
             if (prof) { LastLzwSplit.WriteMs += SplitTick(splitStamp); splitStamp = System.Diagnostics.Stopwatch.GetTimestamp(); }

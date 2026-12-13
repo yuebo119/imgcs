@@ -223,6 +223,31 @@ internal sealed partial class Vp8Decoder
         _uvStride = _mbColumns * 8 + 2;
         _uvHeight = _mbRows * 8;
 
+        // TP04/P0-G09：先全量校验分区表再租平面。旧顺序先 Rent 三平面后解析分区表，
+        // 畸形流抛 InvalidDataException 时构造未完成、finally 只 Dispose 已赋值对象，
+        // 三平面泄漏；大图一轮畸形输入泄漏约 1.5× 像素缓冲，可循环触发 OOM。
+        _partitionOffsets = new int[_partitionCount];
+        _partitionLengths = new int[_partitionCount];
+        var partitionStart = offset + 10 + _firstPartitionLength;
+        if (partitionStart > offset + length) throw new InvalidDataException("VP8 partition table");
+        var cursor = partitionStart;
+        var declared = 0;
+        for (var i = 0; i < _partitionCount - 1; i++)
+        {
+            if (cursor + 3 > offset + length) throw new InvalidDataException("VP8 partition table");
+            var size = payload[cursor] | (payload[cursor + 1] << 8) | (payload[cursor + 2] << 16);
+            _partitionLengths[i] = size;
+            declared += size;
+            cursor += 3;
+        }
+
+        _partitionLengths[_partitionCount - 1] = Math.Max(0, offset + length - cursor - declared);
+        for (var i = 0; i < _partitionCount; i++)
+        {
+            _partitionOffsets[i] = cursor;
+            cursor += _partitionLengths[i];
+        }
+
         _y = BufferPool.Rent((_yHeight + 2) * _yStride);
         _u = BufferPool.Rent((_uvHeight + 2) * _uvStride);
         _v = BufferPool.Rent((_uvHeight + 2) * _uvStride);
@@ -242,27 +267,6 @@ internal sealed partial class Vp8Decoder
         for (var i = 0; i < _mbCount; i++) _mbSubModes[i] = EmptyModes;
 
         for (var i = 0; i < 4; i++) _dequantOffsets[i] = i * 8 * 3 * 11;
-
-        var partitionStart = offset + 10 + _firstPartitionLength;
-        _partitionOffsets = new int[_partitionCount];
-        _partitionLengths = new int[_partitionCount];
-        var cursor = partitionStart;
-        var declared = 0;
-        for (var i = 0; i < _partitionCount - 1; i++)
-        {
-            if (cursor + 3 > offset + length) throw new InvalidDataException("VP8 partition table");
-            var size = payload[cursor] | (payload[cursor + 1] << 8) | (payload[cursor + 2] << 16);
-            _partitionLengths[i] = size;
-            declared += size;
-            cursor += 3;
-        }
-
-        _partitionLengths[_partitionCount - 1] = Math.Max(0, offset + length - cursor - declared);
-        for (var i = 0; i < _partitionCount; i++)
-        {
-            _partitionOffsets[i] = cursor;
-            cursor += _partitionLengths[i];
-        }
     }
 
     private static int ReadDelta(Vp8BoolDecoder header)

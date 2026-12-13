@@ -96,9 +96,17 @@ internal static class GifFrameReader
                 position += bytes;
             }
 
-            if (!ImageSizeLimits.IsValidAboveDefault(frameWidth, frameHeight))
+            // TP04：帧矩形与画布共用 options 生效上限（默认 1 亿），与 GifCodec.Decode 同口径。
+            if (!options.IsValid(frameWidth, frameHeight))
             {
                 error = frameWidth <= 0 || frameHeight <= 0 ? DecodeError.InvalidData : DecodeError.DimensionTooLarge;
+                return false;
+            }
+
+            var framePixels = (long)frameWidth * frameHeight;
+            if (framePixels > int.MaxValue)
+            {
+                error = DecodeError.DimensionTooLarge;
                 return false;
             }
 
@@ -119,7 +127,7 @@ internal static class GifFrameReader
 
             try
             {
-                var indices = new byte[frameWidth * frameHeight];
+                var indices = new byte[(int)framePixels];
                 if (!LzwDecoder.TryDecode(lzwData.AsSpan(0, lzwLength), minCodeSize, indices, indices.Length, out error)) return false;
 
                 var interlaced = (imageFlags & 0x40) != 0;

@@ -85,6 +85,14 @@ internal static partial class Vp8Encoder
                 output, width, height, headerLength, tokenLength,
                 headerBytes.AsSpan(0, headerLength), tokenBytes.AsSpan(0, tokenLength), out var total))
         {
+            // TP04：WriteFrame 返回 -1 哨兵表示首分区超 19 位上限，属尺寸错误而非目标太小。
+            if (total < 0)
+            {
+                written = 0;
+                error = EncodeError.DimensionTooLarge;
+                return false;
+            }
+
             written = total;
             error = EncodeError.DestinationTooSmall;
             return false;

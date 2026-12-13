@@ -8,7 +8,7 @@ namespace ImgCs.Codecs.Gif;
 
 internal static partial class GifCodec
 {
-    private static bool Decode(ReadOnlySpan<byte> data, Header header, Span<byte> destination, int stride, out DecodeError error)
+    private static bool Decode(ReadOnlySpan<byte> data, Header header, Span<byte> destination, int stride, in DecodeOptions options, out DecodeError error)
     {
         error = DecodeError.None;
         var position = 13 + header.PaletteLength;
@@ -78,9 +78,18 @@ internal static partial class GifCodec
 
             var paletteTable = BuildPaletteTable(localPalette);
 
-            if (!ImageSizeLimits.IsValidAboveDefault(width, height))
+            // TP04/§4.2：帧矩形与画布共用 options 生效上限（默认 1 亿），不再用解析层的
+            // IsValidAboveDefault（5 亿）放行大帧后按 int 乘法分配（P0-G04）。
+            if (!options.IsValid(width, height))
             {
                 error = width <= 0 || height <= 0 ? DecodeError.InvalidData : DecodeError.DimensionTooLarge;
+                return false;
+            }
+
+            var pixelCount = (long)width * height;
+            if (pixelCount > int.MaxValue)
+            {
+                error = DecodeError.DimensionTooLarge;
                 return false;
             }
 
@@ -96,11 +105,11 @@ internal static partial class GifCodec
             // 但缓冲本身可复用（ADR-003 检查方式第 1 条：分配不得随尺寸增长）。
             // 池化块的容量大于 width×height，而 LZW 以「写满输出」作为完整性判据，
             // 因此必须显式传实际像素数，不能依赖视图长度。
-            using var indicesOwner = new PooledBuffer(width * height);
+            using var indicesOwner = new PooledBuffer((int)pixelCount);
             var indices = indicesOwner.View;
             try
             {
-                if (!LzwDecoder.TryDecode(lzwData.AsSpan(0, lzwLength), minCodeSize, indices, width * height, out error)) return false;
+                if (!LzwDecoder.TryDecode(lzwData.AsSpan(0, lzwLength), minCodeSize, indices, (int)pixelCount, out error)) return false;
 
                 var interlaced = (imageFlags & 0x40) != 0;
                 var rowOrder = interlaced ? InterlacedRows(height) : null;

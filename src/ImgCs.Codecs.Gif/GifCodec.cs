@@ -58,7 +58,7 @@ internal static partial class GifCodec
             return true;
         }
 
-        var decoded = Decode(request.Input, header, destination.Pixels, destination.Stride, out error);
+        var decoded = Decode(request.Input, header, destination.Pixels, destination.Stride, request.Options, out error);
         result = decoded ? new DecodeResult(info, DecodeError.None, allocatedRgba) : DecodeResult.Failure(error);
         return decoded;
     }
