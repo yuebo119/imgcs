@@ -134,7 +134,8 @@ public static partial class ImageCodec
         if (!options.ApplyOrientation) return info;
 
         // 能力位是总开关（B-3）：未声明 Orientation 的格式忽略该选项。
-        var orientation = FacadePost.ReadOrientation(info.Format, data);
+        // TP13-b：方向已在 codec 构造点自填，直接取 info.Orientation，不再重扫。
+        var orientation = info.Orientation;
         if (orientation is < 2 or > 8 || !OrientationTransform.SwapsAxes(orientation)) return info;
 
         return new ImageInfo(

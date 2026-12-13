@@ -214,19 +214,14 @@ public static partial class ImageCodec
     }
 
     /// <summary>
-    /// 补齐头信息里的元数据字段（ADR-035，IR-03）：Orientation 与 HasIccProfile 只扫块头或 IFD entry，
-    /// 不读取载荷、不解压 profile。FrameCount 只在 InfoOnly 路径补（动画帧计数需扫全部帧头），
+    /// InfoOnly 帧数补充（ADR-035，IR-03）：FrameCount 只在 InfoOnly 路径补（动画帧计数需扫全部帧头），
     /// 解码路径保留 codec 已解析的值（WebP 动画容器在容器解析阶段即得帧数）。
+    /// Orientation 与 HasIccProfile 已在各 codec 构造点自填（TP13-b），门面不再重扫。
     /// </summary>
     private static ImageInfo EnrichInfo(ImageInfo info, ReadOnlySpan<byte> data, bool infoOnly)
     {
         var orientation = info.Orientation;
         var hasIcc = info.HasIccProfile;
-        if (info.Format is ImageFormat.Jpeg or ImageFormat.Png or ImageFormat.Webp or ImageFormat.Tiff)
-        {
-            orientation = (byte)FacadePost.ReadOrientation(info.Format, data);
-            hasIcc = MetadataPresence.HasIccProfile(info.Format, data);
-        }
 
         var frameCount = info.FrameCount;
         if (infoOnly && frameCount <= 1)

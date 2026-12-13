@@ -30,8 +30,8 @@ internal static partial class WebpCodec
                 bitsPerChannel: 8,
                 hasAlpha: file.HasAlphaFlag || file.AlphaLength > 0,
                 isInterlaced: false,
-                orientation: 1,
-                hasIccProfile: false,
+                orientation: (byte)WebpMetadata.ReadOrientation(data),
+                hasIccProfile: WebpMetadata.HasIccProfile(data), // TP13-b codec 自填
                 isGrayscale: false,
                 isLossless: file.HasLossless,
                 frameCount: file.FrameCount > 1 ? file.FrameCount : 1);
@@ -55,7 +55,7 @@ internal static partial class WebpCodec
             }
 
             info = new ImageInfo(ImageFormat.Webp, width, height, 8, hasAlpha || file.HasAlphaFlag, isInterlaced: false,
-                orientation: 1, hasIccProfile: false, isGrayscale: false, isLossless: true, frameCount: file.FrameCount > 1 ? file.FrameCount : 1);
+                orientation: (byte)WebpMetadata.ReadOrientation(data), hasIccProfile: WebpMetadata.HasIccProfile(data), isGrayscale: false, isLossless: true, frameCount: file.FrameCount > 1 ? file.FrameCount : 1); // TP13-b
             if (!request.TryPrepare(info, out var destination, out var allocatedLossless, out error))
             {
                 result = DecodeResult.Failure(error);
@@ -97,7 +97,7 @@ internal static partial class WebpCodec
         }
 
         info = new ImageInfo(ImageFormat.Webp, lossyWidth, lossyHeight, 8, file.AlphaLength > 0 || file.HasAlphaFlag, isInterlaced: false,
-            orientation: 1, hasIccProfile: false, isGrayscale: false, isLossless: false, frameCount: file.FrameCount > 1 ? file.FrameCount : 1);
+            orientation: (byte)WebpMetadata.ReadOrientation(data), hasIccProfile: WebpMetadata.HasIccProfile(data), isGrayscale: false, isLossless: false, frameCount: file.FrameCount > 1 ? file.FrameCount : 1); // TP13-b
         if (!request.TryPrepare(info, out var lossyDestination, out var allocatedRgba, out error))
         {
             result = DecodeResult.Failure(error);

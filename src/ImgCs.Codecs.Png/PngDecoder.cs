@@ -21,7 +21,7 @@ internal static partial class PngCodec
         parseWatch?.Stop();
 
         var info = new ImageInfo(ImageFormat.Png, file.Width, file.Height, (byte)file.BitDepth, file.ColorType is 4 or 6 || file.HasTransparency, file.Interlace == 1,
-            1, false, file.ColorType is 0 or 4, true, 1);
+            (byte)PngMetadata.ReadOrientation(request.Input), PngMetadata.HasIccProfile(request.Input), file.ColorType is 0 or 4, true, 1); // TP13-b codec 自填
         if (!request.TryPrepare(info, out var destination, out var allocatedRgba, out error))
         {
             result = DecodeResult.Failure(error);

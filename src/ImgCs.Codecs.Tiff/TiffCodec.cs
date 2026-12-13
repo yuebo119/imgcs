@@ -26,7 +26,7 @@ internal static partial class TiffCodec
         }
 
         var info = new ImageInfo(ImageFormat.Tiff, file.Width, file.Height, (byte)file.BitsPerSample, file.HasAlpha, isInterlaced: false,
-            orientation: 1, hasIccProfile: false, isGrayscale: false, isLossless: true, frameCount: 1);
+            orientation: (byte)TiffMetadata.ReadOrientation(request.Input), hasIccProfile: TiffMetadata.HasIccProfile(request.Input), isGrayscale: false, isLossless: true, frameCount: 1); // TP13-b codec 自填
 
         // 浮点域（ADR-022 决策 2）：由请求的输出域决定，不再是平行入口。
         if (request.Domain == OutputDomain.Float32)

@@ -37,8 +37,9 @@ internal static class JpegCodec
             }
 
             var (scaledWidth, scaledHeight) = JpegScaledDecoder.GetScaledSize(frame, scaleDenom);
+            // TP13-b：方向与 ICC 在解析阶段由 codec 自填，门面 EnrichInfo 不再重扫。
             var scaledInfo = new ImageInfo(ImageFormat.Jpeg, scaledWidth, scaledHeight, bitsPerChannel: 8, hasAlpha: false, isInterlaced: frame.Progressive,
-                orientation: 1, hasIccProfile: false, isGrayscale: frame.ComponentCount == 1, isLossless: false, frameCount: 1);
+                orientation: (byte)JpegMetadata.ReadOrientation(request.Input), hasIccProfile: JpegMetadata.HasIccProfile(request.Input), isGrayscale: frame.ComponentCount == 1, isLossless: false, frameCount: 1);
             if (!request.TryPrepare(scaledInfo, out var scaledDestination, out var scaledAllocated, out error))
             {
                 result = DecodeResult.Failure(error);
@@ -58,7 +59,7 @@ internal static class JpegCodec
         }
 
         var info = new ImageInfo(ImageFormat.Jpeg, frame.Width, frame.Height, bitsPerChannel: 8, hasAlpha: false, isInterlaced: frame.Progressive,
-            orientation: 1, hasIccProfile: false, isGrayscale: frame.ComponentCount == 1, isLossless: false, frameCount: 1);
+            orientation: (byte)JpegMetadata.ReadOrientation(request.Input), hasIccProfile: JpegMetadata.HasIccProfile(request.Input), isGrayscale: frame.ComponentCount == 1, isLossless: false, frameCount: 1);
         if (!request.TryPrepare(info, out var destination, out var allocatedRgba, out error))
         {
             result = DecodeResult.Failure(error);

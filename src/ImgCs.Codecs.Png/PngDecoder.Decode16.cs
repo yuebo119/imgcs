@@ -27,7 +27,7 @@ internal static partial class PngDecoder
 
         var info = new ImageInfo(ImageFormat.Png, file.Width, file.Height, (byte)file.BitDepth,
             hasAlpha: file.ColorType is 4 or 6 || file.HasTransparency, isInterlaced: false,
-            orientation: 1, hasIccProfile: false, isGrayscale: file.ColorType is 0 or 4, isLossless: true, frameCount: 1);
+            orientation: (byte)PngMetadata.ReadOrientation(request.Input), hasIccProfile: PngMetadata.HasIccProfile(request.Input), isGrayscale: file.ColorType is 0 or 4, isLossless: true, frameCount: 1); // TP13-b
 
         if (!request.Options.IsInputLengthValid(request.Input.Length) || !request.Options.IsValid(info.Width, info.Height))
         {
@@ -102,7 +102,7 @@ internal static partial class PngDecoder
 
         var info = new ImageInfo(ImageFormat.Png, file.Width, file.Height, bitsPerChannel: 16,
             hasAlpha: file.ColorType is 4 or 6 || file.HasTransparency, isInterlaced: false,
-            orientation: 1, hasIccProfile: false, isGrayscale: file.ColorType is 0 or 4, isLossless: true, frameCount: 1);
+            orientation: (byte)PngMetadata.ReadOrientation(request.Input), hasIccProfile: PngMetadata.HasIccProfile(request.Input), isGrayscale: file.ColorType is 0 or 4, isLossless: true, frameCount: 1); // TP13-b
 
         var bpp = request.Options.PixelFormat.GetBytesPerPixel();
         if (bpp == 0 || !request.Options.IsInputLengthValid(request.Input.Length) || !request.Options.IsValid(info.Width, info.Height))
