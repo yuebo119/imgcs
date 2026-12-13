@@ -42,7 +42,7 @@ internal static partial class TgaCodec
         return decoded;
     }
 
-    public static int GetMaxEncodedSize(int width, int height) => 18 + width * height * 5 + height * 6 + 1024;
+    public static int GetMaxEncodedSize(int width, int height) => (int)Math.Min(int.MaxValue, 18L + (long)width * height * 5 + (long)height * 6 + 1024); // TP10 长算防回绕
 
     public static bool TryEncode(in EncodeRequest<TgaEncodeOptions> request, out EncodeResult result)
     {

@@ -63,7 +63,13 @@ internal static partial class GifCodec
         return decoded;
     }
 
-    public static int GetMaxEncodedSize(int width, int height) => 13 + 768 + width * height * 2 + width * height / 255 + 64;
+    // TP10/P0-G07：公式 long 化防回绕（与四格式同批）。
+    public static int GetMaxEncodedSize(int width, int height)
+    {
+        var pixels = (long)width * height;
+        var total = 13L + 768 + pixels * 2 + pixels / 255 + 64;
+        return total > int.MaxValue ? int.MaxValue : (int)total;
+    }
 
     public static bool TryEncode(in EncodeRequest<GifEncodeOptions> request, out EncodeResult result)
     {

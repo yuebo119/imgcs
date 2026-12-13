@@ -319,7 +319,8 @@ public static partial class ImageCodec
     /// </summary>
     public static int GetMaxEncodedSize(int width, int height, ImageFormat format)
     {
-        if (!ImageSizeLimits.IsValidAboveDefault(width, height))
+        // TP10/D4：与 TryEncode* 同口径（默认 1 亿），废止 5 亿上界的解析层口径外泄。
+        if (!ImageSizeLimits.IsValid(width, height))
         {
             throw new ArgumentOutOfRangeException(nameof(width), $"尺寸 {width}x{height} 超出编码上界允许的范围。");
         }

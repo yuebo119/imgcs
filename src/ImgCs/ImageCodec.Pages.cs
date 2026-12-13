@@ -46,7 +46,14 @@ public static partial class ImageCodec
             return true;
         }
 
-        if (!TiffParser.TryParsePage(data, 0, requireSinglePage: false, out _, out error)) return false;
+        // TP10/T-G19：MaxEdge/MaxPixels 照常生效——链计数不读单页尺寸，此处对首图
+        // 计划尺寸预检（其余页尺寸在 TryReadPageInfo/TryDecodePage 按页校验）。
+        if (!TiffParser.TryParsePage(data, 0, requireSinglePage: false, out var firstPlan, out error)) return false;
+        if (!options.IsValid(firstPlan.Width, firstPlan.Height))
+        {
+            error = DecodeError.DimensionTooLarge;
+            return false;
+        }
 
         // 单遍沿链计数：visited 集合防环（P0-A10），逐页重解析在环状链下无界且 O(n²)。
         if (!TiffParser.TryWalkIfdChain(data, out pageCount, out error)) return false;

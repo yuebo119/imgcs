@@ -143,7 +143,12 @@ internal static partial class QoiCodec
         return error == DecodeError.None;
     }
 
-    public static int GetMaxEncodedSize(int width, int height) => 14 + width * height * 5 + 8;
+    // TP10/P0-G07：公式 long 化防回绕。
+    public static int GetMaxEncodedSize(int width, int height)
+    {
+        var total = 14L + (long)width * height * 5 + 8;
+        return total > int.MaxValue ? int.MaxValue : (int)total;
+    }
 
     private static bool TryParseHeader(ReadOnlySpan<byte> data, out int width, out int height, out int channels, out DecodeError error)
     {

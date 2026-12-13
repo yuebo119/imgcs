@@ -39,7 +39,7 @@ internal static partial class BmpCodec
         return decoded;
     }
 
-    public static int GetMaxEncodedSize(int width, int height) => 14 + 124 + width * height * 4 + height * 4 + 16;
+    public static int GetMaxEncodedSize(int width, int height) => (int)Math.Min(int.MaxValue, 154L + (long)width * height * 4 + (long)height * 4); // TP10 长算防回绕
 
     public static bool TryEncode(in EncodeRequest<BmpEncodeOptions> request, out EncodeResult result)
     {

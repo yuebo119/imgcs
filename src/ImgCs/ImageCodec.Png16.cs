@@ -65,6 +65,14 @@ public static partial class ImageCodec
 
         var bpp = PixelFormatInfo.BytesPerPixel(options.PixelFormat);
         var bytes = (long)header.Width * header.Height * bpp;
+        // TP10/P2-G06：PNG16 分配路径补 MaxWorkingSetBytes（与 byte 域同一估算口径）。
+        if (options.MaxWorkingSetBytes > 0 && bytes > options.MaxWorkingSetBytes)
+        {
+            info = default;
+            error = DecodeError.DimensionTooLarge;
+            return false;
+        }
+
         if (bytes > int.MaxValue)
         {
             info = default;

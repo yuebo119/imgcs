@@ -86,7 +86,8 @@ public static partial class ImageCodec
     /// <summary>浮点编码上界；格式须为 TIFF 或 EXR，其它返回 0。非法尺寸抛 <see cref="ArgumentOutOfRangeException"/>。</summary>
     public static int GetMaxEncodedSizeFloat(int width, int height, ImageFormat format)
     {
-        if (!ImageSizeLimits.IsValidAboveDefault(width, height))
+        // TP10/D4：浮点上界同样收敛到默认上限口径。
+        if (!ImageSizeLimits.IsValid(width, height))
         {
             throw new ArgumentOutOfRangeException(nameof(width), $"尺寸 {width}x{height} 超出浮点编码上界允许的范围。");
         }

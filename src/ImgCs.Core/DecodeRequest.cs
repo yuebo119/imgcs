@@ -197,6 +197,17 @@ internal readonly ref struct DecodeRequest
             return false;
         }
 
+        // TP10/T-G12：float 域补 MaxWorkingSetBytes（与 byte 域同一估算口径：像素缓冲字节数）。
+        if (Options.MaxWorkingSetBytes > 0)
+        {
+            var workingSet = (long)info.Width * info.Height * 16;
+            if (workingSet > Options.MaxWorkingSetBytes)
+            {
+                error = DecodeError.DimensionTooLarge;
+                return false;
+            }
+        }
+
         if (Mode == DecodeMode.InfoOnly)
         {
             error = DecodeError.None;

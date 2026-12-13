@@ -65,7 +65,7 @@ internal static class PbmCodec
         return decoded;
     }
 
-    public static int GetMaxEncodedSize(int width, int height) => 64 + width * height * 4 * 3 + height;
+    public static int GetMaxEncodedSize(int width, int height) => (int)Math.Min(int.MaxValue, 64L + (long)width * height * 12 + height); // TP10 长算防回绕
 
     public static bool TryEncode(in EncodeRequest<PbmEncodeOptions> request, out EncodeResult result)
     {

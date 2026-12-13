@@ -139,8 +139,9 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
     public bool IsInputLengthValid(int length) => length >= 0 && length <= MaxInputBytes;
 
     /// <inheritdoc/>
+    // TP10/T-G21：等价性按生效值比较——default 与显式设为生效值（如 MaxEdge=65535）的实例相等。
     public bool Equals(DecodeOptions other) =>
-        _maxEdge == other._maxEdge && _maxPixels == other._maxPixels && _maxInputBytes == other._maxInputBytes &&
+        MaxEdge == other.MaxEdge && EffectiveMaxPixels == other.EffectiveMaxPixels && MaxInputBytes == other.MaxInputBytes &&
         _pixelFormat == other._pixelFormat && _applyOrientation == other._applyOrientation &&
         ScaleDenom == other.ScaleDenom && _cancellationToken.Equals(other._cancellationToken) &&
         _allowAboveDefaultPixels == other._allowAboveDefaultPixels && _maxWorkingSetBytes == other._maxWorkingSetBytes;
@@ -152,9 +153,9 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
     public override int GetHashCode()
     {
         var hash = new HashCode();
-        hash.Add(_maxEdge);
-        hash.Add(_maxPixels);
-        hash.Add(_maxInputBytes);
+        hash.Add(MaxEdge);
+        hash.Add(EffectiveMaxPixels);
+        hash.Add(MaxInputBytes);
         hash.Add((byte)_pixelFormat);
         hash.Add(_applyOrientation);
         hash.Add(ScaleDenom);
