@@ -231,7 +231,7 @@ internal static partial class WebpCodec
         }
         finally
         {
-            Vp8lEncoder.LargePool.Return(rentedBuffer);
+            Vp8lEncoder.ReturnLarge(rentedBuffer);
         }
     }
 

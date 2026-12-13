@@ -73,7 +73,7 @@ internal static partial class WebpCodec
             }
             finally
             {
-                Vp8lEncoder.LargePool.Return(singleBuffer);
+                Vp8lEncoder.ReturnLarge(singleBuffer);
             }
         }
 
@@ -152,8 +152,8 @@ internal static partial class WebpCodec
         }
         finally
         {
-            if (scratchOutput is not null) Vp8lEncoder.LargePool.Return(scratchOutput);
-            Vp8lEncoder.LargePool.Return(frameBuffer);
+            if (scratchOutput is not null) Vp8lEncoder.ReturnLarge(scratchOutput);
+            Vp8lEncoder.ReturnLarge(frameBuffer);
         }
     }
 

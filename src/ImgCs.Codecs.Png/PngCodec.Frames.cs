@@ -78,7 +78,7 @@ internal static partial class PngCodec
             }
             finally
             {
-                LargePool.Return(singleBuffer);
+                ReturnLarge(singleBuffer);
             }
         }
 
@@ -197,8 +197,8 @@ internal static partial class PngCodec
         }
         finally
         {
-            if (scratchOutput is not null) LargePool.Return(scratchOutput);
-            LargePool.Return(frameBuffer);
+            if (scratchOutput is not null) ReturnLarge(scratchOutput);
+            ReturnLarge(frameBuffer);
         }
     }
 

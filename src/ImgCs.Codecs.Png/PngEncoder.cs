@@ -1,5 +1,4 @@
 ﻿// PNG 编码（T-M2-07）：逐行自适应滤波（ADR-PNG-FILTER）+ BCL zlib（ADR-006）+ 两段式输出。
-using System.Buffers;
 using System.IO.Compression;
 using ImgCs.Codecs.Png.Kernels;
 using ImgCs.Core;
@@ -14,28 +13,11 @@ internal static partial class PngCodec
     /// <summary>编码三段耗时（诊断用）：色彩扫描 / 行构建与滤波 / zlib 压缩，供段归因探针读取。按线程隔离。</summary>
     [ThreadStatic] internal static (double ScanMs, double FilterMs, double CompressMs) LastPhaseMs;
 
-    /// <summary>
-    /// T-F07：编码顶层缓冲的局部池。共享两级池最高 16 MB 档，4K PNG 上界 63.3 MiB（3840×2160
-    /// RGBA8，raw×2 上界）落入直分配、每轮新分配。局部池 64 MiB × 2 块覆盖 4K；超过上限的
-    /// 请求直分配并计入溢出（不计入共享池 ADR-003 档位表，无需裁决）。
-    /// </summary>
-    private static readonly ArrayPool<byte> LargePool = ArrayPool<byte>.Create(64 << 20, 2);
+    // TP12/D5：大缓冲统一入 BufferPool 的 64 MB 档（原局部 LargePool 64 MiB×2 退役）。
+    // 4K PNG 上界 63.3 MiB 在档内命中池块，消除每轮直分配；超限走池的溢出计数。
+    internal static byte[] RentLarge(int size) => BufferPool.Rent(size);
 
-    private static long _largePoolOverflow;
-
-    /// <summary>局部池溢出计数（超过 64 MiB 上限、走了直分配的请求数；测试用）。</summary>
-    internal static long LargePoolOverflow => Interlocked.Read(ref _largePoolOverflow);
-
-    internal static byte[] RentLarge(int size)
-    {
-        if (size > 64 << 20)
-        {
-            Interlocked.Increment(ref _largePoolOverflow);
-            return new byte[size];
-        }
-
-        return LargePool.Rent(size);
-    }
+    internal static void ReturnLarge(byte[] buffer) => BufferPool.Return(buffer);
 
     public static int GetMaxEncodedSize(int width, int height)
     {
@@ -101,7 +83,7 @@ internal static partial class PngCodec
         }
         finally
         {
-            LargePool.Return(buffer);
+            ReturnLarge(buffer);
         }
     }
 
@@ -198,7 +180,7 @@ internal static partial class PngCodec
         }
         finally
         {
-            LargePool.Return(raw);
+            ReturnLarge(raw);
             BufferPool.Return(rows);
             if (compressed is not null) BufferPool.Return(compressed);
         }

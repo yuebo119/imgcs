@@ -13,8 +13,8 @@ internal static class BufferPool
     /// <summary>ArrayPool 上限：1 MB（ADR-003 决策 2）。</summary>
     public const int ArrayPoolLimit = 1 << 20;
 
-    /// <summary>自管档位：4 MB、16 MB。超过最高档走直分配并计入溢出。</summary>
-    private static readonly int[] TierSizes = [4 << 20, 16 << 20];
+    /// <summary>自管档位：4 MB、16 MB、64 MB（TP12，吸收原两处 LargePool 64 MiB × 2）。超过最高档走直分配并计入溢出。</summary>
+    private static readonly int[] TierSizes = [4 << 20, 16 << 20, 64 << 20];
 
     private const int MaxBuffersPerTier = 4;
 
@@ -207,9 +207,12 @@ internal static class BufferPool
             return buffered;
         }
 
-        // 池空：本档拥有块数未达上限时新建记账块，否则直分配。
+        // 池空：本档拥有块数未达上限时新建记账块并 +1，否则直分配（不记账）。
         // 两条路径都返回档位尺寸——调用方存在「返回长度必须 ≥ 请求」的依赖
         // （如 PNG 编码的 MemoryStream(buffer, writable) 不可扩展，压缩输出可达 raw×1.25）。
+        // TP12/P1-G01：三路径同权重——命中不变、新建 +1、直分配 0、超限丢弃 -1；
+        // 旧实现超限分支先 Increment 再回滚与本路径等价，但与溢出计数口径混在一起，
+        // 现统一为「仅新建记账块时计数」单一口径。
         if (Interlocked.Increment(ref TierOwned[tier]) > MaxBuffersPerTier)
         {
             Interlocked.Decrement(ref TierOwned[tier]);

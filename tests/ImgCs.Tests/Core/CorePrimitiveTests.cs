@@ -183,11 +183,12 @@ public class BufferPoolTests
     [Fact]
     public void Rent_AboveTopTier_AllocatesExactLengthAndCountsOverflow()
     {
+        // TP12：最高档升至 64 MB，超顶用例改用 65 MB（原 40 MB 现落在 64 MB 档内命中池块）。
         var before = BufferPool.OverflowRentals;
-        var buffer = BufferPool.Rent(40 << 20);
+        var buffer = BufferPool.Rent(65 << 20);
         try
         {
-            Assert.Equal(40 << 20, buffer.Length);
+            Assert.Equal(65 << 20, buffer.Length);
             Assert.True(BufferPool.OverflowRentals > before);
         }
         finally

@@ -66,16 +66,16 @@ public class EncodeAllocationTests
     [Fact]
     public void LocalEncodePools_OverflowIsCounted()
     {
-        // T-F07 验收：超过局部池上限的请求直分配并计入溢出（两个池各自计数）。
-        var pngBefore = ImgCs.Codecs.Png.PngCodec.LargePoolOverflow;
+        // TP12：两处局部池退役后统一走 BufferPool（64 MB 档），超档直分配计入池溢出。
+        var before = ImgCs.Primitives.Memory.BufferPool.OverflowRentals;
         var pngBuffer = ImgCs.Codecs.Png.PngCodec.RentLarge(65 << 20);
         Assert.Equal(65 << 20, pngBuffer.Length);
-        Assert.True(ImgCs.Codecs.Png.PngCodec.LargePoolOverflow > pngBefore);
+        Assert.True(ImgCs.Primitives.Memory.BufferPool.OverflowRentals > before);
 
-        var webpBefore = ImgCs.Codecs.Webp.Vp8lEncoder.LargePoolOverflow;
+        var webpBefore = ImgCs.Primitives.Memory.BufferPool.OverflowRentals;
         var webpBuffer = ImgCs.Codecs.Webp.Vp8lEncoder.RentLarge(65 << 20);
         Assert.Equal(65 << 20, webpBuffer.Length);
-        Assert.True(ImgCs.Codecs.Webp.Vp8lEncoder.LargePoolOverflow > webpBefore);
+        Assert.True(ImgCs.Primitives.Memory.BufferPool.OverflowRentals > webpBefore);
     }
 
     [Fact]

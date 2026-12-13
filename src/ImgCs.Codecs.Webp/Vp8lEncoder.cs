@@ -2,7 +2,6 @@
 // 依据 VP8L 规范：LSB 位流、规范前缀码、普通/简单码长编码。
 // 按职责分片：本文件承载诊断状态、工作区类型、入口与像素前置；
 // 主编码循环、预测残差、写出与码表构建分别在 .Core.cs / .Predict.cs / .Write.cs / .CodeTable.cs。
-using System.Buffers;
 using ImgCs.Core;
 using ImgCs.Primitives.Memory;
 using ImgCs.Core.Simd;
@@ -11,29 +10,10 @@ namespace ImgCs.Codecs.Webp;
 
 internal static partial class Vp8lEncoder
 {
-    /// <summary>
-    /// T-F07：编码顶层缓冲的局部池。共享两级池最高 16 MB 档；1080p 无损载荷上界
-    /// （width×height×6 + 1 KB ≈ 12.4 MB）在档内，但容器层上界（×8 + 1 KB ≈ 16.6 MB）
-    /// 超过 16 MB 档、每轮直分配；4K 两者均超档。局部池 64 MiB × 2 块覆盖 4K，
-    /// 溢出请求直分配并计数。
-    /// </summary>
-    internal static readonly ArrayPool<byte> LargePool = ArrayPool<byte>.Create(64 << 20, 2);
+    // TP12/D5：大缓冲统一入 BufferPool 的 64 MB 档（原局部 LargePool 退役）。
+    internal static byte[] RentLarge(int size) => BufferPool.Rent(size);
 
-    private static long _largePoolOverflow;
-
-    /// <summary>局部池溢出计数（超过 64 MiB 上限、走了直分配的请求数；测试用）。</summary>
-    internal static long LargePoolOverflow => Interlocked.Read(ref _largePoolOverflow);
-
-    internal static byte[] RentLarge(int size)
-    {
-        if (size > 64 << 20)
-        {
-            Interlocked.Increment(ref _largePoolOverflow);
-            return new byte[size];
-        }
-
-        return LargePool.Rent(size);
-    }
+    internal static void ReturnLarge(byte[] buffer) => BufferPool.Return(buffer);
 
     /// <summary>
     /// 诊断开关：模式选择的代价累加（4 通道 abs 和）走 16 位 SIMD 累加器时置 false 回到标量，
@@ -232,7 +212,7 @@ internal static partial class Vp8lEncoder
                 }
                 finally
                 {
-                    LargePool.Return(wideBuffer);
+                    ReturnLarge(wideBuffer);
                 }
             }
 
@@ -258,7 +238,7 @@ internal static partial class Vp8lEncoder
         finally
         {
             LastPredictorModeGrid = grid;
-            LargePool.Return(buffer);
+            ReturnLarge(buffer);
         }
     }
 

@@ -1,5 +1,5 @@
-using System.Buffers;
 using ImgCs.Core.Pixels;
+using ImgCs.Primitives.Memory;
 using ImgCs.Primitives.Pixels;
 
 namespace ImgCs;
@@ -52,7 +52,8 @@ public static partial class ImageCodec
 
         var destinationStride = width * 4;
         var bytes = (int)((long)destinationStride * height);
-        var rented = ArrayPool<byte>.Shared.Rent(bytes);
+        // TP12：归一化中转统一走 BufferPool（容量可观测，与解码池同一记账）。
+        var rented = BufferPool.Rent(bytes);
         var view = rented.AsSpan(0, bytes);
         switch (sourceFormat)
         {
@@ -82,7 +83,7 @@ public static partial class ImageCodec
 
         var destinationStride = width * 4;
         var bytes = (int)((long)destinationStride * height);
-        var rented = ArrayPool<byte>.Shared.Rent(bytes);
+        var rented = BufferPool.Rent(bytes);
         var view = rented.AsSpan(0, bytes);
         for (var y = 0; y < height; y++)
         {
@@ -152,7 +153,7 @@ public static partial class ImageCodec
 
         public void Dispose()
         {
-            if (_rented is not null) ArrayPool<byte>.Shared.Return(_rented);
+            if (_rented is not null) BufferPool.Return(_rented);
         }
     }
 }
