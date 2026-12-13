@@ -137,14 +137,21 @@ internal readonly ref struct DecodeRequest
     {
         destination = Destination;
         allocatedRgba = null;
+        if (OutputBytesPerPixel <= 0)
+        {
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
         if (!Options.IsInputLengthValid(Input.Length) || !Options.IsValid(info.Width, info.Height))
         {
             error = DecodeError.DimensionTooLarge;
             return false;
         }
 
-        // 工作集预算（ADR-035，IR-15）：分配前按输出布局估算，超过预算直接拒绝。
-        if (Options.MaxWorkingSetBytes > 0 && info.Rgba8ByteCount > Options.MaxWorkingSetBytes)
+        // 工作集预算（ADR-035，IR-15）：分配前按实际输出布局估算（TP13-c），超过预算直接拒绝。
+        var outputByteCount = (long)info.Width * info.Height * OutputBytesPerPixel;
+        if (Options.MaxWorkingSetBytes > 0 && outputByteCount > Options.MaxWorkingSetBytes)
         {
             error = DecodeError.DimensionTooLarge;
             return false;
@@ -156,18 +163,17 @@ internal readonly ref struct DecodeRequest
             return true;
         }
 
-        var byteCount = info.Rgba8ByteCount;
         if (Mode == DecodeMode.DecodeAllocate)
         {
-            if (byteCount > int.MaxValue)
+            if (outputByteCount > int.MaxValue)
             {
                 error = DecodeError.DimensionTooLarge;
                 return false;
             }
 
-            // 解码器写满整幅 RGBA（全写不变量由 DecodeOverwriteTests 锁定），免去零初始化。
-            allocatedRgba = GC.AllocateUninitializedArray<byte>((int)byteCount);
-            destination = new PixelDestination(allocatedRgba, info.Width * 4);
+            // 解码器按 OutputBytesPerPixel 写满整幅（全写不变量由 DecodeOverwriteTests 锁定），免去零初始化。
+            allocatedRgba = GC.AllocateUninitializedArray<byte>((int)outputByteCount);
+            destination = new PixelDestination(allocatedRgba, info.Width * OutputBytesPerPixel);
         }
 
         // 行窗口模式下目标缓冲只容纳窗口内的行，容量校验按窗口高度而非整图高度。

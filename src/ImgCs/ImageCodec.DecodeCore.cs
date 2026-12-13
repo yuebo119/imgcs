@@ -20,7 +20,8 @@ public static partial class ImageCodec
     private static bool TryDecodeCore(ReadOnlySpan<byte> data, Span<byte> destination, int stride, DecodeMode mode, in DecodeOptions options, out DecodeResult result) =>
         TryDecodeCore(data, destination, stride, mode, options, out result, 0, int.MaxValue);
 
-    private static bool TryDecodeCore(ReadOnlySpan<byte> data, Span<byte> destination, int stride, DecodeMode mode, in DecodeOptions options, out DecodeResult result, int rowStart, int rowEnd)
+    // TP13-c：布局直写重载——把目标每像素字节数透传到各 codec 的 TryPrepare 分配。
+    private static bool TryDecodeCore(ReadOnlySpan<byte> data, Span<byte> destination, int stride, DecodeMode mode, in DecodeOptions options, out DecodeResult result, int rowStart, int rowEnd, int outputBytesPerPixel = 4)
     {
         // 取消（ADR-035，IR-21）：入口先判一次，解码器在行级或块级边界再判。
         if (options.CancellationToken.IsCancellationRequested)
@@ -51,7 +52,7 @@ public static partial class ImageCodec
             return false;
         }
 
-        var request = new DecodeRequest(data, new PixelDestination(destination, stride), options, mode, rowStart, rowEnd);
+        var request = new DecodeRequest(data, new PixelDestination(destination, stride), options, mode, rowStart, rowEnd, outputBytesPerPixel);
         switch (format)
         {
             case ImageFormat.Jpeg:

@@ -177,6 +177,41 @@ public static partial class ImageCodec
             return false;
         }
 
+        // TP13-c（首批）：无方向时 JPEG 的 Rgb24/Gray8 与 PNG 的 Gray8 直接按目标布局
+        // 分配并写出，省去 RGBA 整图中间缓冲及随后的整图转换；不支持直写的形态
+        // （灰度 JPEG 以外不支持 Gray8、PNG 调色板/交错、16 位源升位）仍走下方既有路径。
+        // 方向生效时 FacadePost.ApplyOrientation 按 RGBA8 契约工作，故不启用直写。
+        var detectedAllocate = FormatDetector.Detect(data);
+        var orientationAppliesAllocate = ShouldApplyOrientation(data, options);
+        if (!orientationAppliesAllocate)
+        {
+            if (detectedAllocate == ImageFormat.Jpeg && options.PixelFormat == PixelFormat.Rgb24)
+            {
+                return TryDecodeLayoutAllocate(data, out rgba, out info, out error, options, bytesPerPixel: 3);
+            }
+
+            if (detectedAllocate == ImageFormat.Jpeg && options.PixelFormat == PixelFormat.Gray8 &&
+                TryReadSourceInfo(data, out var jpegGrayHeader, out _, options) && jpegGrayHeader.IsGrayscale)
+            {
+                return TryDecodeLayoutAllocate(data, out rgba, out info, out error, options, bytesPerPixel: 1);
+            }
+
+            if (detectedAllocate == ImageFormat.Png && options.PixelFormat == PixelFormat.Gray8)
+            {
+                if (TryDecodePngGray8Allocate(data, out rgba, out info, out error, options))
+                {
+                    return true;
+                }
+
+                // PNG 灰度助手只覆盖非交错、非调色板形态；其余形态回落主路径完整解码再转换。
+                if (error != DecodeError.UnsupportedFeature)
+                {
+                    info = default;
+                    return false;
+                }
+            }
+        }
+
         if (!TryDecodeCore(data, default, 0, DecodeMode.DecodeAllocate, options, out var result)) return Fail(result, out info, out error);
         info = EnrichInfo(result.Info, data, infoOnly: false);
         error = result.Error;
