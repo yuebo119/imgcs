@@ -72,6 +72,18 @@ public class IcoTests
     }
 
     [Fact]
+    public void ThirtyTwoBitDib_AllZeroAlpha_FallsBackToAndMask()
+    {
+        // TP06：alpha 全 0 的合法 32 位图标靠 AND 掩码表达透明，未置位像素不得全透明。
+        var payload = BuildDib(2, 1, 32, (x, y) => x == 0 ? (10, 20, 30, 0) : (40, 50, 60, 0), transparent: [false, true]);
+        var ico = WrapIcon(payload, 2, 1);
+
+        Assert.True(ImageCodec.TryDecode(ico, out var rgba, out _, out var error), error.ToString());
+        Assert.Equal(new byte[] { 10, 20, 30, 255 }, rgba[..4]);
+        Assert.Equal(new byte[] { 40, 50, 60, 0 }, rgba[4..8]);
+    }
+
+    [Fact]
     public void MultiSize_PicksLargestEntry()
     {
         var small = BuildDib(1, 1, 32, (x, y) => (1, 2, 3, 255));
@@ -116,6 +128,70 @@ public class IcoTests
         BinaryPrimitives.WriteInt32LittleEndian(ico.AsSpan(18), 4096);
         Assert.False(ImageCodec.TryDecode(ico, out _, out _, out var error));
         Assert.Equal(DecodeError.Truncated, error);
+    }
+
+    [Theory]
+    [InlineData(PixelFormat.Rgb24, 3)]
+    [InlineData(PixelFormat.Bgr24, 3)]
+    [InlineData(PixelFormat.Gray8, 1)]
+    [InlineData(PixelFormat.Bgra32, 4)]
+    public void Encode_NonRgbaSourceLayout_RoundTrips(PixelFormat format, int bytesPerPixel)
+    {
+        // TP03：单帧 ICO 源布局承诺 Rgb24/Bgr24/Gray8 均可编码；
+        // 带填充 stride 的 Bgra32 曾用原始 stride 读错源行。
+        const int width = 3;
+        const int height = 2;
+        var paddedStride = width * bytesPerPixel + 2;
+        var source = new byte[paddedStride * height];
+        Array.Fill(source, (byte)0xEE);
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            var offset = y * paddedStride + x * bytesPerPixel;
+            if (format == PixelFormat.Gray8)
+            {
+                source[offset] = (byte)(30 + x + y * width);
+            }
+            else if (format == PixelFormat.Bgra32)
+            {
+                source[offset] = (byte)(50 + x);       // B
+                source[offset + 1] = (byte)(60 + y);   // G
+                source[offset + 2] = (byte)(70 + x);   // R
+                source[offset + 3] = 255;
+            }
+            else if (format == PixelFormat.Bgr24)
+            {
+                source[offset] = (byte)(80 + x);
+                source[offset + 1] = (byte)(90 + y);
+                source[offset + 2] = (byte)(100 + x);
+            }
+            else
+            {
+                source[offset] = (byte)(110 + x);
+                source[offset + 1] = (byte)(120 + y);
+                source[offset + 2] = (byte)(130 + x);
+            }
+        }
+
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Ico);
+        var product = new byte[bound];
+        Assert.True(ImageCodec.TryEncodeIco(source, width, height, paddedStride, product, out var written, out var error, format), error.ToString());
+
+        Assert.True(ImageCodec.TryDecode(product.AsSpan(0, written), out var decoded, out _, out var decodeError), decodeError.ToString());
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            var offset = y * paddedStride + x * bytesPerPixel;
+            var expected = format switch
+            {
+                PixelFormat.Gray8 => new[] { source[offset], source[offset], source[offset], (byte)255 },
+                PixelFormat.Bgra32 => new[] { source[offset + 2], source[offset + 1], source[offset], source[offset + 3] },
+                PixelFormat.Bgr24 => new[] { source[offset + 2], source[offset + 1], source[offset], (byte)255 },
+                _ => new[] { source[offset], source[offset + 1], source[offset + 2], (byte)255 },
+            };
+            var actualOffset = (y * width + x) * 4;
+            Assert.Equal(expected, decoded.AsSpan(actualOffset, 4).ToArray());
+        }
     }
 
     [Fact]

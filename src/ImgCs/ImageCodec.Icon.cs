@@ -190,19 +190,29 @@ public static partial class ImageCodec
         int stride,
         int hotspotX,
         int hotspotY,
-        bool isCursor)
+        bool isCursor,
+        PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
         if (width is < 1 or > MaxIconEdge || height is < 1 or > MaxIconEdge)
         {
             return false;
         }
 
-        if (stride < width * 4)
+        // TP03：与文档承诺对齐——合法源布局为 RGBA/BGRA（4）、RGB/BGR（3）、Gray8（1）；
+        // stride 下界按布局 bpp 判定，16 位布局不被图标编码接受（归一化层拒绝）。
+        var bpp = sourceFormat switch
+        {
+            PixelFormat.Rgba32 or PixelFormat.Bgra32 => 4,
+            PixelFormat.Rgb24 or PixelFormat.Bgr24 => 3,
+            PixelFormat.Gray8 => 1,
+            _ => 0,
+        };
+        if (bpp == 0 || stride < width * bpp)
         {
             return false;
         }
 
-        var required = (long)stride * (height - 1) + width * 4L;
+        var required = (long)stride * (height - 1) + width * (long)bpp;
         if (pixels.Length < required)
         {
             return false;
@@ -248,7 +258,7 @@ public static partial class ImageCodec
         PixelFormat sourceFormat = PixelFormat.Rgba32)
     {
         bytesWritten = 0;
-        if (!IsValidIconSource(rgba, width, height, sourceStride, hotspotX, hotspotY, isCursor))
+        if (!IsValidIconSource(rgba, width, height, sourceStride, hotspotX, hotspotY, isCursor, sourceFormat))
         {
             error = EncodeError.InvalidArgument;
             return false;
@@ -266,7 +276,7 @@ public static partial class ImageCodec
         try
         {
             var pngRequest = new EncodeRequest<PngEncodeOptions>(
-                new PixelSource(source.Pixels, width, height, sourceStride),
+                new PixelSource(source.Pixels, width, height, source.Stride),
                 pngView,
                 PngEncodeOptions.Default);
             if (!PngCodec.TryEncode(in pngRequest, out var pngResult))

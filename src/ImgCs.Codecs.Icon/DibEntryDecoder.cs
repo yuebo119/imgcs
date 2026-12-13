@@ -90,7 +90,11 @@ internal static class DibEntryDecoder
 
         if (hasAnd)
         {
-            ApplyMask(entry.Slice(andOffset, andStride * height), andStride, destination, stride, width, height);
+            var andMask = entry.Slice(andOffset, andStride * height);
+            // TP06：32 位条目 alpha 全为 0 时，透明语义由 AND 掩码承担（格式惯例）：
+            // 掩码置位为透明，未置位像素回退为不透明，否则合法图标整图全透明。
+            ApplyMask(andMask, andStride, destination, stride, width, height,
+                fillOpaque: bitCount == 32 && AllAlphaZero(destination, stride, width, height));
         }
 
         return true;
@@ -173,7 +177,21 @@ internal static class DibEntryDecoder
         return true;
     }
 
-    private static void ApplyMask(ReadOnlySpan<byte> and, int andStride, Span<byte> destination, int stride, int width, int height)
+    private static bool AllAlphaZero(Span<byte> destination, int stride, int width, int height)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            var row = destination.Slice(y * stride, width * 4);
+            for (var x = 0; x < width; x++)
+            {
+                if (row[x * 4 + 3] != 0) return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static void ApplyMask(ReadOnlySpan<byte> and, int andStride, Span<byte> destination, int stride, int width, int height, bool fillOpaque = false)
     {
         for (var y = 0; y < height; y++)
         {
@@ -184,6 +202,10 @@ internal static class DibEntryDecoder
                 if (((mask[x >> 3] >> (7 - (x & 7))) & 1) != 0)
                 {
                     row[x * 4 + 3] = 0;
+                }
+                else if (fillOpaque)
+                {
+                    row[x * 4 + 3] = 255;
                 }
             }
         }
