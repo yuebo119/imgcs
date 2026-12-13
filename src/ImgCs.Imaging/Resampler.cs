@@ -49,7 +49,10 @@ internal static partial class Resampler
             return false;
         }
 
-        if ((long)destinationWidth * sourceHeight > ImageSizeLimits.MaxPixels)
+        // TP09/P2-G11：按目标尺寸判定（与 EnsureDestination 同口径），废止
+        // destWidth×sourceHeight 代理判据（误杀横向放大合法目标且不校验 dest MaxEdge）。
+        if (destinationWidth > ImageSizeLimits.MaxEdge || destinationHeight > ImageSizeLimits.MaxEdge ||
+            (long)destinationWidth * destinationHeight > ImageSizeLimits.MaxPixels)
         {
             error = ProcessingError.DimensionTooLarge;
             return false;
@@ -80,6 +83,14 @@ internal static partial class Resampler
         while (windowSize < maxCount) windowSize <<= 1;
         var windowMask = windowSize - 1;
         var stripStride = destinationWidth * bytesPerPixel;
+        // TP09/O1：strip 硬顶 64 MB。极端宽高比下窗口行数×目标行宽可达数百 MB，
+        // 超顶显式拒绝而非无界租借（触发条件见方案 §5.6 O1，硬顶为防御性上限）。
+        if ((long)windowSize * stripStride > 64L * 1024 * 1024)
+        {
+            error = ProcessingError.DimensionTooLarge;
+            return false;
+        }
+
         using var stripOwner = new PooledBuffer(windowSize * stripStride);
         var strip = stripOwner.View;
         var generated = 0;
@@ -120,7 +131,8 @@ internal static partial class Resampler
         var required = (long)stride * (height - 1) + (long)width * bytesPerPixel;
         if (pixels.Length < required)
         {
-            error = ProcessingError.DestinationTooSmall;
+            // TP09/P2-G11：源短是调用方数据不完整，与 EnsureSource 同错误码。
+            error = ProcessingError.InvalidArgument;
             return false;
         }
 

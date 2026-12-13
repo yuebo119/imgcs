@@ -19,6 +19,14 @@ internal static class Rotator
         }
 
         var (width, height) = ComputeSize(sourceWidth, sourceHeight, angleDegrees);
+        // TP09：输出尺寸门禁与全库尺寸上限同口径（外接框可达 ~2 倍像素）。
+        if (width > ImageSizeLimits.MaxEdge || height > ImageSizeLimits.MaxEdge ||
+            (long)width * height > ImageSizeLimits.MaxPixels)
+        {
+            error = ProcessingError.DimensionTooLarge;
+            return false;
+        }
+
         destinationWidth = width;
         destinationHeight = height;
         error = ProcessingError.None;

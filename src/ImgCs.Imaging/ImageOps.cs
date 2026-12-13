@@ -268,7 +268,9 @@ public static partial class ImageOps
             return false;
         }
 
-        if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, out error))
+        // TP09：源校验按布局 bpp（默认重载固定 4 会误拒 Rgb24/Gray8 源）。
+        var sourceBppEarly = ImgCs.Primitives.Pixels.PixelFormatInfo.BytesPerPixel(image.Format);
+        if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, sourceBppEarly, out error))
         {
             return false;
         }
@@ -297,8 +299,9 @@ public static partial class ImageOps
 
                 var cropX = (sourceWidth - cropWidth) / 2;
                 var cropY = (sourceHeight - cropHeight) / 2;
+                var sourceBpp = ImgCs.Primitives.Pixels.PixelFormatInfo.BytesPerPixel(image.Format);
                 var cropped = new ImageView(
-                    source.Slice((cropY * sourceStride) + (cropX * 4)),
+                    source.Slice((cropY * sourceStride) + (cropX * sourceBpp)),
                     cropWidth,
                     cropHeight,
                     sourceStride,
@@ -328,7 +331,10 @@ public static partial class ImageOps
         out ProcessingError error)
     {
         // 目标容量先校验：后面的清零与中央区域写入都直接 Slice，容量不足会抛。
-        if (!EnsureDestination(destination, targetWidth, targetHeight, destinationStride, out error)) return false;
+        // TP09/P0-G11：清零宽度与中央偏移必须按目标布局 bpp（布局与源相同），
+        // 旧代码固定 *4 使 Rgb24/Gray8 目标被误拒或内容错位。
+        var bpp = ImgCs.Primitives.Pixels.PixelFormatInfo.BytesPerPixel(image.Format);
+        if (!EnsureDestination(destination, targetWidth, targetHeight, destinationStride, bpp, out error)) return false;
 
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
         var scale = Math.Min((double)targetWidth / sourceWidth, (double)targetHeight / sourceHeight);
@@ -343,12 +349,12 @@ public static partial class ImageOps
         // 省 fitWidth×fitHeight 整幅临时缓冲。居中偏移与 Pad 一致：(target - fit) / 2。
         for (var row = 0; row < targetHeight; row++)
         {
-            destination.Slice(row * destinationStride, targetWidth * 4).Clear();
+            destination.Slice(row * destinationStride, targetWidth * bpp).Clear();
         }
 
         var offsetX = (targetWidth - fitWidth) / 2;
         var offsetY = (targetHeight - fitHeight) / 2;
-        var slice = destination.Slice(offsetY * destinationStride + offsetX * 4);
+        var slice = destination.Slice(offsetY * destinationStride + offsetX * bpp);
         return Resize(image, slice, fitWidth, fitHeight, destinationStride, options, out error);
     }
 

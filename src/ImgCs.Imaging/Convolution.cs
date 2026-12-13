@@ -132,6 +132,17 @@ internal static class Convolution
             var row = source.Slice(y * stride, width * bpp);
             var target = destination.Slice(y * destinationStride, width * bpp);
             BlurVerticalRowStrip(strip, intermediateStride, windowMask, width, height, y, bpp, radius, weights, target);
+            if (bpp == 1)
+            {
+                // TP09：灰度单通道特化——Sharpen 只调一次，避免同值重复计算。
+                for (var x = 0; x < width; x++)
+                {
+                    target[x] = Sharpen(row[x], target[x], amountPercent, threshold);
+                }
+
+                continue;
+            }
+
             for (var x = 0; x < width; x++)
             {
                 var p = x * bpp;

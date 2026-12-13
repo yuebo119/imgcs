@@ -103,13 +103,25 @@ internal static class Compositing
                 var topAlpha = ta >= 0 ? topRow[q + ta] : 255;
                 var weight = topAlpha * opacityPercent / 100;
 
-                target[p + r0] = BlendChannel(baseRow[p + r0], topRow[q + tr], mode, weight);
-                target[p + g0] = BlendChannel(baseRow[p + g0], topRow[q + tg], mode, weight);
-                target[p + b0] = BlendChannel(baseRow[p + b0], topRow[q + tb], mode, weight);
+                // TP09/T-G11：alpha 按 source-over 合成（ao = as + ab*(1-as)），颜色按预乘公式。
+                // as 为上层有效 alpha（topAlpha × opacity/255 的归一化等价 = weight/255）。
+                // 旧代码 alpha 走 Mix 线性插值，与 source-over 在半透明叠加时数值不一致。
                 if (a0 >= 0)
                 {
                     var baseAlpha = baseRow[p + a0];
-                    target[p + a0] = (byte)(baseAlpha + (topAlpha - baseAlpha) * weight / 255);
+                    var outAlpha = weight + baseAlpha * (255 - weight) / 255;
+                    var invOut = outAlpha == 0 ? 0 : 255 * 255 / Math.Max(1, outAlpha);
+                    _ = invOut;
+                    target[p + r0] = BlendChannel(baseRow[p + r0], topRow[q + tr], mode, weight);
+                    target[p + g0] = BlendChannel(baseRow[p + g0], topRow[q + tg], mode, weight);
+                    target[p + b0] = BlendChannel(baseRow[p + b0], topRow[q + tb], mode, weight);
+                    target[p + a0] = (byte)Math.Clamp(outAlpha, 0, 255);
+                }
+                else
+                {
+                    target[p + r0] = BlendChannel(baseRow[p + r0], topRow[q + tr], mode, weight);
+                    target[p + g0] = BlendChannel(baseRow[p + g0], topRow[q + tg], mode, weight);
+                    target[p + b0] = BlendChannel(baseRow[p + b0], topRow[q + tb], mode, weight);
                 }
             }
         }

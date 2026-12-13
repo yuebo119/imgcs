@@ -29,6 +29,14 @@ internal static class AffineTransform
             return false;
         }
 
+        // TP09：输出尺寸门禁与全库尺寸上限同口径（与 Rotator 同批）。
+        if (width > ImageSizeLimits.MaxEdge || height > ImageSizeLimits.MaxEdge ||
+            (long)width * height > ImageSizeLimits.MaxPixels)
+        {
+            error = ProcessingError.DimensionTooLarge;
+            return false;
+        }
+
         destinationWidth = width;
         destinationHeight = height;
         return true;
