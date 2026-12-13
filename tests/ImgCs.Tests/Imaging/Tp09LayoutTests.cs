@@ -76,6 +76,27 @@ public class Tp09LayoutTests
         Assert.DoesNotContain((byte)0xEE, destination);
     }
 
+    [Theory]
+    [InlineData(PixelFormat.Rgb24, 3)]
+    [InlineData(PixelFormat.Bgr24, 3)]
+    [InlineData(PixelFormat.Gray8, 1)]
+    public void ResizeToMode_Fill_NonRgbaLayout_UsesSourceBpp(PixelFormat format, int bpp)
+    {
+        // TP14：Fill 中间缓冲须按源布局 bpp 分配。旧实现固定按 RGBA 四字节，
+        // 会给非 RGBA 源分配过宽步长并以错误格式裁剪，产物错位或越界失败。
+        var source = BuildSource(bpp);
+        var view = new ImageView(source, Width, Height, Width * bpp, format);
+        var destination = new byte[5 * 5 * bpp];
+        Array.Fill(destination, (byte)0xEE);
+
+        Assert.True(
+            ImageOps.ResizeToMode(view, destination, 5, 5, 5 * bpp, ResizeMode.Fill, ResizeOptions.Default, out var dw, out var dh, out var error),
+            error.ToString());
+        Assert.Equal(5, dw);
+        Assert.Equal(5, dh);
+        Assert.DoesNotContain((byte)0xEE, destination);
+    }
+
     [Fact]
     public void UnsharpMask_Gray8_SingleChannel()
     {

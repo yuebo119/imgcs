@@ -22,7 +22,7 @@ public static partial class ImageOps
     {
         if (!EnsureGeometry(image, out error)) return false;
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
-        var bpp = ImgCs.Primitives.Pixels.PixelFormatInfo.BytesPerPixel(image.Format);
+        var bpp = PixelFormatInfo.Describe(image.Format).BytesPerPixel;
         if (sourceWidth == destinationWidth && sourceHeight == destinationHeight)
         {
             if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, bpp, out error))
@@ -67,7 +67,7 @@ public static partial class ImageOps
     {
         if (!EnsureGeometry(image, out error)) return false;
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
-        var bpp = ImgCs.Primitives.Pixels.PixelFormatInfo.BytesPerPixel(image.Format);
+        var bpp = PixelFormatInfo.Describe(image.Format).BytesPerPixel;
         if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, bpp, out error) ||
             !EnsureDestination(destination, width, height, destinationStride, bpp, out error))
         {
@@ -171,7 +171,7 @@ public static partial class ImageOps
             return false;
         }
 
-        var bpp = ImgCs.Primitives.Pixels.PixelFormatInfo.BytesPerPixel(image.Format);
+        var bpp = PixelFormatInfo.Describe(image.Format).BytesPerPixel;
         if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, bpp, out error))
         {
             return false;
@@ -269,7 +269,7 @@ public static partial class ImageOps
         }
 
         // TP09：源校验按布局 bpp（默认重载固定 4 会误拒 Rgb24/Gray8 源）。
-        var sourceBppEarly = ImgCs.Primitives.Pixels.PixelFormatInfo.BytesPerPixel(image.Format);
+        var sourceBppEarly = PixelFormatInfo.Describe(image.Format).BytesPerPixel;
         if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, sourceBppEarly, out error))
         {
             return false;
@@ -299,7 +299,7 @@ public static partial class ImageOps
 
                 var cropX = (sourceWidth - cropWidth) / 2;
                 var cropY = (sourceHeight - cropHeight) / 2;
-                var sourceBpp = ImgCs.Primitives.Pixels.PixelFormatInfo.BytesPerPixel(image.Format);
+                var sourceBpp = sourceBppEarly;
                 var cropped = new ImageView(
                     source.Slice((cropY * sourceStride) + (cropX * sourceBpp)),
                     cropWidth,
@@ -333,7 +333,7 @@ public static partial class ImageOps
         // 目标容量先校验：后面的清零与中央区域写入都直接 Slice，容量不足会抛。
         // TP09/P0-G11：清零宽度与中央偏移必须按目标布局 bpp（布局与源相同），
         // 旧代码固定 *4 使 Rgb24/Gray8 目标被误拒或内容错位。
-        var bpp = ImgCs.Primitives.Pixels.PixelFormatInfo.BytesPerPixel(image.Format);
+        var bpp = PixelFormatInfo.Describe(image.Format).BytesPerPixel;
         if (!EnsureDestination(destination, targetWidth, targetHeight, destinationStride, bpp, out error)) return false;
 
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
@@ -368,10 +368,12 @@ public static partial class ImageOps
         out ProcessingError error)
     {
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
+        // TP14：中间缓冲按源布局 bpp 分配，不能再固定按 RGBA 四字节解释。
+        var fillBpp = PixelFormatInfo.Describe(image.Format).BytesPerPixel;
         var scale = Math.Max((double)targetWidth / sourceWidth, (double)targetHeight / sourceHeight);
         var fillWidth = Math.Max(targetWidth, (int)Math.Round(sourceWidth * scale));
         var fillHeight = Math.Max(targetHeight, (int)Math.Round(sourceHeight * scale));
-        var length = (long)fillWidth * fillHeight * 4;
+        var length = (long)fillWidth * fillHeight * fillBpp;
         if (length > int.MaxValue)
         {
             error = ProcessingError.DimensionTooLarge;
@@ -380,13 +382,13 @@ public static partial class ImageOps
 
         using var scratch = new PooledBuffer((int)length);
         var temporary = scratch.View;
-        if (!Resize(image, temporary, fillWidth, fillHeight, fillWidth * 4, options, out error))
+        if (!Resize(image, temporary, fillWidth, fillHeight, fillWidth * fillBpp, options, out error))
         {
             return false;
         }
 
         var x = (fillWidth - targetWidth) / 2;
         var y = (fillHeight - targetHeight) / 2;
-        return Crop(new ImageView(temporary, fillWidth, fillHeight, fillWidth * 4), x, y, targetWidth, targetHeight, destination, destinationStride, out error);
+        return Crop(new ImageView(temporary, fillWidth, fillHeight, fillWidth * fillBpp, image.Format), x, y, targetWidth, targetHeight, destination, destinationStride, out error);
     }
 }
