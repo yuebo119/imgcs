@@ -98,18 +98,26 @@ public static partial class ImageCodec
                 return true;
             }
 
-            // 不可 seek：按块增长。
+            // 不可 seek：按块增长。TP11/P1-G02/P2-G05：限额在增长前校验，扩容取
+            // min(limit, next) 使恰在上限处结束的流不被误拒；单次 Read 不越限额多读。
             buffer = BufferPool.Rent(StreamReadChunk);
             var total = 0;
             while (true)
             {
                 if (total == buffer.Length)
                 {
-                    var next = (long)buffer.Length * 2;
-                    if (next > limit || next > int.MaxValue)
+                    var next = Math.Min((long)limit, (long)buffer.Length * 2);
+                    if (next <= total || next > int.MaxValue)
                     {
-                        error = DecodeError.DimensionTooLarge;
-                        return false;
+                        // 已达上限且缓冲填满：再探一字节，流若恰在上限结束则合法，超出才拒绝。
+                        var probe = source.ReadByte();
+                        if (probe >= 0)
+                        {
+                            error = DecodeError.DimensionTooLarge;
+                            return false;
+                        }
+
+                        break;
                     }
 
                     var grown = BufferPool.Rent((int)next);
@@ -118,10 +126,17 @@ public static partial class ImageCodec
                     buffer = grown;
                 }
 
-                var read = source.Read(buffer, total, buffer.Length - total);
+                var toRead = Math.Min(buffer.Length - total, (int)Math.Min(limit - total, int.MaxValue));
+                var read = source.Read(buffer, total, toRead);
                 if (read <= 0) break;
                 total += read;
-                if (total > limit)
+            }
+
+            // TP11：读满 limit 而退出（单次 Read 不越限）后探针区分恰达上限与超限。
+            if (total >= limit)
+            {
+                var probe = source.ReadByte();
+                if (probe >= 0)
                 {
                     error = DecodeError.DimensionTooLarge;
                     return false;
