@@ -94,10 +94,10 @@ public static partial class ImageCodec
         if (!orientationApplies && options.PixelFormat == PixelFormat.Gray8 && detected == ImageFormat.Png && TryDecodePngGray8Into(data, destination, destinationStride, out info, out error, options)) return true;
 
         // JPEG 直写（IR-06 6b）：Rgb24 任意源形态；Gray8 只对单分量源。其余回退中转。
-        // TP01：ScaledDecoder 恒写 RGBA8，ScaleDenom>1 回退中转（P0-G01，布局扩展随 TP13）。
-        if (!orientationApplies && options.ScaleDenom == 1 && options.PixelFormat == PixelFormat.Rgb24 && detected == ImageFormat.Jpeg &&
+        // TP13-a：ScaledDecoder 已支持目标布局，ScaleDenom>1 不再整体回退中转。
+        if (!orientationApplies && options.PixelFormat == PixelFormat.Rgb24 && detected == ImageFormat.Jpeg &&
             TryDecodeJpegLayoutInto(data, destination, destinationStride, out info, out error, options, bytesPerPixel: 3)) return true;
-        if (!orientationApplies && options.ScaleDenom == 1 && options.PixelFormat == PixelFormat.Gray8 && detected == ImageFormat.Jpeg && TryReadSourceInfo(data, out var jpegHeader, out _, options) && jpegHeader.IsGrayscale &&
+        if (!orientationApplies && options.PixelFormat == PixelFormat.Gray8 && detected == ImageFormat.Jpeg && TryReadSourceInfo(data, out var jpegHeader, out _, options) && jpegHeader.IsGrayscale &&
             TryDecodeJpegLayoutInto(data, destination, destinationStride, out info, out error, options, bytesPerPixel: 1)) return true;
 
         // 需要中转的情形（非 Rgba32 布局，或需按 EXIF Orientation 重排，见 ADR-016 / ADR-018）。

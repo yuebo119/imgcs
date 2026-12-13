@@ -22,10 +22,9 @@ internal static class JpegCodec
         if (request.Options.ScaleDenom > 1)
         {
             var scaleDenom = request.Options.ScaleDenom;
-            // TP01 防御：ScaledDecoder 恒写 RGBA8（4 B/像素），非 4 B/像素目标必须整体拒绝。
-            // 门面已在入口门控回退中转，此处是第二道防线：未来新增直写入口漏判门控时
-            // 显式失败而非静默错位（根因：D1，布局扩展随 TP13 接入）。
-            if (request.OutputBytesPerPixel != 4)
+            // TP13-a：ScaledDecoder 已支持 1/3/4 B/像素目标布局（与整图 RowWriter 同语义）。
+            // 其余 bpp（含 16 位与 BGR/BGRA）继续显式拒绝，由门面中转层处理。
+            if (request.OutputBytesPerPixel is not (1 or 3 or 4))
             {
                 result = DecodeResult.Failure(DecodeError.UnsupportedFeature);
                 return false;
@@ -53,7 +52,7 @@ internal static class JpegCodec
             }
 
             var scaledDecoded = JpegScaledDecoder.TryDecode(
-                file, request.Input, scaledDestination.Pixels, scaledDestination.Stride, scaleDenom, out error);
+                file, request.Input, scaledDestination.Pixels, scaledDestination.Stride, scaleDenom, out error, request.OutputBytesPerPixel);
             result = scaledDecoded ? new DecodeResult(scaledInfo, DecodeError.None, scaledAllocated) : DecodeResult.Failure(error);
             return scaledDecoded;
         }

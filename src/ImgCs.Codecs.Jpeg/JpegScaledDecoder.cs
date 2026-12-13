@@ -22,7 +22,8 @@ internal static class JpegScaledDecoder
         Span<byte> destination,
         int stride,
         int scaleDenom,
-        out DecodeError error)
+        out DecodeError error,
+        int bytesPerPixel = 4)
     {
         error = DecodeError.None;
         var frame = file.Frame;
@@ -34,6 +35,20 @@ internal static class JpegScaledDecoder
         }
 
         if (scaleDenom is not (2 or 4 or 8))
+        {
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
+        // TP13-a：目标布局只接受 1（Gray8）/3（Rgb24）/4（RGBA8）。其余（含 16 位与
+        // BGR/BGRA）由门面中转层处理，解码器显式拒绝，避免按错误 bpp 写出。
+        if (bytesPerPixel is not (1 or 3 or 4))
+        {
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
+        if (bytesPerPixel == 1 && frame.ComponentCount != 1)
         {
             error = DecodeError.UnsupportedFeature;
             return false;
@@ -152,14 +167,35 @@ internal static class JpegScaledDecoder
             verticalRatios[c] = maxV / frame.Components[c].VerticalSampling;
         }
 
+        // Rgb24 直写：与整图 JpegRowWriter 同形态——4 字节内核产一行再剥 alpha（单行中转）。
+        var rgbaLine = bytesPerPixel == 3 ? new byte[scaledWidth * 4] : null;
+
         for (var y = 0; y < scaledHeight; y++)
         {
-            var destinationRow = destination.Slice(y * stride, scaledWidth * 4);
+            var destinationRow = destination.Slice(y * stride, scaledWidth * bytesPerPixel);
 
             if (components == 1)
             {
                 FillRow(planes[0], planeWidths[0], planeHeights[0], horizontalRatios[0], verticalRatios[0], y, yRow, scaledWidth);
-                ColorConvert.GrayToRgba(yRow.AsSpan(0, scaledWidth), destinationRow, scaledWidth);
+                if (bytesPerPixel == 1)
+                {
+                    yRow.AsSpan(0, scaledWidth).CopyTo(destinationRow);
+                }
+                else if (bytesPerPixel == 3)
+                {
+                    for (var x = 0; x < scaledWidth; x++)
+                    {
+                        var gray = yRow[x];
+                        destinationRow[x * 3] = gray;
+                        destinationRow[x * 3 + 1] = gray;
+                        destinationRow[x * 3 + 2] = gray;
+                    }
+                }
+                else
+                {
+                    ColorConvert.GrayToRgba(yRow.AsSpan(0, scaledWidth), destinationRow, scaledWidth);
+                }
+
                 continue;
             }
 
@@ -167,12 +203,31 @@ internal static class JpegScaledDecoder
             FillRow(planes[1], planeWidths[1], planeHeights[1], horizontalRatios[1], verticalRatios[1], y, cbRow, scaledWidth);
             FillRow(planes[2], planeWidths[2], planeHeights[2], horizontalRatios[2], verticalRatios[2], y, crRow, scaledWidth);
 
-            ColorConvert.YCbCrToRgba(
-                yRow.AsSpan(0, scaledWidth),
-                cbRow.AsSpan(0, scaledWidth),
-                crRow.AsSpan(0, scaledWidth),
-                destinationRow,
-                scaledWidth);
+            if (bytesPerPixel == 3)
+            {
+                ColorConvert.YCbCrToRgba(
+                    yRow.AsSpan(0, scaledWidth),
+                    cbRow.AsSpan(0, scaledWidth),
+                    crRow.AsSpan(0, scaledWidth),
+                    rgbaLine!.AsSpan(),
+                    scaledWidth);
+                var line = rgbaLine!;
+                for (var x = 0; x < scaledWidth; x++)
+                {
+                    destinationRow[x * 3] = line[x * 4];
+                    destinationRow[x * 3 + 1] = line[x * 4 + 1];
+                    destinationRow[x * 3 + 2] = line[x * 4 + 2];
+                }
+            }
+            else
+            {
+                ColorConvert.YCbCrToRgba(
+                    yRow.AsSpan(0, scaledWidth),
+                    cbRow.AsSpan(0, scaledWidth),
+                    crRow.AsSpan(0, scaledWidth),
+                    destinationRow,
+                    scaledWidth);
+            }
         }
 
         return true;
