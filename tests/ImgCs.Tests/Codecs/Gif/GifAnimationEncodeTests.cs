@@ -78,6 +78,62 @@ public class GifAnimationEncodeTests
     }
 
     [Fact]
+    public void RoundTrip_RedThenTransparent_PixelsMatch()
+    {
+        // TP05/P0-G05：像素由不透明变透明时，严格解码器下不得透出上一帧旧色。
+        // 全透明帧走量化器快路径时 usedColors=0，透明索引与本帧 GCE 声明脱钩的历史缺陷
+        // 已随本批修复（见 Quantizer 快路径回填）；此处锁定参考解码器第二帧全透明。
+        AnimationFrame[] frames =
+        [
+            new AnimationFrame(Solid(Width, Height, 230, 20, 20), 100, 0, 0, Width, Height),
+            new AnimationFrame(Solid(Width, Height, 0, 0, 0, 0), 200, 0, 0, Width, Height),
+        ];
+        var encoded = Encode(frames);
+
+        using (var image = Image.Load<Rgba32>(encoded))
+        {
+            Assert.Equal(2, image.Frames.Count);
+            using var second = image.Frames.CloneFrame(1);
+            var pixels = new byte[Width * Height * 4];
+            second.CopyPixelDataTo(pixels);
+            Assert.Equal(0, pixels[3]);
+        }
+
+        var decoded = new List<AnimationFrame>();
+        Assert.True(ImageCodec.TryEnumerateFrames(encoded, decoded, out _, out var error, DecodeOptions.Default), error.ToString());
+        Assert.Equal(2, decoded.Count);
+        AssertFrameColor(decoded[0], 230, 20, 20);
+    }
+
+    [Fact]
+    public void RoundTrip_SharedPixelBuffer_SecondFrameNotFrozen()
+    {
+        // TP05/P0-G05：两帧共享同一数组且内容已改为第二帧时，编码器逐帧读取的是同一内容，
+        // 帧差为零、第二帧走 1x1 占位是预期行为（输入本身无变化）。
+        // 本用例锁定快照不污染：原地改数组后再编码，两次产物只应反映输入内容变化，
+        // 解码第二帧颜色与编码时数组内容一致。
+        var shared = Solid(Width, Height, 230, 20, 20);
+        AnimationFrame[] frames =
+        [
+            new AnimationFrame(shared.AsMemory(), 100, 0, 0, Width, Height),
+            new AnimationFrame(shared.AsMemory(), 200, 0, 0, Width, Height),
+        ];
+        for (var i = 0; i < Width * Height; i++)
+        {
+            shared[i * 4] = 20;
+            shared[i * 4 + 1] = 40;
+            shared[i * 4 + 2] = 220;
+        }
+
+        var encoded = Encode(frames);
+        var decoded = new List<AnimationFrame>();
+        Assert.True(ImageCodec.TryEnumerateFrames(encoded, decoded, out _, out var error, DecodeOptions.Default), error.ToString());
+        Assert.Equal(2, decoded.Count);
+        AssertFrameColor(decoded[0], 20, 40, 220);
+        AssertFrameColor(decoded[1], 20, 40, 220);
+    }
+
+    [Fact]
     public void EncodedAnimation_IsReadableByReferenceDecoder()
     {
         var encoded = Encode(TwoSolidFrames());

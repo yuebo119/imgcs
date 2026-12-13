@@ -97,7 +97,8 @@ public static partial class ImageCodec
         var expected = (long)canvasWidth * canvasHeight * 4;
         foreach (var frame in frames)
         {
-            if (frame.Pixels.Length != expected)
+            // TP05/P2-G04：几何须与画布一致且长度匹配，任一不符显式拒绝。
+            if (frame.Width != canvasWidth || frame.Height != canvasHeight || frame.Pixels.Length != expected)
             {
                 error = EncodeError.InvalidArgument;
                 return false;
@@ -141,7 +142,7 @@ public static partial class ImageCodec
         var expected = (long)canvasWidth * canvasHeight * 4;
         foreach (var frame in frames)
         {
-            if (frame.Pixels.Length != expected)
+            if (frame.Width != canvasWidth || frame.Height != canvasHeight || frame.Pixels.Length != expected)
             {
                 error = EncodeError.InvalidArgument;
                 return false;
@@ -204,7 +205,7 @@ public static partial class ImageCodec
         var expected = (long)canvasWidth * canvasHeight * 4;
         foreach (var frame in frames)
         {
-            if (frame.Pixels.Length != expected)
+            if (frame.Width != canvasWidth || frame.Height != canvasHeight || frame.Pixels.Length != expected)
             {
                 error = EncodeError.InvalidArgument;
                 return false;

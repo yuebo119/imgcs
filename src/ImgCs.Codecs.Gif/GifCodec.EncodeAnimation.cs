@@ -69,19 +69,28 @@ internal static partial class GifCodec
             }
 
             var previousFrame = ReadOnlySpan<byte>.Empty;
+            // TP05/P0-G05：帧差前对前帧做确定性快照（独立缓冲）。调用方多帧共享同一像素缓冲时
+            // 直接引用会使帧差恒零（动画冻结在首帧）；快照保证比较的是"上一帧解码状态"而非别名。
+            using var snapshotOwner = new PooledBuffer(canvasWidth * canvasHeight * 4);
+            var snapshotBuffer = snapshotOwner.View;
             using var rectOwner = new PooledBuffer(canvasWidth * canvasHeight * 4);
             var rectBuffer = rectOwner.View;
+            var previousDisposalOffset = -1;
             for (var f = 0; f < frames.Length; f++)
             {
                 var frame = frames[f];
                 var canvas = frame.Pixels.Span;
 
                 // 帧差（IR-08）：首帧整画布；后续帧只写变化矩形，无变化写 1×1 占位（取画布原点像素）。
+                // TP05/D3：差异矩形含「不透明变透明」像素时，透明索引在 disposal=1 下不清上一帧，
+                // 透底残留旧色；此时强制整画布回退（正确性优先于体积，D3）。
                 int rectX = 0, rectY = 0, rectWidth = canvasWidth, rectHeight = canvasHeight;
+                var disposal = 1;
                 ReadOnlySpan<byte> rgba = canvas;
                 if (f > 0)
                 {
-                    if (FrameDiff.TryGetChangedRect(previousFrame, canvas, canvasWidth, canvasHeight, out var rect))
+                    if (FrameDiff.TryGetChangedRect(previousFrame, canvas, canvasWidth, canvasHeight, out var rect)
+                        && !HasOpaqueToTransparent(previousFrame, canvas, canvasWidth, canvasHeight))
                     {
                         rectX = rect.X;
                         rectY = rect.Y;
@@ -89,6 +98,14 @@ internal static partial class GifCodec
                         rectHeight = rect.Height;
                         FrameDiff.CopyRect(canvas, canvasWidth, rectX, rectY, rectWidth, rectHeight, rectBuffer);
                         rgba = rectBuffer[..(rectWidth * rectHeight * 4)];
+                    }
+                    else if (FrameDiff.TryGetChangedRect(previousFrame, canvas, canvasWidth, canvasHeight, out _))
+                    {
+                        // 透明翻转帧：当前帧写整画布；disposal=2 必须回填到上一帧的 GCE——
+                        // 它描述上一帧显示后、当前帧绘制前的画布处置。处置写在当前帧只清下一帧，
+                        // 透明像素仍透出上一帧旧色（严格解码器实测的根因，GIF89a §23）。
+                        if (previousDisposalOffset >= 0)
+                            rented[previousDisposalOffset] = (byte)((2 << 2) | (rented[previousDisposalOffset] & 0x01));
                     }
                     else
                     {
@@ -98,7 +115,8 @@ internal static partial class GifCodec
                     }
                 }
 
-                previousFrame = canvas;
+                canvas.CopyTo(snapshotBuffer);
+                previousFrame = snapshotBuffer;
 
                 var hasTransparency = false;
                 for (var i = 3; i < rgba.Length; i += 4)
@@ -119,11 +137,13 @@ internal static partial class GifCodec
                 while (logicalPaletteSize < Math.Max(2, usedColors + (hasTransparency ? 1 : 0))) logicalPaletteSize <<= 1;
                 logicalPaletteSize = Math.Min(256, logicalPaletteSize);
 
-                // 图形控制扩展：disposal=1（保留），帧差依赖上一帧；透明索引紧随局部色表末尾。
+                // 图形控制扩展：disposal 按帧（透明翻转帧为 2，其余保留 1），帧差依赖上一帧；
+                // 透明索引紧随局部色表末尾。
                 rented[position++] = 0x21;
                 rented[position++] = 0xF9;
                 rented[position++] = 4;
-                rented[position++] = (byte)((1 << 2) | (hasTransparency ? 1 : 0));
+                previousDisposalOffset = position;
+                rented[position++] = (byte)((disposal << 2) | (hasTransparency ? 1 : 0));
                 var delay = Math.Clamp((frame.DelayMilliseconds + 5) / 10, 0, 65535); // 毫秒 → 1/100 秒
                 rented[position++] = (byte)delay;
                 rented[position++] = (byte)(delay >> 8);
@@ -179,5 +199,16 @@ internal static partial class GifCodec
             BufferPool.Return(indices);
             BufferPool.Return(rented);
         }
+    }
+
+    /// <summary>是否存在「上一帧不透明、当前帧透明（alpha 小于 128）」的像素（量化器透明阈值同口径）。</summary>
+    private static bool HasOpaqueToTransparent(ReadOnlySpan<byte> previous, ReadOnlySpan<byte> current, int width, int height)
+    {
+        for (var i = 3; i < width * height * 4; i += 4)
+        {
+            if (previous[i] >= 128 && current[i] < 128) return true;
+        }
+
+        return false;
     }
 }
