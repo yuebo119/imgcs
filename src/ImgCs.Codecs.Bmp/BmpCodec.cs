@@ -325,8 +325,7 @@ internal static partial class BmpCodec
                     row[targetOffset] = source[sourceOffset + 2];
                     row[targetOffset + 1] = source[sourceOffset + 1];
                     row[targetOffset + 2] = source[sourceOffset];
-                    var alpha = source[sourceOffset + 3];
-                    row[targetOffset + 3] = alpha == 0 ? (byte)255 : alpha;
+                    row[targetOffset + 3] = source[sourceOffset + 3];
                     sourceOffset += 4;
                     targetOffset += 4;
                 }
@@ -367,7 +366,7 @@ internal static partial class BmpCodec
                         row[x * 4 + 1] = Extract(value, header.GreenMask);
                         row[x * 4 + 2] = Extract(value, header.BlueMask);
                         var alpha = header.AlphaMask != 0 ? Extract(value, header.AlphaMask) : (byte)255;
-                        row[x * 4 + 3] = bpp == 32 && header.Compression == 0 && alpha == 0 ? (byte)255 : alpha;
+                        row[x * 4 + 3] = alpha;
                         break;
                     }
 

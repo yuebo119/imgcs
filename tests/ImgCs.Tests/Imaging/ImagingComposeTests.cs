@@ -127,6 +127,38 @@ public class ImagingComposeTests
     }
 
     [Fact]
+    public void Overlay_Normal_HalfAlphaBothLayers_SourceOverColor()
+    {
+        // 审计修复锁定（2026-12-14）：颜色须按预乘 source-over 计算。
+        // base=(100,a128)，top=(200,a128)，opacity=100：
+        // ao = 128 + 128*127/255 = 191；co = (200*128 + 100*128*127/255)/191 ≈ 166.7 → 167。
+        // 旧 Mix 线性插值给 150（系统性偏暗），此断言把正确值钉死。
+        var baseLayer = BuildSolid(1, 1, 100, 100, 100, a: 128);
+        var topLayer = BuildSolid(1, 1, 200, 200, 200, a: 128);
+        var destination = new byte[4];
+        Assert.True(ImageOps.Overlay(
+            new ImageView(baseLayer, 1, 1, 4, PixelFormat.Rgba32),
+            new ImageView(topLayer, 1, 1, 4, PixelFormat.Rgba32),
+            destination, 4, new OverlayOptions { Mode = BlendMode.Normal, Opacity = 100 }, out var error), error.ToString());
+        Assert.Equal(167, destination[0]);
+        Assert.Equal(191, destination[3]);
+    }
+
+    [Fact]
+    public void Overlay_Normal_BothFullyTransparent_OutputsTransparentBlack()
+    {
+        // ao=0 分支：两层全透明输出 (0,0,0,0)，不得除零、不得留底色。
+        var baseLayer = BuildSolid(1, 1, 10, 20, 30, a: 0);
+        var topLayer = BuildSolid(1, 1, 200, 100, 50, a: 0);
+        var destination = new byte[4];
+        Assert.True(ImageOps.Overlay(
+            new ImageView(baseLayer, 1, 1, 4, PixelFormat.Rgba32),
+            new ImageView(topLayer, 1, 1, 4, PixelFormat.Rgba32),
+            destination, 4, new OverlayOptions { Mode = BlendMode.Normal, Opacity = 100 }, out var error), error.ToString());
+        Assert.Equal(new byte[4], destination);
+    }
+
+    [Fact]
     public void Mask_BlackMask_KeepsSource()
     {
         const int size = 3;

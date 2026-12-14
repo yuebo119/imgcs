@@ -34,6 +34,26 @@ public class BmpTests
     }
 
     [Fact]
+    public void RoundTrip_FullyTransparent_KeepsAlphaZero()
+    {
+        // 审计修复锁定（2026-12-14）：32 位 BMP 的 A=0 曾无条件改写为 255，
+        // 全透明图往返变成全不透明。解码须原样保留 alpha 字节。
+        const int width = 2, height = 2;
+        var rgba = new byte[width * height * 4];
+        for (var i = 0; i < width * height; i++)
+        {
+            rgba[i * 4] = 10; rgba[i * 4 + 1] = 20; rgba[i * 4 + 2] = 30; rgba[i * 4 + 3] = 0;
+        }
+
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Bmp);
+        var encoded = new byte[bound];
+        Assert.True(ImageCodec.TryEncodeBmp(rgba, width, height, width * 4, default, encoded, out var written, out var encodeError), encodeError.ToString());
+
+        Assert.True(ImageCodec.TryDecode(encoded.AsSpan(0, written), out var decoded, out _, out var decodeError), decodeError.ToString());
+        Assert.Equal(rgba, decoded);
+    }
+
+    [Fact]
     public void DecodesRle8Sample()
     {
         // 4×4 8 位 RLE8：调色板两项（黑、白），每行 4 个黑色像素。

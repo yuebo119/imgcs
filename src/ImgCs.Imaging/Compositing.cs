@@ -106,16 +106,25 @@ internal static class Compositing
                 // TP09/T-G11：alpha 按 source-over 合成（ao = as + ab*(1-as)），颜色按预乘公式。
                 // as 为上层有效 alpha（topAlpha × opacity/255 的归一化等价 = weight/255）。
                 // 旧代码 alpha 走 Mix 线性插值，与 source-over 在半透明叠加时数值不一致。
+                // 2026-12-14 审计修复：颜色改预乘 source-over——out = (top*as + base*ab*(1-as))/ao；
+                // 旧 Mix 线性插值与 ao 不自洽，半透明叠半透明时亮度系统性偏暗（探针 150 vs 正确约 161）。
+                // ao==0（两层全透明）时输出透明黑，与 source-over 定义一致。
                 if (a0 >= 0)
                 {
                     var baseAlpha = baseRow[p + a0];
                     var outAlpha = weight + baseAlpha * (255 - weight) / 255;
-                    var invOut = outAlpha == 0 ? 0 : 255 * 255 / Math.Max(1, outAlpha);
-                    _ = invOut;
-                    target[p + r0] = BlendChannel(baseRow[p + r0], topRow[q + tr], mode, weight);
-                    target[p + g0] = BlendChannel(baseRow[p + g0], topRow[q + tg], mode, weight);
-                    target[p + b0] = BlendChannel(baseRow[p + b0], topRow[q + tb], mode, weight);
-                    target[p + a0] = (byte)Math.Clamp(outAlpha, 0, 255);
+                    if (outAlpha <= 0)
+                    {
+                        target[p + r0] = 0; target[p + g0] = 0; target[p + b0] = 0; target[p + a0] = 0;
+                    }
+                    else
+                    {
+                        // 颜色：先按模式取混合色，再 premultiply 到 ao 空间：(mix*weight + base*baseAlpha*(255-weight)/255)/outAlpha
+                        target[p + r0] = BlendChannelPremultiplied(baseRow[p + r0], topRow[q + tr], mode, weight, baseAlpha, outAlpha);
+                        target[p + g0] = BlendChannelPremultiplied(baseRow[p + g0], topRow[q + tg], mode, weight, baseAlpha, outAlpha);
+                        target[p + b0] = BlendChannelPremultiplied(baseRow[p + b0], topRow[q + tb], mode, weight, baseAlpha, outAlpha);
+                        target[p + a0] = (byte)Math.Clamp(outAlpha, 0, 255);
+                    }
                 }
                 else
                 {
@@ -197,6 +206,21 @@ internal static class Compositing
         };
 
         return Mix(baseValue, (byte)Math.Clamp(blended, 0, 255), weight);
+    }
+
+    /// <summary>带 alpha 的 Normal 模式颜色：预乘 source-over。(mixed*as + base*ab*(1-as))/ao。
+    /// 非 Normal 模式仍按既有 BlendChannel 语义（先模式混合再按 as 插值），仅修正 Normal 的自洽性。
+    /// weight 即 as（0..255 标度）；分子除以 255 化归 ao 空间后整除。</summary>
+    private static byte BlendChannelPremultiplied(byte baseValue, byte topValue, BlendMode mode, int weight, int baseAlpha, int outAlpha)
+    {
+        if (mode != BlendMode.Normal)
+        {
+            return BlendChannel(baseValue, topValue, mode, weight);
+        }
+
+        var num = weight * topValue + baseValue * baseAlpha * (255 - weight) / 255;
+        var v = num / Math.Max(1, outAlpha);
+        return v <= 0 ? (byte)0 : v >= 255 ? (byte)255 : (byte)v;
     }
 
     /// <summary>按 weight（0..255）线性混合：weight=0 取 a，weight=255 取 b。</summary>
