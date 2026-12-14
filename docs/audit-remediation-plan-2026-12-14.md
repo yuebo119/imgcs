@@ -67,8 +67,8 @@
 | C-14 | `ExrParser` `BitsPerChannel` | 任一通道非 HALF 即报 32，混合类型误报 | 已落地：只按 R/G/B 主通道判定，附加通道（Z、mask 等）不参与 | 混合通道样本位深符合主通道；样本构造登记 F-5 |
 | C-15 | `TiffMetadata` | 只认 magic 42 与 12 字节条目，BigTIFF 的 ICC 与方向恒报缺失 | 已落地：全部读取路径经 `TiffLayout`（魔数 43、20 字节条目、8 字节计数与偏移）；三处 IFD 遍历收敛到 `TryOpenIfd` | 锁定测试 `BigTiff_ReadsOrientationAndIccFromIfd0` |
 | C-16 | `TiffCodec` 多页 | 每页复用首页的 Orientation 与 ICC | 已落地：`ReadOrientation`/`HasIccProfile` 加 `pageIndex`（沿 next IFD 链定位），`TryDecodePage` 传目标页 | 锁定测试 `ReadOrientation_PerPage_ReadsTargetIfd` |
-| C-17 | `Vp8LoopFilter` | 逐宏块交替垂直与水平滤波，与规范的帧级两遍序不一致，相邻边读到顺序不同的中间值 | 改为整帧两趟：先全部垂直边再全部水平边，需要缓存宏块模式与边界状态 | 同批对照确认产物合法且画质指标不降 |
-| C-18 | `AniParser` | 不看 anih 帧数，从非 fram 列表的块取帧 | 按 anih 校验帧数并只在 fram 列表取 | 畸形 ANI 被拒或取帧正确 |
+| C-17 | `Vp8LoopFilter` | 逐宏块交替垂直与水平滤波，与规范的帧级两遍序不一致，相邻边读到顺序不同的中间值 | 待裁决：改帧级两遍会改变产物，与"画质不降"约束相关。先做同批画质指标对照（PSNR 与体积），指标内才合入 | 同批对照记录；未对照前不改 |
+| C-18 | `AniParser` | 不看 anih 帧数，从非 fram 列表的块取帧 | 明确不修：本库 ANI 能力范围是"识别容器并解首帧"（format-scope 已写明），首帧位置宽容度不改变可解性；anih 时间轴解析属动画能力，另行立项 | 现状与能力声明一致 |
 
 ### D 选项与契约口径
 
