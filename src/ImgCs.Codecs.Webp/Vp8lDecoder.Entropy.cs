@@ -131,6 +131,8 @@ internal static partial class Vp8lDecoder
             if (prof) { LastEntropySplit.RestMs += EntropyTick(stamp); stamp = System.Diagnostics.Stopwatch.GetTimestamp(); }
 
             var green = greenTable.Decode(ref reader);
+            // 审计修复（2026-12-14）：Huffman 解码失败返回 -1（超订阅表或流截断），不再静默成符号 0。
+            if (green < 0) { Error = Vp8lDecodeError.InvalidData; return false; }
             if (PhaseTrace) SymbolCounts.Green++;
             if (Trace && position < 12) Log.Add($"pos={position} s={green}");
 
@@ -139,6 +141,7 @@ internal static partial class Vp8lDecoder
                 var red = redTable.Decode(ref reader);
                 var blue = blueTable.Decode(ref reader);
                 var alpha = alphaTable.Decode(ref reader);
+                if (red < 0 || blue < 0 || alpha < 0) { Error = Vp8lDecodeError.InvalidData; return false; }
                 if (PhaseTrace) SymbolCounts.OtherComponents += 3;
                 if (Trace && position < 6) Log.Add($"  rgba=({red},{green},{blue},{alpha})");
                 var pixel = (uint)(alpha << 24 | red << 16 | green << 8 | blue);
@@ -156,6 +159,7 @@ internal static partial class Vp8lDecoder
                 var lengthCode = green - 256;
                 var length = ReadPrefixValue(ref reader, lengthCode);
                 var distanceCode = distanceTable.Decode(ref reader);
+                if (distanceCode < 0) { Error = Vp8lDecodeError.InvalidData; return false; }
                 var distance = ReadPrefixValue(ref reader, distanceCode);
                 distance = Vp8lDistance.MapDistance(distance, width);
 
@@ -383,6 +387,7 @@ internal static partial class Vp8lDecoder
         {
             codesLeft--;
             var code = codeLengthCode.Decode(ref reader);
+            if (code < 0) { Error = Vp8lDecodeError.InvalidData; return null; }
             if (Trace && symbol < 12) Log.Add($"  len[{symbol}]={code}");
             if (code < 16)
             {
@@ -411,13 +416,5 @@ internal static partial class Vp8lDecoder
         }
 
         return Vp8lHuffman.Build(lengths);
-    }
-
-    private static int ReadPrefixValue(ref Vp8lBitReader reader, int prefixCode)
-    {
-        if (prefixCode < 4) return prefixCode + 1;
-        var extraBits = (prefixCode - 2) >> 1;
-        var offset = (2 + (prefixCode & 1)) << extraBits;
-        return offset + reader.ReadBits(extraBits) + 1;
     }
 }

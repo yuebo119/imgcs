@@ -75,6 +75,16 @@ internal sealed class Vp8lHuffman
         }
 
         if (nonzero == 0) return null;
+
+        // 审计修复（2026-12-14）：规范前缀码要求逐长度满足 Kraft 上界；
+        // 超订阅码长表曾静默构造冲突快表并解出错误符号。逐长度校验后拒绝。
+        var codeSpace = 0;
+        for (var length = 1; length <= 15; length++)
+        {
+            if (codeSpace + counts[length] > (1 << length)) return null;
+            codeSpace = (codeSpace + counts[length]) << 1;
+        }
+
         var symbols = new int[nonzero];
 
         // T-F13：符号收集改计数排序（一次遍历 + 桶偏移），替代 15×N 双层遍历；
@@ -161,17 +171,17 @@ internal sealed class Vp8lHuffman
         var longCode = Reverse8(raw & 0xFF);
         for (var length = 9; length <= 15; length++)
         {
-            var nextBit = bits.ReadBit();
+            if (!bits.TryReadBit(out var nextBit)) return -1;
             longCode = (longCode << 1) | nextBit;
             var limit = _firstCode[length] + _counts[length];
             if (longCode < limit)
             {
                 var index = _firstSymbol[length] + longCode - _firstCode[length];
-                return index < _symbols.Length ? _symbols[index] : 0;
+                return index < _symbols.Length ? _symbols[index] : -1;
             }
         }
 
-        return 0;
+        return -1;
     }
 
     /// <summary>段尾路径：缓冲不足 8 位，先尝试补位（补足后仍走快表与长码），补不了才逐位解。不内联。</summary>
@@ -189,20 +199,21 @@ internal sealed class Vp8lHuffman
             return DecodeLong(ref bits, raw);
         }
 
-        // 段尾不足 8 位：完整逐位路径。
+        // 段尾不足 8 位：完整逐位路径。位耗尽视为流截断，返回 -1（审计修复 2026-12-14：
+        // 旧实现补零续拼，可能拼出伪命中并静默产出错误像素）。
         var code = 0;
         for (var length = 1; length <= 15; length++)
         {
-            if (!bits.TryReadBit(out var bit)) return 0;
+            if (!bits.TryReadBit(out var bit)) return -1;
             code = (code << 1) | bit;
             var limit = _firstCode[length] + _counts[length];
             if (code < limit)
             {
                 var index = _firstSymbol[length] + code - _firstCode[length];
-                return index < _symbols.Length ? _symbols[index] : 0;
+                return index < _symbols.Length ? _symbols[index] : -1;
             }
         }
 
-        return 0;
+        return -1;
     }
 }

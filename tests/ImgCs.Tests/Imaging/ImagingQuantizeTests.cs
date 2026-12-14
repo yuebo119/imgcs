@@ -82,6 +82,35 @@ public class ImagingQuantizeTests
     }
 
     [Fact]
+    public void FullyTransparentPixels_DoNotPollutePalette()
+    {
+        // 审计修复锁定（2026-12-14）：透明像素的 RGB 曾进直方图挤占有效颜色。
+        // 构造一半品红全透明、一半灰色的图，量化后调色板应只含灰阶。
+        const int width = 8, height = 8;
+        var rgba = new byte[width * height * 4];
+        for (var i = 0; i < width * height; i++)
+        {
+            if ((i & 1) == 0)
+            {
+                rgba[i * 4] = 200; rgba[i * 4 + 1] = 0; rgba[i * 4 + 2] = 200; rgba[i * 4 + 3] = 0;
+            }
+            else
+            {
+                rgba[i * 4] = 128; rgba[i * 4 + 1] = 128; rgba[i * 4 + 2] = 128; rgba[i * 4 + 3] = 255;
+            }
+        }
+
+        Assert.True(ImageOps.Quantize(new ImageView(rgba, width, height, width * 4), new QuantizeOptions { MaxColors = 4 }, out var quantized, out var error), error.ToString());
+        for (var i = 0; i < quantized.ColorCount; i++)
+        {
+            var r = quantized.Palette[i * 3];
+            var g = quantized.Palette[i * 3 + 1];
+            var b = quantized.Palette[i * 3 + 2];
+            Assert.True(Math.Abs(r - g) < 8 && Math.Abs(g - b) < 8, $"调色板含非灰阶项 ({r},{g},{b})");
+        }
+    }
+
+    [Fact]
     public void Quantize_Dither_ProducesDifferentIndices()
     {
         const int width = 48;

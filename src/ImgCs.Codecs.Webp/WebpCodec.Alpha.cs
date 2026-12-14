@@ -12,8 +12,13 @@ internal static partial class WebpCodec
         var header = payload[0];
         var compression = header & 3;
         var filter = (header >> 2) & 3;
+        var preprocessing = (header >> 4) & 3;
         var bitstream = payload[1..];
         var pixelCount = width * height;
+
+        // 审计修复（2026-12-14）：预处理位（级别缩减）此前不读不校验，此类 alpha 静默解错。
+        // 未实现级别缩减逆变换，非 0 值显式不支持。
+        if (preprocessing != 0) return false;
 
         // filter ≠ 0 时反滤波要就地改写，整帧 alpha 缓冲不能省；请求视图固定为 pixelCount，
         // 避免把池块的实际容量误当成有效像素长度。

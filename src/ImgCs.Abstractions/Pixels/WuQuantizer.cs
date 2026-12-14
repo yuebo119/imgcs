@@ -31,7 +31,7 @@ internal readonly struct QuantizedImage
 /// 与 GIF 编解码内的中位切分量化相互独立，不改动其产物；供 Imaging 与 PNG 有损调色板共用（C-11 下沉 Core）。
 /// 直方图为 5-5-5 网格（每轴 32 桶），累积表边长 33，体盒边界为半开区间 [R0, R1)。
 /// </summary>
-internal static class WuQuantizer
+internal static partial class WuQuantizer
 {
     private const int IndexBits = 5;
     private const int IndexShift = 8 - IndexBits;
@@ -78,23 +78,7 @@ internal static class WuQuantizer
         var momentsGreen = new long[tableSize];
         var momentsBlue = new long[tableSize];
 
-        for (var y = 0; y < height; y++)
-        {
-            var row = rgba.Slice(y * stride, width * 4);
-            for (var x = 0; x < width; x++)
-            {
-                var o = x * 4;
-                // 累积表索引 0 是边界行，故桶坐标 +1 写入（经典 Wu 实现的约定）。
-                var r = (row[o] >> IndexShift) + 1;
-                var g = (row[o + 1] >> IndexShift) + 1;
-                var b = (row[o + 2] >> IndexShift) + 1;
-                var index = GetIndex(r, g, b);
-                weights[index]++;
-                momentsRed[index] += row[o];
-                momentsGreen[index] += row[o + 1];
-                momentsBlue[index] += row[o + 2];
-            }
-        }
+        AccumulateHistogram(rgba, width, height, stride, weights, momentsRed, momentsGreen, momentsBlue);
 
         // 三维前缀和：vwt[i,j,k] 为体积 [0,i) × [0,j) × [0,k) 的累加值。
         BuildCumulative(weights, momentsRed, momentsGreen, momentsBlue);

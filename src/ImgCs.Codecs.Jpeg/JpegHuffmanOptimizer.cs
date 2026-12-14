@@ -6,8 +6,9 @@ internal static class JpegHuffmanOptimizer
 {
     /// <summary>
     /// 从 256 个符号频次构造 DHT 用的码长表与符号表。无符号时退化为仅 EOB 的合法表。
+    /// 合并深度超过 32（退化频率分布）返回 false，调用方回退标准表。
     /// </summary>
-    public static (byte[] Counts, byte[] Values) Build(long[] frequencies)
+    public static bool TryBuild(long[] frequencies, out byte[] counts, out byte[] values)
     {
         Span<long> freq = stackalloc long[257];
         for (var i = 0; i < 256; i++) freq[i] = frequencies[i] > 0 ? frequencies[i] : 0;
@@ -66,7 +67,19 @@ internal static class JpegHuffmanOptimizer
         Span<int> bits = stackalloc int[33];
         for (var i = 0; i <= 256; i++)
         {
-            if (codesize[i] > 0) bits[codesize[i]]++;
+            if (codesize[i] > 0)
+            {
+                // 审计修复（2026-12-14）：退化频率分布下合并深度可超过 32，曾直接索引
+                // 33 项数组抛越界。超深不钳制（钳制可能破坏 Kraft 合法性），直接回退标准表。
+                if (codesize[i] > 32)
+                {
+                    counts = [];
+                    values = [];
+                    return false;
+                }
+
+                bits[codesize[i]]++;
+            }
         }
 
         // 限制码长 ≤ 16（Annex K.2）：把超长码逐级上移。
@@ -88,25 +101,27 @@ internal static class JpegHuffmanOptimizer
         while (bits[last] == 0) last--;
         bits[last]--;
 
-        var counts = new byte[16];
-        for (var i = 1; i <= 16; i++) counts[i - 1] = (byte)bits[i];
+        var builtCounts = new byte[16];
+        for (var i = 1; i <= 16; i++) builtCounts[i - 1] = (byte)bits[i];
 
-        var values = new List<byte>(256);
+        var builtValues = new List<byte>(256);
         for (var length = 1; length <= 16; length++)
         {
             for (var symbol = 0; symbol < 256; symbol++)
             {
-                if (codesize[symbol] == length) values.Add((byte)symbol);
+                if (codesize[symbol] == length) builtValues.Add((byte)symbol);
             }
         }
 
         // 极端情形：无任何符号时给一个 EOB（0）占位，保证表非空。
-        if (values.Count == 0)
+        if (builtValues.Count == 0)
         {
-            counts[0] = 1;
-            values.Add(0);
+            builtCounts[0] = 1;
+            builtValues.Add(0);
         }
 
-        return (counts, values.ToArray());
+        counts = builtCounts;
+        values = builtValues.ToArray();
+        return true;
     }
 }

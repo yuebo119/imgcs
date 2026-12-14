@@ -104,19 +104,36 @@ internal static partial class JpegEncoder
             }
         }
 
-        var (dcLuminanceCounts, dcLuminanceValues) = JpegHuffmanOptimizer.Build(dcLuminance);
-        var (acLuminanceCounts, acLuminanceValues) = JpegHuffmanOptimizer.Build(acLuminance);
-        var (dcChrominanceCounts, dcChrominanceValues) = gray
-            ? (dcLuminanceCounts, dcLuminanceValues)
-            : JpegHuffmanOptimizer.Build(dcChrominance);
-        var (acChrominanceCounts, acChrominanceValues) = gray
-            ? (acLuminanceCounts, acLuminanceValues)
-            : JpegHuffmanOptimizer.Build(acChrominance);
+        // 审计修复（2026-12-14）：退化频率分布下合并深度可超过 32，超界表不保证 Kraft 合法。
+        // 任一张构建失败即整组回退标准表（罕见路径，产物仍合法）。
+        if (!JpegHuffmanOptimizer.TryBuild(dcLuminance, out var dcLuminanceCounts, out var dcLuminanceValues) ||
+            !JpegHuffmanOptimizer.TryBuild(acLuminance, out var acLuminanceCounts, out var acLuminanceValues))
+        {
+            return HuffmanTableSet.Standard;
+        }
+
+        (byte[] Counts, byte[] Values) dcChrominancePair, acChrominancePair;
+        if (gray)
+        {
+            dcChrominancePair = (dcLuminanceCounts, dcLuminanceValues);
+            acChrominancePair = (acLuminanceCounts, acLuminanceValues);
+        }
+        else
+        {
+            if (!JpegHuffmanOptimizer.TryBuild(dcChrominance, out var dcChrominanceCounts, out var dcChrominanceValues) ||
+                !JpegHuffmanOptimizer.TryBuild(acChrominance, out var acChrominanceCounts, out var acChrominanceValues))
+            {
+                return HuffmanTableSet.Standard;
+            }
+
+            dcChrominancePair = (dcChrominanceCounts, dcChrominanceValues);
+            acChrominancePair = (acChrominanceCounts, acChrominanceValues);
+        }
 
         return new HuffmanTableSet(
             dcLuminanceCounts, dcLuminanceValues,
             acLuminanceCounts, acLuminanceValues,
-            dcChrominanceCounts, dcChrominanceValues,
-            acChrominanceCounts, acChrominanceValues);
+            dcChrominancePair.Counts, dcChrominancePair.Values,
+            acChrominancePair.Counts, acChrominancePair.Values);
     }
 }

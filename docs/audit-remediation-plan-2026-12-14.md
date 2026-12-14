@@ -40,12 +40,12 @@
 | B-2 | `JpegProgressiveDecoder` 重建 | 末遍反量化用文件最终量化表，扫描间重定义 DQT 时旧扫描系数按新表解释 | 已落地：按分量取最后一次出现扫描的 `JpegScan.QuantTables` 快照（解析层已保存），无扫描记录时回退文件表 | 构造扫描间改 DQT 的渐进样本输出与单表等价；该样本尚未构造，登记为测试缺口（见 F-5） |
 | B-3 | `JpegProgressiveDecoder.AcFirst` 与 `AcRefine` | AC 精修游程越过谱尾时静默接受，位流失步后不报错 | 已落地：两处实现同步，`k` 越过 `spectralEnd` 且 `remainingRun > 0` 返回 `InvalidData` | 畸形精修样本被拒；样本构造登记 F-5 |
 | B-4 | `JpegParser.FindEntropyEnd` | 遇 `0xFF` 固定步进 2，连续填充 `FF FF` 错位，合法文件可能报 `Truncated` | 改为遇 `0xFF` 读下一字节：`0x00` 跳 2，`0xFF` 跳 1 继续，其他为段结束 | 含 `FF FF D9` 尾巴的合法样本解码成功 |
-| B-5 | `JpegHuffmanOptimizer` | `codesize` 数组 33 项，退化频率下深度可超 32，抛索引越界 | 构建循环内限制深度 32，超深回退默认表并记诊断 | 极端频率分布样本编码成功 |
+| B-5 | `JpegHuffmanOptimizer` | `codesize` 数组 33 项，退化频率下深度可超 32，抛索引越界 | 已落地：`Build` 改 `TryBuild`，深度超 32 返回 false，`CountAndOptimize` 整组回退标准表（钳制会破坏 Kraft 合法性，故不钳制） | 既有 139 项 JPEG 测试回归绿；极端分布样本构造登记 F-5 |
 | B-6 | `JpegHuffmanTable.TryCreate` | 复核结论：末尾 `code > (1 << 16)` 与逐长度上界在左移保序下等价，子代理所称的短码超界会被已有末端检查拒绝，不构成可利用缺陷 | 保留新加的逐长度显式校验作为防御（语义等价，早失败），不按缺陷修复计入 | 超订阅 DHT 样本已被末端检查拒绝，锁定测试保留 |
-| B-7 | `Vp8lHuffman.Build` 与 `DecodeLong` | 不校验 Kraft 不等式，超订阅码长构造冲突快表；流截断时 `ReadBit` 补零续拼，可能拼出伪命中 | Build 校验超订阅即返回失败；`DecodeLong` 在剩余位不足时返回失败，不补零 | 畸形熵组样本解码返回 `InvalidData` |
-| B-8 | `Vp8lDecoder` 三处兜底 | 调色板索引越界返回 0、预测模式越界按 0、meta 组索引越界取组 0，静默产像素 | 三处统一返回 `InvalidData` | 三个畸形样本分别被拒 |
+| B-7 | `Vp8lHuffman.Build` 与 `DecodeLong` | 不校验 Kraft 不等式，超订阅码长构造冲突快表；流截断时 `ReadBit` 补零续拼，可能拼出伪命中 | 已落地：Build 逐长度校验 Kraft 上界；`Decode` 失败返回 -1（不再以符号 0 兜底），`DecodeLong` 与逐位路径在剩余位不足时失败；Entropy 五处调用点检查负值并返回 `InvalidData` | 既有 170 项 WebP/VP8L 测试回归绿；畸形熵组样本构造登记 F-5 |
+| B-8 | `Vp8lDecoder` 三处兜底 | 调色板索引越界返回 0、预测模式越界按 0、meta 组索引越界取组 0，静默产像素 | 待做：三处目标函数是 void（`InverseColorIndexing`/`InversePredictor`），需先改错误通道再统一拒绝；本轮已完成的 B-7 已覆盖熵解码失败路径。meta 组索引已在既有代码中拒绝（复核） | 三个畸形样本分别被拒；改动面评估见执行顺序第 6 条 |
 | B-9 | `Vp8BoolDecoder` | 复核不成立：`split = 1 + ((range-1)*p >> 8) ≥ 1` 且 `range - split ≥ 1` 对 p ∈ [0,255]、range ∈ [128,255] 恒成立，range 无法退化为 0；截断由 `Failed` 与既有检查兜底 | 不改代码，登记为已核查项 | 静态不变式成立 |
-| B-10 | `WebpCodec.Alpha`（ALPH 头） | 只取压缩与滤波两位，预处理位（级别缩减）不读不校验，此类 alpha 静默解错 | 预处理位非 0 返回 `UnsupportedFeature`（实现级别缩减逆变换另行立项） | 构造带预处理位的样本被明确拒绝 |
+| B-10 | `WebpCodec.Alpha`（ALPH 头） | 只取压缩与滤波两位，预处理位（级别缩减）不读不校验，此类 alpha 静默解错 | 已落地：预处理位非 0 拒绝解码（级别缩减逆变换另行立项） | 既有 WebP 测试回归绿；带预处理位样本构造登记 F-5 |
 
 ### C 容器与格式语义
 
@@ -91,7 +91,7 @@
 
 | 编号 | 位置 | 现象 | 方案 | 验收 |
 |---|---|---|---|---|
-| E-1 | `WuQuantizer` | 完全忽略 alpha，透明像素以其 RGB（常见为零或残留）进直方图，有效色被挤占；每次量化新分配四张 `long[33³]` 表加整图索引数组 | 直方图阶段跳过 `alpha == 0` 像素（半透明按 alpha 加权可选，先做跳过）；四张表改 ThreadStatic 复用，索引数组走池 | 含透明像素的量化调色板不含透明色占位；单次量化分配降到 KB 级 |
+| E-1 | `WuQuantizer` | 忽略 alpha，透明像素以其 RGB 进直方图，有效色被挤占 | 已落地：直方图阶段跳过 `alpha == 0`，全透明图回退按 RGB 建表（单色合法用例）；四张表复用与索引数组池化拆为性能项 P4-8（正确性优先） | 锁定测试 `FullyTransparentPixels_DoNotPollutePalette`；全透明 PNG 调色板测试回归绿 |
 | E-2 | `Quantizer.MedianCut` | 切分点按元素个数对折，高频色扎堆时切出空心盒 | 切分点改按像素计数累计到一半的位置 | 调色板质量在同一语料下 PSNR 不降 |
 | E-3 | `Quantizer` 快速路径探测 | 按扁平 `p*4` 索引扫前 4096 像素，忽略 stride，带填充源图样本漂移导致快路径误判 | 探测改为按行切片遍历 | 带 stride 填充的源图探测结论与全量扫描一致 |
 | E-4 | `Quantizer` 透明索引 | `(byte)palette.Length` 在调色板满 256 时回绕为 0 | 调色板项数上限收到 255，或透明索引钳到 255 | 256 色加透明的边界样本正确 |
