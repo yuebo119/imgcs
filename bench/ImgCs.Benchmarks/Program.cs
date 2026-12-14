@@ -1027,6 +1027,11 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "webp-ll-effort", StringComparison.Ordinal))
+        {
+            return WebpLlEffortProbe.Run();
+        }
+
         if (string.Equals(kernel, "png-filter-cost", StringComparison.Ordinal))
         {
             return PngFilterCostProbe.Run();
