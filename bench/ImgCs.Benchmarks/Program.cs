@@ -1027,6 +1027,11 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "jpeg-enc-opt", StringComparison.Ordinal))
+        {
+            return JpegEncOptShareProbe.Run();
+        }
+
         if (string.Equals(kernel, "jpeg-enc-dec", StringComparison.Ordinal) || string.Equals(kernel, "jpeg-enc-444", StringComparison.Ordinal))
         {
             // JPEG 编码段归因：色彩采样 / FDCT 与量化 / Huffman 写位。
