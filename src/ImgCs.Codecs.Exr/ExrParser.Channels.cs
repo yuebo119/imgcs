@@ -9,6 +9,7 @@ internal static partial class ExrParser
     private static bool TryParseChannels(ReadOnlySpan<byte> value, List<ExrChannel> channels, out DecodeError error)
     {
         var position = 0;
+        var sawTerminator = false;
         while (position < value.Length)
         {
             if (!TryReadCString(value, ref position, out var name))
@@ -19,6 +20,7 @@ internal static partial class ExrParser
 
             if (name.Length == 0)
             {
+                sawTerminator = true;
                 break;
             }
 
@@ -58,6 +60,13 @@ internal static partial class ExrParser
 
             var bytes = pixelType == ExrConstants.PixelTypeHalf ? 2 : 4;
             channels.Add(new ExrChannel(name, pixelType, bytes));
+        }
+
+        // 审计修复（2026-12-14）：chlist 必须以空名终止符收尾，截断到载荷末尾曾静默接受。
+        if (!sawTerminator)
+        {
+            error = DecodeError.InvalidData;
+            return false;
         }
 
         error = DecodeError.None;

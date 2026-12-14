@@ -230,6 +230,13 @@ internal static partial class JpegProgressiveDecoder
 
                     k++;
                 }
+
+                // 审计修复（2026-12-14）：游程越过谱尾且未落位时曾静默接受（与 Refine.cs 同口径）。
+                if (remainingRun > 0)
+                {
+                    error = DecodeError.InvalidData;
+                    return false;
+                }
             }
         }
 

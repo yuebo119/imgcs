@@ -53,6 +53,7 @@ internal static partial class ExrParser
         var tileWidth = 0;
         var tileHeight = 0;
         var tileLevelMode = 0;
+        var seenAttributes = new HashSet<string>(StringComparer.Ordinal);
 
         while (true)
         {
@@ -65,6 +66,14 @@ internal static partial class ExrParser
             if (name.Length == 0)
             {
                 break;
+            }
+
+            // 审计修复（2026-12-14）：重复属性曾静默后写覆盖（channels 因重名检查意外拒绝），
+            // 规范要求属性名唯一，重复即数据非法。
+            if (!seenAttributes.Add(name))
+            {
+                error = DecodeError.InvalidData;
+                return false;
             }
 
             if (!TryReadCString(data, ref position, out var type))

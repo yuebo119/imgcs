@@ -6,7 +6,7 @@ using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Codecs.Gif;
 
-internal static class GifFrameReader
+internal static partial class GifFrameReader
 {
     /// <summary>GIF 图形控制扩展的处置方式（GIF89a §23）。</summary>
     private enum Disposal
@@ -49,7 +49,7 @@ internal static class GifFrameReader
         canvasInfo = default;
         error = DecodeError.None;
 
-        if (!GifCodec.TryParseHeaderForFrames(data, out var width, out var height, out var paletteOffset, out var paletteLength, out error))
+        if (!GifCodec.TryParseHeaderForFrames(data, out var width, out var height, out var paletteOffset, out var paletteLength, out var backgroundIndex, out error))
         {
             return false;
         }
@@ -65,6 +65,17 @@ internal static class GifFrameReader
 
         var canvas = new byte[width * height * 4];
         var globalPalette = paletteLength > 0 ? data.Slice(paletteOffset, paletteLength).ToArray() : [];
+
+        // 审计修复（2026-12-14）：disposal=2 应恢复为逻辑屏幕背景色（GIF89a 23 节），
+        // 旧实现恢复为全透明黑。背景索引超出全局调色板时按透明黑处理。
+        var backgroundRgba = 0u;
+        if (globalPalette.Length > 0 && (long)backgroundIndex * 3 + 2 < globalPalette.Length)
+        {
+            backgroundRgba = (uint)(globalPalette[backgroundIndex * 3]
+                | (globalPalette[backgroundIndex * 3 + 1] << 8)
+                | (globalPalette[backgroundIndex * 3 + 2] << 16)
+                | (255 << 24));
+        }
 
         var position = paletteOffset + paletteLength;
         var disposal = Disposal.Unspecified;
@@ -197,7 +208,7 @@ internal static class GifFrameReader
             switch (disposal)
             {
                 case Disposal.RestoreBackground:
-                    ClearRect(canvas, width, height, left, top, frameWidth, frameHeight);
+                    FillRect(canvas, width, height, left, top, frameWidth, frameHeight, backgroundRgba);
                     break;
                 case Disposal.RestorePrevious when savedCanvas is not null:
                     savedCanvas.CopyTo(canvas, 0);
@@ -218,46 +229,6 @@ internal static class GifFrameReader
         return true;
     }
 
-    private static void ClearRect(byte[] canvas, int canvasWidth, int canvasHeight, int left, int top, int width, int height)
-    {
-        var x0 = Math.Max(0, left);
-        var y0 = Math.Max(0, top);
-        var x1 = Math.Min(canvasWidth, left + width);
-        var y1 = Math.Min(canvasHeight, top + height);
-        if (x1 <= x0 || y1 <= y0) return;
-
-        for (var y = y0; y < y1; y++)
-        {
-            canvas.AsSpan(y * canvasWidth * 4 + x0 * 4, (x1 - x0) * 4).Clear();
-        }
-    }
-
-    private static int[] BuildInterlacedRows(int height)
-    {
-        var rows = new int[height];
-        var index = 0;
-        // GIF 交错：4 个 pass，起始行与步长分别为 (0,8)、(4,8)、(2,4)、(1,2)
-        foreach (var (start, step) in new[] { (0, 8), (4, 8), (2, 4), (1, 2) })
-        {
-            for (var y = start; y < height; y += step) rows[index++] = y;
-        }
-
-        return rows;
-    }
-
-    private static uint[] BuildPaletteTable(byte[] palette)
-    {
-        var table = new uint[256];
-        var entries = palette.Length / 3;
-        for (var i = 0; i < entries; i++)
-        {
-            // 小端 RGBA 布局：R 在最低字节。
-            table[i] = (uint)(palette[i * 3] | (palette[i * 3 + 1] << 8) | (palette[i * 3 + 2] << 16) | (255u << 24));
-        }
-
-        return table;
-    }
-
     /// <summary>
     /// 轻量动画信息（ADR-032）：只扫块头，不解 LZW。帧数 = 图像描述符个数；
     /// 循环次数读 NETSCAPE2.0 应用扩展，缺省 0；静态图返回 1 帧。
@@ -265,7 +236,7 @@ internal static class GifFrameReader
     public static bool TryReadAnimationInfo(ReadOnlySpan<byte> data, out AnimationInfo info, out DecodeError error)
     {
         info = default;
-        if (!GifCodec.TryParseHeaderForFrames(data, out var width, out var height, out var paletteOffset, out var paletteLength, out error))
+        if (!GifCodec.TryParseHeaderForFrames(data, out var width, out var height, out var paletteOffset, out var paletteLength, out _, out error))
         {
             return false;
         }

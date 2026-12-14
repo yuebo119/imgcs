@@ -38,13 +38,13 @@
 |---|---|---|---|---|
 | B-1 | `JpegParser.ParseSof` | 第二个 SOF 静默覆盖帧定义且不清空既有扫描，扫描索引新平面尺寸可错位 | 帧已定义时遇 SOF 返回 `InvalidData` | 构造双 SOF 样本被拒 |
 | B-2 | `JpegProgressiveDecoder` 重建 | 末遍反量化用文件最终量化表，扫描间重定义 DQT 时旧扫描系数按新表解释 | 已落地：按分量取最后一次出现扫描的 `JpegScan.QuantTables` 快照（解析层已保存），无扫描记录时回退文件表 | 构造扫描间改 DQT 的渐进样本输出与单表等价；该样本尚未构造，登记为测试缺口（见 F-5） |
-| B-3 | `JpegProgressiveDecoder.AcFirst` 与 `AcRefine` | AC 精修游程越过谱尾时静默接受，位流失步后不报错 | `k` 越过 `spectralEnd` 且 run 未耗尽返回 `InvalidData`，两处实现同步 | 畸形精修样本被拒 |
+| B-3 | `JpegProgressiveDecoder.AcFirst` 与 `AcRefine` | AC 精修游程越过谱尾时静默接受，位流失步后不报错 | 已落地：两处实现同步，`k` 越过 `spectralEnd` 且 `remainingRun > 0` 返回 `InvalidData` | 畸形精修样本被拒；样本构造登记 F-5 |
 | B-4 | `JpegParser.FindEntropyEnd` | 遇 `0xFF` 固定步进 2，连续填充 `FF FF` 错位，合法文件可能报 `Truncated` | 改为遇 `0xFF` 读下一字节：`0x00` 跳 2，`0xFF` 跳 1 继续，其他为段结束 | 含 `FF FF D9` 尾巴的合法样本解码成功 |
 | B-5 | `JpegHuffmanOptimizer` | `codesize` 数组 33 项，退化频率下深度可超 32，抛索引越界 | 构建循环内限制深度 32，超深回退默认表并记诊断 | 极端频率分布样本编码成功 |
 | B-6 | `JpegHuffmanTable.TryCreate` | 复核结论：末尾 `code > (1 << 16)` 与逐长度上界在左移保序下等价，子代理所称的短码超界会被已有末端检查拒绝，不构成可利用缺陷 | 保留新加的逐长度显式校验作为防御（语义等价，早失败），不按缺陷修复计入 | 超订阅 DHT 样本已被末端检查拒绝，锁定测试保留 |
 | B-7 | `Vp8lHuffman.Build` 与 `DecodeLong` | 不校验 Kraft 不等式，超订阅码长构造冲突快表；流截断时 `ReadBit` 补零续拼，可能拼出伪命中 | Build 校验超订阅即返回失败；`DecodeLong` 在剩余位不足时返回失败，不补零 | 畸形熵组样本解码返回 `InvalidData` |
 | B-8 | `Vp8lDecoder` 三处兜底 | 调色板索引越界返回 0、预测模式越界按 0、meta 组索引越界取组 0，静默产像素 | 三处统一返回 `InvalidData` | 三个畸形样本分别被拒 |
-| B-9 | `Vp8BoolDecoder` | 畸形流下概率 255 且 value 偏大时 range 可退化为 0，后续解码乱序 | range 计算为 0 时置 `Failed` 并终止 | 构造样本不产出图像，返回 `InvalidData` |
+| B-9 | `Vp8BoolDecoder` | 复核不成立：`split = 1 + ((range-1)*p >> 8) ≥ 1` 且 `range - split ≥ 1` 对 p ∈ [0,255]、range ∈ [128,255] 恒成立，range 无法退化为 0；截断由 `Failed` 与既有检查兜底 | 不改代码，登记为已核查项 | 静态不变式成立 |
 | B-10 | `WebpCodec.Alpha`（ALPH 头） | 只取压缩与滤波两位，预处理位（级别缩减）不读不校验，此类 alpha 静默解错 | 预处理位非 0 返回 `UnsupportedFeature`（实现级别缩减逆变换另行立项） | 构造带预处理位的样本被明确拒绝 |
 
 ### C 容器与格式语义
@@ -59,11 +59,11 @@
 | C-6 | `TgaCodec` 编码尺寸 | 宽高写 16 位时直接截断，大于 65535 无报错 | 已补编码前校验（`InvalidArgument`）。复核：`EncodeRequest.TryPrepare` 的 `IsValid` 已按 MaxEdge 65535 拒绝，本条属防御 | 超限样本被拒（防御项，公开入口报 `DimensionTooLarge`） |
 | C-7 | `PbmCodec` `isGrayscale` | P1 到 P6 一律标 `isGrayscale: true`，P6 彩色图误报灰度 | P6 解析后扫描一次判定是否全灰，其他类型按格式语义固定 | 彩色 P6 报告 false，全灰 P6 报告 true |
 | C-8 | `GifCodec.Decode` | 既无局部调色板也无全局调色板的图像静默解为全零色 | 已落地：调色板为空时返回 `InvalidData` | 空调色板样本被拒；锁定测试 `Decode_ImageWithoutAnyPalette_ReturnsInvalidData`（该样本在 LZW 层同样会被拒，测试锁行为不断言具体层） |
-| C-9 | `GifFrameReader` disposal=2 | 恢复为全透明而非规范要求的逻辑屏幕背景色 | 解析全局调色板时记录背景色索引，disposal=2 用背景色（无全局盘时透明黑） | 指定背景色的动画处置区域颜色正确 |
+| C-9 | `GifFrameReader` disposal=2 | 恢复为全透明而非规范要求的逻辑屏幕背景色 | 已落地：头部解析输出背景索引，disposal=2 填背景色（无全局盘或索引越界时透明黑）；`ClearRect` 改为 `FillRect` 支持 32 位填充 | 指定背景色的动画处置区域颜色正确；两帧样本构造登记 F-5 |
 | C-10 | `PngFrameReader` APNG | blendOp 非 0/1 按 OVER 处理，fcTL 与 fdAT 序号不校验连续性 | 非法 blendOp 与序号断档返回 `InvalidData` | 两个畸形动画样本被拒 |
 | C-11 | `PngParser` PLTE 与 tRNS | 出现顺序与重复不校验，tRNS 长度不按颜色类型校验 | 加状态机：IDAT 之后拒绝 PLTE；tRNS 长度按 colorType 分支校验 | 顺序违规与长度违规样本被拒 |
 | C-12 | `PngParser` 零长 IDAT | 零长 IDAT 直接判 `InvalidData`，宽松解码器可跳过 | 已落地：零长 IDAT 跳过并保持首个非空 IDAT 的起止 | 含零长 IDAT 的样本解码成功；锁定测试 `DecodesWithZeroLengthIdatChunk` |
-| C-13 | `ExrParser` 属性 | 重复属性静默覆盖，chlist 空名终止符不强制 | 重复属性返回 `InvalidData`；chlist 必须读到空名终止 | 两个畸形样本被拒 |
+| C-13 | `ExrParser` 属性 | 重复属性静默覆盖，chlist 空名终止符不强制 | 已落地：属性名重复返回 `InvalidData`（序号比较），chlist 必须以空名终止 | 两个畸形样本被拒；样本构造登记 F-5 |
 | C-14 | `ExrParser` `BitsPerChannel` | 任一通道非 HALF 即报 32，混合类型误报 | 按 R/G/B 主通道判定；混合时取最高位深并在 `ImageInfo` 注释说明 | 混合通道样本位深符合主通道 |
 | C-15 | `TiffMetadata` | 只认 magic 42 与 12 字节条目，BigTIFF 的 ICC 与方向恒报缺失 | 复用 `TiffLayout` 支持 magic 43 与 20 字节条目 | BigTIFF 样本方向与 ICC 正确 |
 | C-16 | `TiffCodec` 多页 | 每页复用首页的 Orientation 与 ICC | `TryDecodePage` 按目标页 IFD 解析 | 第二页朝向与首页不同的样本按页报告 |

@@ -88,12 +88,14 @@ internal static partial class GifCodec
         out int height,
         out int paletteOffset,
         out int paletteLength,
+        out int backgroundIndex,
         out DecodeError error)
     {
         width = 0;
         height = 0;
         paletteOffset = 0;
         paletteLength = 0;
+        backgroundIndex = 0;
         error = DecodeError.None;
 
         if (data.Length < 13)
@@ -123,6 +125,7 @@ internal static partial class GifCodec
         }
 
         var packed = data[10];
+        backgroundIndex = data[11];
         paletteOffset = 13;
         if ((packed & 0x80) != 0)
         {
