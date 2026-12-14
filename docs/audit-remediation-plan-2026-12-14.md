@@ -74,7 +74,7 @@
 
 | 编号 | 位置 | 现象 | 方案 | 验收 |
 |---|---|---|---|---|
-| D-1 | `BufferPool.Return` | Release 无所有权校验，外来数组归还后会被下个租借者覆写；`SourceView.Dispose` 字段 readonly 导致非幂等 | 结构性修复：归还入口只保留 `PooledBuffer`/`SourceBuffer` 等 owner 类型可调，codec 内禁止裸 `Return`；`SourceView` 状态字段去 readonly 加 `Interlocked.Exchange` | 并发双重归还测试通过；误归还调用方数组的编译期不可达 |
+| D-1 | `BufferPool.Return` | Release 无所有权校验，外来数组归还后会被下个租借者覆写；`SourceView.Dispose` 字段 readonly 导致非幂等 | 所有权表方案实测受阻并回退：`ConcurrentDictionary` 每租借点产生节点分配，EXR 640×360 解码单次分配 71040 B 超 64 KB 门禁（裸构 71 KB 对 64 KB）。替代路径（固定开地址引用表，零分配）工程成本高，登记待评估；`SourceView.Dispose` 幂等可单独做 | 调用面已审计：44 处 `Return` 均为自租自还；DEBUG 双重归还门禁保留。零分配门禁优先于该项收紧 |
 | D-2 | `DecodeRequest.TryPrepare` 与 `TryPrepareFloat` | `MaxWorkingSetBytes` 只比输出像素缓冲，文档承诺的行缓冲与格式内部状态未计入 | 已落地（取改文档）：`DecodeOptions.MaxWorkingSetBytes` XML 注释改为明确"按输出像素缓冲估算，行缓冲与格式内部状态另计" | 口径与实现一致；既有 `DecodeLimits` 与 `Tp15Tp16` 测试回归绿 |
 | D-3 | `DecodeOptions.Equals` | 按钳制后的 `EffectiveMaxPixels` 比较，与 `MaxPixels` getter 不一致 | 复核后维持现状：等价性按生效值由 TP10/T-G21 锁定（行为相同的实例应判等），改 getter 改变公开行为属破坏性变更，登记 ADR 候选而非本轮修 | 既有等价性测试保持绿；分歧见本文第 6 节 |
 | D-4 | `ImageMetadata.Equals` | 用原始 `_orientation` 比较，`default` 与显式 1 判不等 | 已落地：`Equals` 与 `GetHashCode` 按 getter 归一值（0 等价 1） | 既有元数据测试回归绿 |

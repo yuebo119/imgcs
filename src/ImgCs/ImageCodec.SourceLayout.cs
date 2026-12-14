@@ -128,9 +128,9 @@ public static partial class ImageCodec
 
     private static byte Downcast(ushort value) => (byte)((value + 128) / 257);
 
-    private readonly ref struct SourceView
+    private ref struct SourceView
     {
-        private readonly byte[]? _rented;
+        private byte[]? _rented;
 
         internal SourceView(ReadOnlySpan<byte> pixels, int stride, byte[]? rented, bool ok, PixelFormat sourceFormat)
         {
@@ -151,9 +151,12 @@ public static partial class ImageCodec
         /// <summary>归一化后的布局：8 位入口恒为 Rgba32；PNG 16 位源保留原布局。</summary>
         internal PixelFormat SourceFormat { get; }
 
+        /// <summary>幂等归还（2026-12-14）：归还后置空，using 与手动调用叠加不再双重入池。</summary>
         public void Dispose()
         {
-            if (_rented is not null) BufferPool.Return(_rented);
+            var rented = _rented;
+            _rented = null;
+            if (rented is not null) BufferPool.Return(rented);
         }
     }
 }
