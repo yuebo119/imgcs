@@ -20,7 +20,7 @@ public enum DecodeError : byte
     /// <summary>格式合法但本库首版不支持（算术编码、CMYK、12 位、动画等）。</summary>
     UnsupportedFeature = 4,
 
-    /// <summary>声明的尺寸超过边长或像素总量上限（见 perf-budgets.md 第 1 节）。</summary>
+    /// <summary>声明的尺寸、输入长度或工作集超过当前限额；属于资源错误，与文件内容是否合法无关。</summary>
     DimensionTooLarge = 5,
 
     /// <summary>调用方目标缓冲不足以容纳整幅图像。</summary>
