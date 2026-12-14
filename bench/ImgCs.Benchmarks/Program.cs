@@ -1027,6 +1027,11 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "jpeg-dec-restart", StringComparison.Ordinal))
+        {
+            return JpegDecRestartProbe.Run();
+        }
+
         if (string.Equals(kernel, "jpeg-enc-opt", StringComparison.Ordinal))
         {
             return JpegEncOptShareProbe.Run();
