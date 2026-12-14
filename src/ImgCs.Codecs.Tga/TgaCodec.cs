@@ -373,7 +373,7 @@ internal static partial class TgaCodec
         var r = (value >> 10) & 0x1F;
         var g = (value >> 5) & 0x1F;
         var b = value & 0x1F;
-        var a = (byte)255; // TGA 16 位属性位按不透明处理
+        var a = (byte)(((value >> 15) & 1) != 0 ? 255 : 0); // TP20/G24：属性位 1 不透明、0 透明
         return ((byte)((r * 255 + 15) / 31), (byte)((g * 255 + 15) / 31), (byte)((b * 255 + 15) / 31), a);
     }
 

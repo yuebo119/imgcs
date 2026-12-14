@@ -103,7 +103,8 @@ internal static partial class QoiCodec
                     default: // QOI_OP_RUN
                     {
                         var run = (op & 0x3F) + 1;
-                        if (pixel + run > total) run = (int)(total - pixel);
+                        // TP20/G24：声明像素数之外的 RUN 是畸形流，不能静默截断后继续当成功解码。
+                        if (pixel + run > total) { error = DecodeError.InvalidData; result = DecodeResult.Failure(error); return false; }
                         WriteRunBatch(destination, stride, width, r, g, b, a, ref outputOffset, ref rowRemaining, run);
 
                         pixel += run;

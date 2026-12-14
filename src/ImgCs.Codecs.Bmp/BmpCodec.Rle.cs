@@ -42,9 +42,10 @@ internal static partial class BmpCodec
             {
                 if (y >= 0 && y < header.Height)
                 {
+                    var row = destination.Slice(y * stride, header.Width * 4);
                     for (var i = 0; i < count && x < header.Width; i++)
                     {
-                        WritePaletteColor(data, header, value, destination.Slice(y * stride, header.Width * 4), x++);
+                        WritePaletteColor(data, header, value, row, x++);
                     }
                 }
 
@@ -74,9 +75,10 @@ internal static partial class BmpCodec
                     if (position + run > data.Length) { error = DecodeError.Truncated; return false; }
                     if (y >= 0 && y < header.Height)
                     {
+                        var row = destination.Slice(y * stride, header.Width * 4);
                         for (var i = 0; i < run && x < header.Width; i++)
                         {
-                            WritePaletteColor(data, header, data[position + i], destination.Slice(y * stride, header.Width * 4), x++);
+                            WritePaletteColor(data, header, data[position + i], row, x++);
                         }
                     }
 
@@ -111,10 +113,11 @@ internal static partial class BmpCodec
             {
                 if (y >= 0 && y < header.Height)
                 {
+                    var row = destination.Slice(y * stride, header.Width * 4);
                     for (var i = 0; i < count && x < header.Width; i++)
                     {
                         var index = (i & 1) == 0 ? value >> 4 : value & 0x0F;
-                        WritePaletteColor(data, header, index, destination.Slice(y * stride, header.Width * 4), x++);
+                        WritePaletteColor(data, header, index, row, x++);
                     }
                 }
 
@@ -144,11 +147,12 @@ internal static partial class BmpCodec
                     if (position + bytes > data.Length) { error = DecodeError.Truncated; return false; }
                     if (y >= 0 && y < header.Height)
                     {
+                        var row = destination.Slice(y * stride, header.Width * 4);
                         for (var i = 0; i < nibbles && x < header.Width; i++)
                         {
                             var packed = data[position + i / 2];
                             var index = (i & 1) == 0 ? packed >> 4 : packed & 0x0F;
-                            WritePaletteColor(data, header, index, destination.Slice(y * stride, header.Width * 4), x++);
+                            WritePaletteColor(data, header, index, row, x++);
                         }
                     }
 

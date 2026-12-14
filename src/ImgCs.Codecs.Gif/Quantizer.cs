@@ -47,7 +47,8 @@ internal static partial class Quantizer
             probeUnique[probeCount++] = key;
         }
 
-        if (!probeOverflow)
+        // TP20/G24：快速路径不得越过调用方上限，也不得替代显式抖动映射。
+        if (!probeOverflow && !dither && probeCount <= maxColors)
         {
             // 全量确认并统计：线性小表，最多 16 项
             Span<int> keys = stackalloc int[FastPathColors];
@@ -79,7 +80,7 @@ internal static partial class Quantizer
 
                     if (slot < 0)
                     {
-                        if (unique >= FastPathColors) { overflow = true; break; }
+                        if (unique >= FastPathColors || unique >= maxColors) { overflow = true; break; }
                         slot = unique++;
                         keys[slot] = key;
                     }

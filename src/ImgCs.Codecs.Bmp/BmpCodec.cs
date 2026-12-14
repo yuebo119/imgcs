@@ -265,7 +265,8 @@ internal static partial class BmpCodec
             : 0;
         var paletteCount = Math.Min(declaredPaletteCount, Math.Max(0, availableEntries));
 
-        header = new Header(width, height, bitsPerPixel, compression, pixelOffset, paletteOffset, paletteCount, paletteEntrySize, bitsPerPixel == 32 && alphaMask != 0, redMask, greenMask, blueMask, alphaMask, topDown);
+        // TP20/G24：16 位位域带 alpha 掩码时与 32 位一样报告 alpha；Info 不能只看 bpp==32。
+        header = new Header(width, height, bitsPerPixel, compression, pixelOffset, paletteOffset, paletteCount, paletteEntrySize, alphaMask != 0 && bitsPerPixel is 16 or 32, redMask, greenMask, blueMask, alphaMask, topDown);
 
         if (paletteCount > 0 && paletteOffset + paletteCount * paletteEntrySize > data.Length)
         {
