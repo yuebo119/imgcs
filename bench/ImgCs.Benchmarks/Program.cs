@@ -1027,6 +1027,16 @@ public static class Program
             return 0;
         }
 
+        if (string.Equals(kernel, "png-enc-filter-share", StringComparison.Ordinal))
+        {
+            return PngEncFilterShareProbe.Run();
+        }
+
+        if (string.Equals(kernel, "exr-enc-copy-share", StringComparison.Ordinal))
+        {
+            return ExrEncCopyShareProbe.Run();
+        }
+
         if (string.Equals(kernel, "jpeg-dec-restart", StringComparison.Ordinal))
         {
             return JpegDecRestartProbe.Run();
