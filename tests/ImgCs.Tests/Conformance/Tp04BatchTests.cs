@@ -3,6 +3,7 @@ using ImgCs.Codecs.Gif;
 using ImgCs.Codecs.Webp.Vp8;
 using ImgCs.Primitives.Memory;
 using ImgCs.TestKit;
+using Sdcb.SimdCodecs;
 using Xunit;
 
 namespace ImgCs.Tests;
@@ -52,6 +53,79 @@ public class Tp04BatchTests
         }
 
         Assert.Equal(before, BufferPool.OutstandingRentals);
+    }
+
+    [Fact]
+    public async Task Vp8_LargePhotoLike_RoundTripsThroughReferenceDecoder()
+    {
+        // P0-G08 残门槛：6000x6000 PhotoLike 编码产物须可被独立解码器解开，
+        // 且 frame tag 的 19 位 first_part_size 未溢出（解析 tag 后核对）。
+        const int width = 6000;
+        const int height = 6000;
+        var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 0xBEEF);
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp);
+        var encoded = new byte[bound];
+        Assert.True(
+            ImageCodec.TryEncodeWebpLossy(rgba, width, height, width * 4, new WebpLossyEncodeOptions { Quality = 75 }, encoded, out var written, out var error),
+            error.ToString());
+
+        var stream = encoded.AsSpan(0, written);
+        var firstPart = ReadFirstPartitionSize(stream);
+        Assert.True(firstPart <= 0x7FFFF, $"first_part_size 溢出 19 位：{firstPart}");
+
+        var payload = stream.ToArray();
+        using var decoded = await Task.Run(() => ImageCodecs.Decode(payload, Sdcb.SimdCodecs.Abstractions.PixelFormat.Rgba32), TestContext.Current.CancellationToken);
+        Assert.Equal(width, decoded.Width);
+        Assert.Equal(height, decoded.Height);
+    }
+
+    [Fact]
+    public async Task Vp8_HugeAdversarial_RejectedAsDimensionTooLarge()
+    {
+        // P0-G08 对抗路径：10000x10000 对抗图案的首分区超过 19 位上限时，
+        // 编码器须以 DimensionTooLarge 拒绝，而不是写出截断 tag 后被误解码。
+        const int width = 10000;
+        const int height = 10000;
+        var rgba = new byte[(long)width * height * 4];
+        for (long i = 0; i < (long)width * height; i++)
+        {
+            rgba[i * 4] = (byte)(i * 31);
+            rgba[i * 4 + 1] = (byte)(i * 17);
+            rgba[i * 4 + 2] = (byte)(i * 101);
+            rgba[i * 4 + 3] = 255;
+        }
+
+        var bound = ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Webp);
+        var encoded = new byte[bound];
+        EncodeError error = EncodeError.None;
+        var encodedOk = await Task.Run(() =>
+        {
+            var ok = ImageCodec.TryEncodeWebpLossy(rgba, width, height, width * 4, new WebpLossyEncodeOptions { Quality = 75 }, encoded, out _, out var e);
+            error = e;
+            return ok;
+        }, TestContext.Current.CancellationToken);
+        Assert.False(encodedOk);
+        Assert.Equal(EncodeError.DimensionTooLarge, error);
+    }
+
+    private static int ReadFirstPartitionSize(ReadOnlySpan<byte> webp)
+    {
+        // RIFF/WEBP 后定位 VP8 块；frame tag 低 3 字节，first_part_size = tag >> 5（位 5..23）。
+        var position = 12;
+        while (position + 8 <= webp.Length)
+        {
+            var size = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(webp.Slice(position + 4, 4));
+            if (webp[position] == (byte)'V' && webp[position + 1] == (byte)'P' && webp[position + 2] == (byte)'8' && webp[position + 3] == (byte)' ')
+            {
+                var p = position + 8;
+                var tag = webp[p] | (webp[p + 1] << 8) | (webp[p + 2] << 16);
+                return tag >> 5;
+            }
+
+            position += 8 + size + (size & 1);
+        }
+
+        return -1;
     }
 
     private static byte[] BuildGifWithFrame(int canvasW, int canvasH, int frameW, int frameH)
