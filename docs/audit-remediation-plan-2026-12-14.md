@@ -67,14 +67,14 @@
 | C-14 | `ExrParser` `BitsPerChannel` | 任一通道非 HALF 即报 32，混合类型误报 | 已落地：只按 R/G/B 主通道判定，附加通道（Z、mask 等）不参与 | 混合通道样本位深符合主通道；样本构造登记 F-5 |
 | C-15 | `TiffMetadata` | 只认 magic 42 与 12 字节条目，BigTIFF 的 ICC 与方向恒报缺失 | 已落地：全部读取路径经 `TiffLayout`（魔数 43、20 字节条目、8 字节计数与偏移）；三处 IFD 遍历收敛到 `TryOpenIfd` | 锁定测试 `BigTiff_ReadsOrientationAndIccFromIfd0` |
 | C-16 | `TiffCodec` 多页 | 每页复用首页的 Orientation 与 ICC | 已落地：`ReadOrientation`/`HasIccProfile` 加 `pageIndex`（沿 next IFD 链定位），`TryDecodePage` 传目标页 | 锁定测试 `ReadOrientation_PerPage_ReadsTargetIfd` |
-| C-17 | `Vp8LoopFilter` | 逐宏块交替垂直与水平滤波，与规范的帧级两遍序不一致，相邻边读到顺序不同的中间值 | 待裁决：改帧级两遍会改变产物，与"画质不降"约束相关。先做同批画质指标对照（PSNR 与体积），指标内才合入 | 同批对照记录；未对照前不改 |
+| C-17 | `Vp8LoopFilter` | 逐宏块交替垂直与水平滤波，与规范的帧级两遍序不一致 | 已裁决维持现状并文档化（2026-12-14）：既有 `Vp8DecoderConformanceTests` 已把与独立解码的差异锁在 PSNR ≥45 dB、maxErr ≤2，说明该类偏差在 2 LSB 内；帧级两遍需整帧加宏块模式图驻留，会破坏现有行流式内存模型，改动面与内存代价远大于 2 LSB 的可感收益。复活条件：消费方要求 VP8 解码逐位一致，或 maxErr 门禁需要收紧到 0 | 质量包络由 conformance 测试承担；偏差在方案文档登记 |
 | C-18 | `AniParser` | 不看 anih 帧数，从非 fram 列表的块取帧 | 明确不修：本库 ANI 能力范围是"识别容器并解首帧"（format-scope 已写明），首帧位置宽容度不改变可解性；anih 时间轴解析属动画能力，另行立项 | 现状与能力声明一致 |
 
 ### D 选项与契约口径
 
 | 编号 | 位置 | 现象 | 方案 | 验收 |
 |---|---|---|---|---|
-| D-1 | `BufferPool.Return` | Release 无所有权校验，外来数组归还后会被下个租借者覆写；`SourceView.Dispose` 字段 readonly 导致非幂等 | 所有权表方案实测受阻并回退：`ConcurrentDictionary` 每租借点产生节点分配，EXR 640×360 解码单次分配 71040 B 超 64 KB 门禁（裸构 71 KB 对 64 KB）。替代路径（固定开地址引用表，零分配）工程成本高，登记待评估；`SourceView.Dispose` 幂等可单独做 | 调用面已审计：44 处 `Return` 均为自租自还；DEBUG 双重归还门禁保留。零分配门禁优先于该项收紧 |
+| D-1 | `BufferPool.Return` | Release 无所有权校验，外来数组归还后会被下个租借者覆写；`SourceView.Dispose` 字段 readonly 导致非幂等 | 已落地（固定开地址表方案）：1024 槽约 8 KB 静态表加全局锁，登记在借数组，归还先验所有权，外来数组只计 `ForeignReturns` 不入池；表拥挤时放弃登记（归还按外来处理，安全侧）。`SourceView.Dispose` 归还后置空，幂等 | 新增锁定测试 `Return_ForeignArray_IsNotPooledAndCounted` 与 `Return_RentedArray_StillReusedAfterOwnershipCheck`；EXR 分配门禁与全量测试绿。锁开销按在借次数计（每图个位数到几十），无逐像素成本 |
 | D-2 | `DecodeRequest.TryPrepare` 与 `TryPrepareFloat` | `MaxWorkingSetBytes` 只比输出像素缓冲，文档承诺的行缓冲与格式内部状态未计入 | 已落地（取改文档）：`DecodeOptions.MaxWorkingSetBytes` XML 注释改为明确"按输出像素缓冲估算，行缓冲与格式内部状态另计" | 口径与实现一致；既有 `DecodeLimits` 与 `Tp15Tp16` 测试回归绿 |
 | D-3 | `DecodeOptions.Equals` | 按钳制后的 `EffectiveMaxPixels` 比较，与 `MaxPixels` getter 不一致 | 复核后维持现状：等价性按生效值由 TP10/T-G21 锁定（行为相同的实例应判等），改 getter 改变公开行为属破坏性变更，登记 ADR 候选而非本轮修 | 既有等价性测试保持绿；分歧见本文第 6 节 |
 | D-4 | `ImageMetadata.Equals` | 用原始 `_orientation` 比较，`default` 与显式 1 判不等 | 已落地：`Equals` 与 `GetHashCode` 按 getter 归一值（0 等价 1） | 既有元数据测试回归绿 |
@@ -117,6 +117,19 @@
 ## 3. 性能优化方案
 
 预期值均为 [推断]，以同批实测定级，不写入阈值表。
+
+### 3.0 批次执行规约（2026-12-14 裁决）
+
+剩余项整批立项，按「先测占比、后改代码」推进，不再逐项零散试改。顺序与停止条件：
+
+| 批次 | 项 | 首个动作 | 停止条件 |
+|---|---|---|---|
+| B1 | P1-6 EXR 块列表、P1-5 PNG 行滤波预筛 | 各建一个段级占比探针（EXR 编码总时长与块拷贝占比、PNG 编码滤波段占比） | 目标段占比低于 10% 即登记证伪或搁置，不改代码 |
+| B2 | P1-3 VP8L 多遍合并、P1-4 VP8 写位融合 | 先用 `webp-ll-entropy-split` 与 JP8 现有段归因确认各遍占比 | 体积与产物哈希变化需同时通过，画质按无损逐字节或 PSNR 门槛 |
+| B3 | L3 项（P3-1 到 P3-12） | 按「热点乘缺口」取前 3 项各建沙盒 | 段级比值低于 1.05 或噪声带内即停 |
+| B4 | L4 项（P4-1 到 P4-8） | P4-1 程序集边界先建图评估调用面，P4-4 诊断开关先清点 | 需单独 ADR 或用户裁决才动结构性项 |
+
+每个落地项保持现有四项提交规范（基准键、同批比值、产物哈希、阈值），回退项登记 `perf-falsified-index.json`。
 
 ### L1 消除重复遍历（同一份数据处理两遍）
 

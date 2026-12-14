@@ -167,6 +167,43 @@ public class BufferPoolTests
     }
 
     [Fact]
+    public void Return_ForeignArray_IsNotPooledAndCounted()
+    {
+        // D-1 锁定：非本池租出的数组归还时只计数，不入池；随后的租借不得把它复用出去。
+        var before = BufferPool.ForeignReturns;
+        var foreign = new byte[64];
+        BufferPool.Return(foreign);
+        Assert.Equal(before + 1, BufferPool.ForeignReturns);
+
+        var rented = BufferPool.Rent(64);
+        try
+        {
+            Assert.NotSame(foreign, rented);
+        }
+        finally
+        {
+            BufferPool.Return(rented);
+        }
+    }
+
+    [Fact]
+    public void Return_RentedArray_StillReusedAfterOwnershipCheck()
+    {
+        // 所有权表不得破坏正常复用路径。
+        var first = BufferPool.Rent(8192);
+        BufferPool.Return(first);
+        var second = BufferPool.Rent(8192);
+        try
+        {
+            Assert.Same(first, second);
+        }
+        finally
+        {
+            BufferPool.Return(second);
+        }
+    }
+
+    [Fact]
     public void Rent_AboveArrayPoolLimit_UsesTierBuffer()
     {
         var buffer = BufferPool.Rent((2 << 20) + 1); // 2 MB + 1

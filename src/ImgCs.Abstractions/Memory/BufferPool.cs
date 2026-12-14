@@ -32,6 +32,18 @@ internal static class BufferPool
     private static long _overflowRentals;
     private static long _rentals;
     private static long _returns;
+    private static long _foreignReturns;
+
+    // ---- 所有权表（D-1，2026-12-14）----
+    // 固定开地址表，零逐次分配（ConcurrentDictionary 方案因每租借点节点分配触发 EXR 分配门禁）。
+    // 只记录「本池租出且未归还」的数组：插入线性探测，删除留墓碑，容量按并发在借峰设计
+    // （解码/编码的在借数组为个位数到几十），1024 槽约 8 KB，一次性静态占用。
+    // 表满或探测超限时不登记：归还时按外来数组处理（不入池），方向是安全的一侧。
+    private const int OwnedSlotCount = 1024;
+    private const int OwnedMaxProbes = 32;
+    private static readonly byte[] OwnedTombstone = [];
+    private static readonly byte[]?[] OwnedSlots = new byte[]?[OwnedSlotCount];
+    private static readonly object OwnedLock = new();
 
 #if DEBUG
     // 仅 DEBUG 记录数组租借状态；Release 不保留该表，也不增加租借/归还开销。
@@ -61,6 +73,9 @@ internal static class BufferPool
 
     /// <summary>累计归还次数。</summary>
     public static long Returns => Interlocked.Read(ref _returns);
+
+    /// <summary>累计「非本池租出的数组被归还」次数（测试与诊断用）。此类数组不入池。</summary>
+    public static long ForeignReturns => Interlocked.Read(ref _foreignReturns);
 
     /// <summary>
     /// 当前池内可复用的档位块总数（测试与诊断用）。
@@ -101,6 +116,7 @@ internal static class BufferPool
 #endif
         Interlocked.Add(ref _outstandingBytes, array.Length);
         Interlocked.Increment(ref _outstandingRentals);
+        RegisterOwned(array);
         return array;
     }
 
@@ -146,6 +162,13 @@ internal static class BufferPool
             }
         }
 #endif
+        // 所有权校验先于计数（D-1）：外来数组不入池，也不参与未归还字节与次数记账。
+        if (!UnregisterOwned(buffer))
+        {
+            Interlocked.Increment(ref _foreignReturns);
+            return;
+        }
+
         Interlocked.Increment(ref _returns);
         Interlocked.Add(ref _outstandingBytes, -buffer.Length);
         Interlocked.Decrement(ref _outstandingRentals);
@@ -220,6 +243,56 @@ internal static class BufferPool
         }
 
         return new byte[TierSizes[tier]];
+    }
+
+    private static int OwnedSlot(byte[] array) =>
+        (System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(array) & 0x7FFF_FFFF) % OwnedSlotCount;
+
+    /// <summary>登记在借数组；表满或探测超限时放弃登记（归还按外来数组处理，不入池）。</summary>
+    private static void RegisterOwned(byte[] array)
+    {
+        lock (OwnedLock)
+        {
+            var start = OwnedSlot(array);
+            var insertAt = -1;
+            for (var i = 0; i < OwnedMaxProbes; i++)
+            {
+                var slot = (start + i) % OwnedSlotCount;
+                var existing = OwnedSlots[slot];
+                if (ReferenceEquals(existing, array)) return;
+                if (existing is null)
+                {
+                    OwnedSlots[insertAt >= 0 ? insertAt : slot] = array;
+                    return;
+                }
+
+                if (insertAt < 0 && ReferenceEquals(existing, OwnedTombstone)) insertAt = slot;
+            }
+
+            if (insertAt >= 0) OwnedSlots[insertAt] = array;
+        }
+    }
+
+    /// <summary>注销在借数组并返回是否为本池租出；墓碑保持探测链完整。</summary>
+    private static bool UnregisterOwned(byte[] array)
+    {
+        lock (OwnedLock)
+        {
+            var start = OwnedSlot(array);
+            for (var i = 0; i < OwnedMaxProbes; i++)
+            {
+                var slot = (start + i) % OwnedSlotCount;
+                var existing = OwnedSlots[slot];
+                if (existing is null) return false;
+                if (ReferenceEquals(existing, array))
+                {
+                    OwnedSlots[slot] = OwnedTombstone;
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 
     private static int TierIndex(int size)
