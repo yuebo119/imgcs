@@ -134,7 +134,7 @@
 | 编号 | 位置 | 改动形态 | 预期 |
 |---|---|---|---|
 | P2-1 | `EntropyBitReader.Position` | 复核不成立（2026-12-14 实测）：重扫的累计代价为 Σ当前偏移，重启间隔为常数时等于数据总字节的约一半，本身就是线性，不存在 O(n²)。ab-verify jpeg-dec-restart（重启间隔 8、1080p）实测 1.0001（噪声带 ±4.49%）。增量游标改动已回退 | 不改代码；探针 `jpeg-dec-restart` 保留作重启路径回归 |
-| P2-2 | `Vp8lDecoder` meta-Huffman 示例 | 增量维护 (x, y) 与当前组索引，去掉每像素两次整数除法 | 每帧省约两百万次除法（1080p 量级） |
+| P2-2 | `Vp8lDecoder` meta-Huffman 示例 | 待样本：行列位置增量改写已实现并过全部 WebP 测试，但 ab-verify webp-lossless-dec（1920×1080 参照无损流）实测 1.0118（噪声带 ±2.00%），说明该流未启用 meta 熵图组（groups 为 null 时 x/y 不参与）。需先找到或构造含 meta-Huffman 的语料再判定；增量改写已回退避免未验证复杂度 | 样本缺口登记；构造 meta 流后重做 |
 | P2-3 | `Quantizer.Dither` 最近色 | 调色板建 3-3-2 分桶表，候选箱内比较 | 距离计算次数降一个数量级 |
 | P2-4 | `Quantizer` 直方图路径 | `useHistogram` 时对空字典的每像素查询移出循环 | 消除每像素一次哈希 |
 | P2-5 | 门面解码入口 | 一次解析出轻量 plan 沿调用链传递，去掉 `RejectsHighDepthSource`、`TryReadSourceInfo`、`TryDecodeCore` 的三次头解析 | 每张图省两次头扫描 |
