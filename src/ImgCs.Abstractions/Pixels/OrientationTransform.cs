@@ -30,7 +30,18 @@ internal static class OrientationTransform
         int bytesPerPixel,
         int orientation)
     {
-        if (orientation is < 2 or > 8) return;
+        // 审计修复（2026-12-14，E-6）：orientation 1 与非法值也按"写满目标"契约整行拷贝；
+        // 旧实现直接返回，调用方若按注释的免零初始化约定使用会拿到未初始化缓冲。
+        if (orientation is < 2 or > 8)
+        {
+            for (var y = 0; y < height; y++)
+            {
+                source.Slice(y * sourceStride, width * bytesPerPixel)
+                    .CopyTo(destination.Slice(y * destinationStride, width * bytesPerPixel));
+            }
+
+            return;
+        }
 
         var swaps = SwapsAxes(orientation);
         var destinationWidth = swaps ? height : width;

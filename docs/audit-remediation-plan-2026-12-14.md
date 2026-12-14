@@ -54,7 +54,7 @@
 | C-1 | `BmpCodec` 头解析 | `BI_ALPHABITFIELDS`（compression 6）放行后落入 `UnsupportedFeature` 死分派，56/108 字节头的 mask 读取代码无入口 | 接受 compression 6 并按已有位域路径解码 | 构造 compression 6 样本解码成功 |
 | C-2 | `BmpCodec.Extract` | 通道位宽非 5/6/8 时按右移截断，1 到 4 位与 9 到 15 位通道值域被截顶 | 已落地：统一按掩码值域线性缩放（`(raw * 255 + max/2) / max`），8 位直通；实现移至 `BmpCodec.Bitfields.cs`（file-size 拆分） | 1 位与 10 位通道掩码样本值域正确；锁定测试 `DecodesTenBitChannelMask_ScalesToFullRange` |
 | C-3 | `BmpCodec` 16 位 alpha | 16 位 alpha 掩码只保留 0/255 两值 | 随 C-2 落地：16 位 alpha 走同一缩放路径，掩码值域连续 | 16 位 alpha 掩码样本 alpha 与掩码值成比例 |
-| C-4 | `TgaCodec` 15/16 位 alpha | `attributeBits > 0` 才报 `HasAlpha`，但解码路径恒计算属性位；attributeBits 为 0 时计算出又丢弃 | 统一为 attributeBits 决定是否启用 alpha，未启用时输出 255 | 两样本的 `HasAlpha` 与像素 alpha 一致 |
+| C-4 | `TgaCodec` 15/16 位 alpha | `attributeBits > 0` 才报 `HasAlpha`，但解码路径恒计算属性位 | 复核后维持现状并文档化：`attributeBits` 是 TGA 规范声明 alpha 位数的唯一字段，为 0 即文件未声明 alpha，报 `HasAlpha=false` 且输出不透明是正确语义；解码路径计算属性位但被 `WritePixelAt` 丢弃，属无害冗余 | 两样本行为符合规范，无代码改动 |
 | C-5 | `TgaCodec` 调色板索引 | `index - First` 越界静默填黑 | 索引落在 `[First, First + Length)` 之外返回 `InvalidData` | 越界索引样本被拒 |
 | C-6 | `TgaCodec` 编码尺寸 | 宽高写 16 位时直接截断，大于 65535 无报错 | 已补编码前校验（`InvalidArgument`）。复核：`EncodeRequest.TryPrepare` 的 `IsValid` 已按 MaxEdge 65535 拒绝，本条属防御 | 超限样本被拒（防御项，公开入口报 `DimensionTooLarge`） |
 | C-7 | `PbmCodec` `isGrayscale` | P1 到 P6 一律标 `isGrayscale: true`，P6 彩色图误报灰度 | 已落地：彩色类型（P3/P6）保守报 false。放弃"扫描判定全灰"分支（InfoOnly 不扫全图，两种模式报告须一致） | 彩色 P6 报告 false；锁定测试 `ColorP6_DoesNotReportGrayscale` |
@@ -96,7 +96,7 @@
 | E-3 | `Quantizer` 快速路径探测 | 按扁平 `p*4` 索引扫前 4096 像素，忽略 stride，带填充源图样本漂移导致快路径误判 | 探测改为按行切片遍历 | 带 stride 填充的源图探测结论与全量扫描一致 |
 | E-4 | `Quantizer` 透明索引 | `(byte)palette.Length` 在调色板满 256 时回绕为 0 | 调色板项数上限收到 255，或透明索引钳到 255 | 256 色加透明的边界样本正确 |
 | E-5 | `Compositing.ApplyMask` | alpha 走线性 Mix，与 `Blend` 的 source-over 口径不一致 | 统一为 source-over 并更新文档与测试 | 半透明遮罩叠加 alpha 与 Overlay 一致 |
-| E-6 | `OrientationTransform.Apply` | orientation 为 1 时直接返回不写目标，与"写满目标"契约矛盾 | orientation 1 时执行整行拷贝 | 契约测试锁定写满 |
+| E-6 | `OrientationTransform.Apply` | orientation 为 1 时直接返回不写目标，与"写满目标"契约矛盾 | 已落地：orientation 1 与非法值执行整行拷贝，契约成立 | 既有 Orientation 测试回归绿（门面层对 1 走 ConvertLayout 快路径，不受影响） |
 | E-7 | `ImageOps.Transform` | 90/180/270 度旋转逐像素 Slice 与逐字节循环，同类语义在 `OrientationTransform` 已有整行路径 | 复用整行拷贝路径，90 度用整行反序 | 产物逐字节一致，段级对照确认提速 |
 | E-8 | `ImageOps` Pad 背景填充 | 逐像素 `WriteUInt32` | 按 4 字节模式构造一行后 `Span.Fill` 或整行重复拷贝 | 产物一致，大目标填充提速 |
 | E-9 | `MetadataWriter.StripXmpGps` | 按行删除含 `exif:GPS` 的行，单行 XMP 包会连带删除全部 XMP | 改为 XML 感知的属性级删除（定位 GPS 属性节点与所属 rdf:Description 内相关项），无法解析时按策略整体移除并在文档说明 | 单行 XMP 样本保留非定位属性 |
