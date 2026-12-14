@@ -17,7 +17,9 @@ internal static class TiffTiledProbe
         const int width = 1920;
         const int height = 1080;
         var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 0xBEEF);
-        var options = new ImgCs.TiffEncodeOptions { TileWidth = 256, Compression = ImgCs.TiffCompression.Deflate };
+        // P1-2 对照修正（2026-12-14）：原探针只设 TileWidth 未开 Tiling，实际跑条带路径，
+        // 双遍与单遍差异测不到。补 Tiling = true 才进入平铺编码。
+        var options = new ImgCs.TiffEncodeOptions { Tiling = true, TileWidth = 256, Compression = ImgCs.TiffCompression.Deflate };
         var bound = ImgCs.ImageCodec.GetMaxEncodedSize(width, height, ImgCs.ImageFormat.Tiff);
         var destination = new byte[bound];
 

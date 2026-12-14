@@ -2374,6 +2374,22 @@
    "baselineKey": "",
    "shareAtRound": "",
    "source": "2026-12-08 能力预算探针（ADR-035 性能验收节）"
+  },
+  {
+   "id": "BL-153",
+   "class": "falsified",
+   "module": "tiff",
+   "segment": "encode.tiled",
+   "technique": "restructure",
+   "variant": "平铺编码由双遍压缩（先累计长度再重压写出）改为单遍压缩加草稿缓冲与整块拷贝",
+   "verdict": "negative",
+   "reason": "ab-verify 同批 24 轮末 6 轮：1920×1080 PhotoLike、256 平铺、Deflate，基线 33.0760 ms 对单遍 41.4785 ms，比值 1.2540（噪声带 ±2.00%），单遍更慢。主导失败因子是每块压缩成本低于大草稿缓冲的写入与整块拷贝成本；探针此前未开 Tiling 导致首测落在条带路径（比值 1.0005），已连带修正。",
+   "revival": "能边压边写目标、用事后回填消除草稿缓冲时；或压缩单位成本显著高于拷贝的压缩档位（如无压缩以外的低耗档）时重测。",
+   "type": "方向",
+   "proofType": "measured_slower",
+   "baselineKey": "",
+   "shareAtRound": "",
+   "source": "2026-12-14 全库审计性能方案 P1-2（ab-verify tiff-tiled-enc）"
   }
  ]
 }
