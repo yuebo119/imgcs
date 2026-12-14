@@ -159,7 +159,7 @@
 | 编号 | 位置 | 改动形态 | 预期 |
 |---|---|---|---|
 | P3-1 | `Png.Kernels.Unfilter` | Sub 与 Average 的无依赖段向量化；Paeth 补 bpp=3 特化（Shift+Mux），现在是全标量 | 常见 RGB8 PNG 解码受益 |
-| P3-2 | `Resampler.Row` 与 `Convolution` | 逐 tap 的 `Vector128.Create(标量×4)` 改 `LoadUnsafe` 一次装载，末尾 `GetElement` 聚合改向量归约 | 每 tap 指令数明显下降 |
+| P3-2 | `Resampler.Row` 与 `Convolution` | 已落地（Resampler 部分，2026-12-14）：tap 装载由 4 个标量实参构造改为单次 4 字节读加两级零扩展（`vmovd` + `vpmovzxbw` + `vpmovzxwd`）。ab-verify imaging-resize 两批同向 0.8390 与 0.8582（当前快 1.17 到 1.19×，噪声带约 5.2%）；Lanczos3/Bicubic/Bilinear 三档输出哈希一致。Convolution 的逐 tap 形态同族，未改（无对应段探针） | 水平与垂直两趟同时受益；后续可用 imaging-filters 探针评估卷积侧 |
 | P3-3 | `Filters` Rgba32 快路径 | Invert 与 Brightness 用字节加饱和，Grayscale 用定宽乘加向量化；12 个滤镜按热点分档接入 | 逐像素滤镜吞吐上一个向量档 |
 | P3-4 | `AffineTransform` 与 `Rotator` | 逆矩阵预乘消每像素两次 double 除法；逐像素 `Slice` 改行基址指针推进 | 每像素省两次除法与两次边界检查 |
 | P3-5 | `TiffDecoder` 16 位与灰度写出 | `(v * 255 + 32767) / 65535` 改定标乘加加右移，整行向量化 | 16 位与灰度 TIFF 解码受益 |
