@@ -81,11 +81,11 @@
 | D-5 | `DecodeOptions.PixelFormat` | init 直写无 `OptionGuard`，未定义值延后到门面才拒 | init 校验 `OptionGuard.Defined` | 未定义枚举值在构造点抛 |
 | D-6 | `EncodeRequest` | `bpp == 0 ? 4 : bpp` 把未定义布局 fail-open 当 Rgba32 | 未定义布局返回 `InvalidArgument` | 未定义布局样本被拒 |
 | D-7 | `ImageCodec.Pages` `TryReadPageCount` | 页数为 0 返回 false 但 `error` 为 `None` | 已补 `InvalidData`。复核：`TryWalkIfdChain` 对 `offset <= 0` 已返回错误，页数为 0 的成功路径实际不可达，本条属防御 | 失败必带错误码（防御项，无独立样本） |
-| D-8 | `ImageCodec.Animation` 单帧回退 | 单帧路径原样透传 `options`，`PixelFormat` 非 Rgba32 时帧像素长度与 `AnimationFrame` 宣称的 RGBA8 不符 | 单帧回退强制 Rgba32 输出（内部覆盖 `PixelFormat`），或在非默认布局时返回 `UnsupportedFeature`。推荐后者（不静默改变调用方选项） | Rgb24 请求枚举帧时得到明确拒绝 |
-| D-9 | 图像处理错误码 | `Crop` 先查目标容量后查矩形，双错时掩蔽 `InvalidArgument`；`ResizeToMode` 与 `Thumbnail` 失败时输出尺寸留非零；`Quantize` 入口无尺寸门禁 | 统一顺序：先参数后容量；失败时输出尺寸置 0；`Quantize` 补 `EnsureShape` | 三处错误路径测试锁定 |
-| D-10 | `ImageOps.Pad` | 目标小于源时静默居中裁剪 | 返回 `InvalidArgument`（填充语义不包含裁剪） | 小目标样本被拒 |
-| D-11 | `ImageOps.GetRotateSize` | `(int)Floor` 溢出后 `Math.Max(1, ...)` 钳成 1，返回成功 1×1 | double 转 int 前显式范围检查，超限抛 `ArgumentOutOfRangeException`（与 `GetMaxEncodedSize` 同族） | 极端尺寸抛而非返回成功 |
-| D-12 | `Resampler` 权重表 | 缓存 64 项无字节上限，最坏约百 MB 常驻 | 缓存加总字节预算（如 8 MB），超出按 LRU 淘汰；单表超预算则只缓存小表 | 批量缩略图长跑内存稳定 |
+| D-8 | `ImageCodec.Animation` 单帧回退 | 单帧路径原样透传 `options`，`PixelFormat` 非 Rgba32 时帧像素长度与 `AnimationFrame` 宣称的 RGBA8 不符 | 已落地：非 Rgba32 输出返回 `UnsupportedFeature`，不静默改写调用方选项 | 拒绝行为已实现；锁定测试待补（F-5） |
+| D-9 | 图像处理错误码 | `Crop` 先查目标容量后查矩形；`ResizeToMode` 与 `Thumbnail` 失败时输出尺寸留非零；`Quantize` 入口无尺寸门禁 | 已落地：`Crop` 参数先于容量；`ResizeToMode` 与 `Thumbnail` 失败时输出尺寸置 0；`Quantize` 门禁登记 E 组 | 三条锁定测试（`Crop_RectOutOfRange...`、`Failure_ZeroesOutput` 等）回退即红 |
+| D-10 | `ImageOps.Pad` | 目标小于源时静默居中裁剪 | 已落地：返回 `InvalidArgument`（填充语义不包含裁剪） | 锁定测试 `Pad_DestinationSmallerThanSource_IsInvalidArgument` |
+| D-11 | `ImageOps.GetRotateSize` | `(int)Floor` 溢出后 `Math.Max(1, ...)` 钳成 1，返回成功 1×1 | 已落地：double 转 int 前饱和为 `int.MaxValue`，由既有尺寸门禁报 `DimensionTooLarge`（不改签名，不抛异常） | 锁定测试 `GetRotateSize_HugeSource_ReturnsDimensionTooLarge` 回退即红 |
+| D-12 | `Resampler` 权重表 | 缓存 64 项无字节上限，最坏约百 MB 常驻 | 已落地：数量与总字节双预算（8 MB），超限从队尾淘汰并维护字节计数 | 既有缩放与稳态分配测试回归绿 |
 
 ### E 图像处理语义
 

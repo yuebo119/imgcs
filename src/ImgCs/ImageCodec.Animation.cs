@@ -69,6 +69,14 @@ public static partial class ImageCodec
         in DecodeOptions options)
     {
         canvasInfo = default;
+        // 审计修复（2026-12-14）：AnimationFrame 契约是整画布 RGBA8，非默认布局曾原样透传，
+        // 产生长度不符的帧。非 Rgba32 输出显式拒绝，不静默改写调用方选项。
+        if (options.PixelFormat != PixelFormat.Rgba32)
+        {
+            error = DecodeError.UnsupportedFeature;
+            return false;
+        }
+
         if (!TryDecode(data, out var pixels, out canvasInfo, out error, options)) return false;
 
         frames.Add(new AnimationFrame(pixels, 0, 0, 0, canvasInfo.Width, canvasInfo.Height));

@@ -244,6 +244,48 @@ public class ImagingTests
     }
 
     [Fact]
+    public void Pad_DestinationSmallerThanSource_IsInvalidArgument()
+    {
+        // 审计修复锁定（2026-12-14）：目标小于源曾静默居中裁剪。
+        var source = BuildRgba(8, 8);
+        var destination = new byte[4 * 4 * 4];
+        Assert.False(ImageOps.Pad(new ImageView(source, 8, 8, 32), destination, 4, 4, 16, PadOptions.Default, out var error));
+        Assert.Equal(ProcessingError.InvalidArgument, error);
+    }
+
+    [Fact]
+    public void Crop_RectOutOfRangeAndSmallDestination_ReportsInvalidArgument()
+    {
+        // 审计修复锁定（2026-12-14）：矩形非法先于容量校验，不再被 DestinationTooSmall 掩蔽。
+        var source = BuildRgba(8, 8);
+        var destination = new byte[4];
+        Assert.False(ImageOps.Crop(new ImageView(source, 8, 8, 32), 100, 100, 4, 4, destination, 16, out var error));
+        Assert.Equal(ProcessingError.InvalidArgument, error);
+    }
+
+    [Fact]
+    public void ResizeToMode_Failure_ZeroesOutputDimensions()
+    {
+        // 审计修复锁定（2026-12-14）：失败时输出尺寸置 0，与 Rotate/Affine 同口径。
+        var source = BuildRgba(8, 4);
+        var destination = new byte[4];
+        Assert.False(ImageOps.ResizeToMode(new ImageView(source, 8, 4, 32), destination, 5, 5, 4, ResizeMode.Fit, ResizeOptions.Default, out var width, out var height, out _));
+        Assert.Equal(0, width);
+        Assert.Equal(0, height);
+    }
+
+    [Fact]
+    public void GetRotateSize_HugeSource_ReturnsDimensionTooLarge()
+    {
+        // 审计修复锁定（2026-12-14）：外接框超 int 曾被钳成 1×1 并报成功。
+        // 源取 int.MaxValue 时 45 度外接框约 3.0e9，超越 int 上界。
+        Assert.False(ImageOps.GetRotateSize(int.MaxValue, int.MaxValue, new RotateOptions { AngleDegrees = 45 }, out var width, out var height, out var error));
+        Assert.Equal(ProcessingError.DimensionTooLarge, error);
+        Assert.Equal(0, width);
+        Assert.Equal(0, height);
+    }
+
+    [Fact]
     public void Resize_SteadyState_AllocationIsBounded()
     {
         var source = BuildRgba(64, 64);

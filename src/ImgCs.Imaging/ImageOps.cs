@@ -68,18 +68,18 @@ public static partial class ImageOps
         if (!EnsureGeometry(image, out error)) return false;
         var (source, sourceWidth, sourceHeight, sourceStride) = image;
         var bpp = PixelFormatInfo.Describe(image.Format).BytesPerPixel;
-        if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, bpp, out error) ||
-            !EnsureDestination(destination, width, height, destinationStride, bpp, out error))
-        {
-            return false;
-        }
-
-        // x + width 的 int 加法在 x 接近 int.MaxValue 时回绕为负而放行（P0-C07），
-        // 改为与「允许的最大起点」比较。
+        // 审计修复（2026-12-14）：矩形参数先于目标容量校验，双错时不再被
+        // DestinationTooSmall 掩蔽（低报错顺序）。
         if (x < 0 || y < 0 || width <= 0 || height <= 0 ||
             x > sourceWidth - width || y > sourceHeight - height)
         {
             error = ProcessingError.InvalidArgument;
+            return false;
+        }
+
+        if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, bpp, out error) ||
+            !EnsureDestination(destination, width, height, destinationStride, bpp, out error))
+        {
             return false;
         }
 
@@ -116,6 +116,13 @@ public static partial class ImageOps
         if (!EnsureSource(source, sourceWidth, sourceHeight, sourceStride, out error) ||
             !EnsureDestination(destination, destinationWidth, destinationHeight, destinationStride, out error))
         {
+            return false;
+        }
+
+        // 审计修复（2026-12-14）：目标小于源时曾静默居中裁剪，填充语义不包含裁剪。
+        if (destinationWidth < sourceWidth || destinationHeight < sourceHeight)
+        {
+            error = ProcessingError.InvalidArgument;
             return false;
         }
 
@@ -242,7 +249,15 @@ public static partial class ImageOps
 
         destinationWidth = Math.Max(1, (int)Math.Round(sourceWidth * scale));
         destinationHeight = Math.Max(1, (int)Math.Round(sourceHeight * scale));
-        return Resize(image, destination, destinationWidth, destinationHeight, destinationStride, options, out error);
+        // 审计修复（2026-12-14）：失败时输出尺寸置 0，与 Rotate/Affine 同口径。
+        if (!Resize(image, destination, destinationWidth, destinationHeight, destinationStride, options, out error))
+        {
+            destinationWidth = 0;
+            destinationHeight = 0;
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>按目标框语义缩放：Fit/Pad 填充、Fill 裁剪、Crop 居中裁切、Stretch 拉伸。</summary>
@@ -275,10 +290,12 @@ public static partial class ImageOps
             return false;
         }
 
+        bool ok;
         switch (mode)
         {
             case ResizeMode.Stretch:
-                return Resize(image, destination, targetWidth, targetHeight, destinationStride, options, out error);
+                ok = Resize(image, destination, targetWidth, targetHeight, destinationStride, options, out error);
+                break;
 
             case ResizeMode.Crop:
             {
@@ -306,89 +323,32 @@ public static partial class ImageOps
                     cropHeight,
                     sourceStride,
                     image.Format);
-                return Resize(cropped, destination, targetWidth, targetHeight, destinationStride, options, out error);
+                ok = Resize(cropped, destination, targetWidth, targetHeight, destinationStride, options, out error);
+                break;
             }
 
             case ResizeMode.Fit:
-                return FitIntoBox(image, destination, targetWidth, targetHeight, destinationStride, options, out error);
+                ok = FitIntoBox(image, destination, targetWidth, targetHeight, destinationStride, options, out error);
+                break;
 
             case ResizeMode.Fill:
-                return FillBox(image, destination, targetWidth, targetHeight, destinationStride, options, out error);
+                ok = FillBox(image, destination, targetWidth, targetHeight, destinationStride, options, out error);
+                break;
 
             default:
                 error = ProcessingError.UnsupportedFeature;
-                return false;
+                ok = false;
+                break;
         }
-    }
 
-    private static bool FitIntoBox(
-        in ImageView image,
-        Span<byte> destination,
-        int targetWidth,
-        int targetHeight,
-        int destinationStride,
-        in ResizeOptions options,
-        out ProcessingError error)
-    {
-        // 目标容量先校验：后面的清零与中央区域写入都直接 Slice，容量不足会抛。
-        // TP09/P0-G11：清零宽度与中央偏移必须按目标布局 bpp（布局与源相同），
-        // 旧代码固定 *4 使 Rgb24/Gray8 目标被误拒或内容错位。
-        var bpp = PixelFormatInfo.Describe(image.Format).BytesPerPixel;
-        if (!EnsureDestination(destination, targetWidth, targetHeight, destinationStride, bpp, out error)) return false;
-
-        var (source, sourceWidth, sourceHeight, sourceStride) = image;
-        var scale = Math.Min((double)targetWidth / sourceWidth, (double)targetHeight / sourceHeight);
-        var fitWidth = Math.Max(1, (int)Math.Round(sourceWidth * scale));
-        var fitHeight = Math.Max(1, (int)Math.Round(sourceHeight * scale));
-        if (fitWidth == targetWidth && fitHeight == targetHeight)
+        // 审计修复（2026-12-14）：失败时输出尺寸置 0，与 Rotate/Affine 同口径；
+        // 旧实现先赋值目标尺寸、失败后仍留非零值。
+        if (!ok)
         {
-            return Resize(image, destination, targetWidth, targetHeight, destinationStride, options, out error);
+            destinationWidth = 0;
+            destinationHeight = 0;
         }
 
-        // T-O08：先按 Pad 背景（Default 全 0）填满目标，再把缩放直接写入中央区域，
-        // 省 fitWidth×fitHeight 整幅临时缓冲。居中偏移与 Pad 一致：(target - fit) / 2。
-        for (var row = 0; row < targetHeight; row++)
-        {
-            destination.Slice(row * destinationStride, targetWidth * bpp).Clear();
-        }
-
-        var offsetX = (targetWidth - fitWidth) / 2;
-        var offsetY = (targetHeight - fitHeight) / 2;
-        var slice = destination.Slice(offsetY * destinationStride + offsetX * bpp);
-        return Resize(image, slice, fitWidth, fitHeight, destinationStride, options, out error);
-    }
-
-    private static bool FillBox(
-        in ImageView image,
-        Span<byte> destination,
-        int targetWidth,
-        int targetHeight,
-        int destinationStride,
-        in ResizeOptions options,
-        out ProcessingError error)
-    {
-        var (source, sourceWidth, sourceHeight, sourceStride) = image;
-        // TP14：中间缓冲按源布局 bpp 分配，不能再固定按 RGBA 四字节解释。
-        var fillBpp = PixelFormatInfo.Describe(image.Format).BytesPerPixel;
-        var scale = Math.Max((double)targetWidth / sourceWidth, (double)targetHeight / sourceHeight);
-        var fillWidth = Math.Max(targetWidth, (int)Math.Round(sourceWidth * scale));
-        var fillHeight = Math.Max(targetHeight, (int)Math.Round(sourceHeight * scale));
-        var length = (long)fillWidth * fillHeight * fillBpp;
-        if (length > int.MaxValue)
-        {
-            error = ProcessingError.DimensionTooLarge;
-            return false;
-        }
-
-        using var scratch = new PooledBuffer((int)length);
-        var temporary = scratch.View;
-        if (!Resize(image, temporary, fillWidth, fillHeight, fillWidth * fillBpp, options, out error))
-        {
-            return false;
-        }
-
-        var x = (fillWidth - targetWidth) / 2;
-        var y = (fillHeight - targetHeight) / 2;
-        return Crop(new ImageView(temporary, fillWidth, fillHeight, fillWidth * fillBpp, image.Format), x, y, targetWidth, targetHeight, destination, destinationStride, out error);
+        return ok;
     }
 }

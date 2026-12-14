@@ -150,8 +150,13 @@ internal static class Rotator
             maxY = Math.Max(maxY, ry);
         }
 
-        var width = (int)Math.Floor(maxX - minX + 1e-9) + 1;
-        var height = (int)Math.Floor(maxY - minY + 1e-9) + 1;
+        // 审计修复（2026-12-14）：外接框尺寸超 int 时曾直接 (int) 转换（实现依赖，通常 MinValue）
+        // 再被 Max(1, ...) 钳成 1，超大源被误判为 1×1 合法。超 int 饱和为 int.MaxValue，
+        // 由 TryGetSize 的尺寸门禁统一拒绝。
+        var widthD = Math.Floor(maxX - minX + 1e-9) + 1;
+        var heightD = Math.Floor(maxY - minY + 1e-9) + 1;
+        var width = widthD >= int.MaxValue ? int.MaxValue : (int)widthD;
+        var height = heightD >= int.MaxValue ? int.MaxValue : (int)heightD;
         return (Math.Max(1, width), Math.Max(1, height));
     }
 

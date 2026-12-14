@@ -13,6 +13,11 @@ internal static partial class Resampler
 {
     private const int MaxCachedTables = 64;
 
+    /// <summary>权重表缓存总字节预算（审计修复 2026-12-14）：64 项无字节上限时最坏约百 MB 常驻。</summary>
+    private const long MaxCachedBytes = 8L << 20;
+
+    private static long _cachedBytes;
+
     // LRU：命中移到队首，超限淘汰队尾。旧实现「满 64 后新尺寸不再缓存」会让多尺寸工作集
     // （如批量缩略图）在饱和后每次都重建权重表。
     private static readonly Dictionary<(int Source, int Destination, ResamplerKind Kind), LinkedListNode<((int Source, int Destination, ResamplerKind Kind) Key, WeightTable Table)>> TableCache = new();
@@ -209,11 +214,14 @@ internal static partial class Resampler
 
             var node = TableOrder.AddFirst((key, built));
             TableCache[key] = node;
-            if (TableCache.Count > MaxCachedTables)
+            _cachedBytes += built.ByteSize;
+            // 数量与字节双预算：超限从队尾淘汰，至少保留刚加入的一张。
+            while ((TableCache.Count > MaxCachedTables || _cachedBytes > MaxCachedBytes) && TableOrder.Last != node)
             {
                 var last = TableOrder.Last!;
                 TableOrder.RemoveLast();
                 TableCache.Remove(last.Value.Key);
+                _cachedBytes -= last.Value.Table.ByteSize;
             }
 
             return built;
@@ -226,6 +234,9 @@ internal static partial class Resampler
         public readonly int[] Counts;
         public readonly int[] Offsets;
         public readonly int[] Weights;
+
+        /// <summary>权重表占用的近似字节数（缓存预算用）。</summary>
+        public long ByteSize => (long)(Starts.Length + Counts.Length + Offsets.Length + Weights.Length) * sizeof(int);
 
         private WeightTable(int[] starts, int[] counts, int[] offsets, int[] weights)
         {
