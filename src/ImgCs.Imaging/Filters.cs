@@ -224,17 +224,17 @@ internal static partial class Filters
 
     public static void OpacityRgba32(ReadOnlySpan<byte> source, int sourceStride, Span<byte> destination, int destinationStride, int width, int height, int percent)
     {
+        // P3-3（2026-12-14）：RGB 三通道原样搬运，改为整行 memcpy 后只算 alpha。
+        // 旧实现逐像素四写，RGB 部分等于用循环做 memcpy；alpha 计算本身很小。
+        var rowBytes = width * 4;
         for (var y = 0; y < height; y++)
         {
-            var row = source.Slice(y * sourceStride, width * 4);
-            var target = destination.Slice(y * destinationStride, width * 4);
-            for (var x = 0; x < width; x++)
+            var row = source.Slice(y * sourceStride, rowBytes);
+            var target = destination.Slice(y * destinationStride, rowBytes);
+            row.CopyTo(target);
+            for (var p = 3; p < rowBytes; p += 4)
             {
-                var p = x * 4;
-                target[p] = row[p];
-                target[p + 1] = row[p + 1];
-                target[p + 2] = row[p + 2];
-                target[p + 3] = (byte)(row[p + 3] * percent / 100);
+                target[p] = (byte)(target[p] * percent / 100);
             }
         }
     }

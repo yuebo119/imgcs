@@ -160,7 +160,7 @@
 |---|---|---|---|
 | P3-1 | `Png.Kernels.Unfilter` | Sub 与 Average 的无依赖段向量化；Paeth 补 bpp=3 特化（Shift+Mux），现在是全标量 | 常见 RGB8 PNG 解码受益 |
 | P3-2 | `Resampler.Row` 与 `Convolution` | 已全部落地（2026-12-14）：4 通道装载抽为 `PixelLoad.Load4`（单次 4 字节读加两级零扩展），重采样与卷积两处共用。缩放：两批同向 0.8390 与 0.8582（1.17 到 1.19×）；高斯模糊：0.6913（95.04 到 65.71 ms，1.45×，噪声带 ±2.00%）。输出哈希：Lanczos3/Bicubic/Bilinear 与 GaussianBlur/UnsharpMask 新旧全部一致 | 卷积受益更大，因其 tap 数随 sigma 增长 |
-| P3-3 | `Filters` Rgba32 快路径 | 裁决暂缓（2026-12-14）：saturation 10.5 ms、opacity 3.7 ms 可向量化，但除法按 100 与 Luma 的 /1000 需魔数仿真，opacity 收益约 2 ms、saturation 约 7 ms（均对应 1920×1080 单滤镜），且要逐条哈希锁定。优先级低于 P3-2 类装载热点 | 待 B3 续批；实施时先给两项建哈希探针 |
+| P3-3 | `Filters` Rgba32 快路径 | 部分落地（2026-12-14）：Opacity 改整行 memcpy 后只算 alpha，ab-verify imaging-filters 的 opacity 键 0.5491（3.90 到 2.14 ms，1.82×，噪声带 ±4.41%），四个百分比输出哈希新旧一致。Saturation 暂缓：`gray` 的 /1000 与通道的 /100 需「魔数乘加校正」两步仿真（误差 0.01 量级会跨整数边界，必须 `q - (q*1000 > x)` 校正），实现与逐值校验成本高于收益 | Saturation 可作后续项，验收同 Opacity：键比值与哈希 |
 | P3-4 | `AffineTransform` 与 `Rotator` | 裁决不采纳（2026-12-14）：每像素两次 double 除法的优化路径是预乘逆矩阵系数，`(m22*dx - m12*dy)/det` 与 `cx*dx + cy*dy` 的 IEEE 舍入不同，会改变产物（最近邻取整与双线性权重都会变），违反位精确要求；保留除法则只能去掉逐像素 Slice，收益低于 5% 门槛。SIMD 除法仅 AVX-512 有，标量除法的精确仿真不会更快 | 维持现状；若将来允许旋转/仿射的产物变化（如新增可选快速模式），再评估逆矩阵预乘 |
 | P3-5 | `TiffDecoder` 16 位与灰度写出 | `(v * 255 + 32767) / 65535` 改定标乘加加右移，整行向量化 | 16 位与灰度 TIFF 解码受益 |
 | P3-6 | `Jpeg` IDCT 与 ChromaSample | 用 Vector128 通用实现覆盖 ARM64（现只认 Avx2/Ssse3） | ARM64 解码补向量档 |
