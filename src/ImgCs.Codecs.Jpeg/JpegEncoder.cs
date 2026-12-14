@@ -1,4 +1,5 @@
 ﻿// JPEG 编码（基线、标准 Huffman 表、4:2:0/4:4:4/灰度）：T.81 Annex K 表 + 整数 FDCT + 两段式输出。
+using System.Buffers;
 using ImgCs.Codecs.Jpeg.Kernels;
 using ImgCs.Core;
 using ImgCs.Primitives.Memory;
@@ -109,9 +110,13 @@ internal static partial class JpegEncoder
         var luminanceQuant = ToZigZagOrder(ScaleQuantTable(LuminanceQuantZigZag, options.Quality));
         var chrominanceQuant = ToZigZagOrder(ScaleQuantTable(ChrominanceQuantZigZag, options.Quality));
 
-        // IR-13：按内容优化 Huffman 表（默认关闭）。第一遍只统计符号，第二遍用新表编码。
+        // IR-13：按内容优化 Huffman 表（默认关闭）。P1-1（2026-12-14）：统计遍同时缓存
+        // 量化后系数，发射遍直接回放，省掉第二遍采样 + FDCT + 量化（产物逐字节不变）。
+        byte[]? yCache = null;
+        byte[]? cbCache = null;
+        byte[]? crCache = null;
         var tables = options.OptimizeHuffmanTables
-            ? CountAndOptimize(rgba, stride, width, height, gray, hMax, vMax, luminanceQuant, chrominanceQuant)
+            ? CountAndOptimize(rgba, stride, width, height, gray, hMax, vMax, luminanceQuant, chrominanceQuant, out yCache, out cbCache, out crCache)
             : HuffmanTableSet.Standard;
 
         // DQT
@@ -186,55 +191,98 @@ internal static partial class JpegEncoder
         var traceEncode = PhaseTrace;
         var encodeStart = traceEncode ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 
-        for (var mcuRow = 0; mcuRow < mcuRows; mcuRow++)
+        void ReturnCaches()
         {
-            for (var mcuX = 0; mcuX < mcuColumns; mcuX++)
+            if (yCache is not null) { BufferPool.Return(yCache); yCache = null; }
+            if (cbCache is not null) { BufferPool.Return(cbCache); cbCache = null; }
+            if (crCache is not null) { BufferPool.Return(crCache); crCache = null; }
+        }
+
+        if (yCache is not null)
+        {
+            // P1-1 回放路径：系数来自统计遍缓存，块的产出顺序与下方采样路径一致
+            // （每 MCU：Y 共 hMax×vMax 块，然后 Cb、Cr），产物逐字节不变。
+            var yIndex = 0;
+            var cIndex = 0;
+            var yPerMcu = gray ? 1 : hMax * vMax;
+            for (var mcuRow = 0; mcuRow < mcuRows; mcuRow++)
             {
-                if (gray)
+                for (var mcuX = 0; mcuX < mcuColumns; mcuX++)
                 {
-                    EncodeLuminanceBlock(rgba, stride, width, height, mcuX * 8, mcuRow * 8, yBlock, luminanceQuant, scratch);
-                    EncodeBlockTimed(ref bitWriter, yBlock, luminanceDc, luminanceAc, ref dcPredictors[0]);
-                    continue;
-                }
-
-                // 4:4:4 完整 MCU：一次装载宽化同时产 Y/Cb/Cr 三块（JE-N1，沙盒 0.645-0.721 于
-                // Y 独立 + 色度 dual；同一 8×8 RGBA 区域原先被装载两次、R/G/B 宽化两遍）。
-                // 三块 FDCT 后仍按 Y→Cb→Cr 顺序写熵码，产物与原路径逐字节一致。
-                // 边界 MCU 与 4:2:0 走下方原路径。
-                if (!gray && hMax == 1 && vMax == 1
-                    && mcuX * 8 + 8 <= width && mcuRow * 8 + 8 <= height
-                    && TryEncodeMcu444Triple(rgba, stride, mcuX * 8, mcuRow * 8, yBlock, cbBlock, crBlock, luminanceQuant, chrominanceQuant, scratch))
-                {
-                    EncodeBlockTimed(ref bitWriter, yBlock, luminanceDc, luminanceAc, ref dcPredictors[0]);
-                    EncodeBlockTimed(ref bitWriter, cbBlock, chrominanceDc, chrominanceAc, ref dcPredictors[1]);
-                    EncodeBlockTimed(ref bitWriter, crBlock, chrominanceDc, chrominanceAc, ref dcPredictors[2]);
-                    continue;
-                }
-
-                // 亮度 4 块（4:2:0）或 1 块（4:4:4）
-                for (var by = 0; by < vMax; by++)
-                {
-                    for (var bx = 0; bx < hMax; bx++)
+                    if (gray)
                     {
-                        EncodeLuminanceBlock(rgba, stride, width, height, mcuX * mcuWidth + bx * 8, mcuRow * mcuHeight + by * 8, yBlock, luminanceQuant, scratch);
+                        LoadBlock(yCache, yIndex++, yBlock);
+                        EncodeBlockTimed(ref bitWriter, yBlock, luminanceDc, luminanceAc, ref dcPredictors[0]);
+                        continue;
+                    }
+
+                    for (var b = 0; b < yPerMcu; b++)
+                    {
+                        LoadBlock(yCache, yIndex++, yBlock);
                         EncodeBlockTimed(ref bitWriter, yBlock, luminanceDc, luminanceAc, ref dcPredictors[0]);
                     }
-                }
 
-                // 色度：仅 4:2:0（hMax=vMax=2）的完整 MCU 走一次装配（同一 16×16 区域同时产 Cb 与 Cr，RGB 宽化共用），
-                // 4:4:4 的完整块走 dual 装配（W-N25：同一 8×8 区域一次装载与宽化产两块），
-                // 灰度与边界 MCU 仍走原有的单分量路径。
-                if ((hMax != 2 || vMax != 2 ||
-                    !TryEncodeChromaPair(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, cbBlock, crBlock, chrominanceQuant, scratch))
-                    && (hMax != 1 || vMax != 1 ||
-                        !TryEncodeChromaPair444(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, cbBlock, crBlock, chrominanceQuant, scratch)))
+                    LoadBlock(cbCache!, cIndex, cbBlock);
+                    LoadBlock(crCache!, cIndex++, crBlock);
+                    EncodeBlockTimed(ref bitWriter, cbBlock, chrominanceDc, chrominanceAc, ref dcPredictors[1]);
+                    EncodeBlockTimed(ref bitWriter, crBlock, chrominanceDc, chrominanceAc, ref dcPredictors[2]);
+                }
+            }
+
+            ReturnCaches();
+        }
+        else
+        {
+            for (var mcuRow = 0; mcuRow < mcuRows; mcuRow++)
+            {
+                for (var mcuX = 0; mcuX < mcuColumns; mcuX++)
                 {
-                    EncodeChromaBlock(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, hMax, vMax, chroma: 0, cbBlock, chrominanceQuant, scratch);
-                    EncodeChromaBlock(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, hMax, vMax, chroma: 1, crBlock, chrominanceQuant, scratch);
-                }
+                    if (gray)
+                    {
+                        EncodeLuminanceBlock(rgba, stride, width, height, mcuX * 8, mcuRow * 8, yBlock, luminanceQuant, scratch);
+                        EncodeBlockTimed(ref bitWriter, yBlock, luminanceDc, luminanceAc, ref dcPredictors[0]);
+                        continue;
+                    }
 
-                EncodeBlockTimed(ref bitWriter, cbBlock, chrominanceDc, chrominanceAc, ref dcPredictors[1]);
-                EncodeBlockTimed(ref bitWriter, crBlock, chrominanceDc, chrominanceAc, ref dcPredictors[2]);
+                    // 4:4:4 完整 MCU：一次装载宽化同时产 Y/Cb/Cr 三块（JE-N1，沙盒 0.645-0.721 于
+                    // Y 独立 + 色度 dual；同一 8×8 RGBA 区域原先被装载两次、R/G/B 宽化两遍）。
+                    // 三块 FDCT 后仍按 Y→Cb→Cr 顺序写熵码，产物与原路径逐字节一致。
+                    // 边界 MCU 与 4:2:0 走下方原路径。
+                    if (!gray && hMax == 1 && vMax == 1
+                        && mcuX * 8 + 8 <= width && mcuRow * 8 + 8 <= height
+                        && TryEncodeMcu444Triple(rgba, stride, mcuX * 8, mcuRow * 8, yBlock, cbBlock, crBlock, luminanceQuant, chrominanceQuant, scratch))
+                    {
+                        EncodeBlockTimed(ref bitWriter, yBlock, luminanceDc, luminanceAc, ref dcPredictors[0]);
+                        EncodeBlockTimed(ref bitWriter, cbBlock, chrominanceDc, chrominanceAc, ref dcPredictors[1]);
+                        EncodeBlockTimed(ref bitWriter, crBlock, chrominanceDc, chrominanceAc, ref dcPredictors[2]);
+                        continue;
+                    }
+
+                    // 亮度 4 块（4:2:0）或 1 块（4:4:4）
+                    for (var by = 0; by < vMax; by++)
+                    {
+                        for (var bx = 0; bx < hMax; bx++)
+                        {
+                            EncodeLuminanceBlock(rgba, stride, width, height, mcuX * mcuWidth + bx * 8, mcuRow * mcuHeight + by * 8, yBlock, luminanceQuant, scratch);
+                            EncodeBlockTimed(ref bitWriter, yBlock, luminanceDc, luminanceAc, ref dcPredictors[0]);
+                        }
+                    }
+
+                    // 色度：仅 4:2:0（hMax=vMax=2）的完整 MCU 走一次装配（同一 16×16 区域同时产 Cb 与 Cr，RGB 宽化共用），
+                    // 4:4:4 的完整块走 dual 装配（W-N25：同一 8×8 区域一次装载与宽化产两块），
+                    // 灰度与边界 MCU 仍走原有的单分量路径。
+                    if ((hMax != 2 || vMax != 2 ||
+                        !TryEncodeChromaPair(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, cbBlock, crBlock, chrominanceQuant, scratch))
+                        && (hMax != 1 || vMax != 1 ||
+                            !TryEncodeChromaPair444(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, cbBlock, crBlock, chrominanceQuant, scratch)))
+                    {
+                        EncodeChromaBlock(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, hMax, vMax, chroma: 0, cbBlock, chrominanceQuant, scratch);
+                        EncodeChromaBlock(rgba, stride, width, height, mcuX * mcuWidth, mcuRow * mcuHeight, hMax, vMax, chroma: 1, crBlock, chrominanceQuant, scratch);
+                    }
+
+                    EncodeBlockTimed(ref bitWriter, cbBlock, chrominanceDc, chrominanceAc, ref dcPredictors[1]);
+                    EncodeBlockTimed(ref bitWriter, crBlock, chrominanceDc, chrominanceAc, ref dcPredictors[2]);
+                }
             }
         }
 
@@ -284,46 +332,6 @@ internal static partial class JpegEncoder
 
     private static int EncodeAmplitude(int value, int category) =>
         value >= 0 ? value : value + (1 << category) - 1;
-
-    /// <summary>自然顺序 → zigzag 顺序（DQT 载荷与量化索引都用 zigzag 序）。</summary>
-    private static byte[] ToZigZagOrder(byte[] natural)
-    {
-        var result = new byte[64];
-        for (var zigzag = 0; zigzag < 64; zigzag++) result[zigzag] = natural[ZigZag.ToNatural[zigzag]];
-        return result;
-    }
-
-    private static byte[] ScaleQuantTable(byte[] table, int quality)
-    {
-        var scale = quality < 50 ? 5000 / quality : 200 - quality * 2;
-        var result = new byte[64];
-        for (var i = 0; i < 64; i++)
-        {
-            var value = (table[i] * scale + 50) / 100;
-            result[i] = (byte)Math.Clamp(value, 1, 255);
-        }
-
-        return result;
-    }
-
-    private static void WriteHuffmanTable(Span<byte> buffer, ref int position, byte tableClass, byte[] counts, byte[] values)
-    {
-        buffer[position++] = tableClass;
-        foreach (var count in counts) buffer[position++] = count;
-        foreach (var value in values) buffer[position++] = value;
-    }
-
-    private static void WriteMarker(Span<byte> buffer, ref int position, byte marker)
-    {
-        buffer[position++] = 0xFF;
-        buffer[position++] = marker;
-    }
-
-    private static void WriteUInt16BigEndian(Span<byte> buffer, ref int position, ushort value)
-    {
-        buffer[position++] = (byte)(value >> 8);
-        buffer[position++] = (byte)value;
-    }
 
     // T.81 Annex K.3 标准 Huffman 表
     private static readonly byte[] StandardDcLuminanceCounts = [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
