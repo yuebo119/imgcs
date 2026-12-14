@@ -2390,6 +2390,22 @@
    "baselineKey": "",
    "shareAtRound": "",
    "source": "2026-12-14 全库审计性能方案 P1-2（ab-verify tiff-tiled-enc）"
+  },
+  {
+   "id": "BL-154",
+   "class": "falsified",
+   "module": "webp",
+   "segment": "encode.lossless-passes",
+   "technique": "restructure",
+   "variant": "WebP 无损 Default 档由「稀疏遍 + 稠密遍」改为单遍全模式稠密（跳过稀疏遍）",
+   "verdict": "negative",
+   "reason": "五语料三种子实测体积回归：PhotoLike +31.4% 到 +37.9%、Gradient +61.3%、MixedPanels +1.8% 到 +2.2%；仅 UiLowEntropy 与 WhiteNoise 持平（后者体积 +44 B，耗时加速 1.5×）。根因：稀疏遍输出的预测模式候选直接决定稠密遍的模式集合，跳过它等于丢弃模式引导，四条语料的体积损失远超耗时收益。",
+   "revival": "找到不依赖稀疏遍的模式候选来源（如稠密首遍统计反推模式），或有比模式引导更便宜的替代路径时重测。",
+   "type": "方向",
+   "proofType": "measured_slower",
+   "baselineKey": "",
+   "shareAtRound": "",
+   "source": "2026-12-14 B2 批（webp-ll-merge 探针，五语料 × 三种子）"
   }
  ]
 }
