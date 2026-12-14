@@ -6,6 +6,13 @@ namespace ImgCs.Tests;
 public class DecodeOptionsTests
 {
     [Fact]
+    public void PixelFormat_UndefinedValue_ThrowsAtConstruction()
+    {
+        // 审计修复锁定（2026-12-14）：PixelFormat 曾无 OptionGuard，未定义值延后到门面才拒。
+        Assert.Throws<ArgumentOutOfRangeException>(() => _ = new DecodeOptions { PixelFormat = (PixelFormat)99 });
+    }
+
+    [Fact]
     public void Default_EqualsDefaultStructAndUsesHardLimits()
     {
         var options = DecodeOptions.Default;

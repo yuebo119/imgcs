@@ -18,6 +18,14 @@ internal static partial class JpegParser
     private static bool ParseSof(ReadOnlySpan<byte> segment, bool progressive, JpegFile file, out DecodeError error)
     {
         error = DecodeError.None;
+
+        // 帧定义只允许出现一次（T.81 B.2.2）：第二个 SOF 若静默覆盖，已有扫描会索引到新平面尺寸。
+        if (file.Frame.ComponentCount != 0)
+        {
+            error = DecodeError.InvalidData;
+            return false;
+        }
+
         if (segment.Length < 8)
         {
             error = DecodeError.Truncated;

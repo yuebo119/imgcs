@@ -301,7 +301,12 @@ internal static partial class TgaCodec
             if (isRun)
             {
                 if (position + pixelBytes > data.Length) { error = DecodeError.Truncated; return false; }
-                var rgba = ReadPixel(header, data.Slice(position, pixelBytes), colorMap, colorMapEntryBytes);
+                if (!TryReadPixel(header, data.Slice(position, pixelBytes), colorMap, colorMapEntryBytes, out var rgba))
+                {
+                    error = DecodeError.InvalidData;
+                    return false;
+                }
+
                 position += pixelBytes;
                 for (var i = 0; i < runLength && pixel < totalPixels; i++, pixel++)
                 {
@@ -318,7 +323,12 @@ internal static partial class TgaCodec
                 for (var i = 0; i < runLength && pixel < totalPixels; i++, pixel++)
                 {
                     if (position + pixelBytes > data.Length) { error = DecodeError.Truncated; return false; }
-                    var rgba = ReadPixel(header, data.Slice(position, pixelBytes), colorMap, colorMapEntryBytes);
+                    if (!TryReadPixel(header, data.Slice(position, pixelBytes), colorMap, colorMapEntryBytes, out var rgba))
+                    {
+                        error = DecodeError.InvalidData;
+                        return false;
+                    }
+
                     position += pixelBytes;
                     WritePixelAt(header, destination, stride, row, col, rgba, rightToLeft, topToBottom);
                     if (++col == header.Width)
@@ -331,50 +341,6 @@ internal static partial class TgaCodec
         }
 
         return true;
-    }
-
-    private static (byte R, byte G, byte B, byte A) ReadPixel(Header header, ReadOnlySpan<byte> source, ReadOnlySpan<byte> colorMap, int colorMapEntryBytes)
-    {
-        switch (header.ImageType)
-        {
-            case 1:
-            case 9:
-            {
-                var index = header.BitsPerPixel == 16 ? source[0] | source[1] << 8 : source[0];
-                index -= header.ColorMapFirst;
-                if (index < 0 || index >= header.ColorMapLength) return (0, 0, 0, 255);
-                var entry = colorMap.Slice(index * colorMapEntryBytes, colorMapEntryBytes);
-                return colorMapEntryBytes switch
-                {
-                    2 => Decode16(entry[0] | entry[1] << 8),
-                    4 => (entry[2], entry[1], entry[0], entry[3]),
-                    _ => (entry[2], entry[1], entry[0], (byte)255),
-                };
-            }
-
-            case 3:
-            case 11:
-                return header.BitsPerPixel == 16
-                    ? (source[0], source[0], source[0], source[1])
-                    : (source[0], source[0], source[0], (byte)255);
-
-            default:
-                return header.BitsPerPixel switch
-                {
-                    15 or 16 => Decode16(source[0] | source[1] << 8),
-                    24 => (source[2], source[1], source[0], 255),
-                    _ => (source[2], source[1], source[0], source[3]),
-                };
-        }
-    }
-
-    private static (byte R, byte G, byte B, byte A) Decode16(int value)
-    {
-        var r = (value >> 10) & 0x1F;
-        var g = (value >> 5) & 0x1F;
-        var b = value & 0x1F;
-        var a = (byte)(((value >> 15) & 1) != 0 ? 255 : 0); // TP20/G24：属性位 1 不透明、0 透明
-        return ((byte)((r * 255 + 15) / 31), (byte)((g * 255 + 15) / 31), (byte)((b * 255 + 15) / 31), a);
     }
 
     /// <summary>

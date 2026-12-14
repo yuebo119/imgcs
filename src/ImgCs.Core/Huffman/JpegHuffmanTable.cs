@@ -92,6 +92,11 @@ internal sealed class JpegHuffmanTable
             var count = counts[length - 1];
             if (count > 0)
             {
+                // 逐长度上界（Kraft 不等式）：当前长度已分配的码字加本长度数量
+                // 不得超过该长度的码空间 2^length。只查末尾总和的旧实现会放行
+                // 短码超界或提前占满的表，生成含不可达符号的死表。
+                if (code + count > (1 << length) - (length == 16 ? 1 : 0)) return null;
+
                 bounds[length] = (ushort)code;
                 bounds[BoundSlots + length] = (ushort)(code + count - 1);
                 bounds[BoundSlots * 2 + length] = (ushort)valueIndex;

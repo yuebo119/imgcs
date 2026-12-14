@@ -28,14 +28,20 @@ internal readonly ref struct TiffValues
                 1 => _data[offset],
                 2 => _littleEndian ? BinaryPrimitives.ReadUInt16LittleEndian(_data.Slice(offset, 2)) : BinaryPrimitives.ReadUInt16BigEndian(_data.Slice(offset, 2)),
                 4 => _littleEndian ? BinaryPrimitives.ReadInt32LittleEndian(_data.Slice(offset, 4)) : BinaryPrimitives.ReadInt32BigEndian(_data.Slice(offset, 4)),
-                // BigTIFF 的 LONG8 / SLONG8 / IFD8。单缓冲解码下偏移不会超过 int，收敛到 32 位。
-                8 => (int)(_littleEndian
+                // BigTIFF 的 LONG8 / SLONG8 / IFD8。单缓冲解码下偏移不超过 int；
+                // 审计修复（2026-12-14）：超界值饱和而非截断，让使用处的文件界校验拒绝，
+                // 不再把 2^32+16 别名成 16 读错数据。
+                8 => SaturateWide(_littleEndian
                     ? BinaryPrimitives.ReadInt64LittleEndian(_data.Slice(offset, 8))
                     : BinaryPrimitives.ReadInt64BigEndian(_data.Slice(offset, 8))),
                 _ => 0,
             };
         }
     }
+
+    /// <summary>64 位值收敛到 int：负值取 -1，超界取 int.MaxValue，界内原样（饱和而非截断）。</summary>
+    private static int SaturateWide(long value) =>
+        value < 0 ? -1 : value > int.MaxValue ? int.MaxValue : (int)value;
 }
 
 internal ref struct TiffPlan

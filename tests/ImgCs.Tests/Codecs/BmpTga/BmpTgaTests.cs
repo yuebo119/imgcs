@@ -54,6 +54,84 @@ public class BmpTests
     }
 
     [Fact]
+    public void DecodesBiAlphaBitfieldsBmp()
+    {
+        // 审计修复锁定（2026-12-14）：compression 6 曾在头解析闸被拒，56/108 字节头之外的
+        // 40 字节头后置掩码形态无入口。构造 1x1、32 位、掩码紧跟头的样本。
+        var bmp = new byte[70 + 4];
+        bmp[0] = (byte)'B'; bmp[1] = (byte)'M';
+        BitConverter.TryWriteBytes(bmp.AsSpan(2), 74);       // bfSize
+        BitConverter.TryWriteBytes(bmp.AsSpan(10), 70);      // bfOffBits = 14 + 40 + 16
+        BitConverter.TryWriteBytes(bmp.AsSpan(14), 40);      // biSize
+        BitConverter.TryWriteBytes(bmp.AsSpan(18), 1);       // width
+        BitConverter.TryWriteBytes(bmp.AsSpan(22), 1);       // height
+        bmp[26] = 1;                                         // planes
+        bmp[28] = 32;                                        // bit count
+        BitConverter.TryWriteBytes(bmp.AsSpan(30), 6);       // BI_ALPHABITFIELDS
+        BitConverter.TryWriteBytes(bmp.AsSpan(34), 4);       // sizeImage
+        BitConverter.TryWriteBytes(bmp.AsSpan(54), 0x00FF0000);
+        BitConverter.TryWriteBytes(bmp.AsSpan(58), 0x0000FF00);
+        BitConverter.TryWriteBytes(bmp.AsSpan(62), 0x000000FF);
+        BitConverter.TryWriteBytes(bmp.AsSpan(66), unchecked((int)0xFF000000));
+        // 像素 BGRA 顺序：30,20,10,40
+        bmp[70] = 30; bmp[71] = 20; bmp[72] = 10; bmp[73] = 40;
+
+        Assert.True(ImageCodec.TryDecode(bmp, out var pixels, out _, out var error), error.ToString());
+        Assert.Equal([10, 20, 30, 40], pixels);
+    }
+
+    [Fact]
+    public void DecodesTga_OutOfRangePaletteIndex_ReturnsInvalidData()
+    {
+        // 审计修复锁定（2026-12-14）：调色板索引越界曾静默填黑。
+        var tga = new byte[18 + 6 + 1];
+        tga[1] = 1;          // colorMapType
+        tga[2] = 1;          // 未压缩调色板图像
+        BitConverter.TryWriteBytes(tga.AsSpan(3), 0);   // colorMapFirst
+        BitConverter.TryWriteBytes(tga.AsSpan(5), 2);   // colorMapLength
+        tga[7] = 24;         // 调色板条目位数
+        BitConverter.TryWriteBytes(tga.AsSpan(12), 1);  // width
+        BitConverter.TryWriteBytes(tga.AsSpan(14), 1);  // height
+        tga[16] = 8;         // 索引位深
+        tga[24] = 5;         // 索引 5 超出长度 2
+
+        Assert.False(ImageCodec.TryDecode(tga, out _, out _, out var error));
+        Assert.Equal(DecodeError.InvalidData, error);
+    }
+
+    [Fact]
+    public void DecodesTenBitChannelMask_ScalesToFullRange()
+    {
+        // 审计修复锁定（2026-12-14）：非 5/6/8 位通道曾按右移截断。10 位掩码通道
+        // 取中值 512 应缩放为约 128，最大值 1023 应为 255。
+        byte[] Build(int raw)
+        {
+            var bmp = new byte[70 + 4];
+            bmp[0] = (byte)'B'; bmp[1] = (byte)'M';
+            BitConverter.TryWriteBytes(bmp.AsSpan(2), 74);
+            BitConverter.TryWriteBytes(bmp.AsSpan(10), 70);
+            BitConverter.TryWriteBytes(bmp.AsSpan(14), 40);
+            BitConverter.TryWriteBytes(bmp.AsSpan(18), 1);
+            BitConverter.TryWriteBytes(bmp.AsSpan(22), 1);
+            bmp[26] = 1; bmp[28] = 32;
+            BitConverter.TryWriteBytes(bmp.AsSpan(30), 3); // BI_BITFIELDS
+            BitConverter.TryWriteBytes(bmp.AsSpan(34), 4);
+            BitConverter.TryWriteBytes(bmp.AsSpan(54), 0x3FF00000); // R 10 位
+            BitConverter.TryWriteBytes(bmp.AsSpan(58), 0x000FFC00); // G 10 位
+            BitConverter.TryWriteBytes(bmp.AsSpan(62), 0x000003FF); // B 10 位
+            BitConverter.TryWriteBytes(bmp.AsSpan(66), 0);
+            BitConverter.TryWriteBytes(bmp.AsSpan(70), raw << 20);
+            return bmp;
+        }
+
+        Assert.True(ImageCodec.TryDecode(Build(512), out var mid, out _, out var e1), e1.ToString());
+        Assert.InRange(mid[0], 127, 129);
+
+        Assert.True(ImageCodec.TryDecode(Build(1023), out var full, out _, out var e2), e2.ToString());
+        Assert.Equal(255, full[0]);
+    }
+
+    [Fact]
     public void DecodesRle8Sample()
     {
         // 4×4 8 位 RLE8：调色板两项（黑、白），每行 4 个黑色像素。

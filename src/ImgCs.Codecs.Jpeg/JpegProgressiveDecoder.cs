@@ -102,11 +102,26 @@ internal static partial class JpegProgressiveDecoder
 
             // 自然序量化表：每分量一次预排，供末遍重建的向量反量化（系数按 natural 序存储，
             // 量化表按 zigzag 序存储，预排后两者同序可 8 系数一批向量乘；整数乘法精确，产物不变）
+            // 审计修复（2026-12-14）：取各分量最后一次出现扫描的量化表快照，而不是文件最终表。
+            // 渐进式允许扫描间重定义 DQT，用最终表会把旧扫描系数按新表反量化。
+            var quantSnapshot = new JpegQuantTable?[frame.ComponentCount];
+            foreach (var scan in file.Scans)
+            {
+                for (var i = 0; i < scan.ComponentCount; i++)
+                {
+                    var sc = scan.Components[i];
+                    if (sc.ComponentIndex >= 0 && sc.ComponentIndex < quantSnapshot.Length)
+                    {
+                        quantSnapshot[sc.ComponentIndex] = scan.QuantTables[sc.ComponentQuantTableId];
+                    }
+                }
+            }
+
             var quantNatural = new int[frame.ComponentCount][];
             for (var c = 0; c < frame.ComponentCount; c++)
             {
                 var natural = new int[64];
-                var quant = file.QuantTables[frame.Components[c].QuantTableId];
+                var quant = quantSnapshot[c] ?? file.QuantTables[frame.Components[c].QuantTableId];
                 for (var zigzag = 0; zigzag < 64; zigzag++) natural[ZigZag.ToNatural[zigzag]] = quant.Values[zigzag];
                 quantNatural[c] = natural;
             }

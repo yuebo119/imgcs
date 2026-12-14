@@ -22,7 +22,7 @@
 
 | 编号 | 位置 | 现象 | 方案 | 验收 |
 |---|---|---|---|---|
-| A-1 | `TiffParser.Values`（LONG8 元素读取） | 8 字节值 `(int)ReadInt64` 截断后做界限校验，超 2GB 的 StripOffsets/TileOffsets 别名到文件头部错误数据；`nextIFD` 单独有 `> int.MaxValue` 拒绝，偏移数组没有 | `TiffValues` 内部保留 long，界限校验在 long 域完成；使用处转 int 前再验一次范围 | 构造 LONG8 偏移等于 2^32+16 的 TIFF，`TryDecode` 返回 `InvalidData` 或 `Truncated`，不得产出图像 |
+| A-1 | `TiffParser.Values`（LONG8 元素读取） | 8 字节值截断后做界限校验，超 2GB 的 StripOffsets/TileOffsets 别名到文件头部错误数据 | 已落地（饱和截断）：标量与 `TiffValues` 访问器的 8 字节分支改为超出 int 范围即饱和（负取 -1，超界取 int.MaxValue），单缓冲文件长度不超过 int，下游文件界与尺寸校验统一拒绝。等价于 long 域校验且不改公开面 | 构造 LONG8 偏移等于 2^32+16 的 TIFF，`TryDecode` 返回 `InvalidData` 或 `Truncated`，不得产出图像；锁定测试见 TiffRobustness |
 | A-2 | `TiffParser.Values.GetValues` | 计数大于 65536 直接返回空值，与"标签缺失"不可区分；8000×8000 配 16 像素平铺需 25 万条偏移，合法文件被拒 | 去掉 65536 硬顶，改为 `count * typeSize <= data.Length` 与 `count <= int.MaxValue / typeSize` 双校验，按实际 count 分配 | 构造平铺偏移条目数 300000 的合法 TIFF 解码成功；构造 count 溢出条目返回 `InvalidData` |
 | A-3 | `TiffParser.GetIntValue` | 宽度/高度等标量标签不校验声明类型，BYTE 或 ASCII 型标签按首字节加填充误读 | 按 type 严格分派（SHORT 与 LONG 之外返回 `InvalidData`），同时校验 count 等于 1 | 宽度标签声明为 ASCII 的样本被拒 |
 | A-4 | `TiffParser` ColorMap 分支 | 调色板只查长度至少 3，不核对 `3 * 2^BitsPerSample` 与 SHORT 类型 | 补长度等式与类型校验 | 调色板残缺样本返回 `InvalidData` |
@@ -37,11 +37,11 @@
 | 编号 | 位置 | 现象 | 方案 | 验收 |
 |---|---|---|---|---|
 | B-1 | `JpegParser.ParseSof` | 第二个 SOF 静默覆盖帧定义且不清空既有扫描，扫描索引新平面尺寸可错位 | 帧已定义时遇 SOF 返回 `InvalidData` | 构造双 SOF 样本被拒 |
-| B-2 | `JpegProgressiveDecoder` 重建 | 末遍反量化用文件最终量化表，扫描间重定义 DQT 时旧扫描系数按新表解释 | 扫描结构在解析时已保存量化表快照，重建按各扫描快照反量化 | 构造扫描间改 DQT 的渐进样本，输出与单表等价样本一致 |
+| B-2 | `JpegProgressiveDecoder` 重建 | 末遍反量化用文件最终量化表，扫描间重定义 DQT 时旧扫描系数按新表解释 | 已落地：按分量取最后一次出现扫描的 `JpegScan.QuantTables` 快照（解析层已保存），无扫描记录时回退文件表 | 构造扫描间改 DQT 的渐进样本输出与单表等价；该样本尚未构造，登记为测试缺口（见 F-5） |
 | B-3 | `JpegProgressiveDecoder.AcFirst` 与 `AcRefine` | AC 精修游程越过谱尾时静默接受，位流失步后不报错 | `k` 越过 `spectralEnd` 且 run 未耗尽返回 `InvalidData`，两处实现同步 | 畸形精修样本被拒 |
 | B-4 | `JpegParser.FindEntropyEnd` | 遇 `0xFF` 固定步进 2，连续填充 `FF FF` 错位，合法文件可能报 `Truncated` | 改为遇 `0xFF` 读下一字节：`0x00` 跳 2，`0xFF` 跳 1 继续，其他为段结束 | 含 `FF FF D9` 尾巴的合法样本解码成功 |
 | B-5 | `JpegHuffmanOptimizer` | `codesize` 数组 33 项，退化频率下深度可超 32，抛索引越界 | 构建循环内限制深度 32，超深回退默认表并记诊断 | 极端频率分布样本编码成功 |
-| B-6 | `JpegHuffmanTable.TryCreate` | 只查末尾总和不查逐长度上界，短码超界与提前满树被放行，生成含死符号的表 | 逐长度校验 `code + count <= (1 << length)`（length 小于 16 时），保留末尾全 1 拒绝 | 超订阅 DHT 样本返回 `InvalidData`，不再以"表合法数据非法"形式延后暴露 |
+| B-6 | `JpegHuffmanTable.TryCreate` | 复核结论：末尾 `code > (1 << 16)` 与逐长度上界在左移保序下等价，子代理所称的短码超界会被已有末端检查拒绝，不构成可利用缺陷 | 保留新加的逐长度显式校验作为防御（语义等价，早失败），不按缺陷修复计入 | 超订阅 DHT 样本已被末端检查拒绝，锁定测试保留 |
 | B-7 | `Vp8lHuffman.Build` 与 `DecodeLong` | 不校验 Kraft 不等式，超订阅码长构造冲突快表；流截断时 `ReadBit` 补零续拼，可能拼出伪命中 | Build 校验超订阅即返回失败；`DecodeLong` 在剩余位不足时返回失败，不补零 | 畸形熵组样本解码返回 `InvalidData` |
 | B-8 | `Vp8lDecoder` 三处兜底 | 调色板索引越界返回 0、预测模式越界按 0、meta 组索引越界取组 0，静默产像素 | 三处统一返回 `InvalidData` | 三个畸形样本分别被拒 |
 | B-9 | `Vp8BoolDecoder` | 畸形流下概率 255 且 value 偏大时 range 可退化为 0，后续解码乱序 | range 计算为 0 时置 `Failed` 并终止 | 构造样本不产出图像，返回 `InvalidData` |
@@ -80,7 +80,7 @@
 | D-4 | `ImageMetadata.Equals` | 用原始 `_orientation` 比较，`default` 与显式 1 判不等 | 按 getter 归一值比较 | 两实例相等且哈希一致 |
 | D-5 | `DecodeOptions.PixelFormat` | init 直写无 `OptionGuard`，未定义值延后到门面才拒 | init 校验 `OptionGuard.Defined` | 未定义枚举值在构造点抛 |
 | D-6 | `EncodeRequest` | `bpp == 0 ? 4 : bpp` 把未定义布局 fail-open 当 Rgba32 | 未定义布局返回 `InvalidArgument` | 未定义布局样本被拒 |
-| D-7 | `ImageCodec.Pages` `TryReadPageCount` | 页数为 0 返回 false 但 `error` 为 `None` | 补 `InvalidData` | 失败必带错误码 |
+| D-7 | `ImageCodec.Pages` `TryReadPageCount` | 页数为 0 返回 false 但 `error` 为 `None` | 已补 `InvalidData`。复核：`TryWalkIfdChain` 对 `offset <= 0` 已返回错误，页数为 0 的成功路径实际不可达，本条属防御 | 失败必带错误码（防御项，无独立样本） |
 | D-8 | `ImageCodec.Animation` 单帧回退 | 单帧路径原样透传 `options`，`PixelFormat` 非 Rgba32 时帧像素长度与 `AnimationFrame` 宣称的 RGBA8 不符 | 单帧回退强制 Rgba32 输出（内部覆盖 `PixelFormat`），或在非默认布局时返回 `UnsupportedFeature`。推荐后者（不静默改变调用方选项） | Rgb24 请求枚举帧时得到明确拒绝 |
 | D-9 | 图像处理错误码 | `Crop` 先查目标容量后查矩形，双错时掩蔽 `InvalidArgument`；`ResizeToMode` 与 `Thumbnail` 失败时输出尺寸留非零；`Quantize` 入口无尺寸门禁 | 统一顺序：先参数后容量；失败时输出尺寸置 0；`Quantize` 补 `EnsureShape` | 三处错误路径测试锁定 |
 | D-10 | `ImageOps.Pad` | 目标小于源时静默居中裁剪 | 返回 `InvalidArgument`（填充语义不包含裁剪） | 小目标样本被拒 |

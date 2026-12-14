@@ -452,15 +452,22 @@ internal static partial class JpegParser
             if (position + 1 >= data.Length) return -1;
 
             var next = data[position + 1];
-            if (next == 0x00 || next == 0xFF)
+            if (next == 0x00)
             {
-                position += 2;
+                position += 2; // 字节填充（FF 00）
+                continue;
+            }
+
+            if (next == 0xFF)
+            {
+                // 标记前的填充序列：逐个 FF 推进，不能一次跳 2（会越过真正的标记前缀）。
+                position += 1;
                 continue;
             }
 
             if (next is >= 0xD0 and <= 0xD7)
             {
-                position += 2;
+                position += 2; // 重启标记
                 continue;
             }
 

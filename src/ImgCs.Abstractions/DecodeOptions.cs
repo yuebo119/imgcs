@@ -18,11 +18,16 @@ public readonly struct DecodeOptions : IEquatable<DecodeOptions>
     /// <summary>默认选项（等价于 <c>default</c>）：项目硬上限、Rgba32 输出、不转正、原尺寸、无取消、不放宽。</summary>
     public static DecodeOptions Default => default;
 
-    /// <summary>输出像素布局，默认 <see cref="ImgCs.PixelFormat.Rgba32"/>（零拷贝直写）。</summary>
+    /// <summary>输出像素布局，默认 <see cref="ImgCs.PixelFormat.Rgba32"/>（零拷贝直写）。未定义枚举值在 init 抛。</summary>
     public PixelFormat PixelFormat
     {
         get => _pixelFormat;
-        init => _pixelFormat = value;
+        init
+        {
+            // 审计修复（2026-12-14）：与其余枚举选项同口径，未定义值在构造点拒绝。
+            OptionGuard.Defined(value, nameof(PixelFormat));
+            _pixelFormat = value;
+        }
     }
 
     /// <summary>

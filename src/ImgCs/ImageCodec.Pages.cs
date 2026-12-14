@@ -58,7 +58,14 @@ public static partial class ImageCodec
         // 单遍沿链计数：visited 集合防环（P0-A10），逐页重解析在环状链下无界且 O(n²)。
         if (!TiffParser.TryWalkIfdChain(data, out pageCount, out error)) return false;
 
-        return pageCount > 0;
+        // 审计修复（2026-12-14）：页数为 0 时曾返回 false 但 error 保持 None，违反失败必带错误码。
+        if (pageCount <= 0)
+        {
+            error = DecodeError.InvalidData;
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>

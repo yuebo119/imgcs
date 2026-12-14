@@ -1,4 +1,5 @@
 using ImgCs.Codecs.Jpeg;
+using ImgCs.Core.Huffman;
 using Xunit;
 
 namespace ImgCs.Tests;
@@ -7,6 +8,68 @@ namespace ImgCs.Tests;
 [Trait("Category", "jpeg")]
 public class JpegParserTests
 {
+    [Fact]
+    public void FindEntropyEnd_SkipsFillBytesBeforeMarker()
+    {
+        // 审计修复锁定（2026-12-14）：标记前的填充序列 FF FF D9 曾在第二个 FF 处一次跳 2，
+        // 越过真正的标记前缀后扫到流尾返回 -1（误报截断）。填充应逐个 FF 推进。
+        byte[] data = [0x12, 0x34, 0xFF, 0xFF, 0xD9];
+        // 返回紧邻标记码的 0xFF（其前的 FF 属填充，丢弃不影响标记解析）。
+        Assert.Equal(3, JpegParser.FindEntropyEnd(data, 0));
+
+        byte[] triple = [0x12, 0xFF, 0xFF, 0xFF, 0xD9];
+        Assert.Equal(3, JpegParser.FindEntropyEnd(triple, 0));
+
+        // 字节填充 FF 00 仍跳 2；命中 DHT 前缀返回其偏移。
+        byte[] stuffed = [0xFF, 0x00, 0x11, 0xFF, 0xC4];
+        Assert.Equal(3, JpegParser.FindEntropyEnd(stuffed, 0));
+    }
+
+    [Fact]
+    public void TryParse_DuplicateSof_ReturnsInvalidData()
+    {
+        // 审计修复锁定（2026-12-14）：第二个 SOF 曾静默覆盖帧定义且不清空既有扫描。
+        var jpeg = JpegFixtures.Encode(16, 16);
+        // 在 SOI 之后插入一个内容相同的 SOF0，构成双帧头。
+        var sofStart = FindMarker(jpeg, 0xC0);
+        var sofLength = (jpeg[sofStart + 2] << 8) | jpeg[sofStart + 3];
+        var duplicate = new byte[jpeg.Length + sofLength + 2];
+        var insertAt = 2;
+        jpeg.AsSpan(0, insertAt).CopyTo(duplicate);
+        jpeg.AsSpan(sofStart, sofLength + 2).CopyTo(duplicate.AsSpan(insertAt));
+        jpeg.AsSpan(insertAt).CopyTo(duplicate.AsSpan(insertAt + sofLength + 2));
+
+        Assert.False(JpegParser.TryParse(duplicate, out _, out var error));
+        Assert.Equal(DecodeError.InvalidData, error);
+    }
+
+    [Fact]
+    public void TryCreate_OverSubscribedCodeLengths_ReturnsNull()
+    {
+        // 审计修复锁定（2026-12-14）：逐长度 Kraft 校验。长度 1 声明 3 个码（上界 2），
+        // 旧实现只查末尾总和会放行并生成死表。
+        byte[] counts = [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        Assert.Null(JpegHuffmanTable.TryCreate(counts, [1, 2, 3]));
+
+        // 提前占满：长度 1 用 2 个（合法），长度 2 再要 3 个（上界 2）应拒。
+        byte[] earlyFull = [2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        Assert.Null(JpegHuffmanTable.TryCreate(earlyFull, [1, 2, 3, 4, 5]));
+
+        // 合法短表仍可构造。
+        byte[] legal = [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        Assert.NotNull(JpegHuffmanTable.TryCreate(legal, [7, 8]));
+    }
+
+    private static int FindMarker(ReadOnlySpan<byte> data, byte marker)
+    {
+        for (var i = 0; i + 1 < data.Length; i++)
+        {
+            if (data[i] == 0xFF && data[i + 1] == marker) return i;
+        }
+
+        throw new InvalidOperationException($"缺少标记 FF{marker:X2}");
+    }
+
     [Fact]
     public void ParsesBaselineFrameAndScan()
     {

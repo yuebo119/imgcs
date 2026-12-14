@@ -215,7 +215,9 @@ internal static partial class BmpCodec
             return false;
         }
 
-        if (compression is not (0 or 1 or 2 or 3))
+        // 审计修复（2026-12-14）：BI_ALPHABITFIELDS（6）此前放行到第二道闸即死分派，
+        // 56/108 字节头的 mask 读取代码无入口。按位域路径接受。
+        if (compression is not (0 or 1 or 2 or 3 or 6))
         {
             error = DecodeError.UnsupportedFeature;
             return false;
@@ -227,18 +229,25 @@ internal static partial class BmpCodec
             return false;
         }
 
-        if (compression == 3)
+        if (compression is 3 or 6)
         {
             if (bitsPerPixel is not (16 or 32)) { error = DecodeError.InvalidData; return false; }
             if (redMask == 0)
             {
-                // 位域掩码紧跟在 40 字节头之后
+                // 位域掩码紧跟在头之后（40 字节头形态）
                 var maskOffset = 14 + headerSize;
                 if (maskOffset + 12 > data.Length) { error = DecodeError.Truncated; return false; }
                 redMask = (uint)ReadInt32(data, maskOffset);
                 greenMask = (uint)ReadInt32(data, maskOffset + 4);
                 blueMask = (uint)ReadInt32(data, maskOffset + 8);
                 if (maskOffset + 16 <= data.Length) alphaMask = (uint)ReadInt32(data, maskOffset + 12);
+            }
+
+            // 位域压缩必须带掩码：全零无法解释像素。
+            if (redMask == 0 || greenMask == 0 || blueMask == 0)
+            {
+                error = DecodeError.InvalidData;
+                return false;
             }
         }
 
@@ -381,21 +390,6 @@ internal static partial class BmpCodec
         }
 
         return true;
-    }
-
-    private static byte Extract(uint value, uint mask)
-    {
-        if (mask == 0) return 0;
-        var shift = System.Numerics.BitOperations.TrailingZeroCount(mask);
-        var bits = System.Numerics.BitOperations.PopCount(mask);
-        var raw = (value & mask) >> shift;
-        return bits switch
-        {
-            5 => (byte)((raw * 255 + 15) / 31),
-            6 => (byte)((raw * 255 + 31) / 63),
-            8 => (byte)raw,
-            _ => (byte)(raw >> Math.Max(0, bits - 8)),
-        };
     }
 
     private static int ReadInt32(ReadOnlySpan<byte> data, int offset) =>
