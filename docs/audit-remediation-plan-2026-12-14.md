@@ -43,7 +43,7 @@
 | B-5 | `JpegHuffmanOptimizer` | `codesize` 数组 33 项，退化频率下深度可超 32，抛索引越界 | 已落地：`Build` 改 `TryBuild`，深度超 32 返回 false，`CountAndOptimize` 整组回退标准表（钳制会破坏 Kraft 合法性，故不钳制） | 既有 139 项 JPEG 测试回归绿；极端分布样本构造登记 F-5 |
 | B-6 | `JpegHuffmanTable.TryCreate` | 复核结论：末尾 `code > (1 << 16)` 与逐长度上界在左移保序下等价，子代理所称的短码超界会被已有末端检查拒绝，不构成可利用缺陷 | 保留新加的逐长度显式校验作为防御（语义等价，早失败），不按缺陷修复计入 | 超订阅 DHT 样本已被末端检查拒绝，锁定测试保留 |
 | B-7 | `Vp8lHuffman.Build` 与 `DecodeLong` | 不校验 Kraft 不等式，超订阅码长构造冲突快表；流截断时 `ReadBit` 补零续拼，可能拼出伪命中 | 已落地：Build 逐长度校验 Kraft 上界；`Decode` 失败返回 -1（不再以符号 0 兜底），`DecodeLong` 与逐位路径在剩余位不足时失败；Entropy 五处调用点检查负值并返回 `InvalidData` | 既有 170 项 WebP/VP8L 测试回归绿；畸形熵组样本构造登记 F-5 |
-| B-8 | `Vp8lDecoder` 三处兜底 | 调色板索引越界返回 0、预测模式越界按 0、meta 组索引越界取组 0，静默产像素 | 待做：三处目标函数是 void（`InverseColorIndexing`/`InversePredictor`），需先改错误通道再统一拒绝；本轮已完成的 B-7 已覆盖熵解码失败路径。meta 组索引已在既有代码中拒绝（复核） | 三个畸形样本分别被拒；改动面评估见执行顺序第 6 条 |
+| B-8 | `Vp8lDecoder` 三处兜底 | 调色板索引越界返回 0、预测模式越界按 0、meta 组索引越界取组 0，静默产像素 | 已落地：`InverseColorIndexing` 与 `InversePredictor` 改返回 bool（索引/模式表越界、模式值大于 13 均失败），四处调用点（主路径与 alpha 路径）转 `InvalidData`；meta 组越界既有代码已拒绝 | 既有 170 项 WebP/VP8L 测试回归绿；畸形样本构造登记 F-5 |
 | B-9 | `Vp8BoolDecoder` | 复核不成立：`split = 1 + ((range-1)*p >> 8) ≥ 1` 且 `range - split ≥ 1` 对 p ∈ [0,255]、range ∈ [128,255] 恒成立，range 无法退化为 0；截断由 `Failed` 与既有检查兜底 | 不改代码，登记为已核查项 | 静态不变式成立 |
 | B-10 | `WebpCodec.Alpha`（ALPH 头） | 只取压缩与滤波两位，预处理位（级别缩减）不读不校验，此类 alpha 静默解错 | 已落地：预处理位非 0 拒绝解码（级别缩减逆变换另行立项） | 既有 WebP 测试回归绿；带预处理位样本构造登记 F-5 |
 

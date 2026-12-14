@@ -232,7 +232,13 @@ internal static partial class Vp8lDecoder
                         if (outputLength != width * height) { Error = Vp8lDecodeError.InvalidData; return false; }
                         expansionOwner = new PooledBuffer(outputLength * 4);
                         var expanded = MemoryMarshal.Cast<byte, uint>(expansionOwner.View);
-                        InverseColorIndexing(current, currentWidth, workHeight, transform, expanded, outputWidth);
+                        // 审计修复（2026-12-14）：索引越界不再静默产 0 色。
+                        if (!InverseColorIndexing(current, currentWidth, workHeight, transform, expanded, outputWidth))
+                        {
+                            Error = Vp8lDecodeError.InvalidData;
+                            return false;
+                        }
+
                         current = expanded;
                         currentWidth = outputWidth;
                         break;
@@ -250,7 +256,13 @@ internal static partial class Vp8lDecoder
 
                     case TransformKind.Predictor:
                         if (transform.WidthAtRead != currentWidth) { Error = Vp8lDecodeError.InvalidData; return false; }
-                        InversePredictor(current, currentWidth, workHeight, transform);
+                        // 审计修复（2026-12-14）：模式表越界不再按模式 0 静默产像素。
+                        if (!InversePredictor(current, currentWidth, workHeight, transform))
+                        {
+                            Error = Vp8lDecodeError.InvalidData;
+                            return false;
+                        }
+
                         break;
                 }
 
@@ -364,19 +376,6 @@ internal static partial class Vp8lDecoder
         }
 
         return true;
-    }
-
-    private static int DivRoundUp(int value, int divisor) => (value + divisor - 1) / divisor;
-
-    /// <summary>
-    /// 解码一幅 VP8L 子图（变换数据、meta 熵图）：结果需要长期保留，故按尺寸新建数组。
-    /// 主图不走这里，主图写进池化缓冲（<see cref="TryDecodeInto"/>）。
-    /// </summary>
-    private static uint[] DecodeSubImage(ref Vp8lBitReader reader, int width, int height)
-    {
-        if (width <= 0 || height <= 0) return [];
-        var pixels = new uint[width * height];
-        return DecodeImage(ref reader, width, height, allowMeta: false, pixels) ? pixels : [];
     }
 
     private sealed class DecodeState

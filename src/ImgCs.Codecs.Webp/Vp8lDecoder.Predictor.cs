@@ -8,7 +8,9 @@ namespace ImgCs.Codecs.Webp;
 
 internal static partial class Vp8lDecoder
 {
-    private static void InversePredictor(Span<uint> pixels, int width, int height, Transform transform)
+    /// <summary>逆预测。返回 false 表示模式表缺失或模式值越界（审计修复 2026-12-14：
+    /// 旧实现越界按模式 0 静默产像素）。</summary>
+    private static bool InversePredictor(Span<uint> pixels, int width, int height, Transform transform)
     {
         var sizeBits = transform.Bits;
         var blockWidth = (width + (1 << sizeBits) - 1) >> sizeBits;
@@ -37,7 +39,10 @@ internal static partial class Vp8lDecoder
             while (tileX < width)
             {
                 var tileBlock = modeRow + (tileX >> sizeBits);
-                var tileMode = tileBlock < modeCount ? (int)((modes[tileBlock] >> 8) & 0xFF) : 0;
+                // 审计修复（2026-12-14）：模式表覆盖不足或模式值越界一律数据非法。
+                if (tileBlock >= modeCount) return false;
+                var tileMode = (int)((modes[tileBlock] >> 8) & 0xFF);
+                if (tileMode > 13) return false;
                 if (PhaseTrace) PredictModeHistogram[1 + Math.Min(tileMode, 13)]++;
                 var tileEnd = Math.Min(((tileX >> sizeBits) + 1) << sizeBits, width);
 
@@ -294,6 +299,8 @@ internal static partial class Vp8lDecoder
                 tileX = tileEnd;
             }
         }
+
+        return true;
     }
 
     private static int Channel(uint pixel, int shift) => (int)((pixel >> (shift * 8)) & 0xFF);

@@ -49,7 +49,8 @@ internal static partial class Vp8lDecoder
                         if (outputLength != width * height) return false;
                         expansionOwner = new PooledBuffer(outputLength * 4);
                         var expanded = MemoryMarshal.Cast<byte, uint>(expansionOwner.View);
-                        InverseColorIndexing(current, currentWidth, workHeight, transform, expanded, outputWidth);
+                        // 审计修复（2026-12-14）：索引越界不再静默产 0 色。
+                        if (!InverseColorIndexing(current, currentWidth, workHeight, transform, expanded, outputWidth)) return false;
                         current = expanded;
                         currentWidth = outputWidth;
                         break;
@@ -62,7 +63,8 @@ internal static partial class Vp8lDecoder
                         InverseColor(current, currentWidth, workHeight, transform);
                         break;
                     case TransformKind.Predictor:
-                        InversePredictor(current, currentWidth, workHeight, transform);
+                        // 审计修复（2026-12-14）：模式表越界不再按模式 0 静默产像素。
+                        if (!InversePredictor(current, currentWidth, workHeight, transform)) return false;
                         break;
                 }
             }
