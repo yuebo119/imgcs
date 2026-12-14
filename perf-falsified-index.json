@@ -2406,6 +2406,22 @@
    "baselineKey": "",
    "shareAtRound": "",
    "source": "2026-12-14 B2 批（webp-ll-merge 探针，五语料 × 三种子）"
+  },
+  {
+   "id": "BL-155",
+   "class": "falsified",
+   "module": "webp",
+   "segment": "encode.lossy-write",
+   "technique": "restructure",
+   "variant": "VP8 有损编码把统计遍与写位遍融合为单遍（Record 顺带计数后直接写位）",
+   "verdict": "negative",
+   "reason": "复核不成立（规范约束）：VP8 帧头携带由全帧统计更新后的系数概率，更新发生在分析遍之后、写位遍之前（stats.ApplyTo 位于两遍之间）；把写位并入分析遍会使用未更新的概率，帧头概率与 token 编码不一致。现有实现已是最小两遍历：分析遍一次完成决策/重建/量化/记录/统计，写位遍只按记录写分区，不重复预测与变换。",
+   "revival": "出现无需全帧统计的概率模型，或分区级概率更新使写位可在统计前完成的方案时重测。",
+   "type": "方向",
+   "proofType": "spec",
+   "baselineKey": "",
+   "shareAtRound": "",
+   "source": "2026-12-14 B2 批（Vp8Encoder.cs 两遍结构与概率更新时间点复核）"
   }
  ]
 }
