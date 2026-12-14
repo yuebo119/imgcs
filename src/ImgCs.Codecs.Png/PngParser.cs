@@ -67,6 +67,7 @@ internal static class PngParser
         var position = 8;
         var sawHeader = false;
         var sawEnd = false;
+        var plteSeen = false;
 
         while (position + 12 <= data.Length)
         {
@@ -135,11 +136,18 @@ internal static class PngParser
                     break;
 
                 case Plte:
+                    // 审计修复（2026-12-14）：PLTE 只允许在 IHDR 之后、首个 IDAT 之前出现一次；
+                    // 顺序或重复违规曾静默接受。tRNS 长度按颜色类型校验（调色板 ≤ 条目数，
+                    // 灰度 ≤ 2 字节，真彩 6 字节，带 alpha 类型不得出现）。
+                    if (!sawHeader || idatCount > 0 || plteSeen) { error = DecodeError.InvalidData; return false; }
                     if (length < 3 || length > 768 || length % 3 != 0) { error = DecodeError.InvalidData; return false; }
+                    plteSeen = true;
                     palette = payload;
                     break;
 
                 case Trns:
+                    if (!sawHeader || idatCount > 0 || hasTransparency) { error = DecodeError.InvalidData; return false; }
+                    if (!IsValidTransparencyLength(colorType, length, palette.Length)) { error = DecodeError.InvalidData; return false; }
                     transparency = payload;
                     hasTransparency = true;
                     break;
@@ -201,6 +209,16 @@ internal static class PngParser
 
     private static uint ReadUInt32(ReadOnlySpan<byte> data, int offset) =>
         ((uint)data[offset] << 24) | ((uint)data[offset + 1] << 16) | ((uint)data[offset + 2] << 8) | data[offset + 3];
+
+    /// <summary>tRNS 长度合法性（PNG 规范 11.3.2）：调色板为 1 到条目数，灰度 2 字节，
+    /// 真彩 6 字节，带 alpha 的颜色类型不得出现 tRNS。</summary>
+    private static bool IsValidTransparencyLength(int colorType, int length, int paletteBytes) => colorType switch
+    {
+        3 => length >= 1 && length <= paletteBytes / 3,
+        0 => length == 2,
+        2 => length == 6,
+        _ => false,
+    };
 
     private const uint Ihdr = 0x49484452;
     private const uint Plte = 0x504C5445;

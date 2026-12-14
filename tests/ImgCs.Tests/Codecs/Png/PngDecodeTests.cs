@@ -13,6 +13,30 @@ namespace ImgCs.Tests;
 public class PngDecodeTests
 {
     [Fact]
+    public void PlteAfterIdat_ReturnsInvalidData()
+    {
+        // 审计修复锁定（2026-12-14）：PLTE 只允许在 IHDR 之后、首个 IDAT 之前出现。
+        var png = PngFixtures.Encode(4, 4, IpColorType.Palette, PngBitDepth.Bit8, PngInterlaceMode.None);
+        var plte = new byte[6];
+        plte[3] = plte[4] = plte[5] = 255;
+        var withLatePlte = InsertBeforeIend(png, "PLTE", plte);
+
+        Assert.False(ImageCodec.TryDecode(withLatePlte, out _, out _, out var error));
+        Assert.Equal(DecodeError.InvalidData, error);
+    }
+
+    [Fact]
+    public void TrnsOnAlphaColorType_ReturnsInvalidData()
+    {
+        // 带 alpha 的颜色类型（6）不得出现 tRNS。
+        var png = PngFixtures.Encode(4, 4, IpColorType.RgbWithAlpha, PngBitDepth.Bit8, PngInterlaceMode.None);
+        var withTrns = InsertBeforeIend(png, "tRNS", [0, 0, 0, 0, 0, 0]);
+
+        Assert.False(ImageCodec.TryDecode(withTrns, out _, out _, out var error));
+        Assert.Equal(DecodeError.InvalidData, error);
+    }
+
+    [Fact]
     public void DecodesWithZeroLengthIdatChunk()
     {
         // 审计修复锁定（2026-12-14）：零长 IDAT 曾判 InvalidData，宽松解码器应跳过。

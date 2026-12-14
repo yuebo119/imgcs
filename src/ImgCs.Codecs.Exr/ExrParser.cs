@@ -220,10 +220,12 @@ internal static partial class ExrParser
             return false;
         }
 
+        // 审计修复（2026-12-14）：曾对任意非 HALF 通道即报 32 位，附加通道（如 Z 或 mask）
+        // 会把半精度 RGB 误报为 32 位。按 R/G/B 主通道判定；主通道混合时取最高位深。
         var bitsPerChannel = 16;
         foreach (var channel in channels)
         {
-            if (channel.PixelType != ExrConstants.PixelTypeHalf)
+            if (channel.Name is "R" or "G" or "B" && channel.PixelType != ExrConstants.PixelTypeHalf)
             {
                 bitsPerChannel = 32;
             }

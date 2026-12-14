@@ -108,6 +108,19 @@ public class PbmTests
     }
 
     [Fact]
+    public void ColorP6_DoesNotReportGrayscale()
+    {
+        // 审计修复锁定（2026-12-14）：P1 到 P6 曾一律报 isGrayscale=true。
+        const int width = 8, height = 8;
+        var rgba = TestCorpus.Build(TestCorpusProfile.PhotoLike, width, height, 42);
+        var encoded = new byte[ImageCodec.GetMaxEncodedSize(width, height, ImageFormat.Pbm)];
+        Assert.True(ImageCodec.TryEncodePbm(rgba, width, height, width * 4, PbmEncodeOptions.Default, encoded, out var written, out var error), error.ToString());
+
+        Assert.True(ImageCodec.TryReadInfo(encoded.AsSpan(0, written), out var info, out var readError), readError.ToString());
+        Assert.False(info.IsGrayscale);
+    }
+
+    [Fact]
     public void RoundTrip_BinaryGrayAndRgb()
     {
         foreach (var (width, height, profile) in new[] { (16, 16, TestCorpusProfile.Gradient), (9, 5, TestCorpusProfile.UiLowEntropy) })

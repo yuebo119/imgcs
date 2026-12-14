@@ -57,14 +57,14 @@
 | C-4 | `TgaCodec` 15/16 位 alpha | `attributeBits > 0` 才报 `HasAlpha`，但解码路径恒计算属性位；attributeBits 为 0 时计算出又丢弃 | 统一为 attributeBits 决定是否启用 alpha，未启用时输出 255 | 两样本的 `HasAlpha` 与像素 alpha 一致 |
 | C-5 | `TgaCodec` 调色板索引 | `index - First` 越界静默填黑 | 索引落在 `[First, First + Length)` 之外返回 `InvalidData` | 越界索引样本被拒 |
 | C-6 | `TgaCodec` 编码尺寸 | 宽高写 16 位时直接截断，大于 65535 无报错 | 已补编码前校验（`InvalidArgument`）。复核：`EncodeRequest.TryPrepare` 的 `IsValid` 已按 MaxEdge 65535 拒绝，本条属防御 | 超限样本被拒（防御项，公开入口报 `DimensionTooLarge`） |
-| C-7 | `PbmCodec` `isGrayscale` | P1 到 P6 一律标 `isGrayscale: true`，P6 彩色图误报灰度 | P6 解析后扫描一次判定是否全灰，其他类型按格式语义固定 | 彩色 P6 报告 false，全灰 P6 报告 true |
+| C-7 | `PbmCodec` `isGrayscale` | P1 到 P6 一律标 `isGrayscale: true`，P6 彩色图误报灰度 | 已落地：彩色类型（P3/P6）保守报 false。放弃"扫描判定全灰"分支（InfoOnly 不扫全图，两种模式报告须一致） | 彩色 P6 报告 false；锁定测试 `ColorP6_DoesNotReportGrayscale` |
 | C-8 | `GifCodec.Decode` | 既无局部调色板也无全局调色板的图像静默解为全零色 | 已落地：调色板为空时返回 `InvalidData` | 空调色板样本被拒；锁定测试 `Decode_ImageWithoutAnyPalette_ReturnsInvalidData`（该样本在 LZW 层同样会被拒，测试锁行为不断言具体层） |
 | C-9 | `GifFrameReader` disposal=2 | 恢复为全透明而非规范要求的逻辑屏幕背景色 | 已落地：头部解析输出背景索引，disposal=2 填背景色（无全局盘或索引越界时透明黑）；`ClearRect` 改为 `FillRect` 支持 32 位填充 | 指定背景色的动画处置区域颜色正确；两帧样本构造登记 F-5 |
-| C-10 | `PngFrameReader` APNG | blendOp 非 0/1 按 OVER 处理，fcTL 与 fdAT 序号不校验连续性 | 非法 blendOp 与序号断档返回 `InvalidData` | 两个畸形动画样本被拒 |
-| C-11 | `PngParser` PLTE 与 tRNS | 出现顺序与重复不校验，tRNS 长度不按颜色类型校验 | 加状态机：IDAT 之后拒绝 PLTE；tRNS 长度按 colorType 分支校验 | 顺序违规与长度违规样本被拒 |
+| C-10 | `PngFrameReader` APNG | blendOp 非 0/1 按 OVER 处理，fcTL 与 fdAT 序号不校验连续性 | 已落地：处置 0..2 与混合 0..1 之外拒绝；fcTL 与 fdAT 序号从 0 连续递增，断档返回 `InvalidData` | 两个畸形动画样本被拒；样本构造登记 F-5，本库自产 APNG 往返测试回归绿 |
+| C-11 | `PngParser` PLTE 与 tRNS | 出现顺序与重复不校验，tRNS 长度不按颜色类型校验 | 已落地：PLTE 限 IHDR 后首个 IDAT 前且唯一；tRNS 限首个 IDAT 前、唯一，长度按颜色类型（调色板 1 到条目数，灰度 2，真彩 6，带 alpha 类型禁止） | 锁定测试 `PlteAfterIdat_ReturnsInvalidData` 与 `TrnsOnAlphaColorType_ReturnsInvalidData` |
 | C-12 | `PngParser` 零长 IDAT | 零长 IDAT 直接判 `InvalidData`，宽松解码器可跳过 | 已落地：零长 IDAT 跳过并保持首个非空 IDAT 的起止 | 含零长 IDAT 的样本解码成功；锁定测试 `DecodesWithZeroLengthIdatChunk` |
 | C-13 | `ExrParser` 属性 | 重复属性静默覆盖，chlist 空名终止符不强制 | 已落地：属性名重复返回 `InvalidData`（序号比较），chlist 必须以空名终止 | 两个畸形样本被拒；样本构造登记 F-5 |
-| C-14 | `ExrParser` `BitsPerChannel` | 任一通道非 HALF 即报 32，混合类型误报 | 按 R/G/B 主通道判定；混合时取最高位深并在 `ImageInfo` 注释说明 | 混合通道样本位深符合主通道 |
+| C-14 | `ExrParser` `BitsPerChannel` | 任一通道非 HALF 即报 32，混合类型误报 | 已落地：只按 R/G/B 主通道判定，附加通道（Z、mask 等）不参与 | 混合通道样本位深符合主通道；样本构造登记 F-5 |
 | C-15 | `TiffMetadata` | 只认 magic 42 与 12 字节条目，BigTIFF 的 ICC 与方向恒报缺失 | 复用 `TiffLayout` 支持 magic 43 与 20 字节条目 | BigTIFF 样本方向与 ICC 正确 |
 | C-16 | `TiffCodec` 多页 | 每页复用首页的 Orientation 与 ICC | `TryDecodePage` 按目标页 IFD 解析 | 第二页朝向与首页不同的样本按页报告 |
 | C-17 | `Vp8LoopFilter` | 逐宏块交替垂直与水平滤波，与规范的帧级两遍序不一致，相邻边读到顺序不同的中间值 | 改为整帧两趟：先全部垂直边再全部水平边，需要缓存宏块模式与边界状态 | 同批对照确认产物合法且画质指标不降 |

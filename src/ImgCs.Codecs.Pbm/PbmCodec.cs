@@ -35,7 +35,7 @@ internal static class PbmCodec
             isInterlaced: false,
             orientation: 1,
             hasIccProfile: false,
-            isGrayscale: true,
+            isGrayscale: kind is not (Kind.RgbAscii or Kind.RgbBinary), // 审计修复：P3/P6 曾一律报灰度
             isLossless: true,
             frameCount: 1);
         if (!request.TryPrepare(info, out var prepared, out var allocatedRgba, out error))
