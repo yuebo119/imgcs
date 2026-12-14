@@ -76,6 +76,13 @@ internal static partial class GifCodec
                 position += bytes;
             }
 
+            // 审计修复（2026-12-14）：局部与全局调色板都缺失时曾静默解为全零色。
+            if (localPalette.Length == 0)
+            {
+                error = DecodeError.InvalidData;
+                return false;
+            }
+
             var paletteTable = BuildPaletteTable(localPalette);
 
             // TP04/§4.2：帧矩形与画布共用 options 生效上限（默认 1 亿），不再用解析层的

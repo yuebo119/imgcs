@@ -145,10 +145,14 @@ internal static class PngParser
                     break;
 
                 case Idat:
-                    if (length == 0) { error = DecodeError.InvalidData; return false; }
-                    if (idatCount == 0) idatStart = position + 8;
-                    idatEnd = position + 8 + length;
-                    idatCount++;
+                    // 审计修复（2026-12-14）：零长 IDAT 曾被判 InvalidData，宽松解码器可跳过。
+                    if (length > 0)
+                    {
+                        if (idatCount == 0) idatStart = position + 8;
+                        idatEnd = position + 8 + length;
+                        idatCount++;
+                    }
+
                     break;
 
                 case Iend:

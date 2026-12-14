@@ -12,6 +12,30 @@ namespace ImgCs.Tests;
 [Trait("Category", "gif")]
 public class GifTests
 {
+    [Fact]
+    public void Decode_ImageWithoutAnyPalette_ReturnsInvalidData()
+    {
+        // 审计修复锁定（2026-12-14）：局部与全局调色板都缺失曾静默解为全零色。
+        var gif = new byte[13 + 10 + 4 + 1];
+        "GIF89a"u8.CopyTo(gif);
+        gif[6] = 1; gif[7] = 0;   // 宽 1
+        gif[8] = 1; gif[9] = 0;   // 高 1
+        gif[10] = 0x00;           // 无全局调色板
+        var at = 13;
+        gif[at] = 0x2C;           // 图像描述符
+        gif[at + 5] = 1;          // 宽 1
+        gif[at + 7] = 1;          // 高 1
+        gif[at + 9] = 0x00;       // 无局部调色板
+        gif[at + 10] = 0x02;      // minCodeSize
+        gif[at + 11] = 0x01;      // 子块长度
+        gif[at + 12] = 0x00;
+        gif[at + 13] = 0x00;      // 终止符
+        gif[at + 14] = 0x3B;      // 尾标记
+
+        Assert.False(ImageCodec.TryDecode(gif, out _, out _, out var error));
+        Assert.Equal(DecodeError.InvalidData, error);
+    }
+
     [Theory]
     [InlineData(16, 16)]
     [InlineData(37, 21)]

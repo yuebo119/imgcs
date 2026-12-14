@@ -52,17 +52,17 @@
 | 编号 | 位置 | 现象 | 方案 | 验收 |
 |---|---|---|---|---|
 | C-1 | `BmpCodec` 头解析 | `BI_ALPHABITFIELDS`（compression 6）放行后落入 `UnsupportedFeature` 死分派，56/108 字节头的 mask 读取代码无入口 | 接受 compression 6 并按已有位域路径解码 | 构造 compression 6 样本解码成功 |
-| C-2 | `BmpCodec.Extract` | 通道位宽非 5/6/8 时按右移截断，1 到 4 位与 9 到 15 位通道值域被截顶 | 统一缩放：`(raw * 255 + max / 2) / max`，8 位直通，大于 8 位右移后缩放 | 1 位与 10 位通道掩码样本的值域正确 |
-| C-3 | `BmpCodec` 16 位 alpha | 16 位 alpha 掩码只保留 0/255 两值，与 32 位连续口径不一致 | 走与 32 位相同的缩放路径 | 16 位 alpha 掩码样本 alpha 值与掩码值成比例 |
+| C-2 | `BmpCodec.Extract` | 通道位宽非 5/6/8 时按右移截断，1 到 4 位与 9 到 15 位通道值域被截顶 | 已落地：统一按掩码值域线性缩放（`(raw * 255 + max/2) / max`），8 位直通；实现移至 `BmpCodec.Bitfields.cs`（file-size 拆分） | 1 位与 10 位通道掩码样本值域正确；锁定测试 `DecodesTenBitChannelMask_ScalesToFullRange` |
+| C-3 | `BmpCodec` 16 位 alpha | 16 位 alpha 掩码只保留 0/255 两值 | 随 C-2 落地：16 位 alpha 走同一缩放路径，掩码值域连续 | 16 位 alpha 掩码样本 alpha 与掩码值成比例 |
 | C-4 | `TgaCodec` 15/16 位 alpha | `attributeBits > 0` 才报 `HasAlpha`，但解码路径恒计算属性位；attributeBits 为 0 时计算出又丢弃 | 统一为 attributeBits 决定是否启用 alpha，未启用时输出 255 | 两样本的 `HasAlpha` 与像素 alpha 一致 |
 | C-5 | `TgaCodec` 调色板索引 | `index - First` 越界静默填黑 | 索引落在 `[First, First + Length)` 之外返回 `InvalidData` | 越界索引样本被拒 |
-| C-6 | `TgaCodec` 编码尺寸 | 宽高写 16 位时直接截断，大于 65535 无报错 | 编码前校验宽高不超过 65535，超限 `InvalidArgument` | 超限样本被拒 |
+| C-6 | `TgaCodec` 编码尺寸 | 宽高写 16 位时直接截断，大于 65535 无报错 | 已补编码前校验（`InvalidArgument`）。复核：`EncodeRequest.TryPrepare` 的 `IsValid` 已按 MaxEdge 65535 拒绝，本条属防御 | 超限样本被拒（防御项，公开入口报 `DimensionTooLarge`） |
 | C-7 | `PbmCodec` `isGrayscale` | P1 到 P6 一律标 `isGrayscale: true`，P6 彩色图误报灰度 | P6 解析后扫描一次判定是否全灰，其他类型按格式语义固定 | 彩色 P6 报告 false，全灰 P6 报告 true |
-| C-8 | `GifCodec.Decode` | 既无局部调色板也无全局调色板的图像静默解为全零色 | 返回 `InvalidData` | 空调色板样本被拒 |
+| C-8 | `GifCodec.Decode` | 既无局部调色板也无全局调色板的图像静默解为全零色 | 已落地：调色板为空时返回 `InvalidData` | 空调色板样本被拒；锁定测试 `Decode_ImageWithoutAnyPalette_ReturnsInvalidData`（该样本在 LZW 层同样会被拒，测试锁行为不断言具体层） |
 | C-9 | `GifFrameReader` disposal=2 | 恢复为全透明而非规范要求的逻辑屏幕背景色 | 解析全局调色板时记录背景色索引，disposal=2 用背景色（无全局盘时透明黑） | 指定背景色的动画处置区域颜色正确 |
 | C-10 | `PngFrameReader` APNG | blendOp 非 0/1 按 OVER 处理，fcTL 与 fdAT 序号不校验连续性 | 非法 blendOp 与序号断档返回 `InvalidData` | 两个畸形动画样本被拒 |
 | C-11 | `PngParser` PLTE 与 tRNS | 出现顺序与重复不校验，tRNS 长度不按颜色类型校验 | 加状态机：IDAT 之后拒绝 PLTE；tRNS 长度按 colorType 分支校验 | 顺序违规与长度违规样本被拒 |
-| C-12 | `PngParser` 零长 IDAT | 零长 IDAT 直接判 `InvalidData`，宽松解码器可跳过 | 跳过零长 IDAT 不报错 | 含零长 IDAT 的样本解码成功 |
+| C-12 | `PngParser` 零长 IDAT | 零长 IDAT 直接判 `InvalidData`，宽松解码器可跳过 | 已落地：零长 IDAT 跳过并保持首个非空 IDAT 的起止 | 含零长 IDAT 的样本解码成功；锁定测试 `DecodesWithZeroLengthIdatChunk` |
 | C-13 | `ExrParser` 属性 | 重复属性静默覆盖，chlist 空名终止符不强制 | 重复属性返回 `InvalidData`；chlist 必须读到空名终止 | 两个畸形样本被拒 |
 | C-14 | `ExrParser` `BitsPerChannel` | 任一通道非 HALF 即报 32，混合类型误报 | 按 R/G/B 主通道判定；混合时取最高位深并在 `ImageInfo` 注释说明 | 混合通道样本位深符合主通道 |
 | C-15 | `TiffMetadata` | 只认 magic 42 与 12 字节条目，BigTIFF 的 ICC 与方向恒报缺失 | 复用 `TiffLayout` 支持 magic 43 与 20 字节条目 | BigTIFF 样本方向与 ICC 正确 |

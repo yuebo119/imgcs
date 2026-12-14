@@ -68,6 +68,13 @@ internal static partial class TgaCodec
         var options = request.Options;
         var destination = request.Destination;
 
+        // 审计修复（2026-12-14）：宽高字段是 16 位，超限曾静默截断写出错尺寸头。
+        if (width > ushort.MaxValue || height > ushort.MaxValue)
+        {
+            error = EncodeError.InvalidArgument;
+            return false;
+        }
+
         var hasAlpha = PixelOps.HasAlpha(rgba, sourceStride, width, height);
 
         var bpp = hasAlpha ? 32 : 24;

@@ -12,6 +12,53 @@ namespace ImgCs.Tests;
 [Trait("Category", "png")]
 public class PngDecodeTests
 {
+    [Fact]
+    public void DecodesWithZeroLengthIdatChunk()
+    {
+        // 审计修复锁定（2026-12-14）：零长 IDAT 曾判 InvalidData，宽松解码器应跳过。
+        var png = PngFixtures.Encode(8, 8, IpColorType.RgbWithAlpha, PngBitDepth.Bit8, PngInterlaceMode.None);
+        var withEmpty = InsertBeforeIend(png, "IDAT", []);
+
+        Assert.True(ImageCodec.TryDecode(withEmpty, out var pixels, out _, out var error), error.ToString());
+        Assert.Equal(8 * 8 * 4, pixels.Length);
+    }
+
+    private static byte[] InsertBeforeIend(byte[] png, string type, byte[] payload)
+    {
+        var iend = -1;
+        for (var i = 8; i + 8 <= png.Length;)
+        {
+            var length = (png[i] << 24) | (png[i + 1] << 16) | (png[i + 2] << 8) | png[i + 3];
+            if (png[i + 4] == 'I' && png[i + 5] == 'E' && png[i + 6] == 'N' && png[i + 7] == 'D') { iend = i; break; }
+            i += 12 + length;
+        }
+
+        if (iend < 0) throw new InvalidOperationException("PNG 缺少 IEND");
+
+        var t = System.Text.Encoding.ASCII.GetBytes(type);
+        var chunk = new byte[12 + payload.Length];
+        BinaryPrimitives.WriteUInt32BigEndian(chunk, (uint)payload.Length);
+        t.CopyTo(chunk, 4);
+        payload.CopyTo(chunk, 8);
+        var crcData = new byte[4 + payload.Length];
+        t.CopyTo(crcData, 0);
+        payload.CopyTo(crcData, 4);
+        var crc = 0xFFFFFFFFu;
+        foreach (var b in crcData)
+        {
+            crc ^= b;
+            for (var k = 0; k < 8; k++) crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+        }
+
+        BinaryPrimitives.WriteUInt32BigEndian(chunk.AsSpan(8 + payload.Length), ~crc);
+
+        var result = new byte[png.Length + chunk.Length];
+        png.AsSpan(0, iend).CopyTo(result);
+        chunk.CopyTo(result, iend);
+        png.AsSpan(iend).CopyTo(result.AsSpan(iend + chunk.Length));
+        return result;
+    }
+
     [Theory]
     [InlineData(IpColorType.RgbWithAlpha, PngBitDepth.Bit8, PngInterlaceMode.None)]
     [InlineData(IpColorType.Rgb, PngBitDepth.Bit8, PngInterlaceMode.None)]
