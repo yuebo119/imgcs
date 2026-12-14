@@ -65,8 +65,8 @@
 | C-12 | `PngParser` 零长 IDAT | 零长 IDAT 直接判 `InvalidData`，宽松解码器可跳过 | 已落地：零长 IDAT 跳过并保持首个非空 IDAT 的起止 | 含零长 IDAT 的样本解码成功；锁定测试 `DecodesWithZeroLengthIdatChunk` |
 | C-13 | `ExrParser` 属性 | 重复属性静默覆盖，chlist 空名终止符不强制 | 已落地：属性名重复返回 `InvalidData`（序号比较），chlist 必须以空名终止 | 两个畸形样本被拒；样本构造登记 F-5 |
 | C-14 | `ExrParser` `BitsPerChannel` | 任一通道非 HALF 即报 32，混合类型误报 | 已落地：只按 R/G/B 主通道判定，附加通道（Z、mask 等）不参与 | 混合通道样本位深符合主通道；样本构造登记 F-5 |
-| C-15 | `TiffMetadata` | 只认 magic 42 与 12 字节条目，BigTIFF 的 ICC 与方向恒报缺失 | 复用 `TiffLayout` 支持 magic 43 与 20 字节条目 | BigTIFF 样本方向与 ICC 正确 |
-| C-16 | `TiffCodec` 多页 | 每页复用首页的 Orientation 与 ICC | `TryDecodePage` 按目标页 IFD 解析 | 第二页朝向与首页不同的样本按页报告 |
+| C-15 | `TiffMetadata` | 只认 magic 42 与 12 字节条目，BigTIFF 的 ICC 与方向恒报缺失 | 已落地：全部读取路径经 `TiffLayout`（魔数 43、20 字节条目、8 字节计数与偏移）；三处 IFD 遍历收敛到 `TryOpenIfd` | 锁定测试 `BigTiff_ReadsOrientationAndIccFromIfd0` |
+| C-16 | `TiffCodec` 多页 | 每页复用首页的 Orientation 与 ICC | 已落地：`ReadOrientation`/`HasIccProfile` 加 `pageIndex`（沿 next IFD 链定位），`TryDecodePage` 传目标页 | 锁定测试 `ReadOrientation_PerPage_ReadsTargetIfd` |
 | C-17 | `Vp8LoopFilter` | 逐宏块交替垂直与水平滤波，与规范的帧级两遍序不一致，相邻边读到顺序不同的中间值 | 改为整帧两趟：先全部垂直边再全部水平边，需要缓存宏块模式与边界状态 | 同批对照确认产物合法且画质指标不降 |
 | C-18 | `AniParser` | 不看 anih 帧数，从非 fram 列表的块取帧 | 按 anih 校验帧数并只在 fram 列表取 | 畸形 ANI 被拒或取帧正确 |
 
@@ -75,9 +75,9 @@
 | 编号 | 位置 | 现象 | 方案 | 验收 |
 |---|---|---|---|---|
 | D-1 | `BufferPool.Return` | Release 无所有权校验，外来数组归还后会被下个租借者覆写；`SourceView.Dispose` 字段 readonly 导致非幂等 | 结构性修复：归还入口只保留 `PooledBuffer`/`SourceBuffer` 等 owner 类型可调，codec 内禁止裸 `Return`；`SourceView` 状态字段去 readonly 加 `Interlocked.Exchange` | 并发双重归还测试通过；误归还调用方数组的编译期不可达 |
-| D-2 | `DecodeRequest.TryPrepare` 与 `TryPrepareFloat` | `MaxWorkingSetBytes` 只比输出像素缓冲，文档承诺的行缓冲与格式内部状态未计入 | 二选一取其一：把 XML 注释与 `DecodeOptions` 文档改为"输出像素缓冲上限"并注明系数与行缓冲另计；或按格式补系数估算。推荐前者（不扩公开面，口径可验证） | 文档与实现一致；新增口径测试锁定超限行为 |
-| D-3 | `DecodeOptions.Equals` | 按钳制后的 `EffectiveMaxPixels` 比较，与 `MaxPixels` getter 不一致，`AllowAboveDefaultPixels=false` 且显式设 2 亿时与 default 判等 | `Equals` 与 `GetHashCode` 改按原始存储字段；`EffectiveMaxPixels` 只用于判定 | 两个语义不同实例不相等；既有等价性测试更新 |
-| D-4 | `ImageMetadata.Equals` | 用原始 `_orientation` 比较，`default` 与显式 1 判不等 | 按 getter 归一值比较 | 两实例相等且哈希一致 |
+| D-2 | `DecodeRequest.TryPrepare` 与 `TryPrepareFloat` | `MaxWorkingSetBytes` 只比输出像素缓冲，文档承诺的行缓冲与格式内部状态未计入 | 已落地（取改文档）：`DecodeOptions.MaxWorkingSetBytes` XML 注释改为明确"按输出像素缓冲估算，行缓冲与格式内部状态另计" | 口径与实现一致；既有 `DecodeLimits` 与 `Tp15Tp16` 测试回归绿 |
+| D-3 | `DecodeOptions.Equals` | 按钳制后的 `EffectiveMaxPixels` 比较，与 `MaxPixels` getter 不一致 | 复核后维持现状：等价性按生效值由 TP10/T-G21 锁定（行为相同的实例应判等），改 getter 改变公开行为属破坏性变更，登记 ADR 候选而非本轮修 | 既有等价性测试保持绿；分歧见本文第 6 节 |
+| D-4 | `ImageMetadata.Equals` | 用原始 `_orientation` 比较，`default` 与显式 1 判不等 | 已落地：`Equals` 与 `GetHashCode` 按 getter 归一值（0 等价 1） | 既有元数据测试回归绿 |
 | D-5 | `DecodeOptions.PixelFormat` | init 直写无 `OptionGuard`，未定义值延后到门面才拒 | init 校验 `OptionGuard.Defined` | 未定义枚举值在构造点抛 |
 | D-6 | `EncodeRequest` | `bpp == 0 ? 4 : bpp` 把未定义布局 fail-open 当 Rgba32 | 未定义布局返回 `InvalidArgument` | 未定义布局样本被拒 |
 | D-7 | `ImageCodec.Pages` `TryReadPageCount` | 页数为 0 返回 false 但 `error` 为 `None` | 已补 `InvalidData`。复核：`TryWalkIfdChain` 对 `offset <= 0` 已返回错误，页数为 0 的成功路径实际不可达，本条属防御 | 失败必带错误码（防御项，无独立样本） |

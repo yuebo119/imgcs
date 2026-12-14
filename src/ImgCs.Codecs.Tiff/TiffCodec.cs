@@ -26,7 +26,8 @@ internal static partial class TiffCodec
         }
 
         var info = new ImageInfo(ImageFormat.Tiff, file.Width, file.Height, (byte)file.BitsPerSample, file.HasAlpha, isInterlaced: false,
-            orientation: (byte)TiffMetadata.ReadOrientation(request.Input), hasIccProfile: TiffMetadata.HasIccProfile(request.Input), isGrayscale: false, isLossless: true, frameCount: 1); // TP13-b codec 自填
+            // TP13-b codec 自填；审计修复（2026-12-14，C-16）：方向与 ICC 按目标页读取，不再恒取首页。
+            orientation: (byte)TiffMetadata.ReadOrientation(request.Input, pageIndex), hasIccProfile: TiffMetadata.HasIccProfile(request.Input, pageIndex), isGrayscale: false, isLossless: true, frameCount: 1);
 
         // 浮点域（ADR-022 决策 2）：由请求的输出域决定，不再是平行入口。
         if (request.Domain == OutputDomain.Float32)

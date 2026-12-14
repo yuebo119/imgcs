@@ -59,8 +59,10 @@ public readonly struct ImageMetadata : IEquatable<ImageMetadata>
     public bool IsEmpty => _iccProfile.IsEmpty && _exif.IsEmpty && _xmp.IsEmpty;
 
     /// <inheritdoc/>
+    // 审计修复（2026-12-14）：按公开 getter 的归一值比较（0 等价于 1），与语义相等一致；
+    // 旧实现比原始字段，default 与显式 Orientation=1 判不等。
     public bool Equals(ImageMetadata other) =>
-        _orientation == other._orientation &&
+        Orientation == other.Orientation &&
         _iccProfile.Span.SequenceEqual(other._iccProfile.Span) &&
         _exif.Span.SequenceEqual(other._exif.Span) &&
         _xmp.Span.SequenceEqual(other._xmp.Span);
@@ -72,7 +74,7 @@ public readonly struct ImageMetadata : IEquatable<ImageMetadata>
     public override int GetHashCode()
     {
         var hash = new HashCode();
-        hash.Add(_orientation);
+        hash.Add(Orientation);
         hash.Add(_iccProfile.Length);
         hash.Add(_exif.Length);
         hash.Add(_xmp.Length);
