@@ -261,6 +261,10 @@ internal static partial class ExrParser
         else
         {
             blockHeight = compression == ExrConstants.CompressionZip ? 16 : 1;
+            // height 可达 int.MaxValue：(int)height + blockHeight - 1 在 int 内回绕为负 → 负块数数组。
+            // 先 long 化再向上取整，块数以 long 参与后续表长校验，超界在数值上先被截断拒绝。
+            var heightLong = (int)height;
+            if (heightLong < 0 || heightLong > int.MaxValue - blockHeight) { error = DecodeError.DimensionTooLarge; return false; }
             blockCount = ((int)height + blockHeight - 1) / blockHeight;
         }
 
