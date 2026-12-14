@@ -188,12 +188,10 @@ internal static class Convolution
                 var p = (x - radius) * 4;
                 for (var k = 0; k < taps; k += 2, p += 8)
                 {
-                    acc0 += Vector128.Create((int)row[p], (int)row[p + 1], (int)row[p + 2], (int)row[p + 3])
-                            * Vector128.Create(weights[k]);
+                    acc0 += PixelLoad.Load4(row, p) * Vector128.Create(weights[k]);
                     if (k + 1 < taps)
                     {
-                        acc1 += Vector128.Create((int)row[p + 4], (int)row[p + 5], (int)row[p + 6], (int)row[p + 7])
-                                * Vector128.Create(weights[k + 1]);
+                        acc1 += PixelLoad.Load4(row, p + 4) * Vector128.Create(weights[k + 1]);
                     }
                 }
 
@@ -252,13 +250,11 @@ internal static class Convolution
                 for (var k = 0; k < taps; k += 2)
                 {
                     var p0 = ((y - radius + k) & windowMask) * stripStride + col;
-                    acc0 += Vector128.Create((int)strip[p0], (int)strip[p0 + 1], (int)strip[p0 + 2], (int)strip[p0 + 3])
-                            * Vector128.Create(weights[k]);
+                    acc0 += PixelLoad.Load4(strip, p0) * Vector128.Create(weights[k]);
                     if (k + 1 < taps)
                     {
                         var p1 = ((y - radius + k + 1) & windowMask) * stripStride + col;
-                        acc1 += Vector128.Create((int)strip[p1], (int)strip[p1 + 1], (int)strip[p1 + 2], (int)strip[p1 + 3])
-                                * Vector128.Create(weights[k + 1]);
+                        acc1 += PixelLoad.Load4(strip, p1) * Vector128.Create(weights[k + 1]);
                     }
                 }
 

@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Runtime.Intrinsics;
 
 namespace ImgCs.Imaging;
@@ -7,18 +6,6 @@ namespace ImgCs.Imaging;
 // 主文件回到 400 行以内（ADR-022 决策 4）。
 internal static partial class Resampler
 {
-    /// <summary>
-    /// P3-2（2026-12-14）：4 个像素字节一次装入 Vector128&lt;int&gt;。
-    /// 旧写法用 4 个标量实参构造，x86 上展开为多次插 lane；这里改为一次 4 字节读
-    /// 加两级零扩展（vmovd + vpmovzxbw + vpmovzxwd），结果逐元素相同。
-    /// </summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    private static Vector128<int> LoadPixel4(ReadOnlySpan<byte> source, int offset)
-    {
-        var packed = Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(source[offset..])).AsByte();
-        return Vector128.WidenLower(Vector128.WidenLower(packed)).AsInt32();
-    }
-
     private static void ResampleRow(ReadOnlySpan<byte> source, Span<byte> destination, int destinationWidth, WeightTable table)
     {
         for (var x = 0; x < destinationWidth; x++)
@@ -36,13 +23,13 @@ internal static partial class Resampler
             var t = 0;
             for (; t + 1 < count; t += 2, p += 8)
             {
-                acc0 += LoadPixel4(source, p) * Vector128.Create(table.Weights[offset + t]);
-                acc1 += LoadPixel4(source, p + 4) * Vector128.Create(table.Weights[offset + t + 1]);
+                acc0 += PixelLoad.Load4(source, p) * Vector128.Create(table.Weights[offset + t]);
+                acc1 += PixelLoad.Load4(source, p + 4) * Vector128.Create(table.Weights[offset + t + 1]);
             }
 
             if (t < count)
             {
-                acc0 += LoadPixel4(source, p) * Vector128.Create(table.Weights[offset + t]);
+                acc0 += PixelLoad.Load4(source, p) * Vector128.Create(table.Weights[offset + t]);
             }
 
             var total = acc0 + acc1;
@@ -70,14 +57,14 @@ internal static partial class Resampler
             {
                 var p0 = ((start + t) & windowMask) * stripStride + col;
                 var p1 = ((start + t + 1) & windowMask) * stripStride + col;
-                acc0 += LoadPixel4(strip, p0) * Vector128.Create(table.Weights[offset + t]);
-                acc1 += LoadPixel4(strip, p1) * Vector128.Create(table.Weights[offset + t + 1]);
+                acc0 += PixelLoad.Load4(strip, p0) * Vector128.Create(table.Weights[offset + t]);
+                acc1 += PixelLoad.Load4(strip, p1) * Vector128.Create(table.Weights[offset + t + 1]);
             }
 
             if (t < count)
             {
                 var p = ((start + t) & windowMask) * stripStride + col;
-                acc0 += LoadPixel4(strip, p) * Vector128.Create(table.Weights[offset + t]);
+                acc0 += PixelLoad.Load4(strip, p) * Vector128.Create(table.Weights[offset + t]);
             }
 
             var total = acc0 + acc1;
