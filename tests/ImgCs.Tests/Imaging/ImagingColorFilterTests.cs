@@ -8,6 +8,55 @@ namespace ImgCs.Tests;
 [Trait("Category", "imaging")]
 public class ImagingColorFilterTests
 {
+    [Theory]
+    [InlineData(-100)]
+    [InlineData(-90)]
+    [InlineData(-70)]
+    [InlineData(-50)]
+    [InlineData(-30)]
+    [InlineData(-10)]
+    [InlineData(0)]
+    [InlineData(10)]
+    [InlineData(30)]
+    [InlineData(37)]
+    [InlineData(50)]
+    [InlineData(70)]
+    [InlineData(90)]
+    [InlineData(100)]
+    public void Saturation_VectorizedPath_MatchesScalarOracle(int percent)
+    {
+        // P3-3 锁定（2026-12-14）：向量路径的 /1000 与有符号 /100 用魔数加校正，
+        // 与标量公式必须逐字节一致；宽度 65 覆盖 4 像素批与尾部标量两条路径，
+        // 随机 4096 像素覆盖各通道组合。
+        const int width = 65, height = 63;
+        var source = new byte[width * height * 4];
+        var state = 0x1234u;
+        for (var i = 0; i < source.Length; i++)
+        {
+            state = state * 1664525u + 1013904223u;
+            source[i] = (byte)(state >> 24);
+        }
+
+        var destination = new byte[source.Length];
+        Assert.True(ImageOps.Saturation(new ImageView(source, width, height, width * 4, PixelFormat.Rgba32), destination, width * 4, new SaturationOptions { Percent = percent }, out var error), error.ToString());
+
+        var factor = 100 + percent;
+        var expected = new byte[source.Length];
+        for (var i = 0; i < width * height; i++)
+        {
+            var p = i * 4;
+            var gray = (byte)((299 * source[p] + 587 * source[p + 1] + 114 * source[p + 2] + 500) / 1000);
+            expected[p] = Clamp(gray + (source[p] - gray) * factor / 100);
+            expected[p + 1] = Clamp(gray + (source[p + 1] - gray) * factor / 100);
+            expected[p + 2] = Clamp(gray + (source[p + 2] - gray) * factor / 100);
+            expected[p + 3] = source[p + 3];
+        }
+
+        Assert.Equal(expected, destination);
+    }
+
+    private static byte Clamp(int value) => value <= 0 ? (byte)0 : value >= 255 ? (byte)255 : (byte)value;
+
     private static byte[] BuildSolid(int width, int height, byte r, byte g, byte b, byte a = 255)
     {
         var rgba = new byte[width * height * 4];
