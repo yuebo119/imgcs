@@ -120,10 +120,13 @@ internal static partial class WebpCodec
                 {
                     if (FrameDiff.TryGetChangedRect(previousFrame, canvas, canvasWidth, canvasHeight, out var rect))
                     {
-                        rectX = rect.X;
-                        rectY = rect.Y;
-                        rectWidth = rect.Width;
-                        rectHeight = rect.Height;
+                        // ANMF 的 x/y 以 2 像素为单位存储（WebP 容器规范）：写端必须把像素坐标
+                        // 对齐到偶数（读端恒 *2），否则奇数偏移被读端放大成 2 倍而错位。
+                        // 左/上取偶向下，宽/高补齐到覆盖原矩形。
+                        rectX = rect.X & ~1;
+                        rectY = rect.Y & ~1;
+                        rectWidth = Math.Min(canvasWidth - rectX, rect.Width + (rect.X - rectX));
+                        rectHeight = Math.Min(canvasHeight - rectY, rect.Height + (rect.Y - rectY));
                         FrameDiff.CopyRect(canvas, canvasWidth, rectX, rectY, rectWidth, rectHeight, rectBuffer);
                         rgba = rectBuffer[..(rectWidth * rectHeight * 4)];
                     }
@@ -256,11 +259,13 @@ internal static partial class WebpCodec
         bool lossless)
     {
         // ANMF 载荷：16 字节帧头 + 静态位流子块（ALPH 可选 + VP8，或 VP8L）。
+        // 审计修复（2026-12-14）：x/y 字段以 2 像素为单位，调用方已把矩形对齐到偶数（见帧差段），
+        // 此处除以 2 才是规范单位；旧实现直写像素值，读端 *2 解释造成 2 倍偏移。
         var payloadStart = position + 8;
         var header = destination.Slice(payloadStart, 16);
         header.Clear();
-        WriteUInt24(header, 0, rectX);
-        WriteUInt24(header, 3, rectY);
+        WriteUInt24(header, 0, rectX / 2);
+        WriteUInt24(header, 3, rectY / 2);
         WriteUInt24(header, 6, rectWidth - 1);
         WriteUInt24(header, 9, rectHeight - 1);
         var duration = Math.Clamp(delayMilliseconds, 0, 0xFFFFFF);

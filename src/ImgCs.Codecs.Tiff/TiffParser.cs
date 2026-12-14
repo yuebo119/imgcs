@@ -301,9 +301,12 @@ internal static partial class TiffParser
 
             if (plan.TileWidth % 16 != 0) { error = DecodeError.InvalidData; return false; }
 
-            // 平铺声明尺寸上限：与图像宽高挂钩，声明大于整图即数据非法（TileLength 无 %16 约束，同口径）。
-            // 守卫按图像面积而非硬编码上限，16×16 图声明 16×8388608 平铺不再能触发 GB 级租借。
-            if ((long)plan.TileWidth * plan.TileLength > (long)plan.Width * plan.Height + plan.TileWidth + plan.TileLength)
+            // 平铺声明尺寸上限：固定平铺尺寸大于图像是合法的（37×21 图配 64×64 平铺是常规写法），
+            // 但平铺不得与图像规模脱钩放大。判据取 max(图像面积, 1M 像素)：1M 覆盖 256×256 等
+            // 标准平铺配微型图，16×8388608 这类 GB 级声明（1.3 亿像素）仍被拒。
+            const long MinTileAreaAllowance = 1 << 20;
+            var imageArea = (long)plan.Width * plan.Height;
+            if ((long)plan.TileWidth * plan.TileLength > Math.Max(imageArea, MinTileAreaAllowance))
             {
                 error = DecodeError.InvalidData;
                 return false;

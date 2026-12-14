@@ -142,7 +142,9 @@ internal static partial class WebpCodec
         return true;
     }
 
-    public static int GetMaxEncodedSize(int width, int height) => 12 + 8 + 64 + width * height * 8 + 1024;
+    // 审计加固（2026-12-14）：width*height*8 在 16384² 时达 2^31 回绕为负；long 计算后夹上界。
+    public static int GetMaxEncodedSize(int width, int height) =>
+        (int)Math.Min(int.MaxValue, 12L + 8 + 64 + (long)width * height * 8 + 1024);
 
     public static bool TryEncode(in EncodeRequest<EmptyEncodeConfig> request, out EncodeResult result)
     {

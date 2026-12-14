@@ -29,6 +29,51 @@ public class WebpAnimationEncodeTests
     }
 
     [Fact]
+    public void Lossless_OddOffsetChange_RoundTripsExactly()
+    {
+        // 审计修复锁定（2026-12-14）：ANMF x/y 以 2 像素为单位存储。旧写端直写像素值、
+        // 读端 *2 解释，奇数 x 的变化矩形会被放大 2 倍而错位。修复后矩形向偶数对齐，
+        // 无损档解码须与原帧逐像素一致。
+        const int w = 9, h = 4;
+        var first = TestCorpus.Build(TestCorpusProfile.PhotoLike, w, h, 7);
+        var second = (byte[])first.Clone();
+        // 只改 x=3（奇数）起始的 3 列，构造奇数偏移矩形。
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 3; x < 6; x++)
+            {
+                var o = (y * w + x) * 4;
+                second[o] = 255; second[o + 1] = 0; second[o + 2] = 255; second[o + 3] = 255;
+            }
+        }
+
+        var frames = new[]
+        {
+            new AnimationFrame(first, 100, 0, 0, w, h),
+            new AnimationFrame(second, 100, 0, 0, w, h),
+        };
+        var bound = ImageCodec.GetMaxEncodedSizeWebpFrames(w, h, 2);
+        var destination = new byte[bound];
+        Assert.True(ImageCodec.TryEncodeWebpFrames(frames, w, h, new WebpAnimationEncodeOptions { Lossless = true }, destination, out var written, out var encodeError), encodeError.ToString());
+
+        var readBack = new List<AnimationFrame>();
+        Assert.True(ImageCodec.TryEnumerateFrames(destination.AsSpan(0, written), readBack, out _, out var decodeError), decodeError.ToString());
+        Assert.Equal(2, readBack.Count);
+        Assert.Equal(first, readBack[0].Pixels.ToArray());
+        Assert.Equal(second, readBack[1].Pixels.ToArray());
+    }
+
+    [Fact]
+    public void GetMaxEncodedSize_AtMaxValidDimensions_PositiveAndOversizeThrows()
+    {
+        // 审计加固（2026-12-14）：上界公式内部改 long 计算防回绕。
+        // 10000×10000 为一亿像素上限，是公开入口可达的最大尺寸；超出即抛而非返回负值。
+        var bound = ImageCodec.GetMaxEncodedSize(10000, 10000, ImageFormat.Webp);
+        Assert.True(bound > 0);
+        Assert.Throws<ArgumentOutOfRangeException>(() => ImageCodec.GetMaxEncodedSize(16384, 16384, ImageFormat.Webp));
+    }
+
+    [Fact]
     public void Lossy_TwoFrames_RoundTripAndReadAnimationInfo()
     {
         var frames = Frames();

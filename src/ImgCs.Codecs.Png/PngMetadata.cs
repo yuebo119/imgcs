@@ -202,8 +202,16 @@ internal static class PngMetadata
             using var input = new MemoryStream(compressed.ToArray(), writable: false);
             using var zlib = new ZLibStream(input, CompressionMode.Decompress);
             using var output = new MemoryStream();
-            zlib.CopyTo(output);
-            if (output.Length > MaxIccBytes) return false;
+            // 审计修复（2026-12-14）：原 CopyTo(output) 先无界膨胀、事后才查上限，畸形容器可
+            // 让几十字节膨胀到 GB 级驻留。改为与 iCCP 同口径的分块读，超限立即停并拒绝。
+            var buffer = new byte[16384];
+            int read;
+            while ((read = zlib.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                if (output.Length + read > MaxIccBytes) return false;
+                output.Write(buffer, 0, read);
+            }
+
             result = output.ToArray();
             return true;
         }

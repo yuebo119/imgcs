@@ -311,9 +311,12 @@ internal static class WebpFrameReader
         while (scan + 8 <= end)
         {
             var fourCc = span.Slice(scan, 4);
-            var size = (int)ReadUInt32(span, scan + 4);
+            // 审计修复（2026-12-14）：>=2^31 的伪造长度转 int 变负会绕过下方越界检查，
+            // 随后 Slice 负长度抛异常逃出 Try 契约。长度先按 long 校验。
+            var sizeLong = (long)ReadUInt32(span, scan + 4);
+            if (scan + 8L + sizeLong > end) break;
+            var size = (int)sizeLong;
             var padded = size + (size & 1);
-            if (scan + 8 + padded > end) break;
             if (fourCc.SequenceEqual("VP8 "u8) || fourCc.SequenceEqual("VP8L"u8)) hasImage = true;
             bodyLength += 8 + padded;
             scan += 8 + padded;

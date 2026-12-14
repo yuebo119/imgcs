@@ -120,14 +120,13 @@ internal static partial class PngFrameReader
                             data, canvas, plan.Width, plan.Height, plan.BitDepth, plan.ColorType, plan.Interlace,
                             canvasPalette, canvasTransparency,
                             frameLeft, frameTop, frameWidth, frameHeight,
-                            delayMs, disposeOp, blendOp, payloads, frames, ref frameCount, ref savedCanvas, out error))
+                            delayMs, disposeOp, blendOp, payloads, frames, ref frameCount, ref savedCanvas, options, out error))
                     {
                         return false;
                     }
                 }
 
-                if (length < 26) { error = DecodeError.InvalidData; return false; }
-                frameWidth = (int)ReadUInt32(span, payloadStart + 4);
+                if (length < 26) { error = DecodeError.InvalidData; return false; }                frameWidth = (int)ReadUInt32(span, payloadStart + 4);
                 frameHeight = (int)ReadUInt32(span, payloadStart + 8);
                 if (!ImageSizeLimits.IsValidAboveDefault(frameWidth, frameHeight))
                 {
@@ -161,7 +160,7 @@ internal static partial class PngFrameReader
                             data, canvas, plan.Width, plan.Height, plan.BitDepth, plan.ColorType, plan.Interlace,
                             canvasPalette, canvasTransparency,
                             frameLeft, frameTop, frameWidth, frameHeight,
-                            delayMs, disposeOp, blendOp, payloads, frames, ref frameCount, ref savedCanvas, out error))
+                            delayMs, disposeOp, blendOp, payloads, frames, ref frameCount, ref savedCanvas, options, out error))
                     {
                         return false;
                     }
@@ -204,6 +203,7 @@ internal static partial class PngFrameReader
         ICollection<AnimationFrame> frames,
         ref int frameCount,
         ref byte[]? savedCanvas,
+        in DecodeOptions options,
         out DecodeError error)
     {
         error = DecodeError.None;
@@ -236,8 +236,10 @@ internal static partial class PngFrameReader
             byte[] subPixels;
             try
             {
+                // 审计修复（2026-12-14）：子帧解码透传调用方的收紧限额（MaxEdge/MaxPixels/
+                // MaxInputBytes/工作集预算），旧实现恒用 Default，小画布声明大子帧可超额分配。
                 var request = new DecodeRequest(
-                    subImage.AsSpan(0, subImageLength), default, DecodeOptions.Default, DecodeMode.DecodeAllocate);
+                    subImage.AsSpan(0, subImageLength), default, options, DecodeMode.DecodeAllocate);
                 if (!PngCodec.TryDecode(in request, out var subResult) || subResult.AllocatedRgba is null)
                 {
                     error = subResult.Error == DecodeError.None ? DecodeError.InvalidData : subResult.Error;
