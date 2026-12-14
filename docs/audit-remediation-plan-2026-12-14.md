@@ -1,0 +1,199 @@
+# 全库审计整改方案（2026-12-14）
+
+> 本文只收录**未修复**项。已落地的修复见提交 ac134d2、cf94fad、f414d94，不在此重复。
+> 来源：7 个域的源码通读（src 全部文件）加仓库外探针实证（`C:\ai\tmp-probe\audit2026`）。
+> 每条给一个推荐方案；放弃的替代方案只在有取舍价值时写一行。
+> 位置用符号名定位，不写行号（行号是时点状态，代码变动即失效）。
+
+## 1. 范围与分级口径
+
+| 级别 | 判据 |
+|---|---|
+| P0 | 不可信输入可触发异常逃逸、越界访问、静默错像素，且有代码路径证据 |
+| P1 | 合规围内输入的解码/编码结果错误，或分配放大可被小文件触发 |
+| P2 | 语义不一致、错误码口径分裂、契约文档与实现不符 |
+| P3 | 可维护性、诊断状态、测试缺口 |
+
+性能项单独按 L1 到 L4 分层，不与缺陷级别混排。
+
+## 2. 缺陷修复项
+
+### A 解析层算术与越界
+
+| 编号 | 位置 | 现象 | 方案 | 验收 |
+|---|---|---|---|---|
+| A-1 | `TiffParser.Values`（LONG8 元素读取） | 8 字节值 `(int)ReadInt64` 截断后做界限校验，超 2GB 的 StripOffsets/TileOffsets 别名到文件头部错误数据；`nextIFD` 单独有 `> int.MaxValue` 拒绝，偏移数组没有 | `TiffValues` 内部保留 long，界限校验在 long 域完成；使用处转 int 前再验一次范围 | 构造 LONG8 偏移等于 2^32+16 的 TIFF，`TryDecode` 返回 `InvalidData` 或 `Truncated`，不得产出图像 |
+| A-2 | `TiffParser.Values.GetValues` | 计数大于 65536 直接返回空值，与"标签缺失"不可区分；8000×8000 配 16 像素平铺需 25 万条偏移，合法文件被拒 | 去掉 65536 硬顶，改为 `count * typeSize <= data.Length` 与 `count <= int.MaxValue / typeSize` 双校验，按实际 count 分配 | 构造平铺偏移条目数 300000 的合法 TIFF 解码成功；构造 count 溢出条目返回 `InvalidData` |
+| A-3 | `TiffParser.GetIntValue` | 宽度/高度等标量标签不校验声明类型，BYTE 或 ASCII 型标签按首字节加填充误读 | 按 type 严格分派（SHORT 与 LONG 之外返回 `InvalidData`），同时校验 count 等于 1 | 宽度标签声明为 ASCII 的样本被拒 |
+| A-4 | `TiffParser` ColorMap 分支 | 调色板只查长度至少 3，不核对 `3 * 2^BitsPerSample` 与 SHORT 类型 | 补长度等式与类型校验 | 调色板残缺样本返回 `InvalidData` |
+| A-5 | `TiffParser` BitsPerSample/ExtraSamples | 条目不核对数量等于 SamplesPerPixel，`HasAlpha` 可能误报 | 补计数核对，`ExtraSamples` 条目数与超出 SamplesPerPixel 的样本数一致才置 alpha | 构造不一致样本，`ImageInfo.HasAlpha` 为 false 或解码拒绝 |
+| A-6 | `IconParser` | 条目偏移不校验是否落在目录区之后，条目区间可重叠，PNG 载荷尺寸与目录声明不交叉核对 | 校验 `imageOffset >= 6 + count * 16` 且区间互斥；对 PNG 条目读 IHDR 交叉核对尺寸 | 构造重叠条目样本被拒 |
+| A-7 | `PbmCodec` 二进制头 | 单字节 `\r` 与数据首字节为 13 的场景歧义，可能吞掉 1 字节数据 | 头部空白解析改为：`\n` 单字节、`\r\n` 双字节、`\r` 后必须跟 `\n` 或用 `\n` 收尾，单独 `\r` 返回 `InvalidData` | 头以单独 `\r` 结尾的样本被拒；标准 CRLF 与 LF 样本解码不变 |
+| A-8 | `ExrParser` 块表 | 不校验块坐标唯一与覆盖，重复块覆盖写、缺块静默留零 | tiled 路径校验坐标唯一且落在网格内；scanline 路径校验块 y 单调且首尾覆盖 dataWindow；重复或缺失返回 `InvalidData` | 构造重复 tile 与缺块样本均被拒 |
+| A-9 | `WebpFrameReader` 画布分配 | `canvasWidth * canvasHeight * 4` 用 int 连乘，安全性依赖域外限额 | 与 C-7 合并，统一经共享分配助手（long 化加校验） | 该文件内单独可证 |
+
+### B 位流与码表合法性
+
+| 编号 | 位置 | 现象 | 方案 | 验收 |
+|---|---|---|---|---|
+| B-1 | `JpegParser.ParseSof` | 第二个 SOF 静默覆盖帧定义且不清空既有扫描，扫描索引新平面尺寸可错位 | 帧已定义时遇 SOF 返回 `InvalidData` | 构造双 SOF 样本被拒 |
+| B-2 | `JpegProgressiveDecoder` 重建 | 末遍反量化用文件最终量化表，扫描间重定义 DQT 时旧扫描系数按新表解释 | 扫描结构在解析时已保存量化表快照，重建按各扫描快照反量化 | 构造扫描间改 DQT 的渐进样本，输出与单表等价样本一致 |
+| B-3 | `JpegProgressiveDecoder.AcFirst` 与 `AcRefine` | AC 精修游程越过谱尾时静默接受，位流失步后不报错 | `k` 越过 `spectralEnd` 且 run 未耗尽返回 `InvalidData`，两处实现同步 | 畸形精修样本被拒 |
+| B-4 | `JpegParser.FindEntropyEnd` | 遇 `0xFF` 固定步进 2，连续填充 `FF FF` 错位，合法文件可能报 `Truncated` | 改为遇 `0xFF` 读下一字节：`0x00` 跳 2，`0xFF` 跳 1 继续，其他为段结束 | 含 `FF FF D9` 尾巴的合法样本解码成功 |
+| B-5 | `JpegHuffmanOptimizer` | `codesize` 数组 33 项，退化频率下深度可超 32，抛索引越界 | 构建循环内限制深度 32，超深回退默认表并记诊断 | 极端频率分布样本编码成功 |
+| B-6 | `JpegHuffmanTable.TryCreate` | 只查末尾总和不查逐长度上界，短码超界与提前满树被放行，生成含死符号的表 | 逐长度校验 `code + count <= (1 << length)`（length 小于 16 时），保留末尾全 1 拒绝 | 超订阅 DHT 样本返回 `InvalidData`，不再以"表合法数据非法"形式延后暴露 |
+| B-7 | `Vp8lHuffman.Build` 与 `DecodeLong` | 不校验 Kraft 不等式，超订阅码长构造冲突快表；流截断时 `ReadBit` 补零续拼，可能拼出伪命中 | Build 校验超订阅即返回失败；`DecodeLong` 在剩余位不足时返回失败，不补零 | 畸形熵组样本解码返回 `InvalidData` |
+| B-8 | `Vp8lDecoder` 三处兜底 | 调色板索引越界返回 0、预测模式越界按 0、meta 组索引越界取组 0，静默产像素 | 三处统一返回 `InvalidData` | 三个畸形样本分别被拒 |
+| B-9 | `Vp8BoolDecoder` | 畸形流下概率 255 且 value 偏大时 range 可退化为 0，后续解码乱序 | range 计算为 0 时置 `Failed` 并终止 | 构造样本不产出图像，返回 `InvalidData` |
+| B-10 | `WebpCodec.Alpha`（ALPH 头） | 只取压缩与滤波两位，预处理位（级别缩减）不读不校验，此类 alpha 静默解错 | 预处理位非 0 返回 `UnsupportedFeature`（实现级别缩减逆变换另行立项） | 构造带预处理位的样本被明确拒绝 |
+
+### C 容器与格式语义
+
+| 编号 | 位置 | 现象 | 方案 | 验收 |
+|---|---|---|---|---|
+| C-1 | `BmpCodec` 头解析 | `BI_ALPHABITFIELDS`（compression 6）放行后落入 `UnsupportedFeature` 死分派，56/108 字节头的 mask 读取代码无入口 | 接受 compression 6 并按已有位域路径解码 | 构造 compression 6 样本解码成功 |
+| C-2 | `BmpCodec.Extract` | 通道位宽非 5/6/8 时按右移截断，1 到 4 位与 9 到 15 位通道值域被截顶 | 统一缩放：`(raw * 255 + max / 2) / max`，8 位直通，大于 8 位右移后缩放 | 1 位与 10 位通道掩码样本的值域正确 |
+| C-3 | `BmpCodec` 16 位 alpha | 16 位 alpha 掩码只保留 0/255 两值，与 32 位连续口径不一致 | 走与 32 位相同的缩放路径 | 16 位 alpha 掩码样本 alpha 值与掩码值成比例 |
+| C-4 | `TgaCodec` 15/16 位 alpha | `attributeBits > 0` 才报 `HasAlpha`，但解码路径恒计算属性位；attributeBits 为 0 时计算出又丢弃 | 统一为 attributeBits 决定是否启用 alpha，未启用时输出 255 | 两样本的 `HasAlpha` 与像素 alpha 一致 |
+| C-5 | `TgaCodec` 调色板索引 | `index - First` 越界静默填黑 | 索引落在 `[First, First + Length)` 之外返回 `InvalidData` | 越界索引样本被拒 |
+| C-6 | `TgaCodec` 编码尺寸 | 宽高写 16 位时直接截断，大于 65535 无报错 | 编码前校验宽高不超过 65535，超限 `InvalidArgument` | 超限样本被拒 |
+| C-7 | `PbmCodec` `isGrayscale` | P1 到 P6 一律标 `isGrayscale: true`，P6 彩色图误报灰度 | P6 解析后扫描一次判定是否全灰，其他类型按格式语义固定 | 彩色 P6 报告 false，全灰 P6 报告 true |
+| C-8 | `GifCodec.Decode` | 既无局部调色板也无全局调色板的图像静默解为全零色 | 返回 `InvalidData` | 空调色板样本被拒 |
+| C-9 | `GifFrameReader` disposal=2 | 恢复为全透明而非规范要求的逻辑屏幕背景色 | 解析全局调色板时记录背景色索引，disposal=2 用背景色（无全局盘时透明黑） | 指定背景色的动画处置区域颜色正确 |
+| C-10 | `PngFrameReader` APNG | blendOp 非 0/1 按 OVER 处理，fcTL 与 fdAT 序号不校验连续性 | 非法 blendOp 与序号断档返回 `InvalidData` | 两个畸形动画样本被拒 |
+| C-11 | `PngParser` PLTE 与 tRNS | 出现顺序与重复不校验，tRNS 长度不按颜色类型校验 | 加状态机：IDAT 之后拒绝 PLTE；tRNS 长度按 colorType 分支校验 | 顺序违规与长度违规样本被拒 |
+| C-12 | `PngParser` 零长 IDAT | 零长 IDAT 直接判 `InvalidData`，宽松解码器可跳过 | 跳过零长 IDAT 不报错 | 含零长 IDAT 的样本解码成功 |
+| C-13 | `ExrParser` 属性 | 重复属性静默覆盖，chlist 空名终止符不强制 | 重复属性返回 `InvalidData`；chlist 必须读到空名终止 | 两个畸形样本被拒 |
+| C-14 | `ExrParser` `BitsPerChannel` | 任一通道非 HALF 即报 32，混合类型误报 | 按 R/G/B 主通道判定；混合时取最高位深并在 `ImageInfo` 注释说明 | 混合通道样本位深符合主通道 |
+| C-15 | `TiffMetadata` | 只认 magic 42 与 12 字节条目，BigTIFF 的 ICC 与方向恒报缺失 | 复用 `TiffLayout` 支持 magic 43 与 20 字节条目 | BigTIFF 样本方向与 ICC 正确 |
+| C-16 | `TiffCodec` 多页 | 每页复用首页的 Orientation 与 ICC | `TryDecodePage` 按目标页 IFD 解析 | 第二页朝向与首页不同的样本按页报告 |
+| C-17 | `Vp8LoopFilter` | 逐宏块交替垂直与水平滤波，与规范的帧级两遍序不一致，相邻边读到顺序不同的中间值 | 改为整帧两趟：先全部垂直边再全部水平边，需要缓存宏块模式与边界状态 | 同批对照确认产物合法且画质指标不降 |
+| C-18 | `AniParser` | 不看 anih 帧数，从非 fram 列表的块取帧 | 按 anih 校验帧数并只在 fram 列表取 | 畸形 ANI 被拒或取帧正确 |
+
+### D 选项与契约口径
+
+| 编号 | 位置 | 现象 | 方案 | 验收 |
+|---|---|---|---|---|
+| D-1 | `BufferPool.Return` | Release 无所有权校验，外来数组归还后会被下个租借者覆写；`SourceView.Dispose` 字段 readonly 导致非幂等 | 结构性修复：归还入口只保留 `PooledBuffer`/`SourceBuffer` 等 owner 类型可调，codec 内禁止裸 `Return`；`SourceView` 状态字段去 readonly 加 `Interlocked.Exchange` | 并发双重归还测试通过；误归还调用方数组的编译期不可达 |
+| D-2 | `DecodeRequest.TryPrepare` 与 `TryPrepareFloat` | `MaxWorkingSetBytes` 只比输出像素缓冲，文档承诺的行缓冲与格式内部状态未计入 | 二选一取其一：把 XML 注释与 `DecodeOptions` 文档改为"输出像素缓冲上限"并注明系数与行缓冲另计；或按格式补系数估算。推荐前者（不扩公开面，口径可验证） | 文档与实现一致；新增口径测试锁定超限行为 |
+| D-3 | `DecodeOptions.Equals` | 按钳制后的 `EffectiveMaxPixels` 比较，与 `MaxPixels` getter 不一致，`AllowAboveDefaultPixels=false` 且显式设 2 亿时与 default 判等 | `Equals` 与 `GetHashCode` 改按原始存储字段；`EffectiveMaxPixels` 只用于判定 | 两个语义不同实例不相等；既有等价性测试更新 |
+| D-4 | `ImageMetadata.Equals` | 用原始 `_orientation` 比较，`default` 与显式 1 判不等 | 按 getter 归一值比较 | 两实例相等且哈希一致 |
+| D-5 | `DecodeOptions.PixelFormat` | init 直写无 `OptionGuard`，未定义值延后到门面才拒 | init 校验 `OptionGuard.Defined` | 未定义枚举值在构造点抛 |
+| D-6 | `EncodeRequest` | `bpp == 0 ? 4 : bpp` 把未定义布局 fail-open 当 Rgba32 | 未定义布局返回 `InvalidArgument` | 未定义布局样本被拒 |
+| D-7 | `ImageCodec.Pages` `TryReadPageCount` | 页数为 0 返回 false 但 `error` 为 `None` | 补 `InvalidData` | 失败必带错误码 |
+| D-8 | `ImageCodec.Animation` 单帧回退 | 单帧路径原样透传 `options`，`PixelFormat` 非 Rgba32 时帧像素长度与 `AnimationFrame` 宣称的 RGBA8 不符 | 单帧回退强制 Rgba32 输出（内部覆盖 `PixelFormat`），或在非默认布局时返回 `UnsupportedFeature`。推荐后者（不静默改变调用方选项） | Rgb24 请求枚举帧时得到明确拒绝 |
+| D-9 | 图像处理错误码 | `Crop` 先查目标容量后查矩形，双错时掩蔽 `InvalidArgument`；`ResizeToMode` 与 `Thumbnail` 失败时输出尺寸留非零；`Quantize` 入口无尺寸门禁 | 统一顺序：先参数后容量；失败时输出尺寸置 0；`Quantize` 补 `EnsureShape` | 三处错误路径测试锁定 |
+| D-10 | `ImageOps.Pad` | 目标小于源时静默居中裁剪 | 返回 `InvalidArgument`（填充语义不包含裁剪） | 小目标样本被拒 |
+| D-11 | `ImageOps.GetRotateSize` | `(int)Floor` 溢出后 `Math.Max(1, ...)` 钳成 1，返回成功 1×1 | double 转 int 前显式范围检查，超限抛 `ArgumentOutOfRangeException`（与 `GetMaxEncodedSize` 同族） | 极端尺寸抛而非返回成功 |
+| D-12 | `Resampler` 权重表 | 缓存 64 项无字节上限，最坏约百 MB 常驻 | 缓存加总字节预算（如 8 MB），超出按 LRU 淘汰；单表超预算则只缓存小表 | 批量缩略图长跑内存稳定 |
+
+### E 图像处理语义
+
+| 编号 | 位置 | 现象 | 方案 | 验收 |
+|---|---|---|---|---|
+| E-1 | `WuQuantizer` | 完全忽略 alpha，透明像素以其 RGB（常见为零或残留）进直方图，有效色被挤占；每次量化新分配四张 `long[33³]` 表加整图索引数组 | 直方图阶段跳过 `alpha == 0` 像素（半透明按 alpha 加权可选，先做跳过）；四张表改 ThreadStatic 复用，索引数组走池 | 含透明像素的量化调色板不含透明色占位；单次量化分配降到 KB 级 |
+| E-2 | `Quantizer.MedianCut` | 切分点按元素个数对折，高频色扎堆时切出空心盒 | 切分点改按像素计数累计到一半的位置 | 调色板质量在同一语料下 PSNR 不降 |
+| E-3 | `Quantizer` 快速路径探测 | 按扁平 `p*4` 索引扫前 4096 像素，忽略 stride，带填充源图样本漂移导致快路径误判 | 探测改为按行切片遍历 | 带 stride 填充的源图探测结论与全量扫描一致 |
+| E-4 | `Quantizer` 透明索引 | `(byte)palette.Length` 在调色板满 256 时回绕为 0 | 调色板项数上限收到 255，或透明索引钳到 255 | 256 色加透明的边界样本正确 |
+| E-5 | `Compositing.ApplyMask` | alpha 走线性 Mix，与 `Blend` 的 source-over 口径不一致 | 统一为 source-over 并更新文档与测试 | 半透明遮罩叠加 alpha 与 Overlay 一致 |
+| E-6 | `OrientationTransform.Apply` | orientation 为 1 时直接返回不写目标，与"写满目标"契约矛盾 | orientation 1 时执行整行拷贝 | 契约测试锁定写满 |
+| E-7 | `ImageOps.Transform` | 90/180/270 度旋转逐像素 Slice 与逐字节循环，同类语义在 `OrientationTransform` 已有整行路径 | 复用整行拷贝路径，90 度用整行反序 | 产物逐字节一致，段级对照确认提速 |
+| E-8 | `ImageOps` Pad 背景填充 | 逐像素 `WriteUInt32` | 按 4 字节模式构造一行后 `Span.Fill` 或整行重复拷贝 | 产物一致，大目标填充提速 |
+| E-9 | `MetadataWriter.StripXmpGps` | 按行删除含 `exif:GPS` 的行，单行 XMP 包会连带删除全部 XMP | 改为 XML 感知的属性级删除（定位 GPS 属性节点与所属 rdf:Description 内相关项），无法解析时按策略整体移除并在文档说明 | 单行 XMP 样本保留非定位属性 |
+| E-10 | `Resampler.SumPi` 与权重注释 | 注释称参数须非负但与实现不符；`Resampler.Row` 称 count 不超过 16 但 Build 无上限；`sum <= 0` 分支不可达且修复形态扭曲 | 注释改为与实现一致；`sum <= 0` 分支改为 `Debug.Fail` 后回退均匀权重或直接删除 | 注释与实现核对通过 |
+| E-11 | `Resampler.Premultiply` strip 租借 | 无 64 MB 硬顶且乘积在 int 域，极端纵缩溢出 | 与主路径同口径：long 乘积加硬顶拒绝 | 极端宽高比样本返回 `ProcessingError` 而非抛异常 |
+| E-12 | `ImageOps.FillBox` | 租借前只查 `int.MaxValue`，不查 `MaxEdge` 与 `MaxPixels` | 计算 fill 尺寸后立即 `ImageSizeLimits.IsValid` 检查 | 中间量超限样本在分配前被拒 |
+
+### F 测试缺口
+
+| 编号 | 缺口 | 方案 |
+|---|---|---|
+| F-1 | 预乘 Nearest 路径（`ResizeNearestPremultiplied`）零覆盖 | 加往返误差锁定（构造已知 alpha 图，断言过预乘与去预乘后的最大误差） |
+| F-2 | Sepia、Overlay、ResizeToMode 四模式、Quantize 抖动只有"两次一致"或"尺寸正确"式断言 | 每处补单像素金值或误差总量断言 |
+| F-3 | JPEG 16 位 Alpha 掩码路径、BMP 16 位 alpha、TGA attributeBits 为 0 | 各补一个值域断言 |
+| F-4 | GIF 快速路径 stride 场景、Orientation Apply 契约 | 各补一个契约测试 |
+| F-5 | EXR 重复块与缺块、VP8 环滤顺序 | 随 C-8、C-17 落地的样本纳入回归 |
+
+## 3. 性能优化方案
+
+预期值均为 [推断]，以同批实测定级，不写入阈值表。
+
+### L1 消除重复遍历（同一份数据处理两遍）
+
+| 编号 | 位置 | 改动形态 | 预期 |
+|---|---|---|---|
+| P1-1 | `JpegEncoder` Huffman 统计遍与发射遍 | 统计遍缓存量化后系数块（按条带滚动，不整图驻留），发射遍只回放符号；两遍间不再重复采样与 FDCT | 编码耗时约省一趟变换链 |
+| P1-2 | `TiffCodec` 平铺编码 | 占位头起笔，一次压缩，回填偏移与长度 | 平铺编码 CPU 约减半 |
+| P1-3 | `Vp8lEncoder` 多遍 | 稠密遍优先，稀疏遍仅在体积异常时补跑；遍间复用残差缓冲 | 编码耗时降一档 |
+| P1-4 | `Vp8Encoder` Record 与 Emit | RD 估算时顺带完成符号统计，写位一次完成，去掉三遍遍历 | 编码耗时降一档 |
+| P1-5 | `PngEncoder` 行滤波 | 两候选预筛（低成本代理代价）后只精确计算候选；previous 行改指针交换或双缓冲轮转，去掉整行拷贝 | 单行约省六趟字节搬运 |
+| P1-6 | `ExrEncoder` 块列表 | 一次起笔直写目标，去掉 `List<byte[]>` 驻留与整表拷贝 | 峰值内存减一份全图 |
+
+### L2 算法级复杂度
+
+| 编号 | 位置 | 改动形态 | 预期 |
+|---|---|---|---|
+| P2-1 | `EntropyBitReader.Position` | 维护增量游标，重启标记定位只推进不重扫 | 重启密集 JPEG 从二次降线性 |
+| P2-2 | `Vp8lDecoder` meta-Huffman 示例 | 增量维护 (x, y) 与当前组索引，去掉每像素两次整数除法 | 每帧省约两百万次除法（1080p 量级） |
+| P2-3 | `Quantizer.Dither` 最近色 | 调色板建 3-3-2 分桶表，候选箱内比较 | 距离计算次数降一个数量级 |
+| P2-4 | `Quantizer` 直方图路径 | `useHistogram` 时对空字典的每像素查询移出循环 | 消除每像素一次哈希 |
+| P2-5 | 门面解码入口 | 一次解析出轻量 plan 沿调用链传递，去掉 `RejectsHighDepthSource`、`TryReadSourceInfo`、`TryDecodeCore` 的三次头解析 | 每张图省两次头扫描 |
+| P2-6 | `TiffParser` 多页定位 | 页链偏移表在一次枚举中缓存，`TryDecodePage` 复用 | 多页定位从二次降线性 |
+| P2-7 | `PngMetadata`、`PngFrameReader` 轻量入口 | `HasIccProfile` 与动画信息探测复用一次块遍历结果 | 元数据入口从多趟降一趟 |
+
+### L3 SIMD 与数据布局
+
+| 编号 | 位置 | 改动形态 | 预期 |
+|---|---|---|---|
+| P3-1 | `Png.Kernels.Unfilter` | Sub 与 Average 的无依赖段向量化；Paeth 补 bpp=3 特化（Shift+Mux），现在是全标量 | 常见 RGB8 PNG 解码受益 |
+| P3-2 | `Resampler.Row` 与 `Convolution` | 逐 tap 的 `Vector128.Create(标量×4)` 改 `LoadUnsafe` 一次装载，末尾 `GetElement` 聚合改向量归约 | 每 tap 指令数明显下降 |
+| P3-3 | `Filters` Rgba32 快路径 | Invert 与 Brightness 用字节加饱和，Grayscale 用定宽乘加向量化；12 个滤镜按热点分档接入 | 逐像素滤镜吞吐上一个向量档 |
+| P3-4 | `AffineTransform` 与 `Rotator` | 逆矩阵预乘消每像素两次 double 除法；逐像素 `Slice` 改行基址指针推进 | 每像素省两次除法与两次边界检查 |
+| P3-5 | `TiffDecoder` 16 位与灰度写出 | `(v * 255 + 32767) / 65535` 改定标乘加加右移，整行向量化 | 16 位与灰度 TIFF 解码受益 |
+| P3-6 | `Jpeg` IDCT 与 ChromaSample | 用 Vector128 通用实现覆盖 ARM64（现只认 Avx2/Ssse3） | ARM64 解码补向量档 |
+| P3-7 | `ExrDecoder` half 转换 | 半精度展开向量化（查表或 `Vector` 位运算），每块租借改单次 | 大图 EXR 解码受益 |
+| P3-8 | `Vp8lDecoder` 短距离复制 | 距离 2 到 7 的长复制改周期向量搬运 | 渐变类语料受益 |
+| P3-9 | `BmpCodec` 32 位标准路径 | 逐像素四写改 32 位 u32 装载加通道置换 | BMP 解码受益 |
+| P3-10 | `TgaCodec.EncodeRle` | `SamePixel` 双读与 `MeasureRlePayload` 镜像实现合并为一趟扫描 | 消除双读与实现漂移面 |
+| P3-11 | `Filters.Helpers` Hue 与 Colorize | 逐像素 double RGB 转 HSV 转 RGB 改整数近似或 256 级 LUT | 两个滤镜受益 |
+| P3-12 | `Convolution` 边界带 | 边缘列改重复索引向量化或预扩边缓冲 | 大 sigma 模糊边缘带受益 |
+
+### L4 架构与内存纪律
+
+| 编号 | 位置 | 改动形态 | 理由 |
+|---|---|---|---|
+| P4-1 | Core 与 Codecs 程序集边界 | 把逐符号级热路径（Huffman 表解码、`EntropyBitReader`、`PixelOps` 小块）移入被 Codecs 直接编译引用的同一程序集，或反向把 Codecs 热核并入 Core 可见范围 | 跨程序集调用无法内联，熵解码与预测类每符号调用累积可观 |
+| P4-2 | VP8 编码缓冲 | header 与 token 缓冲（1080p 约 12.5 MB/帧）改池化 | 去掉每帧大对象堆分配 |
+| P4-3 | GIF 帧读取 | 每帧索引平面改池化，去掉未使用的调色板表分配，局部盘 `ToArray` 改切片引用 | 动画枚举分配下降 |
+| P4-4 | 诊断开关收敛 | 20 余个可变静态探针开关并入 `Diagnostics`，改 ThreadStatic 或编译期条件，生产零分支 | 消除并行测试污染与热路径分支 |
+| P4-5 | 布局与元数据原语 | stride 容量公式、TIFF IFD 遍历、Orientation 读取各收敛为一个 internal 原语 | 消除五处同类判据的漂移面 |
+| P4-6 | `ComponentPlane.Coefficients` | 渐进路径未用的整图系数数组与 `Array.Clear` 移除，系数缓冲按扫描需要租借 | 省一份整图分配与一次 memset |
+| P4-7 | PNG 解码行流式 | inflate 与反滤波按行流水（需压缩库滑动窗口配合），去掉整图 raw 中间缓冲的二次读写 | 大图省一份整图流量，改动面大，先探针 |
+| P4-8 | `WuQuantizer` 表复用 | 四张 `long[33³]` 表与索引数组改复用或池化 | 单图量化从兆级 GC 分配降到 KB 级 |
+
+## 4. 明确不修（保留现状并文档化）
+
+| 项 | 现状 | 理由 |
+|---|---|---|
+| QOI 结束标记严格校验 | 缺失结束标记或带尾随填充即拒 | 规范规定结束标记为流固定组成部分，严格口径错误分类清晰 |
+| GIF LZW 输出写满即成功 | 不要求 EndInformation | 宽容策略对截断文件给出可用像素，属产品取舍 |
+| WebP InfoOnly 用 VP8X 画布尺寸 | 不与帧实际尺寸核对 | 容器画布是权威尺寸，帧小于画布合法 |
+| TIFF Predictor 2 编码侧 | 不写入 Predictor 2 | 差分破坏压缩率，历史裁决保留 |
+
+## 5. 执行顺序与验收协议
+
+1. 第一批取 P0 与 P1 中改动局部者：A-1、B-1、B-2、B-4、B-6、C-1、C-5、D-5、D-6、D-7。每条一个提交，附构造样本测试。
+2. 第二批做契约与语义族：D-1 到 D-12、E 族。D-1 是结构性改动，改前用 code-review-graph 建图确认调用方。
+3. 第三批做测试缺口 F 族，随对应缺陷项一起落地。
+4. 性能按 L1、L2、L3、L4 顺序，每项独立提交。性能提交四项齐全：基准键、同批比值、产物哈希、阈值判定。L4 的结构性改动改前建图，改后跑全量基准与五平台 AOT 探针。
+5. 每项验收以"锁定测试先红后绿"为准；纯性能项以同批比值加产物哈希为零变化为准。
+
+## 6. 需裁决的分歧点
+
+| 项 | 分歧 | 建议 |
+|---|---|---|
+| C-17 VP8 环滤顺序 | 改帧级两遍会改变产物，与"画质不降"约束的度量口径相关 | 先做同批画质指标对照，产物变化在指标内才合入 |
+| D-2 工作集预算口径 | 改文档还是补系数估算 | 推荐改文档（不扩公开面，口径可验证） |
+| D-8 动画单帧非默认布局 | 内部强制 Rgba32 还是拒绝 | 推荐拒绝（不静默改写调用方选项） |
+| P1-1 系数缓存形态 | 条带滚动还是整图缓存 | 推荐条带滚动（内存有界，与现有 `ComponentPlane` 结构一致） |
+| P4-7 行流式 inflate | 改动面大，收益未证 | 先做探针确认整图中间缓冲的读写占比，再决定立项 |
