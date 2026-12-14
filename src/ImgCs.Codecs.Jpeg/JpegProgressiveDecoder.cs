@@ -86,7 +86,8 @@ internal static partial class JpegProgressiveDecoder
                 var component = frame.Components[c];
                 var blocksWide = frame.McuColumns * component.HorizontalSampling;
                 var blocksHigh = frame.McuRows * component.VerticalSampling;
-                planes[c] = new ComponentPlane(component, blocksWide, component.VerticalSampling * 8);
+                // P4-6：渐进路径持有独立整图系数数组，平面不再自带系数槽。
+                planes[c] = new ComponentPlane(component, blocksWide, component.VerticalSampling * 8, allocateCoefficients: false);
                 coefficients[c] = CoefficientPool.Rent(blocksWide * blocksHigh * 64);
                 rented.Add(coefficients[c]);
                 Array.Clear(coefficients[c], 0, blocksWide * blocksHigh * 64);

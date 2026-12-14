@@ -44,17 +44,4 @@ internal static partial class GifFrameReader
 
         return rows;
     }
-
-    private static uint[] BuildPaletteTable(byte[] palette)
-    {
-        var table = new uint[256];
-        var entries = palette.Length / 3;
-        for (var i = 0; i < entries; i++)
-        {
-            // 小端 RGBA 布局：R 在最低字节。
-            table[i] = (uint)(palette[i * 3] | (palette[i * 3 + 1] << 8) | (palette[i * 3 + 2] << 16) | (255u << 24));
-        }
-
-        return table;
-    }
 }

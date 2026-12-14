@@ -166,7 +166,8 @@ internal static partial class GifFrameReader
 
                 var interlaced = (imageFlags & 0x40) != 0;
                 var rowOrder = interlaced ? BuildInterlacedRows(frameHeight) : null;
-                var paletteTable = BuildPaletteTable(localPalette);
+                // P4-3（2026-12-15）：旧实现此处构建 paletteTable 却从未被读取（循环直接用 localPalette 字节），
+                // 每帧白分配 1 KB；删除该死分配。
                 var sourceIndex = 0;
 
                 for (var row = 0; row < frameHeight; row++)

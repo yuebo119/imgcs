@@ -1,5 +1,7 @@
 namespace ImgCs.Codecs.Webp.Vp8;
 
+using ImgCs.Primitives.Memory;
+
 /// <summary>
 /// 最小 VP8 key-frame 编码器：I16/B_PRED 预测、色度三模式、单 token 分区、两段量化、
 /// 环路滤波参数与系数概率更新。每个宏块编码后立即用解码侧同一条反量化与逆变换重建到平面，
@@ -51,12 +53,40 @@ internal static partial class Vp8Encoder
 
         // 模式头预算：I16 每宏块约 3 字节；B_PRED 额外写 16 个子块模式（树编码最多约 2 字节/模式），
         // 原固定 4096 字节在 512×512 的 B_PRED 全选时会溢出。概率更新最多再加约 1.2 KB。
-        var headerBytes = new byte[mbCount * 64 + 4096];
+        // P4-2（2026-12-15）：两缓冲走 BufferPool 分级池，避免每帧在 LOH 新建（1080p 约 12.5 MB/帧）。
+        var headerBytes = BufferPool.Rent(mbCount * 64 + 4096);
         // 每宏块最坏约 550 字节（I16：25 块 × 非零系数与符号位）；B_PRED 的 16 个 4×4 块各自编系数
         // （无 Y2 汇总），高熵图每宏块最多约 1.1 KB。1536 留余量；RangeEncoder 的写满保护把
         // 剩余情况转成显式失败而不是越界写。
-        var tokenBytes = new byte[mbCount * 1536 + 16384];
+        var tokenBytes = BufferPool.Rent(mbCount * 1536 + 16384);
+        try
+        {
+            return EncodePools(rgba, width, height, stride, quality, mbColumns, mbRows, mbCount, quantizer, headerBytes, tokenBytes, output, out written, out error);
+        }
+        finally
+        {
+            BufferPool.Return(headerBytes);
+            BufferPool.Return(tokenBytes);
+        }
+    }
 
+    private static bool EncodePools(
+        ReadOnlySpan<byte> rgba,
+        int width,
+        int height,
+        int stride,
+        int quality,
+        int mbColumns,
+        int mbRows,
+        int mbCount,
+        int quantizer,
+        byte[] headerBytes,
+        byte[] tokenBytes,
+        Span<byte> output,
+        out int written,
+        out EncodeError error)
+    {
+        written = 0;
         var coeffProbs = new byte[Vp8TokenStats.ProbabilityCount];
         Array.Copy(Vp8Tables.DefaultCoeffProbs, coeffProbs, coeffProbs.Length);
         var stats = new Vp8TokenStats();

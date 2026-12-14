@@ -289,8 +289,11 @@ internal static partial class Quantizer
 
         // 精确颜色直映射（唯一色 ≤ 调色板容量时往返无损），其余走 5-5-5 缓存。
         // 走 5-5-5 直方图路径时唯一色必然远超调色板容量，跳过精确字典以省一次逐像素查找。
+        // P2-4（2026-12-15）：旧实现虽建空字典，循环内仍每像素调 TryGetValue 必然落空；
+        // 用 hasExact 常量分支短路字典调用，行为逐像素等价。
         var exact = useHistogram ? [] : new Dictionary<int, byte>(palette.Length);
-        if (!useHistogram)
+        var hasExact = !useHistogram;
+        if (hasExact)
         {
             for (var i = 0; i < palette.Length; i++)
             {
@@ -315,7 +318,7 @@ internal static partial class Quantizer
                     continue;
                 }
 
-                if (exact.TryGetValue(row[offset] << 16 | row[offset + 1] << 8 | row[offset + 2], out var exactIndex))
+                if (hasExact && exact.TryGetValue(row[offset] << 16 | row[offset + 1] << 8 | row[offset + 2], out var exactIndex))
                 {
                     indices[y * width + x] = exactIndex;
                     continue;
