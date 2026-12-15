@@ -18,6 +18,9 @@
     <!-- 发布产物卫生：把仓库根映射为固定前缀，产品 dll 的 PDB 记录不再带开发机绝对路径。
          同时让不同机器上的构建路径一致，与 Deterministic 的源路径要求同向。 -->
     <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
+    <!-- 对照实现包动态注入分组：仅 bench 树与 tests/ImgCs.Tests 需要对照包，
+         由 Directory.Build.targets 按 ReferenceGroup 注入（包引用不写在工程文件与 CPM）。 -->
+    <ReferenceGroup Condition="$([System.String]::Copy('$(MSBuildProjectDirectory)').Contains('bench')) or $([System.String]::Copy('$(MSBuildProjectDirectory)').Contains('ImgCs.Tests'))">ref</ReferenceGroup>
   </PropertyGroup>
 
   <!--

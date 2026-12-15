@@ -398,6 +398,7 @@ dotnet tools/scripts/ab-verify.cs --kernel jpeg-fdct --baseline HEAD~1
 | ADR-032 | 动画信息查询与错误语义：`TryReadAnimationInfo`、GIF/APNG/WebP 帧数与循环、ANMF 的 Info/Decode 分流 |
 | ADR-033 | CMYK/YCCK JPEG 解码：APP14 transform、乘性 CMYK 转换、ICC 只透传 |
 | ADR-034 | JPEG 4:2:0 色度质量处置：行业同档实测与 45 dB 判据不可达的裁决 |
+| ADR-035 | 对照实现包按需下载与动态注入：包引用不随源码上传，构建前从 NuGet 下载并注入 |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限 |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略 |
 | ADR-GIF-QUANT | GIF 编码的 256 色中位切分量化 |

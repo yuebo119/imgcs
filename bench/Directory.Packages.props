@@ -1,5 +1,6 @@
 <Project>
-  <!-- CR-07：对照实现包仅 bench 树工程（ImgCs.Benchmarks 与 ImgCs.RefProbe）引用，版本集中声明在此，不出现在根 CPM。
+  <!-- CR-07：对照实现包仅 bench 树工程（ImgCs.Benchmarks 与 ImgCs.RefProbe）使用，版本不写在此文件。
+       由 tools/scripts/fetch-refs.cs 下载并生成 .refs/refs.props，Directory.Build.targets 动态注入，
        许可与核对状态见 THIRD-PARTY-NOTICES.md 第一节。 -->
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Packages.props', '$(MSBuildThisFileDirectory)../'))" />
   <ItemGroup>
@@ -7,8 +8,6 @@
          Apache 2.0 授予，3.2.x 起在此基础上增加构建期 license 校验，无 key 即构建失败
          （实测 "No Six Labors license found"）。3.1.12 是最后一个不要求 license key 的版本，
          许可仍为 Split License 1.0（不是 MIT），其 NuGet 审计告警由
-         bench/Directory.Build.props 的 NuGetAudit=false 关闭。 -->
-    <PackageVersion Include="SixLabors.ImageSharp" Version="3.1.12" />
-    <PackageVersion Include="Sdcb.SimdCodecs" Version="2.1.0" />
+         bench/Directory.Build.props 的 NuGetAudit=false 关闭。版本锁定见 tools/scripts/FetchRefs.cs。 -->
   </ItemGroup>
 </Project>

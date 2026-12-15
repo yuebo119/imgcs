@@ -74,6 +74,9 @@ jobs:
             exit 1
           fi
 
+      - name: Fetch reference packages
+        run: dotnet tools/scripts/fetch-refs.cs
+
       - name: Restore
         run: dotnet restore ImgCs.slnx
 

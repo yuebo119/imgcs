@@ -1,13 +1,13 @@
 <Project>
-  <!-- CR-07：对照实现包仅测试工程的黑盒对拍引用（产测试流与期望值，调公开 API），版本集中声明在此，不出现在根 CPM。
+  <!-- CR-07：对照实现包仅测试工程的黑盒对拍使用（产测试流与期望值，调公开 API），版本不写在此文件。
+       由 tools/scripts/fetch-refs.cs 下载并生成 .refs/refs.props，Directory.Build.targets 动态注入，
        许可与核对状态见 THIRD-PARTY-NOTICES.md 第一节。 -->
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Packages.props', '$(MSBuildThisFileDirectory)../'))" />
   <ItemGroup>
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
     <!-- 无法升到最新：Six Labors Split License 1.0（不是 MIT），开源或低收入使用按 Apache 2.0
-         授予；3.2.x 起增加构建期 license 校验，无 key 即构建失败，3.1.12 是最后一个不要求 key 的版本。 -->
-    <PackageVersion Include="SixLabors.ImageSharp" Version="3.1.12" />
-    <PackageVersion Include="Sdcb.SimdCodecs" Version="2.1.0" />
+         授予；3.2.x 起增加构建期 license 校验，无 key 即构建失败，3.1.12 是最后一个不要求 key 的版本。
+         对照包版本锁定见 tools/scripts/FetchRefs.cs。 -->
     <PackageVersion Include="TinyEXR.NET" Version="1.3.0" />
   </ItemGroup>
 </Project>

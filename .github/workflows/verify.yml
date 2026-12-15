@@ -31,6 +31,9 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Fetch reference packages
+        run: dotnet tools/scripts/fetch-refs.cs
+
       - name: Restore
         run: dotnet restore ImgCs.slnx
 
@@ -70,6 +73,9 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Fetch reference packages
+        run: dotnet tools/scripts/fetch-refs.cs
+
       - name: Restore
         run: dotnet restore ImgCs.slnx
 
@@ -108,6 +114,10 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Fetch reference packages
+        # AOT 探针内部构建 bench/ImgCs.RefProbe，需要对照包注入清单。
+        run: dotnet tools/scripts/fetch-refs.cs
+
       - name: Install native toolchain (Linux)
         # Linux 的 Native AOT 需要 clang 与 zlib 开发头文件；clang 已随 runner 预装。
         if: runner.os == 'Linux'
@@ -139,6 +149,9 @@ jobs:
         uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
+
+      - name: Fetch reference packages
+        run: dotnet tools/scripts/fetch-refs.cs
 
       - name: Restore and build
         # pack-check 与 mutation-replay 都依赖已构建产物。

@@ -94,7 +94,9 @@ internal static class NameScan
                 "grep", "-nEI", string.Join("|", names), "--",
                 "src", "docs", "tools", "perf-thresholds.md", "AGENTS.md", "perf-falsified-index.json",
                 ":!THIRD-PARTY-NOTICES.md", ":!docs/corpus-registry.md", ":!docs/compliance-log.md",
+                ":!docs/decisions/ADR-035-reference-packages-fetch.md",
                 ":!tools/aot-probe", ":!tools/report-chart.mjs", ":!tools/scripts/Checks/ReportChart.cs", ":!tools/forbidden-names.txt",
+                ":!tools/scripts/Checks/FetchRefs.cs",
             ]);
         if (grepCode == 0)
         {

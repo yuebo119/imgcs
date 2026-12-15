@@ -1,0 +1,16 @@
+<Project>
+
+  <!--
+    对照实现包动态注入（CR-07）。
+    两个对照包不写在工程文件与 CPM 中（不随源码上传包引用与版本），由
+    tools/scripts/fetch-refs.cs 下载 nupkg 到 .refs/nupkgs/（.gitignore 内）并生成
+    .refs/refs.props。本文件在还原前导入该清单，仅对 ReferenceGroup 非空的工程
+    （bench 树与 tests/ImgCs.Tests）注入 PackageVersion 与 PackageReference。
+  -->
+  <Import Project="$(MSBuildThisFileDirectory).refs/refs.props" Condition="Exists('$(MSBuildThisFileDirectory).refs/refs.props')" />
+
+  <Target Name="EnsureRefs" BeforeTargets="Restore" Condition="'$(ReferenceGroup)' != '' and !Exists('$(MSBuildThisFileDirectory).refs/refs.props')">
+    <Error Text="对照包引用清单缺失：请先运行 dotnet tools/scripts/fetch-refs.cs 下载对照包并生成 .refs/refs.props" />
+  </Target>
+
+</Project>

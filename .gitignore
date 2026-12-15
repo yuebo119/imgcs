@@ -17,6 +17,9 @@ coverage*.xml
 *.nupkg
 *.snupkg
 
+# 对照实现包临时下载目录（tools/scripts/fetch-refs.cs 下载 nupkg 与生成注入清单，不入库）
+.refs/
+
 # ===== 基准与性能工程 =====
 # BenchmarkDotNet 默认输出目录（接入 BDN 后生成，结论摘录进 bench/results/）
 BenchmarkDotNet.Artifacts/

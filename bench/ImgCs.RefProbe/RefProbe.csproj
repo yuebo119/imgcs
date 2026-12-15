@@ -13,8 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="SixLabors.ImageSharp" />
-    <PackageReference Include="Sdcb.SimdCodecs" />
+    <!-- 对照包由 tools/scripts/fetch-refs.cs 下载、Directory.Build.targets 动态注入，不写在本工程。 -->
   </ItemGroup>
 
 </Project>

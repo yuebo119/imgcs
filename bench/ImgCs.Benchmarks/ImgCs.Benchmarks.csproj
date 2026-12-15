@@ -32,9 +32,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- 对照实现：T-M0-16 探针锁定版本，同批不升级（ADR-004） -->
-    <PackageReference Include="SixLabors.ImageSharp" />
-    <PackageReference Include="Sdcb.SimdCodecs" />
+    <!-- 对照实现：由 tools/scripts/fetch-refs.cs 下载、Directory.Build.targets 动态注入，
+         版本锁定在脚本内，不写在本工程与 CPM（T-M0-16 探针锁定版本，同批不升级，ADR-004）。 -->
   </ItemGroup>
 
 </Project>

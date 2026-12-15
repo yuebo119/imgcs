@@ -92,19 +92,42 @@ internal static class Verify
         }
 
         var buildExit = 0;
+        var fetchExit = 0;
 
-        // 1) Release 构建
-        StepStart("构建（Release）");
-        var buildLog = RunLogged("verify-build", "dotnet", ["build", "-c", "Release"]);
-        buildExit = LastExit;
-        if (buildExit == 0)
+        // 0) 对照包按需下载（不写在工程文件与 CPM，构建前生成注入清单）
+        StepStart("对照包下载（fetch-refs）");
+        var fetchLog = RunLogged("verify-fetch-refs", "dotnet", ["tools/scripts/fetch-refs.cs"]);
+        fetchExit = LastExit;
+        if (fetchExit == 0)
         {
             StepEnd("OK");
         }
         else
         {
-            Tail(buildLog, 20);
+            Tail(fetchLog, 20);
             StepEnd("FAIL");
+        }
+
+        // 1) Release 构建
+        if (fetchExit == 0)
+        {
+            StepStart("构建（Release）");
+            var buildLog = RunLogged("verify-build", "dotnet", ["build", "-c", "Release"]);
+            buildExit = LastExit;
+            if (buildExit == 0)
+            {
+                StepEnd("OK");
+            }
+            else
+            {
+                Tail(buildLog, 20);
+                StepEnd("FAIL");
+            }
+        }
+        else
+        {
+            Console.WriteLine("== 构建（Release）==（对照包下载失败，跳过）");
+            buildExit = 1;
         }
 
         // 2) 全部测试
