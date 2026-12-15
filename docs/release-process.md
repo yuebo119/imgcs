@@ -123,17 +123,22 @@ NUGET_PACKAGES=/tmp/imgcs-probe dotnet add package ImgCs --version $V
 
 ## 5. 发布说明
 
-每个版本一份，路径 `docs/releases/v$V.md`，随发布提交入库。正文结构固定：
+每个版本一份，路径 `docs/releases/v$V.md`，随发布提交入库。正文只写本版独有的内容，结构固定：
 
 1. 一句话定位本版本。
 2. 变化摘要，按「新功能」「优化」「问题修复」三节，条目写使用者可见的变化。
-3. 安装命令。
-4. 已知限制与本版显式排除项。
-5. 验证方式（门禁清单与结果，不写无出处的数字）。
-6. 许可与专利声明一段。
-7. 产物校验和。
+3. 升级注意事项与迁移对照（有不兼容项时）。
 
-`CHANGELOG.md` 是长期累积的简版；`docs/releases/v$V.md` 是面向本次发布的完整说明，可以多出格式矩阵与升级注意事项。
+各版本相同的说明不在发布说明中重复：
+
+| 内容 | 维护位置 |
+|---|---|
+| 安装命令、格式支持、已知限制 | `README.md`、`docs/format-scope.md` |
+| 验证方式 | `tools/scripts/verify.cs`、`.github/workflows/verify.yml` |
+| 许可与专利声明 | `LICENSE`、`docs/compliance.md` |
+| 产物校验和 | Release 附件 `SHA256SUMS` |
+
+本版特有的新增限制（跨版本不成立的）才写入发布说明。`CHANGELOG.md` 是长期累积的简版；`docs/releases/v$V.md` 面向本次发布，可多出迁移表与升级注意事项。
 
 ## 6. 撤回与修复
 
