@@ -3,7 +3,7 @@
        许可与核对状态见 THIRD-PARTY-NOTICES.md 第一节。 -->
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Packages.props', '$(MSBuildThisFileDirectory)../'))" />
   <ItemGroup>
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
     <!-- 无法升到最新：Six Labors Split License 1.0（不是 MIT），开源或低收入使用按 Apache 2.0
          授予；3.2.x 起增加构建期 license 校验，无 key 即构建失败，3.1.12 是最后一个不要求 key 的版本。 -->
     <PackageVersion Include="SixLabors.ImageSharp" Version="3.1.12" />
