@@ -1,9 +1,11 @@
 // 浮点像素入口（ADR-014 / ADR-016）：TIFF（SampleFormat=IEEEFP、32 位）与 EXR 共用一套命名。
 // 解码走统一的 DecodeRequest float 域（ADR-022 决策 2）；编码按选项类型确定目标格式，
 // 上界须显式给格式（编码前还没有数据可探测）。
+using System.Runtime.InteropServices;
 using ImgCs.Codecs.Exr;
 using ImgCs.Codecs.Tiff;
 using ImgCs.Core;
+using ImgCs.Primitives.Pixels;
 
 namespace ImgCs;
 
@@ -14,6 +16,10 @@ public static partial class ImageCodec
     /// EXR 的 half 通道精确转为 float。整数 TIFF 与非浮点格式返回
     /// <see cref="DecodeError.UnsupportedFeature"/>。
     /// </summary>
+    /// <remarks>
+    /// <see cref="DecodeOptions.ApplyOrientation"/> 对声明方向能力的浮点格式（TIFF）生效（ADR-037），
+    /// 按 16 字节/像素重排并在 5..8 时互换宽高。
+    /// </remarks>
     public static bool TryDecodeFloat(
         ReadOnlySpan<byte> data,
         out float[] rgba,
@@ -29,8 +35,14 @@ public static partial class ImageCodec
             return false;
         }
 
-        rgba = result.AllocatedFloats!;
+        var pixels = result.AllocatedFloats!;
         info = result.Info;
+        if (ShouldApplyOrientation(data, options) && info.Orientation is >= 2 and <= 8)
+        {
+            ApplyFloatOrientation(ref pixels, ref info);
+        }
+
+        rgba = pixels;
         error = DecodeError.None;
         return true;
     }
@@ -48,6 +60,38 @@ public static partial class ImageCodec
         in DecodeOptions options = default)
     {
         info = default;
+        if (ShouldApplyOrientation(data, options) &&
+            TryDecodeCoreFloat(data, default, 0, DecodeMode.InfoOnly, options, out var header) &&
+            header.Info.Orientation is >= 2 and <= 8)
+        {
+            if (!TryDecodeCoreFloat(data, default, 0, DecodeMode.DecodeAllocate, options, out var decoded))
+            {
+                error = decoded.Error;
+                return false;
+            }
+
+            var source = decoded.AllocatedFloats!;
+            var sourceInfo = decoded.Info;
+            var outputInfo = ResolveOutputInfo(data, sourceInfo, options);
+            if (!TryValidateFloatDestination(destination, destinationStride, outputInfo.Width, outputInfo.Height, out error))
+            {
+                return false;
+            }
+
+            OrientationTransform.Apply(
+                MemoryMarshal.AsBytes(source.AsSpan()),
+                sourceInfo.Width * 16,
+                MemoryMarshal.AsBytes(destination),
+                destinationStride * 4,
+                sourceInfo.Width,
+                sourceInfo.Height,
+                bytesPerPixel: 16,
+                sourceInfo.Orientation);
+            info = outputInfo;
+            error = DecodeError.None;
+            return true;
+        }
+
         if (!TryDecodeCoreFloat(data, destination, destinationStride, DecodeMode.DecodeInto, options, out var result))
         {
             error = result.Error;
@@ -55,6 +99,42 @@ public static partial class ImageCodec
         }
 
         info = result.Info;
+        error = DecodeError.None;
+        return true;
+    }
+
+    private static void ApplyFloatOrientation(ref float[] pixels, ref ImageInfo info)
+    {
+        var orientation = info.Orientation;
+        var width = info.Width;
+        var height = info.Height;
+        var swaps = OrientationTransform.SwapsAxes(orientation);
+        var destinationWidth = swaps ? height : width;
+        var destinationHeight = swaps ? width : height;
+        var rotated = GC.AllocateUninitializedArray<float>(destinationWidth * destinationHeight * 4);
+        OrientationTransform.Apply(
+            MemoryMarshal.AsBytes(pixels.AsSpan()),
+            width * 16,
+            MemoryMarshal.AsBytes(rotated.AsSpan()),
+            destinationWidth * 16,
+            width,
+            height,
+            bytesPerPixel: 16,
+            orientation);
+        pixels = rotated;
+        info = new ImageInfo(info.Format, destinationWidth, destinationHeight, info.BitsPerChannel, info.HasAlpha, info.IsInterlaced,
+            info.Orientation, info.HasIccProfile, info.IsGrayscale, info.IsLossless, info.FrameCount);
+    }
+
+    private static bool TryValidateFloatDestination(Span<float> destination, int strideFloats, int width, int height, out DecodeError error)
+    {
+        if (strideFloats < width * 4 ||
+            destination.Length < (long)strideFloats * (height - 1) + (long)width * 4)
+        {
+            error = DecodeError.DestinationTooSmall;
+            return false;
+        }
+
         error = DecodeError.None;
         return true;
     }

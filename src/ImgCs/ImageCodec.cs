@@ -81,11 +81,11 @@ public static partial class ImageCodec
             return true;
         }
 
-        // 16 位源 + 16 位布局：PNG 直出（ADR-035，IR-11）；其余格式显式拒绝（ADR-022 决策 3）。
-        // TP01：方向生效时同理显式拒绝（无无损转正管线），转正留 TP13。
+        // 16 位源 + 16 位布局：PNG 直出（ADR-035，IR-11）与 TIFF 直出（ADR-037）；其余格式显式拒绝（ADR-022 决策 3）。
         if (PixelFormatInfo.Is16Bit(options.PixelFormat) && RejectsHighDepthSource(data, options))
         {
             if (detected == ImageFormat.Png && !orientationApplies) return TryDecodePng16Into(data, destination, destinationStride, out info, out error, options);
+            if (detected == ImageFormat.Tiff) return TryDecodeTiff16Into(data, destination, destinationStride, out info, out error, options);
             info = default;
             error = DecodeError.UnsupportedFeature;
             return false;
@@ -167,13 +167,15 @@ public static partial class ImageCodec
             return false;
         }
 
-        // 16 位源 + 16 位布局：PNG 直出（ADR-035，IR-11）；其余格式显式拒绝（理由同 TryDecodeInto）。
+        // 16 位源 + 16 位布局：PNG 直出（ADR-035，IR-11）与 TIFF 直出（ADR-037）；其余格式显式拒绝（理由同 TryDecodeInto）。
         // TP01：方向生效时 PNG16 直出同样绕过转正（P0-G02 的分配路径同族），此处回落
         // DecodeAllocate + ApplyOrientation + 升位转换收口，与 TryDecodeInto 同一判定。
         if (PixelFormatInfo.Is16Bit(options.PixelFormat) && RejectsHighDepthSource(data, options))
         {
-            if (FormatDetector.Detect(data) == ImageFormat.Png &&
+            var detected16 = FormatDetector.Detect(data);
+            if (detected16 == ImageFormat.Png &&
                 !ShouldApplyOrientation(data, options)) return TryDecodePng16Allocate(data, out rgba, out info, out error, options);
+            if (detected16 == ImageFormat.Tiff) return TryDecodeTiff16Allocate(data, out rgba, out info, out error, options);
             info = default;
             error = DecodeError.UnsupportedFeature;
             return false;

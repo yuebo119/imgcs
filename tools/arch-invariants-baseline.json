@@ -10,7 +10,8 @@
   "Options": "DecodeOptions",
   "Mode": "DecodeMode",
   "RowStart": "int",
-  "RowEnd": "int"
+  "RowEnd": "int",
+  "OutputBytesPerPixel": "int"
  },
  "encodeRequestFields": {
   "Source": "PixelSource",
@@ -56,6 +57,7 @@
   "TryMeasureEncodedSize",
   "TryReadAnimationInfo",
   "TryReadInfo",
+  "TryReadInfoStream",
   "TryReadMetadata",
   "TryReadPageCount",
   "TryReadPageInfo"

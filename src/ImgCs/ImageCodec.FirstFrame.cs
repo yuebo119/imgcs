@@ -63,14 +63,6 @@ public static partial class ImageCodec
 
         if (format == ImageFormat.Tiff)
         {
-            // 与 TryDecode 口径一致：非 PNG 的 16 位源请求 16 位布局返回 UnsupportedFeature（ADR-022）。
-            if (PixelFormatInfo.Is16Bit(options.PixelFormat) && RejectsHighDepthSource(data, options))
-            {
-                info = default;
-                error = DecodeError.UnsupportedFeature;
-                return false;
-            }
-
             return TryDecodeTiffFirstPageAllocated(data, out rgba, out info, out error, options);
         }
 
@@ -138,12 +130,6 @@ public static partial class ImageCodec
 
         if (format == ImageFormat.Tiff)
         {
-            if (PixelFormatInfo.Is16Bit(options.PixelFormat) && RejectsHighDepthSource(data, options))
-            {
-                error = DecodeError.UnsupportedFeature;
-                return false;
-            }
-
             return TryDecodePage(data, 0, destination, destinationStride, out info, out error, options);
         }
 

@@ -12,7 +12,7 @@ English | [简体中文](README.md)
 ## Features
 
 - 13 formats: JPEG, PNG, GIF, BMP, TIFF, WebP, QOI, TGA, PBM, ICO, CUR, ANI, EXR. Eleven formats encode from RGBA8; EXR uses the floating-point entry point; ANI decodes the first frame only.
-- 8 decode output layouts: Rgba32, Bgra32, Rgb24, Bgr24, Gray8, Rgba64, Rgb48, Gray16. JPEG and PNG write Gray8 and Rgb24 directly; 16-bit PNG sources decode directly into 16-bit layouts.
+- 8 decode output layouts: Rgba32, Bgra32, Rgb24, Bgr24, Gray8, Rgba64, Rgb48, Gray16. JPEG and PNG write Gray8 and Rgb24 directly; 16-bit PNG and TIFF sources decode directly into 16-bit layouts.
 - Encode source layouts: RGBA8 passes through; BGRA8, RGB24, BGR24, and Gray8 are converted once at the entry point; PNG also accepts Rgba64, Rgb48, and Gray16.
 - Metadata: reads ICC, EXIF, and XMP blocks plus EXIF orientation (PNG, JPEG, TIFF, WebP); writes metadata to JPEG, PNG (including APNG), and WebP (lossy, lossless, animation); `MetadataPolicy` offers keep-all, strip-location, and strip-all modes.
 - Orientation: JPEG, PNG, TIFF, and WebP honor EXIF orientation; values 5 through 8 swap width and height. TIFF decodes in its stored orientation by default and reports it.
@@ -45,7 +45,7 @@ Supported combinations and explicit exclusions are listed in [format-scope.md](h
 
 | Task | Entry points |
 |---|---|
-| Detect and read header | `DetectFormat`, `TryReadInfo`: returns dimensions, bit depth, orientation, ICC presence, grayscale, lossless, and frame count in one call |
+| Detect and read header | `DetectFormat`, `TryReadInfo`, `TryReadInfoStream`: returns dimensions, bit depth, orientation, ICC presence, grayscale, lossless, and frame count in one call; the stream entry reads only the needed prefix |
 | Decode | `TryDecode`, `TryDecodeInto`: allocate a new buffer or write into a caller-provided buffer |
 | First frame | `TryDecodeFirstFrame`, `TryDecodeFirstFrameInto`: decode the first frame of any image; page 0 for multi-page TIFF, the first frame for animated WebP, GIF, and APNG |
 | Region and stream | `TryDecodeRegion`, `TryDecodeStream`: PNG uses a full-width row window; other formats decode the full image and crop; the stream entry point reads the input first |

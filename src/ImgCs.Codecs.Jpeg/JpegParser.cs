@@ -30,7 +30,7 @@ internal static partial class JpegParser
     /// 解析整个文件结构。返回 false 时写 <paramref name="error"/>。
     /// 解析不做像素重建，只产出帧、表与扫描的熵段范围。
     /// </summary>
-    public static bool TryParse(ReadOnlySpan<byte> data, out JpegFile file, out DecodeError error)
+    public static bool TryParse(ReadOnlySpan<byte> data, out JpegFile file, out DecodeError error, bool headerOnly = false)
     {
         file = new JpegFile();
         error = DecodeError.None;
@@ -121,7 +121,8 @@ internal static partial class JpegParser
                         return false;
                     }
 
-                    if (!TryReadScan(data, ref position, file, out error)) return false;
+                    if (!TryReadScan(data, ref position, file, headerOnly, out error)) return false;
+                    if (headerOnly) return Validate(file, out error);
                     break;
 
                 default:
@@ -312,7 +313,7 @@ internal static partial class JpegParser
         return true;
     }
 
-    private static bool TryReadScan(ReadOnlySpan<byte> data, ref int position, JpegFile file, out DecodeError error)
+    private static bool TryReadScan(ReadOnlySpan<byte> data, ref int position, JpegFile file, bool headerOnly, out DecodeError error)
     {
         error = DecodeError.None;
 
@@ -409,6 +410,13 @@ internal static partial class JpegParser
         {
             error = DecodeError.InvalidData;
             return false;
+        }
+
+        // ADR-037：InfoOnly 在首个 SOS 头之后即可返回，不扫描熵数据、不要求 EOI。
+        if (headerOnly)
+        {
+            file.Scans.Add(scan);
+            return true;
         }
 
         // 定位熵数据：跳过可能的填充 0xFF 后扫描到下一个标记（跳过 RSTn 与 0xFF00）。

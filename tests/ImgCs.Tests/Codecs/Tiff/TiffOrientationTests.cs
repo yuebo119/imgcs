@@ -46,6 +46,40 @@ public class TiffOrientationTests
         }
     }
 
+    private static float[] PatternFloatRgba(int width, int height)
+    {
+        var rgba = new float[width * height * 4];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var offset = (y * width + x) * 4;
+                rgba[offset] = x + 0.25f;
+                rgba[offset + 1] = y + 0.5f;
+                rgba[offset + 2] = x * 10 + y + 0.125f;
+                rgba[offset + 3] = 1.0f;
+            }
+        }
+
+        return rgba;
+    }
+
+    private static void AssertClockwise90Float(float[] source, int width, int height, float[] decoded, int outputWidth, int outputHeight)
+    {
+        for (var y = 0; y < outputHeight; y++)
+        {
+            for (var x = 0; x < outputWidth; x++)
+            {
+                var sourceOffset = ((height - 1 - x) * width + y) * 4;
+                var targetOffset = (y * outputWidth + x) * 4;
+                Assert.Equal(source[sourceOffset], decoded[targetOffset]);
+                Assert.Equal(source[sourceOffset + 1], decoded[targetOffset + 1]);
+                Assert.Equal(source[sourceOffset + 2], decoded[targetOffset + 2]);
+                Assert.Equal(source[sourceOffset + 3], decoded[targetOffset + 3]);
+            }
+        }
+    }
+
     [Fact]
     public void FullDecode_Orientation6_DecodesRawByDefault()
     {
@@ -159,6 +193,46 @@ public class TiffOrientationTests
             Assert.Equal(pixels[i * 4 + 1], rgb24[i * 3 + 1]);
             Assert.Equal(pixels[i * 4 + 2], rgb24[i * 3 + 2]);
         }
+    }
+
+    [Fact]
+    public void FloatDecode_ApplyOrientation_RotatesAndSwapsDimensions()
+    {
+        const int width = 4;
+        const int height = 2;
+        var source = PatternFloatRgba(width, height);
+        var tiff = FloatTiffWriter.Write(source, width, height, orientation: 6);
+
+        Assert.True(ImageCodec.TryDecodeFloat(tiff, out var raw, out var rawInfo, out var e0), e0.ToString());
+        Assert.Equal(width, rawInfo.Width);
+        Assert.Equal(height, rawInfo.Height);
+        Assert.Equal(6, rawInfo.Orientation);
+        Assert.Equal(source, raw);
+
+        var options = new DecodeOptions { ApplyOrientation = true };
+        Assert.True(ImageCodec.TryDecodeFloat(tiff, out var rotated, out var info, out var e1, options), e1.ToString());
+        Assert.Equal(2, info.Width);
+        Assert.Equal(4, info.Height);
+        Assert.Equal(6, info.Orientation);
+        AssertClockwise90Float(source, width, height, rotated, 2, 4);
+
+        var destination = new float[2 * 4 * 4];
+        Assert.True(ImageCodec.TryDecodeFloatInto(tiff, destination, 2 * 4, out var intoInfo, out var e2, options), e2.ToString());
+        Assert.Equal(info, intoInfo);
+        Assert.Equal(rotated, destination);
+
+        Assert.False(ImageCodec.TryDecodeFloatInto(tiff, new float[4 * 2 * 4], 4 * 4, out _, out var smallError, options));
+        Assert.Equal(DecodeError.DestinationTooSmall, smallError);
+    }
+
+    [Fact]
+    public void Orientation6_AppliesToSinglePageAndBigTiff()
+    {
+        var tiff = MultiPageTiffWriter.Write([(PatternRgb(), 4, 2)], [6]);
+        Assert.True(ImageCodec.TryDecode(tiff, out var pixels, out var info, out var error, new DecodeOptions { ApplyOrientation = true }), error.ToString());
+        Assert.Equal(2, info.Width);
+        Assert.Equal(4, info.Height);
+        AssertClockwise90(PatternRgb(), 4, 2, pixels, 2, 4);
     }
 
     [Fact]

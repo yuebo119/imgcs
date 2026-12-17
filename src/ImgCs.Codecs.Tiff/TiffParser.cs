@@ -133,7 +133,8 @@ internal static partial class TiffParser
         int pageIndex,
         bool requireSinglePage,
         out TiffPlan plan,
-        out DecodeError error)
+        out DecodeError error,
+        bool infoOnly = false)
     {
         plan = default;
         error = DecodeError.None;
@@ -203,6 +204,33 @@ internal static partial class TiffParser
             if (count < 0 || count > int.MaxValue) { error = DecodeError.InvalidData; return false; }
             // TP16/P2-G10：重复标签静默后写胜改为显式拒绝（TIFF 规范要求标签唯一）。
             if (!tags.TryAdd(tag, (offset, (int)count, type))) { error = DecodeError.InvalidData; return false; }
+        }
+
+        if (infoOnly)
+        {
+            // ADR-037：流式 Identify 的缓冲只含头部前缀，外部标签值数组超出前缀按截断处理；
+            // 完整数据的严格范围校验由解码路径与非流式读取承担。
+            foreach (var entry in tags.Values)
+            {
+                var elementSize = entry.Type switch
+                {
+                    1 or 2 or 6 or 7 => 1,
+                    3 or 8 => 2,
+                    4 or 9 or 11 => 4,
+                    16 or 17 or 18 => 8,
+                    _ => 0,
+                };
+                if (elementSize == 0 || entry.Count <= 0) continue;
+                var byteCount = (long)entry.Count * elementSize;
+                if (byteCount <= layout.ValueFieldSize) continue;
+                var valueField = entry.Offset + layout.ValueFieldOffset;
+                var valueOffset = layout.IsBigTiff ? ReadInt64(data, valueField, little) : ReadInt32(data, valueField, little);
+                if (valueOffset < 0 || valueOffset > data.Length || valueOffset + byteCount > data.Length)
+                {
+                    error = DecodeError.Truncated;
+                    return false;
+                }
+            }
         }
 
         // 单页入口遇到多页直接拒绝，保持既有语义；多页入口允许。
@@ -340,13 +368,13 @@ internal static partial class TiffParser
         for (var i = 0; i < plan.StripOffsets.Length; i++)
         {
             var offset = plan.StripOffsets[i];
-            if (offset < 0 || offset > data.Length) { error = DecodeError.InvalidData; return false; }
+            if (offset < 0 || (!infoOnly && offset > data.Length)) { error = DecodeError.InvalidData; return false; }
         }
 
         for (var i = 0; i < plan.TileOffsets.Length; i++)
         {
             var offset = plan.TileOffsets[i];
-            if (offset < 0 || offset > data.Length) { error = DecodeError.InvalidData; return false; }
+            if (offset < 0 || (!infoOnly && offset > data.Length)) { error = DecodeError.InvalidData; return false; }
         }
 
         for (var i = 0; i < plan.StripByteCounts.Length; i++)

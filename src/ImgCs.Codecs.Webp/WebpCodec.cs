@@ -127,7 +127,7 @@ internal static partial class WebpCodec
         return true;
     }
 
-    private static bool TryReadLosslessInfo(ReadOnlySpan<byte> payload, out int width, out int height, out bool hasAlpha)
+    internal static bool TryReadLosslessInfo(ReadOnlySpan<byte> payload, out int width, out int height, out bool hasAlpha)
     {
         width = 0;
         height = 0;

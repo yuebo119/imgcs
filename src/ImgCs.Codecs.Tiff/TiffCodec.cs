@@ -20,7 +20,7 @@ internal static partial class TiffCodec
     /// </summary>
     public static bool TryDecodePage(in DecodeRequest request, int pageIndex, bool requireSinglePage, out DecodeResult result)
     {
-        if (!TiffParser.TryParsePage(request.Input, pageIndex, requireSinglePage, out var file, out var error))
+        if (!TiffParser.TryParsePage(request.Input, pageIndex, requireSinglePage, out var file, out var error, infoOnly: request.Mode == DecodeMode.InfoOnly))
         {
             result = DecodeResult.Failure(error);
             return false;
@@ -43,6 +43,12 @@ internal static partial class TiffCodec
             {
                 result = DecodeResult.Failure(floatError);
                 return false;
+            }
+
+            if (request.Mode == DecodeMode.InfoOnly)
+            {
+                result = new DecodeResult(info, DecodeError.None, null, allocatedFloats);
+                return true;
             }
 
             if (!TiffDecoder.TryDecodeFloat(file, request.Input, floatDestination, strideFloats, out var floatDecodeError))

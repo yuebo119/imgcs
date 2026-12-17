@@ -45,34 +45,62 @@ internal static partial class GifCodec
         }
 
         // 扫描扩展块以确定首帧是否带透明索引（TryReadInfo 需要报告）。
+        // ADR-037：流式 Identify 的前缀可能止于块中间，未到达描述符/结束标记时按截断处理。
         var scan = position;
-        while (scan + 1 < data.Length)
+        var complete = false;
+        while (scan < data.Length)
         {
             var block = data[scan];
-            if (block == 0x3B) break;
-            if (block == 0x2C)
+            if (block == 0x3B)
             {
-                if (scan + 10 <= data.Length) isInterlaced = (data[scan + 9] & 0x40) != 0;
+                complete = true;
                 break;
             }
 
-            if (block != 0x21) break;
+            if (block == 0x2C)
+            {
+                if (scan + 10 > data.Length) { error = DecodeError.Truncated; return false; }
+                isInterlaced = (data[scan + 9] & 0x40) != 0;
+                complete = true;
+                break;
+            }
+
+            if (block != 0x21)
+            {
+                complete = true;
+                break;
+            }
+
+            if (scan + 2 > data.Length) { error = DecodeError.Truncated; return false; }
             var label = data[scan + 1];
             scan += 2;
             if (label == 0xF9 && scan + 4 < data.Length && data[scan] == 4)
             {
                 hasTransparency = (data[scan + 1] & 0x01) != 0;
+                complete = true;
                 break;
             }
 
             // 跳过子块
+            var blockDone = false;
             while (scan < data.Length)
             {
                 var size = data[scan++];
-                if (size == 0) break;
+                if (size == 0)
+                {
+                    blockDone = true;
+                    break;
+                }
+
+                if (scan + size > data.Length) { error = DecodeError.Truncated; return false; }
                 scan += size;
             }
+
+            if (!blockDone) { error = DecodeError.Truncated; return false; }
         }
+
+        // 只有文件头、没有任何块（scan == position）保留既有语义：头解析成功，整图解码阶段报 Incomplete。
+        if (!complete && scan != position) { error = DecodeError.Truncated; return false; }
 
         header = new Header(width, height, paletteOffset, paletteLength, hasTransparency, isInterlaced);
         return true;

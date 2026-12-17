@@ -12,7 +12,7 @@
 ## 特性
 
 - 13 种格式：JPEG、PNG、GIF、BMP、TIFF、WebP、QOI、TGA、PBM、ICO、CUR、ANI、EXR。11 种支持从 RGBA8 编码，EXR 走浮点入口，ANI 只解码首帧。
-- 8 种解码输出布局：Rgba32、Bgra32、Rgb24、Bgr24、Gray8、Rgba64、Rgb48、Gray16。JPEG 与 PNG 的 Gray8、Rgb24 直写，PNG 16 位源直出 16 位布局。
+- 8 种解码输出布局：Rgba32、Bgra32、Rgb24、Bgr24、Gray8、Rgba64、Rgb48、Gray16。JPEG 与 PNG 的 Gray8、Rgb24 直写，PNG 与 TIFF 16 位源直出 16 位布局。
 - 编码源布局：RGBA8 直通；BGRA8、RGB24、BGR24、Gray8 在入口转换一次；PNG 另接受 Rgba64、Rgb48、Gray16。
 - 元数据：读取 ICC、EXIF、XMP 原始块与 EXIF 方向（PNG、JPEG、TIFF、WebP）；写入 JPEG、PNG（含 APNG）与 WebP（有损、无损、动画）；`MetadataPolicy` 支持保留、剥离位置、全部剥离三档。
 - 方向重排：JPEG、PNG、TIFF、WebP 按 EXIF Orientation 转正，5 至 8 值交换宽高；TIFF 默认按原存储方向解码并报告方向。
@@ -45,7 +45,7 @@
 
 | 场景 | 入口 |
 |---|---|
-| 识别与读头 | `DetectFormat`、`TryReadInfo`：一次返回尺寸、位深、方向、ICC 存在性、灰度、无损、帧数 |
+| 识别与读头 | `DetectFormat`、`TryReadInfo`、`TryReadInfoStream`：一次返回尺寸、位深、方向、ICC 存在性、灰度、无损、帧数；流式入口只读必要前缀 |
 | 解码 | `TryDecode`、`TryDecodeInto`：新建缓冲或写入调用方缓冲 |
 | 首帧与多页首图 | `TryDecodeFirstFrame`、`TryDecodeFirstFrameInto`：任意图片取首帧，多页 TIFF 取第 0 页、动画 WebP / GIF / APNG 取首帧 |
 | 区域与流式 | `TryDecodeRegion`、`TryDecodeStream`：PNG 整宽走行窗口，其余整图裁剪；流式入口先整读再解码 |

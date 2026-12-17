@@ -69,7 +69,7 @@ internal static class PngParser
         var sawEnd = false;
         var plteSeen = false;
 
-        while (position + 12 <= data.Length)
+        while (position + 8 <= data.Length)
         {
             var declaredLength = ReadUInt32(data, position);
             if (declaredLength > int.MaxValue)
@@ -79,18 +79,19 @@ internal static class PngParser
             }
 
             var length = (int)declaredLength;
-            if (position + 12 + (long)length > data.Length)
-            {
-                error = DecodeError.Truncated;
-                return false;
-            }
-
             var type = ChunkId(data.Slice(position + 4, 4));
             if (stopAtIdat && type == Idat)
             {
                 // T-O02（InfoOnly）：头部已解析完毕（IHDR/PLTE/tRNS 均在首个 IDAT 前），
                 // IDAT 及后续 chunk 不解码也不校验 CRC，InfoOnly 成本从 O(文件) 降到 O(头部)。
+                // ADR-037：流式 Identify 可在 IDAT 头后立即停止，不要求 IDAT 载荷与 CRC 已在缓冲内。
                 break;
+            }
+
+            if (position + 12 + (long)length > data.Length)
+            {
+                error = DecodeError.Truncated;
+                return false;
             }
 
             var payload = data.Slice(position + 8, length);

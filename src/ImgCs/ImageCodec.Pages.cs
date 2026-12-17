@@ -2,6 +2,7 @@
 using ImgCs.Codecs.Tiff;
 using ImgCs.Core;
 using ImgCs.Core.Capabilities;
+using ImgCs.Primitives.Pixels;
 
 namespace ImgCs;
 
@@ -93,6 +94,14 @@ public static partial class ImageCodec
         }
 
         if (!TryResolvePageFormat(data, out error)) return false;
+
+        // 16 位源 + 16 位布局：走 TIFF 16 位直出（ADR-037），不先降为 RGBA8 再升位。
+        if (PixelFormatInfo.Is16Bit(options.PixelFormat) &&
+            TryReadPageInfo(data, pageIndex, out var pageHeader, out _, options) &&
+            pageHeader.BitsPerChannel > 8)
+        {
+            return TryDecodeTiff16PageInto(data, pageIndex, requireSinglePage: false, destination, destinationStride, out info, out error, options);
+        }
 
         // 方向转正（ADR-036）：先按页解出 RGBA8，再按该页 Orientation 重排并转到目标布局。
         if (ShouldApplyOrientation(data, options))

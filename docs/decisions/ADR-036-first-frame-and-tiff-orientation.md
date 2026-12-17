@@ -21,7 +21,7 @@
 - `TiffParser` 删除 `plan.Orientation != 1` 拒绝；像素解码按原存储方向进行。
 - `ImageInfo.Orientation` 继续由 `TiffMetadata.ReadOrientation` 报告（IFD0 tag 274，ExifIFD 兜底，1..8 值域过滤，按页读取）；非法值按 1 处理。
 - `DecodeCapability.Orientation` 增补到 TIFF：`ApplyOrientation = true` 对 `TryDecode` / `TryDecodeInto` / `TryReadInfo` / `TryDecodeRegion` / `TryReadPageInfo` / `TryDecodePage` 生效，5..8 交换宽高；方向转正改为直接取 `ImageInfo.Orientation`，不再重复扫描格式块。
-- 浮点入口 `TryDecodeFloat` / `TryDecodeFloatInto` 不做方向转正：返回原存储方向的浮点像素，`ImageInfo.Orientation` 仍报告方向。
+- 浮点入口 `TryDecodeFloat` / `TryDecodeFloatInto` 在本 ADR 落地时不做方向转正；2026-12-17 由 ADR-037 修订为同样应用 `ApplyOrientation`，并补 InfoOnly 提前返回。
 - 同步 `docs/format-scope.md`（删除 TIFF Orientation 2-8 排除项）、`docs/requirements.md` FR-D-13、`DecodeOptions.ApplyOrientation` 注释与能力矩阵生成产物。
 
 ### 2. 新增首帧统一入口 `TryDecodeFirstFrame` / `TryDecodeFirstFrameInto`

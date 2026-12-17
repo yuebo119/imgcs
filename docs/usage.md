@@ -10,6 +10,7 @@
 | 入口 | 输出 | 适用场景 |
 |---|---|---|
 | `TryReadInfo` | `ImageInfo` | 只读头信息，不完整解码 |
+| `TryReadInfoStream` | `ImageInfo` | 从 `Stream` 流式读头，只读必要前缀 |
 | `TryDecode` | 新分配的 `byte[]` RGBA8 | 最简调用 |
 | `TryDecodeInto` | 调用方缓冲 | 零分配、复用缓冲 |
 | `TryDecodeFirstFrame` / `TryDecodeFirstFrameInto` | 新分配的 `byte[]` / 调用方缓冲 | 任意图片取首帧：多页 TIFF 第 0 页、动画 WebP / GIF / APNG 首帧 |
@@ -89,7 +90,7 @@ ImageCodec.TryDecodeInto(data, pixels, stride, out info, out error,
     new DecodeOptions { ApplyOrientation = true });
 ```
 
-置 `true` 时对 Orientation 2..8 重排像素，5..8 宽高互换；对 JPEG、PNG、TIFF 与 WebP 生效（ADR-036）。TIFF 默认按原存储方向解码并在 `ImageInfo.Orientation` 报告方向，浮点入口不做转正。`TryReadInfo` 在该开关下返回输出坐标系尺寸，两段式分配不会因宽高互换被判 `DestinationTooSmall`。
+置 `true` 时对 Orientation 2..8 重排像素，5..8 宽高互换；对 JPEG、PNG、TIFF 与 WebP 生效（ADR-036），浮点 TIFF（`TryDecodeFloat` / `TryDecodeFloatInto`）同样生效（ADR-037）。TIFF 默认按原存储方向解码并在 `ImageInfo.Orientation` 报告方向。`TryReadInfo` 在该开关下返回输出坐标系尺寸，两段式分配不会因宽高互换被判 `DestinationTooSmall`。
 
 ### 1.5 区域解码
 
@@ -165,7 +166,21 @@ if (ImageCodec.TryReadPageCount(data, out var pageCount, out var error))
 }
 ```
 
-既有 `TryDecode` 仍只解第 0 页，遇多页返回 `UnsupportedFeature`；取首图用 `TryDecodeFirstFrame`（返回第 0 页），逐页解码走 `TryDecodePage`（ADR-036）。`TryReadInfo` 对多页 TIFF 返回第 0 页头信息，`FrameCount` 保持 1，页数用 `TryReadPageCount` 查询。BigTIFF（魔数 43）的解码与经典 TIFF 共用同一入口，大端与小端均支持；BigTIFF **编码**不支持。TIFF 的 Orientation 2..8 按原存储方向解码并在 `ImageInfo.Orientation` 报告，`ApplyOrientation = true` 时按页转正。
+既有 `TryDecode` 仍只解第 0 页，遇多页返回 `UnsupportedFeature`；取首图用 `TryDecodeFirstFrame`（返回第 0 页），逐页解码走 `TryDecodePage`（ADR-036）。`TryReadInfo` 对多页 TIFF 返回第 0 页头信息，`FrameCount` 保持 1，页数用 `TryReadPageCount` 查询。BigTIFF（魔数 43）的解码与经典 TIFF 共用同一入口，大端与小端均支持；BigTIFF **编码**不支持。TIFF 的 Orientation 2..8 按原存储方向解码并在 `ImageInfo.Orientation` 报告，`ApplyOrientation = true` 时按页转正。16 位 TIFF 源请求 `PixelFormat` 为 `Rgba64`、`Rgb48` 或 `Gray16` 时直接写出 16 位像素（ADR-037），不经 8 位降位中转。
+
+### 1.9 流式 Identify
+
+大图扫描只需尺寸、位深、方向等头信息时，用 `TryReadInfoStream` 从流渐进读取，不要求整文件入缓冲：
+
+```csharp
+using var stream = File.OpenRead(path);
+if (ImageCodec.TryReadInfoStream(stream, out var info, out var error))
+{
+    // info 与对完整字节调用 TryReadInfo 一致；流位置停在实际读取处。
+}
+```
+
+PNG / JPEG / TIFF 只读头部前缀即返回；WebP 按 RIFF 块扫描并跳过像素载荷（可 seek 流用 `Seek`，不可 seek 流读取丢弃），只保留头部元数据块。可 seek 流的剩余长度超过 `DecodeOptions.MaxInputBytes` 返回 `DimensionTooLarge`；取消返回 `Cancelled`。
 
 ## 2. 编码
 

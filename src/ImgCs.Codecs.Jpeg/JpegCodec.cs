@@ -9,7 +9,7 @@ internal static class JpegCodec
     {
         var timing = Diagnostics.Timing;
         var parseWatch = timing ? System.Diagnostics.Stopwatch.StartNew() : null;
-        if (!JpegParser.TryParse(request.Input, out var file, out var error))
+        if (!JpegParser.TryParse(request.Input, out var file, out var error, headerOnly: request.Mode == DecodeMode.InfoOnly))
         {
             result = DecodeResult.Failure(error);
             return false;

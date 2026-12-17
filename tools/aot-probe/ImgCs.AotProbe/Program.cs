@@ -404,6 +404,16 @@ public static class Program
             failures++;
         }
 
+        using (var infoStream = new MemoryStream(png, 0, pngWritten, writable: false))
+        {
+            if (!ImageCodec.TryReadInfoStream(infoStream, out var streamInfo, out var streamInfoError) ||
+                streamInfo.Width != size || streamInfo.Height != size)
+            {
+                Console.Error.WriteLine($"TryReadInfoStream 失败：{streamInfoError}");
+                failures++;
+            }
+        }
+
         // 多页 TIFF：两页异尺寸，逐页读头与页数。
         var first = RgbSolid(size, size, 200, 40, 10);
         var second = RgbSolid(size / 2, size, 10, 40, 200);
