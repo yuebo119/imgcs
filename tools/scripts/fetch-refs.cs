@@ -4,6 +4,9 @@
 // 并生成 .refs/refs.props 供根 Directory.Build.targets 在还原阶段动态注入 PackageReference。
 // 用法：dotnet tools/scripts/fetch-refs.cs
 #:property PublishAot=false
+// tools/Directory.Build.props 将工具工程固定为 x64；本脚本在五平台 CI 的还原阶段运行，
+// ARM64 runner 无法加载 x64 程序集，故显式覆盖为 AnyCPU。
+#:property PlatformTarget=AnyCPU
 #:include Shared/*.cs
 #:include Checks/FetchRefs.cs
 
