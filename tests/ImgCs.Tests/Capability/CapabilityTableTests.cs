@@ -103,11 +103,11 @@ public class CapabilityTableTests
     [Fact]
     public void OptionScopes_MatchDocumentedMatrix()
     {
-        // 方向对 JPEG、PNG 与 WebP 生效（ADR-035）；缩放只对 JPEG 生效（format-scope 2.1 与 FR-D-13/16）。
+        // 方向对 JPEG、PNG、TIFF 与 WebP 生效（ADR-036）；缩放只对 JPEG 生效（format-scope 2.1 与 FR-D-13/16）。
         foreach (var format in Formats)
         {
             Assert.Equal(
-                format is ImageFormat.Jpeg or ImageFormat.Png or ImageFormat.Webp,
+                format is ImageFormat.Jpeg or ImageFormat.Png or ImageFormat.Tiff or ImageFormat.Webp,
                 CodecCapabilityTable.SupportsDecode(format, DecodeCapability.Orientation));
             Assert.Equal(format == ImageFormat.Jpeg, CodecCapabilityTable.SupportsDecode(format, DecodeCapability.Scale));
             Assert.Equal(format == ImageFormat.Png, CodecCapabilityTable.SupportsDecode(format, DecodeCapability.Window));

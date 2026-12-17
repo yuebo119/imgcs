@@ -25,3 +25,5 @@ static ImgCs.ImageCodec.TryEncodePngFrames(System.ReadOnlySpan<ImgCs.AnimationFr
 static ImgCs.ImageCodec.GetMaxEncodedSizePngFrames(int canvasWidth, int canvasHeight, int frameCount) -> int
 static ImgCs.ImageCodec.TryEncodeWebpFrames(System.ReadOnlySpan<ImgCs.AnimationFrame> frames, int canvasWidth, int canvasHeight, in ImgCs.WebpAnimationEncodeOptions options, System.Span<byte> destination, out int bytesWritten, out ImgCs.EncodeError error) -> bool
 static ImgCs.ImageCodec.GetMaxEncodedSizeWebpFrames(int canvasWidth, int canvasHeight, int frameCount) -> int
+static ImgCs.ImageCodec.TryDecodeFirstFrame(System.ReadOnlySpan<byte> data, out byte[]! rgba, out ImgCs.ImageInfo info, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool
+static ImgCs.ImageCodec.TryDecodeFirstFrameInto(System.ReadOnlySpan<byte> data, System.Span<byte> destination, int destinationStride, out ImgCs.ImageInfo info, out ImgCs.DecodeError error, in ImgCs.DecodeOptions options = default(ImgCs.DecodeOptions)) -> bool

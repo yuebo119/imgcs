@@ -183,11 +183,16 @@ public class TiffTests
     }
 
     [Fact]
-    public void OrientationOtherThanOne_IsRejected()
+    public void OrientationOtherThanOne_DecodesRawAndReportsOrientation()
     {
+        // ADR-036：不再在解析阶段拒绝 Orientation 2..8；默认按原存储方向解码并在 ImageInfo 报告方向。
         var tiff = BuildMinimalTiff(orientation: 2);
-        Assert.False(ImageCodec.TryDecodeInto(tiff, new byte[4 * 4], 16, out _, out var error, DecodeOptions.Default));
-        Assert.Equal(DecodeError.UnsupportedFeature, error);
+        var destination = new byte[4];
+        Assert.True(ImageCodec.TryDecodeInto(tiff, destination, 4, out var info, out var error, DecodeOptions.Default), error.ToString());
+        Assert.Equal(2, info.Orientation);
+        Assert.Equal(1, info.Width);
+        Assert.Equal(1, info.Height);
+        Assert.Equal(new byte[] { 200, 100, 50, 255 }, destination);
     }
 
     // P0-A08：条带数不足时原实现解码成功、底部行保持未写。
@@ -348,7 +353,7 @@ public class TiffTests
         cursor = Entry(data, cursor, 279, 4, 1, 3);   // byte counts
         cursor = Entry(data, cursor, 274, 3, 1, orientation); // orientation
 
-        // next IFD 指针紧跟条目区（两个用例分别锁定「多页拒绝」与「Orientation 拒绝」，不得混用同一条件）
+        // next IFD 指针紧跟条目区（多页拒绝与方向解码用例不得混用同一条件）
         BitConverter.GetBytes(nextIfdOffset).CopyTo(data, cursor);
 
         data[pixelOffset] = 200;

@@ -276,7 +276,7 @@ internal readonly struct CodecEntry
 
 ### 12.2 能力缺失的语义
 
-只读查询入口不因「格式没有该能力」失败：`TryReadPageCount` 对单页格式返回 1，`TryEnumerateFrames` 对静态图返回单帧，`TryReadMetadata` 对无元数据格式返回空快照。转换类入口（`TryDecode`、`TryDecodePage`）维持 `UnsupportedFeature`。
+只读查询入口不因「格式没有该能力」失败：`TryReadPageCount` 对单页格式返回 1，`TryEnumerateFrames` 对静态图返回单帧，`TryReadMetadata` 对无元数据格式返回空快照，`TryReadInfo` 对多页 TIFF 返回第 0 页头信息（ADR-036）。转换类入口（`TryDecode`、`TryDecodePage`）维持 `UnsupportedFeature`；显式取首图走 `TryDecodeFirstFrame`。
 
 ## 13. 扩展点：新增一个格式
 
@@ -399,6 +399,7 @@ dotnet tools/scripts/ab-verify.cs --kernel jpeg-fdct --baseline HEAD~1
 | ADR-033 | CMYK/YCCK JPEG 解码：APP14 transform、乘性 CMYK 转换、ICC 只透传 |
 | ADR-034 | JPEG 4:2:0 色度质量处置：行业同档实测与 45 dB 判据不可达的裁决 |
 | ADR-035 | 对照实现包按需下载与动态注入：包引用不随源码上传，构建前从 NuGet 下载并注入 |
+| ADR-036 | TIFF Orientation 开放、首帧统一入口 `TryDecodeFirstFrame` 与多页 `TryReadInfo` 降级 |
 | ADR-JPEG-PROG | 渐进式 JPEG 的系数缓冲形态与上限 |
 | ADR-PNG-FILTER | PNG 编码滤波自适应策略 |
 | ADR-GIF-QUANT | GIF 编码的 256 色中位切分量化 |

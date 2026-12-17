@@ -40,9 +40,9 @@ public readonly struct ResizeOptions
     }
 
     /// <summary>
-    /// 是否按 alpha 预乘后重采样、再反预乘（ADR-035，对应 IR-04）。默认 false，
-    /// 透明图缩放的产物与现状逐字节一致。开启后透明边缘不再渗入背景色，
-    /// 全透明像素的颜色分量归零。
+    /// 是否按 alpha 预乘后重采样、再反预乘（ADR-035，对应 IR-04）。默认 false（非预乘直通），
+    /// 透明图缩放的产物与现状逐字节一致；开启后透明边缘不再渗入背景色，全透明像素的颜色分量归零。
+    /// 预乘会改变半透明像素的 RGB，源数据本身非预乘（如按 Rgb24/RGBA 直接读入的图）应保持 false。
     /// </summary>
     public bool PremultiplyAlpha { get; init; }
 }

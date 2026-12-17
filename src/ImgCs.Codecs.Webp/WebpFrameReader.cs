@@ -6,7 +6,7 @@ using ImgCs.Primitives.Memory;
 
 namespace ImgCs.Codecs.Webp;
 
-internal static class WebpFrameReader
+internal static partial class WebpFrameReader
 {
     private static ReadOnlySpan<byte> Anf => "ANMF"u8;
 
@@ -156,11 +156,6 @@ internal static class WebpFrameReader
         return true;
     }
 
-    /// <summary>
-    /// ANMF 载荷（20 字节头 + 子块）：
-    /// X(3) Y(3) W-1(3) H-1(3) duration(3) flags(1)，随后是 ALPH / VP8 / VP8L 子块。
-    /// X/Y 以 2 像素为单位。
-    /// </summary>
     private static bool TryReadAnmf(
         ReadOnlySpan<byte> data,
         byte[] canvas,
@@ -172,107 +167,16 @@ internal static class WebpFrameReader
         ref int frameCount,
         out DecodeError error)
     {
-        error = DecodeError.None;
-        var span = data;
-
-        var left = (int)ReadUInt24(span, payloadStart) * 2;
-        var top = (int)ReadUInt24(span, payloadStart + 3) * 2;
-        var frameWidth = (int)ReadUInt24(span, payloadStart + 6) + 1;
-        var frameHeight = (int)ReadUInt24(span, payloadStart + 9) + 1;
-        var durationMs = (int)ReadUInt24(span, payloadStart + 12);
-        var flags = span[payloadStart + 15];
-        var blend = (flags & 0x02) == 0;      // 0 表示与画布混合
-        var disposeToBackground = (flags & 0x01) != 0;
-
-        if (frameWidth <= 0 || frameHeight <= 0) { error = DecodeError.InvalidData; return false; }
-        if (!ImageSizeLimits.IsValidAboveDefault(frameWidth, frameHeight))
+        if (!TryCompositeAnmf(
+                data, canvas, canvasWidth, canvasHeight, payloadStart, payloadLength,
+                out var durationMs, out var left, out var top, out var frameWidth, out var frameHeight,
+                out var disposeToBackground, out error))
         {
-            error = DecodeError.DimensionTooLarge;
             return false;
         }
 
-        // 把该帧的 ALPH / VP8 / VP8L 子块重新包成一个最小 RIFF，交给静态解码器。
-        if (!TryBuildFrameRiff(span, payloadStart + 16, payloadStart + payloadLength, out var riff, out var riffLength, out error)) return false;
-
-        try
-        {
-            var request = new DecodeRequest(riff.AsSpan(0, riffLength), default, DecodeOptions.Default, DecodeMode.DecodeAllocate);
-            if (!WebpCodec.TryDecode(in request, out var result) || result.AllocatedRgba is null)
-            {
-                error = result.Error == DecodeError.None ? DecodeError.InvalidData : result.Error;
-                return false;
-            }
-
-            // 子图实际尺寸必须与 ANMF 声明一致：声明 1000×1000 内嵌 2×2 码流时，
-            // 按声明宽高计算子像素偏移会越界读。
-            if (result.Info.Width != frameWidth || result.Info.Height != frameHeight)
-            {
-                error = DecodeError.InvalidData;
-                return false;
-            }
-
-            var subPixels = result.AllocatedRgba;
-
-            // 把子图贴到画布：blend 为真时按 alpha 混合，否则直接覆盖。
-            for (var y = 0; y < frameHeight; y++)
-            {
-                var canvasY = top + y;
-                if (canvasY < 0 || canvasY >= canvasHeight) continue;
-                var canvasRow = canvas.AsSpan(canvasY * canvasWidth * 4, canvasWidth * 4);
-                for (var x = 0; x < frameWidth; x++)
-                {
-                    var canvasX = left + x;
-                    if (canvasX < 0 || canvasX >= canvasWidth) continue;
-
-                    var sourceOffset = (y * frameWidth + x) * 4;
-                    var targetOffset = canvasX * 4;
-                    var alpha = subPixels[sourceOffset + 3];
-
-                    if (!blend || alpha == 255)
-                    {
-                        canvasRow[targetOffset] = subPixels[sourceOffset];
-                        canvasRow[targetOffset + 1] = subPixels[sourceOffset + 1];
-                        canvasRow[targetOffset + 2] = subPixels[sourceOffset + 2];
-                        canvasRow[targetOffset + 3] = alpha;
-                    }
-                    else if (alpha > 0)
-                    {
-                        // OVER（直通 alpha，WebP 动画规范）：alpha 与颜色分开合成（同 APNG）。
-                        // outA = srcA + dstA·(255-srcA)/255；outC = (srcC·srcA + dstC·dstA·(255-srcA)/255) / outA。
-                        // 舍入口径（T-F17，2026-12-04 取证后保留）：dstC·dstA·(255-srcA)/255 先整除截断再参与
-                        // 分子，与一次舍入的浮点参考逐通道差 ≤1 LSB；与 APNG 侧同一口径，不做重舍入。
-                        var targetAlpha = canvasRow[targetOffset + 3];
-                        var inverse = 255 - alpha;
-                        var outAlpha = alpha + targetAlpha * inverse / 255;
-                        if (outAlpha == 0)
-                        {
-                            canvasRow[targetOffset] = 0;
-                            canvasRow[targetOffset + 1] = 0;
-                            canvasRow[targetOffset + 2] = 0;
-                            canvasRow[targetOffset + 3] = 0;
-                        }
-                        else
-                        {
-                            for (var c = 0; c < 3; c++)
-                            {
-                                var weighted = (subPixels[sourceOffset + c] * alpha)
-                                    + (canvasRow[targetOffset + c] * targetAlpha * inverse / 255);
-                                canvasRow[targetOffset + c] = (byte)(weighted / outAlpha);
-                            }
-
-                            canvasRow[targetOffset + 3] = (byte)outAlpha;
-                        }
-                    }
-                }
-            }
-
-            frames.Add(new AnimationFrame(canvas.AsMemory().ToArray(), durationMs, left, top, frameWidth, frameHeight));
-            frameCount++;
-        }
-        finally
-        {
-            BufferPool.Return(riff);
-        }
+        frames.Add(new AnimationFrame(canvas.AsMemory().ToArray(), durationMs, left, top, frameWidth, frameHeight));
+        frameCount++;
 
         if (disposeToBackground)
         {

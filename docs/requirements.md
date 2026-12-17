@@ -35,13 +35,14 @@
 | FR-D-10 | 浮点 TIFF（SampleFormat=IEEEFP、32 位）与 EXR 共用专用入口 `TryDecodeFloat` / `TryDecodeFloatInto`；通用 RGBA8 路径返回 UnsupportedFeature | 浮点往返 float 逐值一致；`TryReadInfo` 报 BitsPerChannel=32；通用解码显式不支持 |
 | FR-D-11 | 区域解码：`TryDecodeRegion` 输出指定像素矩形，布局随 `DecodeOptions.PixelFormat`。策略按格式分级（ADR-018）：PNG 整宽 + 8 位 RGBA 走按需行窗口（反滤波仍到窗口末行，窗口外跳过展开与写出）；其余情形为整图解码后裁剪 | 子区域与整图对应区逐字节一致（含 Adam7 交错与五语料）；越界返回 InvalidData；容量不足返回 DestinationTooSmall；行窗口模式下目标只按窗口高度分配 |
 | FR-D-12 | 元数据读取：`TryReadMetadata` 返回 ICC / EXIF / XMP 原始块与 EXIF Orientation 标量，覆盖 PNG、JPEG、TIFF、WebP；其它格式返回空快照且不报错（ADR-018） | 四格式各至少一个块提取用例；Orientation 1..8 全值可读；损坏块不影响解码；`ImageInfo` 字段集不变 |
-| FR-D-13 | EXIF Orientation 转正：`DecodeOptions.ApplyOrientation` 置 true 时按 8 种 EXIF 值重排像素，5..8 宽高互换；默认 false（ADR-018）。对 JPEG（APP1）、PNG（eXIf）与 WebP（EXIF）生效，TIFF 的 Orientation 2..8 在解析阶段即被拒绝 | 各 Orientation 与手工构造的期望映射逐像素一致；对合变换两次复合回原图；6/8 两次复合等于 180°；三格式 8 方向读头尺寸与解码像素同时正确 |
+| FR-D-13 | EXIF Orientation 转正：`DecodeOptions.ApplyOrientation` 置 true 时按 8 种 EXIF 值重排像素，5..8 宽高互换；默认 false（ADR-018）。对 JPEG（APP1）、PNG（eXIf）、TIFF（IFD0 tag 274，ADR-036）与 WebP（EXIF）生效；TIFF 默认按原存储方向解码并在 `ImageInfo.Orientation` 报告方向；浮点入口不做转正 | 各 Orientation 与手工构造的期望映射逐像素一致；对合变换两次复合回原图；6/8 两次复合等于 180°；四格式 8 方向读头尺寸与解码像素同时正确 |
 | FR-D-14 | 流式解码入口：`TryDecodeStream` 从 `Stream` 读取，内部先读满再走既有 span 路径（ADR-019/021）。不保证零分配，零分配承诺只对 span 入口成立；编码侧不提供 Stream 入口，调用方用 `GetMaxEncodedSize` + 强类型 span 入口 + `Stream.Write` | 与 span 路径逐字节一致；不可 seek 流可用；`MaxInputBytes` 超限返回 DimensionTooLarge；空流与截断返回 Truncated |
 | FR-D-15 | 动画帧枚举：`TryEnumerateFrames` 支持 GIF（4 种 disposal）、动画 WebP（ANMF blend/dispose）、APNG（dispose/blend）；每帧输出已合成到画布的 RGBA8；静态图返回单帧（ADR-019） | 三格式各自的 disposal 逐值验证；帧数与尺寸正确；非动画格式单帧；调用方可传自定义集合做流式消费 |
 | FR-D-16 | JPEG DCT 缩放：`DecodeOptions.ScaleDenom` 取 2/4/8 时输出 `ceil(w/N)×ceil(h/N)`；2 与 4 走 N×N 缩减 IDCT（Q14 定点），8 只取每块 DC；支持任意色度采样率（ADR-019/020） | 三档尺寸正确（含 ceil 边界）；缩减 IDCT 的 DC-only 输出恒为 DC/8；与全解后 resize 的相关系数 >0.85；4:2:0 与 4:4:4 均可缩放；非法取值抛 ArgumentOutOfRangeException |
 | FR-D-17 | TIFF 多页与 BigTIFF：`TryReadPageCount` 读页数，`TryDecodePage` 按页解码（去格式名，由 `Pages` 能力位判定，ADR-022）；经典 TIFF 与 BigTIFF（魔数 43）均可解码（ADR-019/020） | 多页计数正确；逐页像素正确；BigTIFF 大端与小端均可解且与经典 TIFF 逐字节一致；页索引越界返回 InvalidData；既有单页入口仍拒绝多页 |
 | FR-D-18 | CMYK/YCCK JPEG 解码：4 分量 SOF0/SOF2 按 Adobe APP14 `transform`（0 = CMYK，2 = YCCK）转换到 RGBA8；无 APP14 按 CMYK 约定；ICC 只透传不转换（ADR-033） | 基线/渐进/YCCK 样本与独立参考 PSNR ≥40 dB、平均通道差 ≤2；算术编码与 12 位仍 `UnsupportedFeature` |
 | FR-D-19 | 动画信息查询：`TryReadAnimationInfo` 返回格式、画布、帧数与循环次数；GIF 读 NETSCAPE2.0、APNG 读 acTL、WebP 读 ANIM/ANMF；静态图 1 帧、循环 0（ADR-032） | 三格式的循环/帧数/静态降级用例；未知格式 `InvalidSignature`；坏 ANMF `InvalidData` |
+| FR-D-20 | 首帧统一入口：`TryDecodeFirstFrame` / `TryDecodeFirstFrameInto` 对静态图等价 `TryDecode` / `TryDecodeInto`；多页 TIFF 取第 0 页；GIF / APNG 与动画 WebP 取首帧（动画 WebP 只解首个 ANMF，不解码也不校验后续帧）；`TryReadInfo` 对多页 TIFF 返回第 0 页头信息（`FrameCount` 保持 1，页数走 `TryReadPageCount`）；`TryDecode` 对多页 TIFF 与动画 WebP 的 `UnsupportedFeature` 契约不变（ADR-036） | 多页 TIFF 与动画 WebP 首帧像素与逐页 / 帧枚举首帧一致；后续帧损坏不影响首帧；像素布局、方向、取消、安全上限与目标容量语义与既有入口一致 |
 
 ### 2.2 编码
 

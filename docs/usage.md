@@ -12,6 +12,7 @@
 | `TryReadInfo` | `ImageInfo` | 只读头信息，不完整解码 |
 | `TryDecode` | 新分配的 `byte[]` RGBA8 | 最简调用 |
 | `TryDecodeInto` | 调用方缓冲 | 零分配、复用缓冲 |
+| `TryDecodeFirstFrame` / `TryDecodeFirstFrameInto` | 新分配的 `byte[]` / 调用方缓冲 | 任意图片取首帧：多页 TIFF 第 0 页、动画 WebP / GIF / APNG 首帧 |
 | `TryDecodeRegion` | 调用方缓冲 | 只取像素矩形 |
 | `TryDecodePage` | 调用方缓冲 | 多页 TIFF |
 | `TryDecodeStream` | 新分配的 `byte[]` | 输入来自 `Stream` |
@@ -88,7 +89,7 @@ ImageCodec.TryDecodeInto(data, pixels, stride, out info, out error,
     new DecodeOptions { ApplyOrientation = true });
 ```
 
-置 `true` 时对 Orientation 2..8 重排像素，5..8 宽高互换；只对 JPEG 生效（TIFF 的 Orientation 2..8 在解析阶段即被拒绝）。`TryReadInfo` 在该开关下返回输出坐标系尺寸，两段式分配不会因宽高互换被判 `DestinationTooSmall`。
+置 `true` 时对 Orientation 2..8 重排像素，5..8 宽高互换；对 JPEG、PNG、TIFF 与 WebP 生效（ADR-036）。TIFF 默认按原存储方向解码并在 `ImageInfo.Orientation` 报告方向，浮点入口不做转正。`TryReadInfo` 在该开关下返回输出坐标系尺寸，两段式分配不会因宽高互换被判 `DestinationTooSmall`。
 
 ### 1.5 区域解码
 
@@ -164,7 +165,7 @@ if (ImageCodec.TryReadPageCount(data, out var pageCount, out var error))
 }
 ```
 
-既有 `TryDecode` 仍只解第 0 页，遇多页返回 `UnsupportedFeature`；多页需走 `TryDecodePage`。BigTIFF（魔数 43）的解码与经典 TIFF 共用同一入口，大端与小端均支持；BigTIFF **编码**不支持。
+既有 `TryDecode` 仍只解第 0 页，遇多页返回 `UnsupportedFeature`；取首图用 `TryDecodeFirstFrame`（返回第 0 页），逐页解码走 `TryDecodePage`（ADR-036）。`TryReadInfo` 对多页 TIFF 返回第 0 页头信息，`FrameCount` 保持 1，页数用 `TryReadPageCount` 查询。BigTIFF（魔数 43）的解码与经典 TIFF 共用同一入口，大端与小端均支持；BigTIFF **编码**不支持。TIFF 的 Orientation 2..8 按原存储方向解码并在 `ImageInfo.Orientation` 报告，`ApplyOrientation = true` 时按页转正。
 
 ## 2. 编码
 
@@ -303,7 +304,7 @@ if (ImageCodec.TryReadAnimationInfo(data, out var info, out var error))
 }
 ```
 
-GIF 的循环次数来自循环应用扩展，APNG 来自 `acTL`，WebP 来自 `ANIM`；静态图返回 1 帧、循环 0。动画 WebP 的 `TryReadInfo` 也返回 VP8X 画布信息，像素入口 `TryDecode*` 对「只含 ANMF」的容器返回 `UnsupportedFeature`（不是 `InvalidData`）。
+GIF 的循环次数来自循环应用扩展，APNG 来自 `acTL`，WebP 来自 `ANIM`；静态图返回 1 帧、循环 0。动画 WebP 的 `TryReadInfo` 也返回 VP8X 画布信息，`TryDecode` / `TryDecodeInto` 对「只含 ANMF」的容器返回 `UnsupportedFeature`（不是 `InvalidData`）；需要动画 WebP 首帧时用 `TryDecodeFirstFrame`（只解码首个 `ANMF`，不解码也不校验后续帧）或 `TryEnumerateFrames`。`TryDecodeFirstFrame` 对多页 TIFF 取第 0 页，对静态图等价于 `TryDecode`。
 
 ### 4.1 动画帧编码
 

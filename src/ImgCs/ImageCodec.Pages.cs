@@ -70,7 +70,9 @@ public static partial class ImageCodec
 
     /// <summary>
     /// 解码指定页（ADR-019）。页索引越界返回 <see cref="DecodeError.InvalidData"/>。
-    /// 单页入口 <see cref="TryDecode"/> 仍只解第 0 页且遇到多页返回不支持。
+    /// 单页入口 <see cref="TryDecode"/> 仍只解第 0 页且遇到多页返回不支持；
+    /// 需要「取首图」语义用 <see cref="TryDecodeFirstFrame"/>（ADR-036）。
+    /// <see cref="DecodeOptions.ApplyOrientation"/> 按页的 Orientation 转正（ADR-036）。
     /// </summary>
     public static bool TryDecodePage(
         ReadOnlySpan<byte> data,
@@ -92,10 +94,16 @@ public static partial class ImageCodec
 
         if (!TryResolvePageFormat(data, out error)) return false;
 
+        // 方向转正（ADR-036）：先按页解出 RGBA8，再按该页 Orientation 重排并转到目标布局。
+        if (ShouldApplyOrientation(data, options))
+        {
+            if (!TryDecodePageAllocated(data, pageIndex, out var orientedPixels, out info, out error, options)) return false;
+            return FacadePost.ApplyOrientationInto(orientedPixels, ref info, destination, destinationStride, options.PixelFormat, out error);
+        }
+
         if (options.PixelFormat != PixelFormat.Rgba32)
         {
             // 多页入口只支持 RGBA8 直写；其它布局先解到独立缓冲再转换。
-            // TIFF 的 Orientation 2..8 在解析阶段即被拒绝（format-scope 2.1），ApplyOrientation 对本入口无作用。
             if (!TryDecodePageAllocated(data, pageIndex, out var pixels, out info, out error, options)) return false;
             var bpp = GetBytesPerPixel(options.PixelFormat);
             if (bpp == 0)
@@ -157,7 +165,7 @@ public static partial class ImageCodec
             return false;
         }
 
-        info = result.Info;
+        info = ResolveOutputInfo(data, result.Info, options);
         return true;
     }
 

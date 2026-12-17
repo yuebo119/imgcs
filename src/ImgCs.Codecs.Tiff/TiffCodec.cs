@@ -1,5 +1,5 @@
 // TIFF 编解码（Adobe TIFF 6.0）：条带与平铺、无压缩/LZW/Deflate/PackBits、Predictor 1/2、灰度/RGB/调色板/Alpha。
-// BigTIFF 与多页由 ADR-019/020 接入；Orientation 2 至 8 仍显式拒绝（format-scope 2.1）。
+// BigTIFF 与多页由 ADR-019/020 接入；Orientation 按原存储方向解码，方向值由 ImageInfo 报告（ADR-036）。
 using System.Buffers;
 using System.Buffers.Binary;
 using ImgCs.Core;
@@ -11,7 +11,8 @@ namespace ImgCs.Codecs.Tiff;
 internal static partial class TiffCodec
 {
     public static bool TryDecode(in DecodeRequest request, out DecodeResult result) =>
-        TryDecodePage(in request, pageIndex: 0, requireSinglePage: true, out result);
+        // InfoOnly 允许读多页容器第 0 页头信息（ADR-036）；像素入口保持单页拒绝（ADR-027 §5）。
+        TryDecodePage(in request, pageIndex: 0, requireSinglePage: request.Mode != DecodeMode.InfoOnly, out result);
 
     /// <summary>
     /// 按页解码（ADR-019）。<paramref name="requireSinglePage"/> 为 true 时多页直接拒绝，
@@ -50,7 +51,7 @@ internal static partial class TiffCodec
                 return false;
             }
 
-            result = new DecodeResult(FloatInfo(in file), DecodeError.None, null, allocatedFloats);
+            result = new DecodeResult(info, DecodeError.None, null, allocatedFloats);
             return true;
         }
 
@@ -95,9 +96,6 @@ internal static partial class TiffCodec
         var bound = 8 + 64 * 16 + 4 + 12L * width * height * 2 + 1024;
         return bound > int.MaxValue ? int.MaxValue : (int)bound;
     }
-
-    private static ImageInfo FloatInfo(in TiffPlan file) =>
-        new(ImageFormat.Tiff, file.Width, file.Height, 32, file.HasAlpha, isInterlaced: false);
 
     public static bool TryEncode(in EncodeRequest<TiffEncodeOptions> request, out EncodeResult result)
     {

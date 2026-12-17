@@ -25,6 +25,7 @@ public static partial class ImageCodec
 
     /// <summary>
     /// 按解码安全上限读取图像头信息而不完整解码（FR-D-03）。
+    /// 多页 TIFF 返回第 0 页头信息（ADR-036），动画 WebP 返回 VP8X 画布信息（ADR-032）。
     /// <paramref name="options"/> 的 <see cref="DecodeOptions.ApplyOrientation"/> 生效时，
     /// 返回的是输出坐标系尺寸（JPEG Orientation 5..8 宽高互换），按此分配缓冲再解码不会
     /// 被 <see cref="DecodeError.DestinationTooSmall"/> 拒绝。
@@ -138,7 +139,7 @@ public static partial class ImageCodec
             info = decodedInfo;
             if (options.ApplyOrientation)
             {
-                return FacadePost.ApplyOrientationInto(temporary, ref info, data, destination, destinationStride, options.PixelFormat, out error);
+                return FacadePost.ApplyOrientationInto(temporary, ref info, destination, destinationStride, options.PixelFormat, out error);
             }
 
             return FacadePost.ConvertLayout(temporary, decodedInfo, destination, destinationStride, options.PixelFormat, out error);
@@ -152,7 +153,8 @@ public static partial class ImageCodec
     /// <summary>解码为新建缓冲；默认 RGBA8，<see cref="DecodeOptions.PixelFormat"/> 指定其它布局时按该布局分配。</summary>
     /// <remarks>
     /// 多页容器：TIFF 多页返回 <see cref="DecodeError.UnsupportedFeature"/>（单页入口不静默取第 0 页，
-    /// 测试锁定）；GIF / APNG / 动画 WebP 返回首帧。多页与动画分别走
+    /// 测试锁定）；GIF / APNG 返回首帧，动画 WebP 返回 <see cref="DecodeError.UnsupportedFeature"/>。
+    /// 多页与首帧统一入口见 <see cref="TryDecodeFirstFrame"/>；逐页与逐帧走
     /// <see cref="TryDecodePage"/> 与 <see cref="TryEnumerateFrames"/>。
     /// </remarks>
     public static bool TryDecode(ReadOnlySpan<byte> data, out byte[] rgba, out ImageInfo info, out DecodeError error, in DecodeOptions options = default)
@@ -228,7 +230,7 @@ public static partial class ImageCodec
 
         if (options.ApplyOrientation)
         {
-            FacadePost.ApplyOrientation(ref source, ref info, data);
+            FacadePost.ApplyOrientation(ref source, ref info);
         }
 
         if (options.PixelFormat == PixelFormat.Rgba32)

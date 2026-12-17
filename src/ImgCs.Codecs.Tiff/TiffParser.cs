@@ -1,4 +1,4 @@
-// TIFF IFD 解析（TIFF 6.0）：标签读取、类型处理、多页/BigTIFF/Orientation 拒绝。
+// TIFF IFD 解析（TIFF 6.0）：标签读取、类型处理、多页/BigTIFF；Orientation 作为元数据由 TiffMetadata 读取。
 using System.Buffers.Binary;
 
 namespace ImgCs.Codecs.Tiff;
@@ -62,7 +62,6 @@ internal ref struct TiffPlan
     public int PlanarConfiguration;
     public bool HasAlpha;
     public bool AlphaAssociated;
-    public int Orientation;
 
     public TiffValues StripOffsets;
     public TiffValues StripByteCounts;
@@ -254,9 +253,7 @@ internal static partial class TiffParser
         plan.Photometric = TryGetInt(data, tags, 262, layout, out var photometric, out _) ? photometric : 2;
         plan.Predictor = TryGetInt(data, tags, 317, layout, out var predictor, out _) ? predictor : 1;
         plan.PlanarConfiguration = TryGetInt(data, tags, 284, layout, out var planar, out _) ? planar : 1;
-        plan.Orientation = TryGetInt(data, tags, 274, layout, out var orientation, out _) ? orientation : 1;
 
-        if (plan.Orientation != 1) { error = DecodeError.UnsupportedFeature; return false; }
         if (plan.PlanarConfiguration != 1) { error = DecodeError.UnsupportedFeature; return false; }
         if (plan.Predictor is not (1 or 2)) { error = DecodeError.UnsupportedFeature; return false; }
         if (plan.Compression is not (1 or 5 or 8 or 32946 or 32773)) { error = DecodeError.UnsupportedFeature; return false; }

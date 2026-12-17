@@ -699,6 +699,21 @@ public static class Program
             return 1;
         }
 
+        // 首帧入口（ADR-036）：动画 WebP 取首帧，分配与直写两条路径。
+        if (!ImageCodec.TryDecodeFirstFrame(webpFrames.AsSpan(0, webpWritten), out var webpFirstFrame, out var webpFirstInfo, out var webpFirstError) ||
+            webpFirstInfo.Width != size || webpFirstFrame.Length != size * size * 4)
+        {
+            Console.Error.WriteLine($"动画 WebP 首帧解码失败：{webpFirstError}");
+            return 1;
+        }
+
+        var webpFirstInto = new byte[size * size * 4];
+        if (!ImageCodec.TryDecodeFirstFrameInto(webpFrames.AsSpan(0, webpWritten), webpFirstInto, size * 4, out _, out var webpFirstIntoError))
+        {
+            Console.Error.WriteLine($"动画 WebP 首帧直写失败：{webpFirstIntoError}");
+            return 1;
+        }
+
         return 0;
     }
 
@@ -778,6 +793,21 @@ public static class Program
         if (!ImageCodec.TryDecodePage(tiff.AsSpan(0, tiffWritten), 0, pagePixels, width * 4, out _, out var pageError))
         {
             Console.Error.WriteLine($"TIFF 按页解码失败：{pageError}");
+            return 1;
+        }
+
+        // 首帧入口（ADR-036）：TIFF 第 0 页，分配与直写两条路径。
+        if (!ImageCodec.TryDecodeFirstFrame(tiff.AsSpan(0, tiffWritten), out var tiffFirstFrame, out var tiffFirstInfo, out var tiffFirstError) ||
+            tiffFirstInfo.Width != width || tiffFirstFrame.Length != width * height * 4)
+        {
+            Console.Error.WriteLine($"TIFF 首帧解码失败：{tiffFirstError}");
+            return 1;
+        }
+
+        var tiffFirstInto = new byte[width * height * 4];
+        if (!ImageCodec.TryDecodeFirstFrameInto(tiff.AsSpan(0, tiffWritten), tiffFirstInto, width * 4, out _, out var tiffFirstIntoError))
+        {
+            Console.Error.WriteLine($"TIFF 首帧直写失败：{tiffFirstIntoError}");
             return 1;
         }
 

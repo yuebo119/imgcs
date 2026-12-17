@@ -27,6 +27,8 @@
   "GetMaxEncodedSizeWebpFrames",
   "ReadIccProfileInfo",
   "TryDecode",
+  "TryDecodeFirstFrame",
+  "TryDecodeFirstFrameInto",
   "TryDecodeFloat",
   "TryDecodeFloatInto",
   "TryDecodeInto",

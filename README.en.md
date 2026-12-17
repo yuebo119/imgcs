@@ -15,7 +15,7 @@ English | [简体中文](README.md)
 - 8 decode output layouts: Rgba32, Bgra32, Rgb24, Bgr24, Gray8, Rgba64, Rgb48, Gray16. JPEG and PNG write Gray8 and Rgb24 directly; 16-bit PNG sources decode directly into 16-bit layouts.
 - Encode source layouts: RGBA8 passes through; BGRA8, RGB24, BGR24, and Gray8 are converted once at the entry point; PNG also accepts Rgba64, Rgb48, and Gray16.
 - Metadata: reads ICC, EXIF, and XMP blocks plus EXIF orientation (PNG, JPEG, TIFF, WebP); writes metadata to JPEG, PNG (including APNG), and WebP (lossy, lossless, animation); `MetadataPolicy` offers keep-all, strip-location, and strip-all modes.
-- Orientation: JPEG, PNG, and WebP honor EXIF orientation; values 5 through 8 swap width and height.
+- Orientation: JPEG, PNG, TIFF, and WebP honor EXIF orientation; values 5 through 8 swap width and height. TIFF decodes in its stored orientation by default and reports it.
 - Animation: frame enumeration, animation info, and encoding for GIF, APNG, and animated WebP; encoding uses change rectangles for frame differencing and supports a configurable loop count.
 - Image processing: 5 resamplers, 9 geometry and quantization operations, and 17 filters and compositing operations; resizing can premultiply alpha.
 - Engineering: two-step encoding with exact size measurement, decode cancellation, region decode with a PNG row window, multi-page TIFF, JPEG DCT scaling, stream decode, and explicit opt-in for very large images.
@@ -29,7 +29,7 @@ English | [简体中文](README.md)
 | PNG | 1/2/4/8/16-bit; 5 filters; Adam7; APNG | 8/16-bit direct color; 1/2/4/8-bit palette; lossy palette with transparency; APNG |
 | GIF | Single frame and full frame enumeration; 4 disposal methods | Single frame and animation; 2 to 256 colors; optional dithering; frame differencing |
 | BMP | 1/4/8/16/24/32-bit; uncompressed, RLE4, RLE8, bitfields | 24/32-bit uncompressed |
-| TIFF | LZW, Deflate, PackBits; strips and tiles; Predictor 1/2; multi-page; BigTIFF; 32-bit float | Single page; None, Deflate, LZW; strips and tiles; float strips with None or Deflate |
+| TIFF | LZW, Deflate, PackBits; strips and tiles; Predictor 1/2; orientation 2 to 8; multi-page; BigTIFF; 32-bit float | Single page; None, Deflate, LZW; strips and tiles; float strips with None or Deflate |
 | WebP | VP8 lossy; VP8L lossless; ANMF frames | VP8L lossless (Fast, Default, High); VP8 lossy; animation |
 | QOI | All opcodes | All opcodes |
 | TGA | Types 1/2/3/9/10/11; RLE | Types 2 and 10; 24/32-bit |
@@ -47,6 +47,7 @@ Supported combinations and explicit exclusions are listed in [format-scope.md](h
 |---|---|
 | Detect and read header | `DetectFormat`, `TryReadInfo`: returns dimensions, bit depth, orientation, ICC presence, grayscale, lossless, and frame count in one call |
 | Decode | `TryDecode`, `TryDecodeInto`: allocate a new buffer or write into a caller-provided buffer |
+| First frame | `TryDecodeFirstFrame`, `TryDecodeFirstFrameInto`: decode the first frame of any image; page 0 for multi-page TIFF, the first frame for animated WebP, GIF, and APNG |
 | Region and stream | `TryDecodeRegion`, `TryDecodeStream`: PNG uses a full-width row window; other formats decode the full image and crop; the stream entry point reads the input first |
 | Multi-page and float | `TryReadPageCount`, `TryReadPageInfo`, `TryDecodePage`, `TryDecodeFloat`, `TryDecodeFloatInto`: multi-page and BigTIFF, EXR, and floating-point TIFF |
 | Encode | `TryEncodeJpeg`, `TryEncodePng`, `TryEncodeGif`, `TryEncodeBmp`, `TryEncodeTiff`, `TryEncodeTga`, `TryEncodePbm`, `TryEncodeQoi`, `TryEncodeWebp`, `TryEncodeIco`, `TryEncodeCur` |

@@ -114,8 +114,8 @@ internal static class CodecCapabilityTable
         new(ImageFormat.Gif, All8 | DecodeCapability.Frames, EncodeCapability.Rgba8 | EncodeCapability.Frames),
         new(ImageFormat.Bmp, All8, EncodeCapability.Rgba8),
 
-        // TIFF：多页、浮点专用入口、平铺编码。
-        new(ImageFormat.Tiff, All8 | DecodeCapability.Pages | DecodeCapability.Float32 | DecodeCapability.Metadata, EncodeCapability.Rgba8 | EncodeCapability.Float32 | EncodeCapability.Tiles),
+        // TIFF：多页、浮点专用入口、平铺编码；方向（IFD0 tag 274，ADR-036）。
+        new(ImageFormat.Tiff, All8 | DecodeCapability.Pages | DecodeCapability.Float32 | DecodeCapability.Metadata | DecodeCapability.Orientation, EncodeCapability.Rgba8 | EncodeCapability.Float32 | EncodeCapability.Tiles),
 
         // WebP：动画帧枚举与帧编码（ADR-031）；有损编码按 ADR-026（2026-12-06 裁决）公开，声明 Lossy 能力；方向（EXIF，ADR-035）；元数据写回。
         new(ImageFormat.Webp, All8 | DecodeCapability.Frames | DecodeCapability.Metadata | DecodeCapability.Orientation, EncodeCapability.Rgba8 | EncodeCapability.Lossy | EncodeCapability.Frames | EncodeCapability.Metadata),

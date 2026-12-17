@@ -41,7 +41,7 @@
 | PNG | 灰度、RGB、调色板、灰度+Alpha、RGBA | 1/2/4/8/16（按 `PixelFormat` 输出 8 位或 16 位） | 无交错、Adam7 交错；全部 5 种滤波 | 全支持 |
 | GIF | 调色板（≤256 色）、透明索引 | 1~8 | 单帧解码；帧枚举支持全部帧与 4 种 disposal（ADR-019） | 全支持（解码）；编码单帧与动画（ADR-030） |
 | BMP | 1/4/8/16/24/32 位 | 1~32 | 未压缩、RLE4、RLE8、位域 | 全支持 |
-| TIFF | 灰度、RGB、调色板、Alpha；浮点 RGB/灰度专用入口 | 8/16（按 `PixelFormat` 输出 8 位或 16 位）；32 位浮点走 `TryDecodeFloat` | 无压缩、LZW、Deflate、PackBits；条带与平铺；Predictor 1/2（浮点不支持差分预测）；Orientation 1；多页与 BigTIFF（ADR-019/020） | 全支持；浮点仅 SampleFormat=3；Orientation 2-8、内嵌 JPEG 显式拒绝 |
+| TIFF | 灰度、RGB、调色板、Alpha；浮点 RGB/灰度专用入口 | 8/16（按 `PixelFormat` 输出 8 位或 16 位）；32 位浮点走 `TryDecodeFloat` | 无压缩、LZW、Deflate、PackBits；条带与平铺；Predictor 1/2（浮点不支持差分预测）；Orientation 1..8（ADR-036）；多页与 BigTIFF（ADR-019/020） | 全支持；浮点仅 SampleFormat=3；内嵌 JPEG 显式拒绝 |
 | WebP | 有损 YUV420、无损 RGBA | 8 | VP8、VP8L、Alpha 块；帧枚举与帧编码支持 ANMF（ADR-019/031） | VP8L 无损 + VP8 有损（ADR-026）；动画编码已支持 |
 | QOI | RGBA / RGB | 8 | 全部操作码 | 全支持 |
 | TGA | 灰度、调色板、真彩 | 8/16/24/32 | 类型 1/2/3/9/10/11；RLE；类型 32/33 显式拒绝（ADR-TGA-32-33） | 全支持（类型 32/33 除外） |
@@ -83,7 +83,6 @@
 | JPEG 渐进式编码 | 需要多扫描系数缓冲，首版只做解码 | 工作量 |
 | 跨格式动画转换（GIF↔APNG↔WebP） | 三种格式各自的帧解码与编码已支持（ADR-019/030/031）；跨格式转换需统一时间轴、调色板与 alpha 语义，另立需求 | 范围 |
 | BigTIFF **编码** | 解码已支持（ADR-020）；编码侧无对应需求 | 范围 |
-| TIFF Orientation 2-8 | 旋转属显示语义，非解码语义；可用 `DecodeOptions.ApplyOrientation` 读取后由调用方转正 | 范围 |
 | ANI 编码 | 动画时间轴与帧合成属 `requirements.md` §6 明确不做 | 范围 |
 | JPEG XS / JPEG XL / JPEG 2000 Part 2+ / JPEG AI | 专利风险 | 法律（见 compliance.md） |
 | 内容自适应量化表 | 特定专利在有效期内 | 法律（见 compliance.md） |
@@ -135,12 +134,14 @@
 | 头部可读，图像数据缺失或不足 | `Incomplete` | 流式入口截断用例（`StreamIoTests`） |
 | 结构完整但内容非法（越界索引、非法熵码、CRC 不符） | `InvalidData` | JPEG 非法段用例；坏 ANMF 用例 |
 | 合法 ANMF 动画容器的 `TryReadInfo` / `TryReadAnimationInfo` | 成功（画布、帧数、循环） | 动画 WebP 信息入口与像素入口用例 |
-| 合法动画 WebP 走像素入口 `TryDecode*` | `UnsupportedFeature` | 同上 |
+| 合法动画 WebP 走单帧入口 `TryDecode` / `TryDecodeInto` | `UnsupportedFeature` | 同上 |
+| 合法动画 WebP 走首帧入口 `TryDecodeFirstFrame` / `TryDecodeFirstFrameInto` | 成功（首个 ANMF 合成到画布，不解码也不校验后续帧） | FirstFrameTests |
 | CMYK/YCCK 4 分量 JPEG（transform 0/2） | 成功 | CMYK/YCCK 解码用例 |
 | JPEG 算术编码（SOF9） | `UnsupportedFeature` | 算术编码 SOF 用例 |
 | JPEG 12 位（precision ≠ 8） | `UnsupportedFeature` | 12 位精度用例 |
 | 4 分量 JPEG 的 APP14 transform 不是 0/2 | `UnsupportedFeature` | 解析层拒绝（`JpegParser.Validate`） |
-| 多页 TIFF 走单页入口 | `UnsupportedFeature` | 多页 TIFF 用例 |
+| 多页 TIFF 走单页入口 `TryDecode` / `TryDecodeInto` | `UnsupportedFeature` | 多页 TIFF 用例 |
+| 多页 TIFF 走 `TryReadInfo` / `TryDecodeFirstFrame*` | 成功（第 0 页头信息 / 第 0 页像素） | FirstFrameTests |
 | 页/帧索引越界 | `InvalidData` | 多页 TIFF 用例 越界页 |
 | 声明的尺寸超过上限 | `DimensionTooLarge` | 各格式尺寸上限用例 |
 

@@ -6,13 +6,22 @@ namespace ImgCs.TestKit;
 
 public static class BigTiffWriter
 {
-    public static byte[] Write(IReadOnlyList<(byte[] Rgb, int Width, int Height)> pages, bool bigEndian = false)
+    public static byte[] Write(IReadOnlyList<(byte[] Rgb, int Width, int Height)> pages, bool bigEndian = false) =>
+        Write(pages, orientations: null, bigEndian);
+
+    /// <summary>写 BigTIFF；<paramref name="orientations"/> 非 null 时每页追加 Orientation(274)（ADR-036）。</summary>
+    public static byte[] Write(IReadOnlyList<(byte[] Rgb, int Width, int Height)> pages, IReadOnlyList<byte>? orientations, bool bigEndian = false)
     {
         if (pages.Count == 0) throw new ArgumentException("至少一页", nameof(pages));
+        if (orientations is not null && orientations.Count != pages.Count)
+        {
+            throw new ArgumentException("Orientation 数量必须与页数一致", nameof(orientations));
+        }
 
-        // IFD：条目数(8) + 每页 9 条目 × 20 + next IFD 偏移(8)
-        const int entryCount = 9;
-        const int ifdSize = 8 + entryCount * 20 + 8;
+        // IFD：条目数(8) + 每页 9 条目（带 Orientation 时 10）× 20 + next IFD 偏移(8)
+        var hasOrientation = orientations is not null;
+        var entryCount = hasOrientation ? 10 : 9;
+        var ifdSize = 8 + entryCount * 20 + 8;
         const int headerSize = 16;
 
         var pageIfdOffsets = new long[pages.Count];
@@ -54,6 +63,10 @@ public static class BigTiffWriter
             WriteEntry(output, entry, 277, type: 3, 3, big); entry += 20;                        // SamplesPerPixel
             WriteEntry(output, entry, 278, type: 4, (uint)height, big); entry += 20;             // RowsPerStrip
             WriteEntry(output, entry, 279, type: 16, (ulong)rgb.Length, big); entry += 20;       // StripByteCounts (LONG8)
+            if (hasOrientation)
+            {
+                WriteEntry(output, entry, 274, type: 3, orientations![page], big); entry += 20; // Orientation (SHORT)
+            }
 
             var nextIfd = page + 1 < pages.Count ? pageIfdOffsets[page + 1] : 0;
             WriteInt64(output, ifd + 8 + entryCount * 20, nextIfd, big);

@@ -15,7 +15,7 @@
 - 8 种解码输出布局：Rgba32、Bgra32、Rgb24、Bgr24、Gray8、Rgba64、Rgb48、Gray16。JPEG 与 PNG 的 Gray8、Rgb24 直写，PNG 16 位源直出 16 位布局。
 - 编码源布局：RGBA8 直通；BGRA8、RGB24、BGR24、Gray8 在入口转换一次；PNG 另接受 Rgba64、Rgb48、Gray16。
 - 元数据：读取 ICC、EXIF、XMP 原始块与 EXIF 方向（PNG、JPEG、TIFF、WebP）；写入 JPEG、PNG（含 APNG）与 WebP（有损、无损、动画）；`MetadataPolicy` 支持保留、剥离位置、全部剥离三档。
-- 方向重排：JPEG、PNG、WebP 按 EXIF Orientation 转正，5 至 8 值交换宽高。
+- 方向重排：JPEG、PNG、TIFF、WebP 按 EXIF Orientation 转正，5 至 8 值交换宽高；TIFF 默认按原存储方向解码并报告方向。
 - 动画：GIF、APNG、动画 WebP 的帧枚举、信息查询与编码；编码按变化矩形做帧差，循环次数可设。
 - 图像处理：5 种重采样器、9 个几何与量化操作、17 项滤镜与合成；缩放可选 alpha 预乘。
 - 工程能力：两段式编码与精确大小测量、解码取消令牌、区域解码（PNG 行窗口）、TIFF 多页、JPEG DCT 缩放、流式解码、超大图上限显式放宽。
@@ -29,7 +29,7 @@
 | PNG | 1/2/4/8/16 位；5 种滤波；Adam7；APNG | 8/16 位直彩；1/2/4/8 位调色板；有损调色板（含透明）；APNG |
 | GIF | 单帧与全部帧；4 种 disposal | 单帧与动画；2 至 256 色；可选抖动；帧差 |
 | BMP | 1/4/8/16/24/32 位；未压缩、RLE4、RLE8、位域 | 24/32 位未压缩 |
-| TIFF | LZW、Deflate、PackBits；条带与平铺；Predictor 1/2；多页；BigTIFF；32 位浮点 | 单页；None、Deflate、LZW；条带与平铺；浮点条带 None、Deflate |
+| TIFF | LZW、Deflate、PackBits；条带与平铺；Predictor 1/2；Orientation 2 至 8；多页；BigTIFF；32 位浮点 | 单页；None、Deflate、LZW；条带与平铺；浮点条带 None、Deflate |
 | WebP | VP8 有损；VP8L 无损；ANMF 帧 | VP8L 无损（Fast、Default、High）；VP8 有损；动画 |
 | QOI | 全部操作码 | 全部操作码 |
 | TGA | 类型 1/2/3/9/10/11；RLE | 类型 2、类型 10；24/32 位 |
@@ -47,6 +47,7 @@
 |---|---|
 | 识别与读头 | `DetectFormat`、`TryReadInfo`：一次返回尺寸、位深、方向、ICC 存在性、灰度、无损、帧数 |
 | 解码 | `TryDecode`、`TryDecodeInto`：新建缓冲或写入调用方缓冲 |
+| 首帧与多页首图 | `TryDecodeFirstFrame`、`TryDecodeFirstFrameInto`：任意图片取首帧，多页 TIFF 取第 0 页、动画 WebP / GIF / APNG 取首帧 |
 | 区域与流式 | `TryDecodeRegion`、`TryDecodeStream`：PNG 整宽走行窗口，其余整图裁剪；流式入口先整读再解码 |
 | 多页与浮点 | `TryReadPageCount`、`TryReadPageInfo`、`TryDecodePage`、`TryDecodeFloat`、`TryDecodeFloatInto`：TIFF 多页与 BigTIFF，EXR 与浮点 TIFF |
 | 编码 | `TryEncodeJpeg`、`TryEncodePng`、`TryEncodeGif`、`TryEncodeBmp`、`TryEncodeTiff`、`TryEncodeTga`、`TryEncodePbm`、`TryEncodeQoi`、`TryEncodeWebp`、`TryEncodeIco`、`TryEncodeCur` |

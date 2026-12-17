@@ -125,7 +125,7 @@ public static partial class ImageCodec
 
     /// <summary>
     /// 输出坐标系下的头信息。ScaleDenom 已由各 codec 的 InfoOnly 分支应用（JpegCodec 返回缩放尺寸），
-    /// 这里只处理 ApplyOrientation：只对 JPEG 生效（TIFF 的 Orientation 2..8 在解析阶段即被拒绝），
+    /// 这里只处理 ApplyOrientation：对各声明方向能力的格式生效（ADR-036），
     /// Orientation 5..8 时宽高互换。region 坐标按该坐标系解释。
     /// </summary>
     private static ImageInfo ResolveOutputInfo(ReadOnlySpan<byte> data, ImageInfo sourceInfo, in DecodeOptions options)
