@@ -14,6 +14,28 @@
 
 - 无。
 
+## v0.4.1（2026-12-17）
+
+第五个公开版本（ADR-036、ADR-037）。新增统一的取首图入口、TIFF Orientation 2..8 支持、TIFF 16 位直出与流式 Identify；既有单页/单帧入口契约保持不变。完整说明见 [docs/releases/v0.4.1.md](docs/releases/v0.4.1.md)。
+
+### 新功能
+
+- 首帧统一入口 `TryDecodeFirstFrame` / `TryDecodeFirstFrameInto`：静态图等价 `TryDecode` / `TryDecodeInto`，多页 TIFF 取第 0 页，GIF / APNG 取首帧，动画 WebP 只解析并合成首个 `ANMF`（后续帧损坏不影响首帧）。
+- TIFF Orientation 2..8 开放：默认按原存储方向解码并在 `ImageInfo.Orientation` 报告；`ApplyOrientation = true` 时 `TryDecode` / `TryDecodeInto` / `TryReadInfo` / `TryDecodeRegion` / `TryReadPageInfo` / `TryDecodePage` 按页转正，5..8 宽高互换；浮点入口 `TryDecodeFloat` / `TryDecodeFloatInto` 同样应用方向重排。
+- `TryReadInfo` 对多页 TIFF 返回第 0 页头信息（`FrameCount` 保持 1，页数走 `TryReadPageCount`）；`TryDecode` 对多页 TIFF 与动画 WebP 的 `UnsupportedFeature` 契约不变。
+- TIFF 16 位源直出 `Rgba64` / `Rgb48` / `Gray16`：不经过 8 位降位中转，覆盖条带与平铺、无压缩/LZW/Deflate/PackBits、Predictor 1/2、灰度/RGB/调色板/Alpha，含页入口与首帧入口。
+- 流式 Identify `TryReadInfoStream`：从 `Stream` 渐进读取头部前缀返回与 `TryReadInfo` 一致的 `ImageInfo`；PNG / JPEG / TIFF / GIF 读头部前缀即返回，WebP 按 RIFF 块跳过像素载荷并保留元数据块。可 seek 流按剩余长度校验 `MaxInputBytes`，不可 seek 流按实际读取量约束，取消返回 `Cancelled`。
+
+### 优化
+
+- 无。
+
+### 问题修复
+
+- 修复浮点 TIFF 的 `TryReadInfo` 会进入像素解码的问题：补充 `InfoOnly` 提前返回，头信息查询无需像素数据。
+- InfoOnly 路径对截断输入改为按头部完成判定：PNG 在首个 `IDAT` 块头后即停止，JPEG 在首个 `SOS` 段头解析后返回并执行头部校验，TIFF 跳过像素偏移上界校验，GIF 未到达图像描述符时返回 `Truncated`。头部完整而尾部缺失的输入现在可读头；GIF / TIFF 的缺数据错误改为 `Truncated`。
+- 修正 `TryDecode` 的 XML 注释对动画 WebP 的错误描述（实际返回 `UnsupportedFeature`），补全 `ResizeOptions.PremultiplyAlpha` 与 `DecodeOptions.ApplyOrientation` 的说明。
+
 ## v0.4.0（2026-12-15）
 
 第四个公开版本。不新增公开 API；主题是全库审计后的缺陷修复、行为契约收敛，以及图像处理与 JPEG 编码性能优化。多处输出像素与旧版不同（见迁移表），完整说明见 [docs/releases/v0.4.0.md](docs/releases/v0.4.0.md)。
